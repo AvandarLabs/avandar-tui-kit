@@ -124,56 +124,6 @@ When in doubt, write the test.
 - Real desktop terminals are driven in a virtual machine, never on the
   development machine's own desktop.
 
-## Plan completion, review, and merge workflow
-
-Every plan implementation follows this exact closing sequence:
-
-1. **Resolve loose ends and archive/delete plan docs:** finish any straggling
-   tasks or open questions from the user, delete the completed plan from
-   `docs/plans/`, and move any completed spec from `docs/specs/` to
-   `docs/archive/`.
-2. **Run `/avandar-code-review`:** always run `/avandar-code-review` at the end
-   of implementing any plan. Fix every surviving finding autonomously, run full
-   verification yourself (`just check` plus every test layer the change touches
-   in [`docs/testing.md`](docs/testing.md)), and commit the review fixes on the
-   branch.
-3. **Run `/diff-review` and archive the code walkthrough:** once
-   `/avandar-code-review` has finished, its fixes are committed, and all loose
-   ends are resolved, always run `/diff-review` to prepare the diff review and
-   produce a code walkthrough for all changes. Copy the walkthrough markdown
-   file produced by `diff-review` (`.difit/<stem>-walkthrough.md`) to
-   `docs/code-walkthroughs/{YYYY-MM-DD}_{milestone-and-plan-slug}.md` (for
-   example `docs/code-walkthroughs/2026-11-21_m0-test-rig.md`), verify `just
-   check` passes, and commit it.
-4. **Full-branch review gate and merge to `main`:** checking off `Produced code
-   walkthrough` means the branch is ready for full-branch review and awaiting
-   user approval. Once approved and ready, run verification yourself, commit any
-   final adjustments, and merge to `main`.
-
-**End-of-phase progress checklist:**
-
-At the end of each phase of work, always include this status checklist in your
-response so progress is immediately visible across sessions:
-
-```markdown
-- [ ] Spec written
-- [ ] Plan written
-- [ ] Full plan implemented
-- [ ] Resolved loose ends (open questions answered and straggling tasks done)
-- [ ] Finished avandar code review
-- [ ] Produced code walkthrough
-- ❌ Ready for full-branch review, awaiting approval
-```
-
-- Replace `[ ]` with a green check emoji (`✅`) on each completed item (for
-  example `- ✅ Spec written`).
-- Keep `Ready for full-branch review, awaiting approval` marked with a red X
-  emoji (`❌`) until **every** previous item (through `Produced code
-  walkthrough`) is checked off with `✅`.
-- As soon as `Produced code walkthrough` is checked off, replace `❌` with `👍`
-  (`- 👍 Ready for full-branch review, awaiting approval`) so it is immediately
-  clear that the branch is ready for full review and merge approval.
-
 ## Build, test, lint
 
 A Rust toolchain is the only prerequisite ([rustup.rs](https://rustup.rs)).
