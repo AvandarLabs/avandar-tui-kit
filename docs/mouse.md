@@ -140,7 +140,7 @@ for example after a drag. Targets need only `Clone + PartialEq`; the library
 never reads a clock.
 
 `MouseSettings::default` supplies the specification's defaults: wheel steps
-of three rows, the click limits above, Shift or Alt for selection, 50 ms edge
+of three rows, the click limits above, Shift or Alt for selection, 60 ms edge
 scrolling with at most ten rows per step and no edge margin, and a 16 ms
 redraw interval. Copy on release, keeping copied selections, clearing on key
 press or resize, pass-through, wheel arrows, and built-in select-mode keys
@@ -427,7 +427,7 @@ outside updates overshoot and preserves its deadline. Wheel input never starts
 a new edge timer by itself. `tick(now, areas, surfaces)`
 performs at most one due step, bounded by overshoot and `auto_scroll_max_rows`,
 then updates the content endpoint. Continued work is scheduled relative to
-that tick, 50 ms later by default, so a late tick does not replay missed
+that tick, 60 ms later by default, so a late tick does not replay missed
 steps. Edge margins use the same clamping rule as frame geometry, including
 one-row areas. Returning inside, release, cancellation, owner removal, a
 missing surface, and resize clear edge work. A zero or partial movement at a

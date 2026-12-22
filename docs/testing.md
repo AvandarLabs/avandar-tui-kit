@@ -481,12 +481,12 @@ scroll feel or visual legibility.
 
 | Judgment | Current default | Reviewer | Date | Result / adjustment |
 | --- | --- | --- | --- | --- |
-| Edge scrolling interval feels controllable | 50 ms | Pending | Pending | Pending |
-| Fastest edge scrolling remains controllable | Maximum 10 rows per tick | Pending | Pending | Pending |
-| Wheel distance feels appropriate | 3 rows per notch | Pending | Pending | Pending |
-| Selection highlight is legible on a dark background | Reversed video | Pending | Pending | Pending |
-| Selection highlight is legible on a light background | Reversed video | Pending | Pending | Pending |
-| Selection highlight is legible with `NO_COLOR` | Reversed video, no fixed colors | Pending | Pending | Pending |
+| Edge scrolling interval feels controllable | 60 ms | Pablo | 2026-12-22 | Changed from 50 ms to 60 ms: 50 ms scrolled slightly too fast |
+| Fastest edge scrolling remains controllable | Maximum 10 rows per tick | Pablo | 2026-12-22 | Accepted |
+| Wheel distance feels appropriate | 3 rows per notch | Pablo | 2026-12-22 | Accepted |
+| Selection highlight is legible on a dark background | Reversed video | Pablo | 2026-12-22 | Accepted |
+| Selection highlight is legible on a light background | Reversed video | Pablo | 2026-12-22 | Accepted |
+| Selection highlight is legible with `NO_COLOR` | Reversed video, no fixed colors | Pablo | 2026-12-22 | Accepted |
 
 Use `cargo run -p ratatui-mouse --example mouse_lab --features vt100` for an
 interactive session, or set `NO_COLOR=1` for the color-disabled judgment. The
@@ -512,4 +512,4 @@ reviewed and required runtime layers pass, the branch is not release-ready.
 | `rig/windows` (`just windows`) and GitHub Actions CI (`.github/workflows/ci.yml`) | Built and verified across Linux, macOS, and Windows (`windows-2025`) |
 | M1 mouse library/laboratory | Local macOS/Linux, xterm.js, stock/full tmux, live Orca X1/X13, iTerm2 VM matrices, and Windows ConPTY lab runtime verified |
 | M1 CI feature and mouse matrix additions | Verified in all three platform jobs in CI run 45425192968 |
-| M1 human release judgments | Pending named reviewer/date for all six rows above |
+| M1 human release judgments | Reviewed 2026-12-22; edge interval changed to 60 ms and its unit tests and X7 scenarios rerun |

@@ -16,7 +16,8 @@
 ### Release gates
 
 - Windows execution of the new laboratory and feature matrix is pending.
-- A named person must judge edge scrolling (50 ms, maximum 10 rows), wheel
-  distance (3 rows), and highlight legibility on dark/light/`NO_COLOR` terminals.
+- Human judgments of edge scrolling, wheel distance, and highlight legibility
+  on dark/light/`NO_COLOR` terminals were recorded on 2026-12-22. The edge
+  interval moved from 50 ms to 60 ms; the other defaults were accepted.
 - No version tag or publication has occurred. The full checklist lives in
   [testing](docs/testing.md#human-release-judgments).

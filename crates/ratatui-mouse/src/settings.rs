@@ -63,7 +63,7 @@ pub struct MouseSettings {
     pub is_wheel_to_arrows_enabled: bool,
     /// Use the built-in select mode key map. Defaults to true.
     pub should_handle_select_mode_keys: bool,
-    /// Time between edge-scroll steps. Defaults to 50 ms.
+    /// Time between edge-scroll steps. Defaults to 60 ms.
     pub auto_scroll_interval: Duration,
     /// The most rows one edge-scroll step moves. Defaults to 10.
     pub auto_scroll_max_rows: u16,
@@ -88,7 +88,7 @@ impl Default for MouseSettings {
             is_passthrough_enabled: true,
             is_wheel_to_arrows_enabled: true,
             should_handle_select_mode_keys: true,
-            auto_scroll_interval: Duration::from_millis(50),
+            auto_scroll_interval: Duration::from_millis(60),
             auto_scroll_max_rows: 10,
             edge_margin_rows: 0,
             redraw_interval: Duration::from_millis(16),

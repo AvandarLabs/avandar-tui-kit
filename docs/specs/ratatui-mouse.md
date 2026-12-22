@@ -662,14 +662,14 @@ where dif has one.
 | `is_passthrough_enabled` | true | Forward the mouse to panes whose programs asked for it |
 | `is_wheel_to_arrows_enabled` | true | Send arrow keys for the wheel to full-screen programs that did not ask for the mouse |
 | `should_handle_select_mode_keys` | true | Use the built-in select mode key map |
-| `auto_scroll_interval` | 50 ms | Time between edge-scroll steps |
+| `auto_scroll_interval` | 60 ms | Time between edge-scroll steps |
 | `auto_scroll_max_rows` | 10 | The most rows one edge-scroll step moves |
 | `edge_margin_rows` | 0 | Rows at the top and bottom of an area that count as past the edge |
 | `redraw_interval` | 16 ms | The shortest time between two redraws the crate asks for |
 
 How scrolling feels (the interval, the maximum, the wheel step) is on the
-release checklist of judgments, and the defaults may move before the first
-tag.
+release checklist of judgments. The 2026-12-22 review moved the interval from
+50 ms to 60 ms and accepted the other defaults.
 
 ## Public API
 

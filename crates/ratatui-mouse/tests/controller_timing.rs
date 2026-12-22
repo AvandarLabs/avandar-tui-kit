@@ -107,13 +107,13 @@ fn edge_ticks_scroll_without_new_events() {
     let _ = tick(&mut harness);
     assert_eq!(
         harness.controller.next_deadline(),
-        Some(harness.now + Duration::from_millis(34))
+        Some(harness.now + Duration::from_millis(44))
     );
     harness.now += Duration::from_millis(10);
     let _ = harness.mouse(Drag(Left), 31, 9, KeyModifiers::NONE);
     let _ = tick(&mut harness);
     assert_eq!(harness.surfaces.origin().line, 10);
-    harness.now += Duration::from_millis(24);
+    harness.now += Duration::from_millis(34);
     let _ = tick(&mut harness);
     assert_eq!(harness.surfaces.origin().line, 11);
     harness.now += Duration::from_secs(5);
@@ -121,7 +121,7 @@ fn edge_ticks_scroll_without_new_events() {
     assert_eq!(harness.surfaces.origin().line, 12);
     assert_eq!(
         harness.controller.next_deadline(),
-        Some(harness.now + Duration::from_millis(50))
+        Some(harness.now + Duration::from_millis(60))
     );
 }
 
@@ -135,7 +135,7 @@ fn edges_scroll_up_and_stop_at_content_boundary() {
     assert_eq!(harness.controller.next_deadline(), Some(harness.now));
     let _ = tick(&mut harness);
     assert_eq!(harness.surfaces.origin().line, 0);
-    harness.now += Duration::from_millis(50);
+    harness.now += Duration::from_millis(60);
     let _ = tick(&mut harness);
     assert_eq!(harness.controller.next_deadline(), None);
     let _ = harness.mouse(Drag(Left), 31, 3, KeyModifiers::NONE);
@@ -490,7 +490,7 @@ fn wheel_inside_owner_clears_stale_edge_work() {
         harness.now += Duration::from_millis(16);
         let _ = tick(&mut harness);
         assert_eq!(harness.controller.next_deadline(), None);
-        harness.now += Duration::from_millis(50);
+        harness.now += Duration::from_millis(60);
         let _ = tick(&mut harness);
         assert_eq!(harness.surfaces.origin().line, expected_origin);
     }
@@ -515,9 +515,9 @@ fn wheel_outside_refreshes_overshoot_and_preserves_edge_deadline() {
     let _ = tick(&mut harness);
     assert_eq!(
         harness.controller.next_deadline(),
-        Some(start + Duration::from_millis(50))
+        Some(start + Duration::from_millis(60))
     );
-    harness.now = start + Duration::from_millis(50);
+    harness.now = start + Duration::from_millis(60);
     let _ = tick(&mut harness);
     assert_eq!(harness.surfaces.origin().line, 14);
     assert_eq!(harness.controller.selection().unwrap().range().end.line, 17);

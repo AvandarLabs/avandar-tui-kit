@@ -281,9 +281,9 @@ crate, and dif can adopt it with no upgrade first.
   highlight reads well), which the architecture spec's release steps refer to.
 
 Implementation status: the crate, laboratory, local Unix terminal matrices,
-and three-platform CI wiring are present. The current branch still needs
-Windows runtime execution and a named person's subjective release judgments,
-then the closing code reviews and walkthrough. The in-progress plan/spec stay
+three-platform CI, Windows runtime execution, and the human release judgments
+(recorded 2026-12-22, edge interval moved to 60 ms) are complete. The current
+branch still needs the closing code reviews and walkthrough. The in-progress plan/spec stay
 in place until those gates finish. No tag, release, or adoption is implied.
 
 Inventory elements: dif's mouse modes, pane hit-testing and pointer clamping,
