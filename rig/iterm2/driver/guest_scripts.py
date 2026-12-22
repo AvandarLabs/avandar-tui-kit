@@ -28,6 +28,22 @@ iterm_windows = [entry for entry in plistlib.loads(raw_bytes) if entry.get("kCGW
 print(json.dumps(iterm_windows))
 """
 
+# Guest Python script printing the main display mode's pixel and point widths as JSON.
+CG_DISPLAY_MODE_SCRIPT = """import ctypes, json
+core_graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+core_graphics.CGMainDisplayID.restype = ctypes.c_uint32
+core_graphics.CGDisplayCopyDisplayMode.argtypes = [ctypes.c_uint32]
+core_graphics.CGDisplayCopyDisplayMode.restype = ctypes.c_void_p
+for name in ("CGDisplayModeGetPixelWidth", "CGDisplayModeGetWidth"):
+    getattr(core_graphics, name).argtypes = [ctypes.c_void_p]
+    getattr(core_graphics, name).restype = ctypes.c_size_t
+display_mode = core_graphics.CGDisplayCopyDisplayMode(core_graphics.CGMainDisplayID())
+print(json.dumps({
+    "pixelWidth": core_graphics.CGDisplayModeGetPixelWidth(display_mode),
+    "pointWidth": core_graphics.CGDisplayModeGetWidth(display_mode),
+}))
+"""
+
 # Guest Python wrapper running inside the iTerm2/tmux PTY and recording DECRQM teardown state.
 PTY_RUNNER_SCRIPT = """import fcntl, json, os, select, struct, subprocess, sys, termios, time, tty
 

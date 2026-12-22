@@ -12,12 +12,18 @@ from driver import DEFAULT_CELL_HEIGHT_PT, DEFAULT_CELL_WIDTH_PT, DEFAULT_COLUMN
 from driver.cli_args import DriverRuntimeError
 from driver.guest_scripts import (
     ACTIVATE_SETTINGS_BINARY,
+    CG_DISPLAY_MODE_SCRIPT,
     CG_WINDOWS_SCRIPT,
     ITERM_PREFERENCES_UPDATER_SCRIPT,
     PTY_RUNNER_SCRIPT,
 )
 from driver.tart_vm import GUEST_SHARED_ROOT, TartVmSession
-from driver.vnc_input import VncController, WindowGeometry, normalize_cell_size_pt
+from driver.vnc_input import (
+    VncController,
+    WindowGeometry,
+    backing_scale_from_display_mode,
+    normalize_cell_size_pt,
+)
 from driver.wait_helpers import poll_until, read_complete_jsonl_records
 
 
@@ -66,6 +72,9 @@ def ensure_guest_helper_scripts(vm: TartVmSession) -> None:
     cg_path = vm.shared_dir / "_cg_windows.py"
     if not cg_path.is_file():
         cg_path.write_text(CG_WINDOWS_SCRIPT, encoding="utf-8")
+    display_path = vm.shared_dir / "_cg_display_mode.py"
+    if not display_path.is_file():
+        display_path.write_text(CG_DISPLAY_MODE_SCRIPT, encoding="utf-8")
     runner_path = vm.shared_dir / "_pty_runner.py"
     if not runner_path.is_file():
         runner_path.write_text(PTY_RUNNER_SCRIPT, encoding="utf-8")
@@ -270,6 +279,20 @@ def query_iterm_windows(vm: TartVmSession) -> list[dict[str, object]]:
     return parsed if isinstance(parsed, list) else []
 
 
+def query_display_backing_scale(vm: TartVmSession) -> float:
+    """Measures the guest display's pixels per point instead of assuming Retina."""
+    ensure_guest_helper_scripts(vm)
+    raw = vm.exec_guest(f'python3 "{GUEST_SHARED_ROOT}/_cg_display_mode.py"', 10.0).stdout.strip()
+    try:
+        display_mode = json.loads(raw)
+    except json.JSONDecodeError as decode_error:
+        raise DriverRuntimeError(
+            f"Guest display mode query printed invalid JSON: {raw!r}.",
+            "Check that python3 runs inside the guest, then retry.",
+        ) from decode_error
+    return backing_scale_from_display_mode(display_mode if isinstance(display_mode, dict) else {})
+
+
 def has_popup_menu_window(windows: Sequence[dict[str, object]]) -> bool:
     """Returns True when an iTerm2 context/popup menu window (`kCGWindowLayer > 0`) is open."""
     return any(int(window_info.get("kCGWindowLayer", 0)) > 0 for window_info in windows)  # type: ignore[arg-type]
@@ -374,9 +397,10 @@ def resolve_session_geometry(
             cell_height = float(record.get("height_px", DEFAULT_CELL_HEIGHT_PT))  # type: ignore[arg-type]
     window_x, window_y = float(bounds["X"]), float(bounds["Y"])  # type: ignore[index]
     window_width, window_height = float(bounds["Width"]), float(bounds["Height"])  # type: ignore[index]
+    backing_scale = query_display_backing_scale(vm)
     cell_width, cell_height = normalize_cell_size_pt(
-        cell_width, cell_height, window_width, window_height, columns, outer_rows, 2.0
+        cell_width, cell_height, window_width, window_height, columns, outer_rows, backing_scale
     )
     return WindowGeometry(
-        window_x, window_y, window_width, window_height, columns, outer_rows, cell_width, cell_height, 2.0
+        window_x, window_y, window_width, window_height, columns, outer_rows, cell_width, cell_height, backing_scale
     )

@@ -53,6 +53,22 @@ class ModifierMap:
     ctrl_key: str = "ctrl"
 
 
+def backing_scale_from_display_mode(display_mode: Mapping[str, object]) -> float:
+    """Returns the guest display's pixels per point, which maps window points to VNC pixels.
+
+    Tart sizes a macOS VM's display from the host's main screen, so the guest is
+    Retina (2.0) behind a Retina host screen and 1.0 behind a standard one.
+    """
+    pixel_width = display_mode.get("pixelWidth")
+    point_width = display_mode.get("pointWidth")
+    if not all(isinstance(value, int | float) and value > 0 for value in (pixel_width, point_width)):
+        raise DriverRuntimeError(
+            f"Guest display mode reported unusable dimensions {dict(display_mode)}.",
+            "Check that the VM booted with a display, then retry.",
+        )
+    return float(pixel_width) / float(point_width)  # type: ignore[arg-type]
+
+
 def normalize_cell_size_pt(
     raw_width: float,
     raw_height: float,

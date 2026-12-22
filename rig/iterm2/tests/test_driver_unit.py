@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 # Parent directory (`rig/iterm2`) added to `sys.path` for `driver` imports.
 DRIVER_PARENT = Path(__file__).resolve().parents[1]
@@ -22,7 +23,9 @@ from driver.cli_args import (  # noqa: E402
     parse_cli_args,
 )
 from driver.iterm_window import (  # noqa: E402
+    GuestItermSession,
     has_popup_menu_window,
+    resolve_session_geometry,
     select_active_iterm_window,
 )
 from driver.tart_vm import (  # noqa: E402
@@ -32,6 +35,7 @@ from driver.tart_vm import (  # noqa: E402
 )
 from driver.vnc_input import (  # noqa: E402
     WindowGeometry,
+    backing_scale_from_display_mode,
     build_chord_tokens,
     build_click_tokens,
     build_drag_tokens,
@@ -198,6 +202,33 @@ class VncAndWindowMathTests(unittest.TestCase):
         selected = select_active_iterm_window(windows)
         self.assertEqual(selected["kCGWindowLayer"], 0)
         self.assertEqual(selected["kCGWindowBounds"]["Height"], 543)
+
+
+class DisplayScaleTests(unittest.TestCase):
+    def test_backing_scale_divides_display_pixels_by_points(self) -> None:
+        self.assertEqual(backing_scale_from_display_mode({"pixelWidth": 2048, "pointWidth": 1024}), 2.0)
+        self.assertEqual(backing_scale_from_display_mode({"pixelWidth": 1024, "pointWidth": 1024}), 1.0)
+
+    def test_backing_scale_rejects_missing_or_nonpositive_dimensions(self) -> None:
+        for display_mode in (
+            {},
+            {"pixelWidth": 0, "pointWidth": 1024},
+            {"pixelWidth": 1024, "pointWidth": 0},
+            {"pixelWidth": "wide", "pointWidth": 1024},
+        ):
+            with self.assertRaises(DriverRuntimeError):
+                backing_scale_from_display_mode(display_mode)
+
+    def test_session_geometry_uses_the_measured_guest_scale(self) -> None:
+        window = {"kCGWindowLayer": 0, "kCGWindowBounds": {"X": 93, "Y": 168, "Width": 725, "Height": 543}}
+        session = GuestItermSession("s1", Path("log"), Path("meta"), Path("exit"), None, None)
+        with mock.patch("driver.iterm_window.query_iterm_windows", return_value=[window]), \
+                mock.patch("driver.iterm_window.query_display_backing_scale", return_value=1.0), \
+                mock.patch("driver.iterm_window.read_complete_jsonl_records", return_value=[]), \
+                mock.patch("driver.iterm_window._resolve_live_pane_grid", return_value=(100, 30)):
+            geometry = resolve_session_geometry(mock.Mock(), session, 1.0)
+        self.assertEqual(geometry.backing_scale, 1.0)
+        self.assertEqual(cell_center_to_vnc_pixels(geometry, 0, 0), (102, 208))
 
 
 class WaitAndLookupTests(unittest.TestCase):

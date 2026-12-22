@@ -343,7 +343,11 @@ VirtioFS shared directory, waits on `tart exec` and RFB handshake readiness
 backs up and restores guest `defaults` (`com.googlecode.iterm2` and
 `NSGlobalDomain`) around every run, captures a VNC screenshot automatically on
 failure, emits a JSON probe report on `stdout`, and stops the VM cleanly on
-exit. `expected_compare.mjs` verifies that output against the four iTerm2
+exit. Pointer targets are converted from window points to VNC pixels using
+the guest display's measured pixels-per-point, never an assumed Retina
+factor: Tart sizes a macOS guest's display from the host's main screen, so
+the guest is 2x behind a Retina host screen and 1x behind a standard one.
+`expected_compare.mjs` verifies that output against the four iTerm2
 baselines in `rig/expected/`: `iterm2.json` (no `--tmux` flag),
 `iterm2-tmux-stock.json` (`--tmux stock`), `iterm2-tmux-full.json`
 (`--tmux full`), and `iterm2-tmux-cc.json` (`--tmux cc-full`; `--tmux cc-stock`
@@ -410,7 +414,10 @@ forwarding. The aggregate repeats identical raw wheel-button pulses with
 natural scrolling on, after the ordinary off run: left/right steps change from
 `+3/-3` to `-3/+3`, matching the received ScrollDown/ScrollUp inversion.
 Reports retain the preference phase and raw VNC buttons so this reversal is
-explicit. Clipboard text, scrolling preferences, the test-only copy-selection
+explicit. The `capability_probe` pointer steps likewise pin natural scrolling
+on, the setting the iTerm2 baselines were recorded with, so a preference left
+behind by an interrupted run cannot flip their wheel results. Clipboard text,
+scrolling preferences, the test-only copy-selection
 setting, and iTerm2 defaults are restored on success and failure. The saved
 iTerm2 domain is imported through the preferences API so cached test values
 cannot overwrite the restored settings. A failed import retains the guest
