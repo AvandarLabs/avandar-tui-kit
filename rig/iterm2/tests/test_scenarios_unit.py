@@ -22,6 +22,7 @@ from driver.matrix_probes import measure_row_1_wheel_direction, run_iterm2_matri
 from driver.scenarios import (  # noqa: E402
     ScenarioRuntimeContext,
     capture_failure_screenshot_safe,
+    execute_interactive_scenario,
     execute_panic_scenario,
     run_named_scenario,
 )
@@ -135,6 +136,42 @@ class ScenarioAndCleanupTests(unittest.TestCase):
 
             self.assertTrue(context.is_restored)
             self.assertEqual(events, ["probe_started", "restored"])
+
+    def test_interactive_pointer_steps_pin_natural_scrolling_and_restore_it(self) -> None:
+        events: list[object] = []
+        geometry = WindowGeometry(93.0, 168.0, 725.0, 543.0, 100, 30, 7.0, 17.0, 2.0)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            base = Path(temp_dir)
+            fake_session = GuestItermSession(
+                "i1", base / "i1.jsonl", base / "i1.meta.json", base / "i1.exit.json", None, None
+            )
+            context = ScenarioRuntimeContext(
+                vm=mock.MagicMock(),
+                vnc=mock.MagicMock(),
+                program="capability_probe",
+                guest_program_path="/tmp/probe",
+                tmux_mode=None,
+                guest_tmux_stocks={},
+                timeout_ms=500,
+                is_initial_natural_scrolling=False,
+            )
+
+            def failing_pointer_steps(*_arguments: object) -> None:
+                events.append("pointer_steps")
+                raise DriverRuntimeError("pointer failure", "retry")
+
+            with (
+                mock.patch(
+                    "driver.scenarios.set_guest_natural_scrolling",
+                    side_effect=lambda _vm, is_enabled: events.append(is_enabled),
+                ),
+                mock.patch("driver.scenarios.launch_iterm_session", return_value=fake_session),
+                mock.patch("driver.scenarios.prepare_ready_interactive_session", return_value=geometry),
+                mock.patch("driver.scenarios.run_pointer_steps", side_effect=failing_pointer_steps),
+            ):
+                with self.assertRaises(DriverRuntimeError):
+                    execute_interactive_scenario(context)
+        self.assertEqual(events, [True, "pointer_steps", False])
 
     def test_row_1_wheel_sweeps_off_then_on_and_restores_backed_up_scroll_direction(self) -> None:
         scroll_states: list[bool] = []

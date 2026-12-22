@@ -16,10 +16,16 @@ from driver.interactive_steps import (
     run_fenced_vnc_step, run_focus_steps, run_keyboard_steps, run_paste_step,
     run_pointer_steps, wait_for_session_exit_and_teardown,
 )
-from driver.iterm_window import SessionLaunchSpec, launch_iterm_session, resolve_session_geometry
+from driver.iterm_window import (
+    GuestItermSession,
+    SessionLaunchSpec,
+    launch_iterm_session,
+    resolve_session_geometry,
+    set_guest_natural_scrolling,
+)
 from driver.tart_vm import TartVmSession
 from driver.vnc_input import (
-    VncController, WindowGeometry, build_chord_tokens, build_click_tokens, cell_center_to_vnc_pixels,
+    ModifierMap, VncController, WindowGeometry, build_chord_tokens, build_click_tokens, cell_center_to_vnc_pixels,
 )
 from driver.wait_helpers import read_all_jsonl_records, wait_for_probe_ready
 
@@ -237,6 +243,24 @@ def _format_window_geometry(geometry: WindowGeometry) -> dict[str, object]:
     }
 
 
+def _run_pointer_steps_with_natural_scrolling(
+    context: ScenarioRuntimeContext,
+    session: GuestItermSession,
+    geometry: WindowGeometry,
+    modifiers: ModifierMap,
+) -> dict[str, list[dict[str, object]]]:
+    """Pins macOS natural scrolling on, as the iTerm2 baselines were recorded, then restores it.
+
+    The wheel direction iTerm2 reports depends on this guest preference, so a
+    value left behind by an interrupted run must not change the pointer results.
+    """
+    set_guest_natural_scrolling(context.vm, True)
+    try:
+        return run_pointer_steps(context.vm, context.vnc, session, geometry, modifiers, context.timeout_seconds)
+    finally:
+        set_guest_natural_scrolling(context.vm, context.is_initial_natural_scrolling)
+
+
 def execute_interactive_scenario(context: ScenarioRuntimeContext) -> dict[str, object]:
     """Drives pointer, keyboard, paste, focus, and Kitty Enter subruns over VNC."""
     modifiers = context.vnc.calibrate_modifiers(context.vm)
@@ -255,7 +279,7 @@ def execute_interactive_scenario(context: ScenarioRuntimeContext) -> dict[str, o
         session_metadata = (
             json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.is_file() else {}
         )
-        pointer_steps = run_pointer_steps(context.vm, context.vnc, session, geometry, modifiers, context.timeout_seconds)
+        pointer_steps = _run_pointer_steps_with_natural_scrolling(context, session, geometry, modifiers)
         keyboard_steps = run_keyboard_steps(context.vm, context.vnc, session, modifiers, context.timeout_seconds)
         paste_events = run_paste_step(context.vm, context.vnc, session, modifiers, context.timeout_seconds)
         focus = run_focus_steps(context.vm, context.vnc, session, geometry, context.timeout_seconds)
