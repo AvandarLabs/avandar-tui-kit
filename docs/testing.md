@@ -108,7 +108,10 @@ focus events to xterm.js, xterm.js encodes them as it would for a person, and
 `./rig/xterm/run.sh` emits a JSON probe report on `stdout` while
 `node rig/xterm/src/expected_compare.mjs <report-or--> rig/expected/<config>.json`
 normalizes and verifies probe output against
-`rig/expected/xterm-{macos,linux,windows}.json`.
+`rig/expected/xterm-{macos,linux,windows}.json`. The comparison ignores a
+tmux patch-release letter (`tmux 3.8a` matches a `tmux 3.8` baseline), so a
+package manager's patch release does not fail CI; baselines keep the exact
+version that was recorded.
 
 `just xterm mouse_lab` builds only `ratatui-mouse`'s example with `vt100`
 and runs X1 through X14, or one scenario by its `x1` through `x14` name.
