@@ -268,6 +268,29 @@ class MultiClickTests(unittest.TestCase):
         check_copy(last,'left','soft wrap over three rows')
         self.assertEqual(len(last),3)
 
+class WheelDuringDragTests(unittest.TestCase):
+    def test_wheel_window_keeps_selection_written_after_the_wheel_report(self):
+        from driver.mouse_scenarios import _wheel_during_drag
+        log=[]
+        def selection(line):
+            return {'kind':'selection','selection':{'target':'left','range':{'start':{'line':0,'column':0},'end':{'line':line,'column':4}},'stage':'Dragging'}}
+        def observed(_tokens, kind):
+            start=len(log)
+            if kind=='Up(Left)': log.append(selection(5))  # flushed late by the lab
+            log.extend([{'kind':'event','event':{'mouse_kind':kind}},{'kind':'report','outcome':{'kind':'Consumed'}}])
+            if kind=='Drag(Left)': log.append(selection(2))
+            return log[start:]
+        driver=mock.Mock()
+        driver.records.side_effect=lambda: list(log)
+        driver.point.return_value=(100,100)
+        driver.observed.side_effect=observed
+        result=_wheel_during_drag(driver)
+        self.assertEqual(result['beforeEnd'],{'line':2,'column':4})
+        wheel_selections=[record for record in result['wheel'] if record.get('kind')=='selection']
+        self.assertEqual([record['selection']['range']['end']['line'] for record in wheel_selections],[5])
+        self.assertFalse(any(record.get('event',{}).get('mouse_kind')=='Up(Left)' for record in result['wheel']))
+
+
 class WheelEncodingTests(unittest.TestCase):
     def test_semantic_wheel_direction_uses_rfb_four_up_five_down(self):
         from driver.mouse_scenarios import build_lab_wheel_tokens

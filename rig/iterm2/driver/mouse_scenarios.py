@@ -452,17 +452,26 @@ def _history_drag(driver):
     return {'history': records}
 
 
+def records_before_mouse_event(records, kind):
+    """Returns records written before the first logged mouse event of `kind`."""
+    end = next((record_index for record_index, record in enumerate(records)
+                if record.get('event', {}).get('mouse_kind') == kind), len(records))
+    return records[:end]
+
+
 def _wheel_during_drag(driver):
     driver.send(['move',*map(str,driver.point('left'))])
     driver.observed(['mousedown','1'],'Down(Left)')
     try:
         driver.observed(['move',*map(str,driver.point('left',4,2))], 'Drag(Left)')
         before = next(record['selection']['range']['end'] for record in reversed(driver.records()) if record.get('kind') == 'selection' and record['selection'])
-        # F2 would clear selection, so wait on the actual wheel report instead.
-        records = driver.observed(build_lab_wheel_tokens(*driver.point('left',4,2),'down'), 'ScrollDown')
-        return {'beforeEnd':before, 'wheel':records}
+        start = len(driver.records())
+        # F2 would clear selection, so the release closes the wheel window instead:
+        # the lab logs events in order, so every wheel record precedes Up(Left).
+        driver.observed(build_lab_wheel_tokens(*driver.point('left',4,2),'down'), 'ScrollDown')
     finally:
         driver.observed(['mouseup','1'], 'Up(Left)')
+    return {'beforeEnd':before, 'wheel':records_before_mouse_event(driver.records()[start:], 'Up(Left)')}
 
 
 def _native_selection(driver, modifiers, rectangle):
