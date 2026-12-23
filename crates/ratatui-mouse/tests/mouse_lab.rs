@@ -9,13 +9,15 @@
 mod app;
 #[path = "../examples/mouse_lab/args.rs"]
 mod args;
+#[path = "../examples/mouse_lab/draw.rs"]
+mod draw;
 #[path = "../examples/mouse_lab/log.rs"]
 mod log;
 
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
-use ratatui::layout::Rect;
+use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Modifier};
 use ratatui_mouse::{
     ContentPoint, ContentRange, MouseOutcome, MouseReport, MouseSettings, SelectableSurface,
 };
@@ -395,4 +397,53 @@ fn pointer_focus_change_requests_redraw_even_when_forwarded() {
     assert_eq!(app.focused, app::Target::Right);
     assert!(matches!(report.outcome, MouseOutcome::Forward { .. }));
     assert!(report.is_redraw_due);
+}
+
+/// Draws one frame and returns the text of its reversed-video cells.
+fn highlighted_text(terminal: &mut Terminal<TestBackend>, app: &mut app::App) -> String {
+    let frame = terminal.draw(|frame| draw::draw(frame, app)).unwrap();
+    frame
+        .buffer
+        .content()
+        .iter()
+        .filter(|cell| cell.modifier.contains(Modifier::REVERSED))
+        .map(ratatui::buffer::Cell::symbol)
+        .collect()
+}
+
+#[test]
+fn plain_press_draws_no_highlight_until_a_drag_or_double_click() {
+    for (target, dragged, word) in [
+        (app::Target::Left, "al", "alpha"),
+        (app::Target::Right, "ri", "right"),
+    ] {
+        let mut app = app::App::new(MouseSettings::default());
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        assert_eq!(highlighted_text(&mut terminal, &mut app), "");
+        let area = app.areas.area_of(&target).unwrap();
+        let started = std::time::Instant::now();
+        let mut send = |kind, column_offset, elapsed_ms| {
+            let event = Event::Mouse(MouseEvent {
+                kind,
+                column: area.x + column_offset,
+                row: area.y,
+                modifiers: KeyModifiers::NONE,
+            });
+            let _ = app.handle_event(&event, started + Duration::from_millis(elapsed_ms));
+            highlighted_text(&mut terminal, &mut app)
+        };
+        let press = MouseEventKind::Down(MouseButton::Left);
+        let drag = MouseEventKind::Drag(MouseButton::Left);
+        let release = MouseEventKind::Up(MouseButton::Left);
+
+        assert_eq!(send(press, 0, 0), "", "plain press in {target:?}");
+        assert_eq!(send(release, 0, 10), "");
+        assert_eq!(send(press, 0, 20), word, "double click in {target:?}");
+        assert_eq!(send(release, 0, 30), word);
+
+        assert_eq!(send(press, 0, 10_000), "", "new press in {target:?}");
+        assert_eq!(send(drag, 1, 10_010), dragged, "drag in {target:?}");
+        assert_eq!(send(drag, 0, 10_020), &dragged[..1], "returned drag");
+        assert_eq!(send(release, 0, 10_030), &dragged[..1]);
+    }
 }

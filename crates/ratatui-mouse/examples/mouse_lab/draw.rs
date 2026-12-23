@@ -7,7 +7,7 @@ use ratatui::{
     text::Line,
     widgets::{Block, Paragraph},
 };
-use ratatui_mouse::{DEFAULT_HIGHLIGHT_STYLE, HighlightRects, SelectableSurface};
+use ratatui_mouse::{ContentPoint, DEFAULT_HIGHLIGHT_STYLE, HighlightRects, SelectableSurface};
 
 /// Draws one lab frame and records its hit areas in `app` for the events
 /// that follow it.
@@ -76,14 +76,7 @@ fn draw_pane(frame: &mut Frame<'_>, app: &mut App, target: Target, area: Rect) {
         frame.render_widget(Paragraph::new(lines), area);
         app.right_surface().origin()
     };
-    if let Some(selection) = app
-        .controller
-        .selection()
-        .filter(|selection| *selection.target() == target)
-    {
-        HighlightRects::from_range(selection.range(), origin, area)
-            .render(frame.buffer_mut(), DEFAULT_HIGHLIGHT_STYLE);
-    }
+    draw_highlight(frame, app, target, area, origin);
     if app.controller.select_mode_target() == Some(&target)
         && let Some(position) = app
             .controller
@@ -91,5 +84,27 @@ fn draw_pane(frame: &mut Frame<'_>, app: &mut App, target: Target, area: Rect) {
             .and_then(|cursor| cursor.to_screen_position(area, origin))
     {
         frame.set_cursor_position(position);
+    }
+}
+
+/// Highlights the selection in `target`, except the placeholder a plain press
+/// leaves until a drag: it has no selected text.
+fn draw_highlight(
+    frame: &mut Frame<'_>,
+    app: &mut App,
+    target: Target,
+    area: Rect,
+    origin: ContentPoint,
+) {
+    let selected_text =
+        app.with_surfaces(|controller, _, surfaces| controller.selected_text(surfaces));
+    if selected_text.is_some()
+        && let Some(selection) = app
+            .controller
+            .selection()
+            .filter(|selection| *selection.target() == target)
+    {
+        HighlightRects::from_range(selection.range(), origin, area)
+            .render(frame.buffer_mut(), DEFAULT_HIGHLIGHT_STYLE);
     }
 }
