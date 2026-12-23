@@ -1,104 +1,87 @@
-# Milestone 1: the `ratatui-mouse` crate, its `mouse_lab` example app, and mouse tests in each supported terminal
+# ratatui-mouse: clickable panes, text selection, and mouse forwarding for ratatui apps
+
+<small>Prepared December 23, 2026</small>
 
 <small>
 
 > <table border="0">
 > <tr><th colspan="2">Files</th><th colspan="2">Lines</th></tr>
-> <tr><td>Changed (total)</td><td>159</td><td>Insertions (+)</td><td>16,488</td></tr>
-> <tr><td>Added</td><td>122</td><td>Deletions (-)</td><td>2,338</td></tr>
-> <tr><td>Deleted</td><td>5</td><td>Net change</td><td>+14,150</td></tr>
+> <tr><td>Changed (total)</td><td>168</td><td>Insertions (+)</td><td>17,202</td></tr>
+> <tr><td>Added</td><td>126</td><td>Deletions (-)</td><td>2,597</td></tr>
+> <tr><td>Deleted</td><td>5</td><td>Net change</td><td>+14,605</td></tr>
 > </table>
 
 </small>
 
 ## 1. Purpose
 
-A ratatui app that shows text and embeds terminal panes<sup>G27</sup>, such as `dif` in `AvandarLabs/avandar`, needs the mouse to work the way a person expects: click a pane to focus it, double-click a word or triple-click a line to select and copy it, drag past the bottom of a pane to keep selecting through its scrollback<sup>G33</sup>, and use the wheel or the mouse inside a program running in a pane. Before this change, the toolkit had only an empty umbrella crate<sup>G42</sup>, so every app wrote this logic itself, and the common shortcut, crossterm's `EnableMouseCapture`, turns on hover reporting<sup>G17</sup>, which takes Command-hover and link clicking away from the host terminal<sup>G16</sup> on macOS and Linux. Each host terminal also intercepts different modifier gestures<sup>G12</sup>, so a mouse-only design cannot be complete everywhere.
+A terminal app with two panes<sup>G16</sup>, one of them running another program such as a coding agent, needs the mouse to focus a pane, select and copy text (including text that has scrolled away), and pass clicks through to the program inside. The toolkit offered none of this, so each app had to write its own. Terminals also differ in what they deliver: some keep a drag made with Shift, Option or another modifier key held for their own selection, so an action that depends on such a drag is unreachable there.
 
 This change:
 
-- Turns mouse reporting<sup>G20</sup> on and off, and on macOS and Linux never asks the terminal to report pointer motion with no button held (§4).
-- Gives apps one text-selection interface over their own rows and over an embedded terminal's screen and scrollback<sup>G33</sup> (§5).
-- Turns mouse events into clicks, selections, copies, scroll requests, and input for programs running in panes<sup>G27</sup> (§6).
-- Makes every selection gesture<sup>G12</sup> reachable from the keyboard through select mode<sup>G34</sup> (§7).
-- Adds `mouse_lab`, an example app that logs every input event and what the crate decided, for automated tests to check (§8).
-- Runs fourteen scripted mouse tests of that app in browser `xterm.js`, `tmux`, Orca<sup>G23</sup>, `iTerm2` and Windows (§9).
-- Also ships: CI checks of each optional feature on every platform, corrected terminal docs, and large test files split up (§10).
+- Turns mouse reporting<sup> G14</sup> on and off without ever asking the terminal to report bare pointer movement (§4).
+- Gives each button press to one area of the screen until release, handled by the app or sent to that pane's<sup>G16</sup> program (§5).
+- Selects and copies characters, words and lines, in text the app drew itself and in a pane's<sup>G16</sup> scrolled-back output (§6).
+- Scrolls with the wheel and past a pane's<sup>G16</sup> edge, and limits how often a redraw is requested (§7).
+- Provides a keyboard select mode<sup> G22</sup> that does everything mouse selection does (§8).
+- Adds an example program that logs what it does, and extends<sup>G8</sup> the existing automated test runners to drive it in real terminals (§9).
+- Also ships, outside the library and its tests: agent skill and instruction files, a queued plan for the first app to adopt the library, and a backlog task (§9.4).
 
 ## 2. Background technical context
 
 ```text
-crates/
-├── avandar-tui-kit/        (changed)
-└── ratatui-mouse/          (new)
-    └── examples/mouse_lab/ (new)
-rig/
-├── probe/                  (changed)
-├── expected/
-├── tmux/
-├── linux/
-├── xterm/                  (changed)
-├── orca/                   (changed)
-└── iterm2/                 (changed)
-docs/terminals.md           (changed)
-.github/workflows/ci.yml    (changed)
+crates/  avandar-tui-kit/ (changed), ratatui-mouse/ (new)
+rig/     iterm2/, orca/, probe/ (changed), tmux/, xterm/ (changed)
 ```
 
 <small>
 
 | Unit | What it is |
 | --- | --- |
-| `avandar-tui-kit` | The umbrella crate<sup>G42</sup> an app can depend on to get the toolkit's parts. It owns no behavior and re-exports each part's crate behind a cargo feature. |
-| `ratatui-mouse` | The new library crate for mouse reporting<sup>G20</sup>, text selection and sending mouse input to terminal panes<sup>G27</sup>. It uses no other crate in this workspace. |
-| `mouse_lab` | An example terminal app built on `ratatui-mouse`. The test harnesses under `rig/` run it and read its event log. |
-| `probe` | Holds `capability_probe`, the Milestone 0<sup>G19</sup> program that records what a terminal sends and supports. |
-| `expected` | The recorded `capability_probe` results for each tested terminal setup. A comparison script in `xterm` checks a new probe run against them. |
-| `tmux` | The two `tmux` configurations tests run under: "stock" (an empty file, so `tmux` defaults) and "full" (mouse, clipboard and extended-key settings turned on). |
-| `linux` | A Linux container with the oldest supported Rust and `tmux` 3.3a, used locally and by CI. |
-| `xterm` | A headless browser harness<sup>G31</sup> that runs a program in `xterm.js`, the terminal emulator<sup>G9</sup> inside Orca<sup>G23</sup> and VS Code, directly or through `tmux`. |
-| `orca` | A runner that starts a program in a live terminal of the Orca<sup>G23</sup> app, through Orca's command line. |
-| `iterm2` | A driver that runs a program in iTerm2 inside a macOS virtual machine and sends it real keyboard and pointer input. |
-| `terminals.md` | The project's record of which terminals and platforms must work and how each one behaves. |
-| `ci.yml` | The GitHub Actions workflow that runs the checks on Linux, macOS and Windows. |
+| `avandar-tui-kit` | The umbrella library apps depend on. It offered no parts before. |
+| `ratatui-mouse` | New mouse library for `ratatui` and `crossterm` apps, which the `dif` app is to adopt. |
+| `iterm2` | Test runner<sup> G20</sup> for iTerm2, a macOS terminal, in a virtual machine. |
+| `orca` | Test runner<sup> G20</sup> for Orca, a desktop app that runs coding agents. |
+| `probe` | Reports what a terminal supports, and tests the runners' scripts. |
+| `tmux` | Settings for test runs in tmux, which sits between terminal and app. |
+| `xterm` | Test runner<sup> G20</sup> for xterm.js, the terminal inside Orca and VS Code. |
 
 </small>
 
 ## 3. Shape of the solution
 
-This section is the mental model for everything after it: on each pass of the app's event loop, what the app keeps, what it lends the crate, and what it gets back.
+This section shows the parts and who calls whom; §4 to §9 each take one of them.
 
-The crate is a set of parts the app calls, never a framework. The app keeps its event loop, its clock, its terminal and its clipboard. On every frame it records where each clickable thing was drawn in a `HitAreas<T>`, where `T` is any app type that names a target<sup>G40</sup>, such as an enum of panes<sup>G27</sup>. On every input event it lends the controller three things for the length of one call: the event with the current `Instant`, the hit areas<sup>G15</sup> of the last frame, and a `SurfaceSet<T>` that borrows the text behind each selectable target. The controller answers with a `MouseReport<T>`: an outcome<sup>G25</sup> to act on, the target a button went down on, and whether a redraw is due. The app then performs the I/O the outcome asks for: it writes `Copy` text to its clipboard, writes `Forward` bytes to the program in a pane, and scrolls its own view when the outcome is `Wheel`, meaning the controller left that scroll to the app.
+The new crate, `ratatui-mouse`, is a set of parts an app calls. The app keeps its event loop, its clock, its drawing stream<sup> G6</sup> and its state. Its central type, `MouseController`, holds its settings and only what must survive between events: the gesture<sup>G10</sup> in progress, the current selection, the click count, the timers for edge scrolling and delayed redraws, and select mode<sup> G22</sup>. On each call the app lends it two things: the clickable rectangles drawn in the last frame (`HitAreas`) and a way to read and scroll the text shown in them (`SurfaceSet`). The call returns a `MouseReport` that says what happened, and the app performs any clipboard write, child-process write, focus change or redraw.
 
 ```mermaid
-%%{init: {'themeVariables': {'fontSize': '20px'}, 'flowchart': {'wrappingWidth': 200, 'nodeSpacing': 30}}}%%
+%%{init: {'flowchart': {'nodeSpacing': 80, 'rankSpacing': 70}}}%%
 flowchart TD
-    App["App event loop: owns the clock, terminal, clipboard and pane programs"]
-    Modes["modes: enable and disable reporting on the app's drawing stream"]
-    Controller["MouseController: gesture, selection, select mode, deadlines"]
-    Areas["HitAreas: targets drawn in the last frame, in stacking order"]
-    Surfaces["SurfaceSet: borrows the text behind each selectable target"]
-    Line["LineSurface: rows of text the app holds"]
-    Vt["Vt100Surface: an emulator screen plus its retained scrollback"]
-    Route["press_route, wheel_route and build_mouse_report: pure pane routing and encoding"]
-    Report["MouseReport: outcome, pressed target, redraw flag"]
-    App -->|"calls once at startup and teardown"| Modes
-    App -->|"handle_event or tick, with Instant, areas and surfaces"| Controller
-    Controller -->|"hit test and owner lookup"| Areas
-    Controller -->|"character, word, line, text, scroll"| Surfaces
-    Surfaces --> Line
-    Surfaces --> Vt
-    Controller -->|"decides select or forward for a pane"| Route
-    Controller -->|"returns"| Report
-    Report -->|"app copies, writes pane bytes, scrolls, redraws"| App
+    Terminal["Terminal or tmux pane"]
+    Loop["App event loop: owns state, clock, clipboard, child processes, drawing"]
+    Controller["MouseController: gesture, selection, clicks, timers, select mode"]
+    Lent["HitAreas and SurfaceSet: rectangles and text lent for one call"]
+    Route["passthrough functions: send to the pane's program or keep in the app, and which bytes to send"]
+    Modes["modes functions: mouse reporting on and off"]
+
+    Loop -->|"enables reporting<br/>through"| Modes
+    Modes -->|"writes to the app's drawing stream"| Terminal
+    Terminal -->|"crossterm mouse and key events"| Loop
+    Loop -->|"handle_event(event, now) and tick(now)"| Controller
+    Controller -->|"reads rectangles and text, scrolls"| Lent
+    Controller -->|"asks how to route a pane event"| Route
+    Controller -->|"MouseReport: outcome, pressed target, redraw due"| Loop
 ```
 
-> *The controller borrows the hit areas<sup>G15</sup> and surfaces<sup>G39</sup> only for the length of one call: it stores gesture<sup>G12</sup> state, but no text, no areas and no clock.*
+> *Every arrow into the controller comes from the app: the controller performs no terminal, clipboard or child-process I/O and reads no clock.*
 
-The strands depend on each other in section order. Reporting setup (§4) is the only terminal I/O and is independent of the rest. Surfaces<sup>G39</sup> (§5) are what the controller (§6) reads text through. Select mode<sup>G34</sup> (§7) is part of the controller and reuses its selection model. The `mouse_lab` example (§8) is an app built only from the public API, and the rigs<sup>G31</sup> (§9) drive it in real terminals and assert on its log. §10 is CI and documentation that shipped on the same branch.
+The umbrella crate<sup> G30</sup> `avandar-tui-kit` re-exports the new crate as `avandar_tui_kit::mouse` behind a `mouse` feature. No feature is on by default. The terminal emulator<sup> G28</sup> adapter sits behind the new crate's own `vt100` feature, which the umbrella's `mouse` feature does not turn on, so an app without terminal panes<sup>G16</sup> does not compile an emulator.
 
-## 4. The crate writes to the terminal only to turn mouse reporting on and off, and on macOS and Linux it never asks for hover events
+## 4. The crate asks the terminal for button events only, and turns mouse reporting off at teardown
 
-This strand is the crate's one point of contact with the terminal: the bytes that ask the terminal to start and stop sending mouse events.
+This strand<sup>G25</sup> covers the only part of the library that talks to the terminal; everything after it works on events already received.
+
+### 4.1 Setup never enables hover reporting
 
 **File: `crates/ratatui-mouse/src/modes.rs`**
 
@@ -109,147 +92,116 @@ pub const DISABLE_MOUSE_REPORTING: &[u8] =
     b"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l";
 ```
 
-Setup asks for three DEC private modes<sup>G6</sup> [1]: 1000 reports button presses and releases, 1002 adds motion while a button is held, and 1006 selects SGR encoding<sup>G36</sup>, which writes coordinates as decimal numbers instead of single bytes. It never asks for 1003, which reports every pointer move with no button down. A terminal that sends hover<sup>G17</sup> reports to the app stops handling hover itself, so iTerm2's Command-hover link underlining and similar host<sup>G16</sup> features stop working while the app runs. crossterm's own `EnableMouseCapture` turns on 1003, which is why the crate writes its own bytes on Unix.
+On macOS and Linux, setup asks for press and release (mode 1000), movement while a button is held (1002) and SGR coordinates<sup> G24</sup> (1006) [1]. It never asks for mode 1003, which reports every pointer movement and takes hovering away from the terminal's own link handling. This is why the crate does not use crossterm's `EnableMouseCapture` on those platforms: the last tracking mode<sup> G29</sup> that command sets is 1003, which replaces the other two.
 
-Teardown resets all eight mouse tracking<sup>G22</sup> and encoding modes, not only the three setup turned on. The function's contract is that it is safe before setup and safe to repeat, and both hold only because it does not depend on knowing what was set.
+Teardown resets every tracking mode<sup> G29</sup> and coordinate format, including ones setup never set. No mode is reset between setup and teardown, because resetting any one of 1000, 1002 or 1003 switches reporting off entirely in the measured terminals. Pausing for a child program is therefore a full teardown followed by a full setup.
 
-### 4.1 The code that differs between Windows and Unix for turning mouse reporting on and off is kept in one file
+On Windows, mouse input is a console mode<sup> G4</sup> rather than a byte sequence<sup> G7</sup>, so `crates/ratatui-mouse/src/modes/platform.rs` calls crossterm's console operations and writes nothing to the stream. The Windows pseudo-console<sup>G19</sup> then asks the outer terminal for every movement itself, so bare movement can still reach the app, and the controller ignores those events.
 
-**File: `crates/ratatui-mouse/src/modes/platform.rs`**
+### 4.2 Turning reporting off after a failed setup, a dropped guard or a panic
 
-```rust
-#[cfg(not(windows))]
-pub(super) fn enable(writer: &mut impl Write) -> io::Result<()> {
-    writer.write_all(ENABLE_MOUSE_REPORTING)?;
-    writer.flush()
-}
+- A failed enable may have half-applied, so `enable_mouse_reporting` runs teardown before returning the original error.
+- The `MouseReporting` guard tears down when dropped. Its `disable` method returns the error instead, and leaves the guard active so drop tries once more.
+- The crate installs no panic hook. An app must install its own that disables reporting on the same stream; the example program in §9 shows one.
 
-#[cfg(windows)]
-pub(super) fn enable(_writer: &mut impl Write) -> io::Result<()> {
-    use crossterm::{Command, event::EnableMouseCapture};
+```mermaid
+stateDiagram-v2
+    state "No guard" as None
+    state "Guard live: reporting on" as Live
+    state "disable() failed: guard being dropped" as Retry
+    state "Guard gone" as Gone
 
-    EnableMouseCapture.execute_winapi()
-}
+    None --> Live: enable succeeds
+    None --> None: enable fails,<br/>teardown attempted
+    Live --> Gone: disable() succeeds
+    Live --> Gone: guard dropped,<br/>drop tears down
+    Live --> Retry: disable() fails
+    Retry --> Gone: drop tries once more,<br/>then the error<br/>reaches the app
 ```
 
-On Windows the console, not an escape sequence, decides what the app receives, so the crate calls crossterm's console operation and leaves the supplied writer untouched. Windows's ConPTY<sup>G4</sup> then turns on any-motion tracking<sup>G17</sup> and SGR<sup>G36</sup> in the outer terminal itself, which M0<sup>G19</sup> measured; that is why bare `Moved` events reach Windows apps, and why §6.3 ignores them everywhere. crossterm saves the first console input mode process-wide and restores it on disable, so a second enable does not save a snapshot of its own for its disable to restore: an app that pauses for a child program turns reporting off completely and on again afterwards.
+> *Drop ignores its own errors, so a guard that is gone does not prove reporting is off. Only a successful `disable()` confirms it.*
 
-Writes go only to the stream the app passes in. The crate never picks stdout, stderr or `/dev/tty` itself, because a stream other than the one the app draws on can be redirected away from the screen.
+## 5. The button press decides which screen area handles the whole drag, and whether a pane's program receives it
 
-### 4.2 If turning mouse reporting on or off fails, the crate tries to turn it off again before reporting the error
+This strand<sup>G25</sup> is what a user sees when clicking and dragging across panes<sup>G16</sup>, before any text is selected.
 
-`enable_mouse_reporting` attempts a best-effort teardown before it returns `MouseError::EnableReporting`, since a write that failed partway can leave some modes on. `MouseReporting` is the guard form: it disables on drop and ignores errors there, while its consuming `disable` returns the error and leaves the guard active on failure, so drop tries once more. Both error variants keep the `io::Error` as their `source`.
+### 5.1 The area pressed on keeps the drag and the release
 
-The crate installs no panic hook. A panic hook is process-wide state that belongs to the app, and the app knows which stream it draws on; the crate documents that a Unix hook may write `DISABLE_MOUSE_REPORTING` directly and that a Windows hook must call `disable_mouse_reporting` so crossterm restores the console mode. `mouse_lab`'s hook in §8 is the worked example.
+The app registers each interactive rectangle as it draws it; where rectangles overlap, the one pushed last wins, so a modal covers what is under it. A button press picks the topmost rectangle under the pointer, and that target<sup>G27</sup> owns<sup>G15</sup> every drag and the release, even when the pointer leaves it. Positions outside the owner are clamped to its nearest cell<sup>G3</sup>.
 
-## 5. The controller reads text through one interface, whether the app drew the text itself or a terminal emulator in a pane holds it
+The owner's<sup>G15</sup> rectangle is looked up again on every call, so a layout change moves the gesture<sup>G10</sup> with it. If the owner is no longer drawn, or the terminal loses focus or is resized, the gesture is cancelled with no click and no copy. A second press while a gesture is active, with any button, cancels the old gesture, which also covers a release the terminal lost. A release with no matching press is ignored, which matters because tmux 3.3a can swallow a rapid right click's press and still deliver its release.
 
-The controller has to read characters, words and lines under the pointer, copy ranges, and scroll, both for text the app renders itself and for a terminal emulator<sup>G9</sup> in a pane<sup>G27</sup>. This strand is the interface that hides the difference.
+A press becomes one of three gestures<sup>G10</sup>. The names in the last column are values of the report's `outcome` field:
 
-### 5.1 A selection stores content line and column numbers, not screen positions, so it stays on the same text while the view scrolls
+| The press landed on | Gesture | What the app receives |
+| --- | --- | --- |
+| A pane<sup>G16</sup> whose program asked for the mouse, unless select mode<sup> G22</sup>, a held selection modifier<sup> G23</sup> or a pass-through<sup>G18</sup> setting keeps the press in the app (§5.2) | Forward<sup>G9</sup> | `Forward` with bytes for the program, or `Consumed` |
+| Text the app can select, with the left button | Selection (§6) | `Pressed`, then `Clicked`; or `Consumed` for each drag, then `Copy`, or `Consumed` when nothing is copied |
+| Anything else, or any other button | Plain | `Pressed`, then `Clicked`, or `Dragged` and `DragEnded` |
 
-A screen position changes meaning every time a pane<sup>G27</sup> scrolls. A `ContentPoint { line: i64, column: u32 }` does not: the surface<sup>G39</sup> numbers its lines, and `origin()` reports the content point<sup>G5</sup> shown at the top-left of the viewport<sup>G43</sup>. `ContentPoint::from_screen_position(position, area, origin)` adds the screen offset inside the area to the origin, and `to_screen_position` reverses it, returning `None` outside the viewport. A `ContentRange` is inclusive at both ends, and `ContentRange::new` orders its two points start before end whichever the caller passes first, so a backward drag needs no special case.
+Every press on a target<sup>G27</sup> also sets `pressed_target` in the report, separately from the outcome, so the app can move focus even when the click is forwarded<sup>G9</sup>. A forwarded press, or a plain one, drops the current selection. So does a press outside every target.
 
-**File: `crates/ratatui-mouse/src/surface.rs`**
+```mermaid
+stateDiagram-v2
+    state "No gesture" as Idle
+    state "Forward: events go to the pane's program" as Forward
+    state "Selection: events select text" as Select
+    state "Plain: events are reported to the app" as Plain
+    state "Gesture over: back to no gesture" as Over
 
-```rust
-pub trait SelectableSurface {
-    fn origin(&self) -> ContentPoint;
-    fn line_bounds(&self) -> RangeInclusive<i64>;
-    fn character_at(&mut self, point: ContentPoint) -> ContentRange;
-    fn word_at(&mut self, point: ContentPoint, word_characters: &WordCharacters) -> Option<ContentRange>;
-    fn line_at(&mut self, line: i64) -> ContentRange;
-    fn text(&mut self, range: ContentRange) -> String;
-    fn scroll_by(&mut self, rows: i32) -> i32;
-    fn pane_request(&self) -> Option<PaneMouseRequest> {
-        None
-    }
-}
-
-pub trait SurfaceSet<T> {
-    fn surface_mut(&mut self, target: &T) -> Option<&mut dyn SelectableSurface>;
-}
+    Idle --> Forward: press on a pane<br/>whose program<br/>takes the mouse
+    Idle --> Select: left press on<br/>selectable text
+    Idle --> Plain: any other press<br/>on a target
+    Forward --> Over: release or<br/>cancel
+    Select --> Over: release, cancel<br/>or cleared<br/>selection
+    Plain --> Over: release or<br/>cancel
 ```
 
-Lookups take `&mut self` because an emulator<sup>G9</sup> surface<sup>G39</sup> has to move its own viewport<sup>G43</sup> temporarily to read a row that is not on screen (§5.3). `character_at` returns both cells of a wide character<sup>G45</sup>, so every range the controller stores covers whole characters. `text` copies without scrolling: soft-wrapped<sup>G38</sup> rows join directly, other rows join with a newline, trailing blanks at the end of each logical line<sup>G18</sup> are trimmed, and a range taller than the viewport copies in full. `scroll_by` returns the rows it actually moved, which is how the edge-scrolling logic in §6.4 learns it hit the top or bottom. `pane_request` is how a surface says it is a terminal pane<sup>G27</sup> and which mouse modes its program asked for; app-held text keeps the default `None`.
+> *A gesture<sup>G10</sup> keeps its kind until it ends. Cancel means the owner<sup>G15</sup> is no longer drawn, or the terminal loses focus or is resized; a second press cancels the old gesture before starting its own.*
 
-`SurfaceSet` exists so the app lends its surfaces<sup>G39</sup> per call instead of handing them over. An emulator<sup>G9</sup> surface holds a mutable borrow of the emulator's screen, and that borrow has to end before the app feeds the emulator more output; a controller that stored surfaces would make that impossible.
+### 5.2 Whether a press or wheel turn over a pane goes to its program or stays in the app
 
-### 5.2 The crate measures text with the same character widths ratatui draws with, so a selection lands on the characters the person sees
+A pane program<sup> G17</sup> asks its terminal for mouse events. The app's emulator<sup>G28</sup> records that request, and `Vt100Surface` hands it to the controller. Two functions with no side effects decide what happens: `press_route` for a button press, shown below, and `wheel_route` for the wheel:
 
-`LineSurface` borrows rows of text the app rendered, its `ScrollPosition`, and an optional list of which rows soft-wrap<sup>G38</sup> into the next. Its columns come from `words.rs`, which walks grapheme clusters<sup>G13</sup> [2] and gives each one the width ratatui's `CellWidth` gives it.
-
-**File: `crates/ratatui-mouse/src/words.rs`**
-
-```rust {5-11}
-fn grapheme_cells(line: &str) -> impl Iterator<Item = (usize, &str, u32, u32)> {
-    let mut column = 0_u32;
-    line.grapheme_indices(true)
-        .filter_map(move |(byte, grapheme)| {
-            if grapheme.contains(char::is_control) {
-                return None;
-            }
-            let width = u32::from(grapheme.cell_width());
-            if width == 0 {
-                return None;
-            }
-            let first = column;
-            column = column.saturating_add(width);
-            Some((byte, grapheme, first, column.saturating_sub(1)))
-        })
-}
-```
-
-The highlighted lines are the rule ratatui's buffer follows when it renders: a control character or a zero-width grapheme<sup>G13</sup> occupies no cell. If the selection code measured width any other way, a row with `中文` or a combining mark would select cells one or two columns away from the characters the person sees. The root `Cargo.toml` turns on clippy's `disallowed_methods` lint, and `clippy.toml` bans `unicode-width`'s `width` methods and ratatui's `Span::width` and `Line::width` with the reason "Use ratatui::buffer::CellWidth per grapheme", so clippy enforces the rule. Copied text is sliced from the original bytes, so combining sequences and emoji come out exactly as stored.
-
-Word boundaries use `WordCharacters`: letters, digits and a punctuation string that defaults to `_-./~:@+%#?&=`, so `file.rs:12`, a path or a URL is one word. A cluster counts as a word character when its first character does, which keeps a combining mark with its base letter.
-
-### 5.3 In a terminal pane, line 0 is the oldest kept history row, and reading any row leaves the pane's scroll position unchanged
-
-With the `vt100` feature on, `Vt100Surface::new(&mut screen)` borrows a `vt100` emulator<sup>G9</sup> screen. vt100 exposes history<sup>G33</sup> only through a scrollback offset that moves its viewport<sup>G43</sup>, so reading row 12 of history means scrolling there, reading, and scrolling back.
-
-**File: `crates/ratatui-mouse/src/vt100.rs`**
+**File: `crates/ratatui-mouse/src/passthrough.rs`**
 
 ```rust {7,8}
-struct ScrollbackGuard<'a> {
-    screen: &'a mut ::vt100::Screen,
-    saved_offset: usize,
-}
-
-impl Drop for ScrollbackGuard<'_> {
-    fn drop(&mut self) {
-        self.screen.set_scrollback(self.saved_offset);
+pub fn press_route(
+    request: &PaneMouseRequest,
+    modifiers: KeyModifiers,
+    is_select_mode_on: bool,
+    settings: &MouseSettings,
+) -> PressRoute {
+    if should_select(modifiers, is_select_mode_on, settings)
+        || request.tracking == MouseTracking::Off
+    {
+        PressRoute::Select
+    } else {
+        PressRoute::Forward
     }
 }
 ```
 
-Every temporary viewport<sup>G43</sup> move goes through this guard, including the constructor's discovery of how much history<sup>G33</sup> exists (it sets the offset to `usize::MAX`, reads the clamped value, and the guard puts it back). Restoring in `Drop` means a panic during a lookup still leaves the person's scroll position where it was.
+`should_select` is true when select mode<sup> G22</sup> is on for that pane<sup>G16</sup>, when Shift or Alt is held (the default selection modifiers<sup> G23</sup>), or when the app has turned pass-through<sup>G18</sup> off. The wheel uses the same override and then has two more cases:
 
-Content line 0 is the oldest retained history<sup>G33</sup> row, followed by the live screen, and `origin()` is the first visible row in that numbering. Those numbers stay on the same text as new output arrives, until history reaches its capacity: from then on every evicted row shifts all retained text one line toward zero, so an existing selection can point at different text. The crate does not detect that; whether new output should clear a selection is the app's policy, recorded as a decision in `docs/decisions.md`. `pane_request` always returns `Some`, built by `PaneMouseRequest::from_screen` from the program's current tracking<sup>G22</sup> mode, encoding, alternate-screen flag and application-cursor flag, so an emulator<sup>G9</sup> pane<sup>G27</sup> is recognised as a pane even when its program has the mouse off.
+| Wheel over a pane | Result |
+| --- | --- |
+| Select mode<sup> G22</sup>, a selection modifier<sup> G23</sup>, or pass-through<sup>G18</sup> off | Reported to the app as `Wheel` |
+| The program asked for mouse events | Forwarded<sup>G9</sup> as a wheel event |
+| No mouse events asked for, on the alternate screen<sup> G1</sup> (a full-screen program), with the app's wheel-to-arrows setting on | A vertical turn is sent as arrow keys, one per row the wheel would scroll; a horizontal turn is reported as `Wheel` |
+| Otherwise | Reported to the app as `Wheel` |
 
-`LineSurface` and `Vt100Surface`, the two implementations of `SelectableSurface`, must pass the same checks, so `crates/ratatui-mouse/tests/common/surface_contract.rs` runs one set against each (copying all of history<sup>G33</sup>, preserved origin, wide cells, logical-line joining, and exact signed scroll counts at both ends). `docs/mouse.md` tells apps to copy it into their own tests for their own implementations.
-
-## 6. `MouseController` turns each input event into at most one action for the app, and where a button goes down decides what the whole drag does
-
-This strand is the state machine that combines §5's surfaces<sup>G39</sup> with hit areas<sup>G15</sup>, click counting and pane<sup>G27</sup> routing. It decides whether each press selects text, reaches the program in a pane, or is reported as a click.
-
-### 6.1 A button press picks the topmost target and settles, until the release, whether the drag selects text, goes to the pane's program, or is reported to the app
+**The route is decided once, at the press.** The controller stores the pane's<sup>G16</sup> request in the gesture<sup>G10</sup> and encodes every later drag and release with it:
 
 **File: `crates/ratatui-mouse/src/controller/mod.rs`**
 
-```rust {6-13,23-28}
+```rust
 impl<T: Clone + PartialEq> MouseController<T> {
     ...
-    fn route_press(&mut self, target: &T, press: PointerPress, mouse: MouseEvent, area: Rect,
-        surface: Option<&mut dyn SelectableSurface>) -> MouseOutcome<T> {
+    fn route_press(...) -> MouseOutcome<T> {
         let request = surface.as_ref().and_then(|surface| surface.pane_request());
         if let Some(request) = request.filter(|request| {
-            press_route(
-                request,
-                mouse.modifiers,
-                self.select_mode_target() == Some(target),
-                &self.settings,
-            ) == PressRoute::Forward
+            press_route(...) == PressRoute::Forward
         }) {
             self.clear_selection();
             self.gesture = Some(Gesture::Forward(forward::ForwardGesture {
@@ -257,233 +209,126 @@ impl<T: Clone + PartialEq> MouseController<T> {
                 button: press.button,
                 request,
             }));
-            return forward::forward_event(target, mouse, area, request);
+            ...
         }
-        self.gesture = Some(
-            if let Some(surface) = surface.filter(|_| press.button == MouseButton::Left) {
-                self.start_selection(target, press, surface)
-            } else {
-                self.clear_selection();
-                Gesture::Plain(plain::PlainGesture { target: target.clone(), press, is_dragging: false })
-            },
-        );
         ...
     }
 }
 ```
 
-A press goes one of three ways. A pane<sup>G27</sup> whose program asked for the mouse, pressed without a selection modifier<sup>G35</sup> (a held Shift or Alt by default, which means select instead) while select mode<sup>G34</sup> (§7) is off and pass-through<sup>G28</sup> is enabled, gets a `Forward` gesture<sup>G12</sup>: its events go to the program. A left press on any other selectable surface<sup>G39</sup> starts a `Select` gesture. Everything else, such as a tab, a divider, or a right press on text, is a `Plain` gesture that reports `Pressed`, then `Clicked` on a release with no drag, or `Dragged` and `DragEnded` with the original press position. The report's `pressed_target` is set on every targeted<sup>G40</sup> press whatever the outcome<sup>G25</sup>, so an app can move focus on a press that was forwarded<sup>G11</sup> or that started a selection without matching on outcomes.
+Two stored facts each close a different failure. The kind of gesture<sup>G10</sup> is fixed, so pressing or releasing Shift mid-drag changes nothing; deciding again on each event would send the program a press with no release, or a release with no press. The program's request is copied, so a program that changes its mouse mode<sup> G29</sup> between press and release does not get the press in one protocol and the release in another, or no release at all.
 
-Once a gesture<sup>G12</sup> exists, `continue_gesture` only accepts drags and the release of the same button, and looks up the owner's<sup>G26</sup> area again on every event. A drag over another target<sup>G40</sup> still belongs to the owner, and the pointer is clamped into the owner's current area, so a selection cannot spill into a neighbouring pane<sup>G27</sup> and a forwarded<sup>G11</sup> drag cannot produce bytes outside the pane. A drag also resets the multi-click run: `ClickCounter` counts a press as the second or third click only when it lands on the same target, within one cell and within 500 ms of the previous press, and a drag in between means the person was not clicking.
+### 5.3 The program's own mouse settings decide which events it receives, and in what bytes
 
-```mermaid
-%%{init: {'state': {'nodeSpacing': 60, 'rankSpacing': 40}, 'flowchart': {'nodeSpacing': 60, 'rankSpacing': 40}}}%%
-stateDiagram-v2
-    direction LR
-    [*] --> NoGesture
-    NoGesture --> Forward: press on a pane whose program wants the mouse
-    Forward --> Forward: drag of the same button
-    Forward --> NoGesture: release of the same button
-    Forward --> NoGesture: focus lost, resize, owner area gone, new press, cancel_gesture
-```
+`build_mouse_report` turns the event into pane<sup>G16</sup>-relative, one-based coordinates in the encoding the program asked for [1]. For a Control-click on the third column of the second row of a pane:
 
-> *A gesture<sup>G12</sup> ends either on its own button's release or by cancellation, and cancellation never produces a click or a copy. A release with no matching press is ignored.*
->
-> **Diagram key**
->
-> | | |
-> | --- | --- |
-> | **NoGesture** | No button gesture<sup>G12</sup> is in progress. |
-> | **Forward<sup>G11</sup>** | The gesture<sup>G12</sup> whose events go to the pane's<sup>G27</sup> program. |
-> | **cancel_gesture** | The call an app makes to cancel the gesture<sup>G12</sup> itself. |
+| Encoding | Press | Release |
+| --- | --- | --- |
+| SGR<sup>G24</sup> | `ESC [<16;3;2M` | `ESC [<16;3;2m` |
+| Default | `ESC [M` then bytes 48, 35, 34 | `ESC [M` then bytes 51, 35, 34 |
 
-```mermaid
-%%{init: {'state': {'nodeSpacing': 60, 'rankSpacing': 40}, 'flowchart': {'nodeSpacing': 60, 'rankSpacing': 40}}}%%
-stateDiagram-v2
-    direction LR
-    NoGesture --> Select: left press on a selectable surface
-    Select --> Select: drag of the same button
-    Select --> NoGesture: release of the same button
-    Select --> NoGesture: focus lost, resize, owner area gone, new press, cancel_gesture
-```
+SGR<sup>G24</sup> keeps the button in the release and marks it with a lowercase `m`. The default and UTF-8 forms replace the button with code 3. The default form cannot express a coordinate above 223, and UTF-8 above 2015; such an event is dropped. The program's tracking level<sup> G29</sup> also filters: press-only tracking receives no release, drag or wheel, and only the two motion levels receive drags. A program that asked for every movement receives movement only while a button is held. A dropped event reports `Consumed`.
 
-> *A `Select` gesture<sup>G12</sup> starts on a left press and ends by the same release or cancellation.*
->
-> **Diagram key**
->
-> | | |
-> | --- | --- |
-> | **NoGesture** | No button gesture<sup>G12</sup> is in progress. |
-> | **Select** | The gesture<sup>G12</sup> that selects text. |
-> | **cancel_gesture** | The call an app makes to cancel the gesture<sup>G12</sup> itself. |
+## 6. A selection records positions in the text, not on the screen, and covers whole characters
+
+This strand<sup>G25</sup> continues the selection gesture<sup>G10</sup> from §5: what gets highlighted, and what text reaches the app.
+
+### 6.1 Text the app drew and terminal emulator history are selected the same way
+
+A position on screen changes its meaning when a pane<sup>G16</sup> scrolls, so a selection is stored as content line<sup> G5</sup> and cell<sup>G3</sup> column (`ContentPoint`). The `SelectableSurface` trait answers questions in those coordinates: where the character, word and logical line<sup> G13</sup> at a point begin and end, what text a range holds, and how far a scroll actually moved.
+
+| Surface | Text it reads | Line numbering |
+| --- | --- | --- |
+| `LineSurface` | Rows the app rendered itself, with flags for which rows soft-wrap into the next | Index into the rows |
+| `Vt100Surface` (`vt100` feature) | A terminal emulator's<sup> G28</sup> cells<sup>G3</sup> and scrollback<sup>G21</sup> | Zero is the oldest retained history<sup> G21</sup> row |
+
+Both copy text the same way: soft-wrapped rows are joined directly, other rows with a newline, trailing blanks are trimmed at the end of each logical line<sup> G13</sup>, and the range may be taller than the screen. Copying never moves the scroll position. `Vt100Surface` has to move the emulator<sup>G28</sup>'s scroll offset to read an old row, so a guard restores the offset when it goes out of scope.
+
+For rows the app drew, column arithmetic uses ratatui's own cell<sup>G3</sup> width per grapheme (a user-perceived character), so a column in the selection is the same column ratatui drew. The workspace lint file `clippy.toml` disallows the other width functions for this reason. `Vt100Surface` instead reads the emulator<sup>G28</sup>'s own cells and their wide-character flags. A wide character, such as the Chinese character U+4E2D, occupies two cells, and selecting either half selects both.
+
+### 6.2 A single press copies nothing until the pointer moves
 
 ```mermaid
-%%{init: {'state': {'nodeSpacing': 60, 'rankSpacing': 40}, 'flowchart': {'nodeSpacing': 60, 'rankSpacing': 40}}}%%
+%%{init: {'themeVariables': {'fontSize': '20px'}, 'state': {'nodeSpacing': 30, 'rankSpacing': 90}}}%%
 stateDiagram-v2
-    direction LR
-    NoGesture --> Plain: any other targeted press
-    Plain --> Plain: drag of the same button
-    Plain --> NoGesture: release of the same button
-    Plain --> NoGesture: focus lost, resize, owner area gone, new press, cancel_gesture
+    state "Pressed: button down, not moved" as Pressed
+    state "Dragging: moved with button down" as Dragging
+    state "Done: released, stays highlighted" as Done
+    state "No selection" as Empty
+
+
+    Empty --> Pressed: left press on<br/>selectable text
+    Pressed --> Dragging: drag
+    Dragging --> Empty: cancel or target<br/>no longer drawn
+    Pressed --> Empty: cancel or target<br/>no longer drawn
+    Pressed --> Empty: release of a single<br/>click reports Clicked,<br/>release of blank<br/>text drops it
+    Pressed --> Done: release of a double<br/>click, triple click<br/>or extension
+    Dragging --> Done: release
+    Dragging --> Empty: release when the<br/>selected text is<br/>all blanks
+    Done --> Pressed: Shift or Alt press<br/>on the same target<br/>extends it
+    Done --> Empty: key press,<br/>resize, or clear
 ```
 
-> *Any other targeted<sup>G40</sup> press starts a `Plain` gesture<sup>G12</sup>, which ends by the same release or cancellation.*
->
-> **Diagram key**
->
-> | | |
-> | --- | --- |
-> | **NoGesture** | No button gesture<sup>G12</sup> is in progress. |
-> | **Plain** | The gesture<sup>G12</sup> that is only reported to the app. |
-> | **cancel_gesture** | The call an app makes to cancel the gesture<sup>G12</sup> itself. |
+> *A single click never produces copied text: only a drag, a double or triple click, or an extension<sup>G8</sup> does.*
 
-### 6.2 A drag extends the selection from the cell, word or line where it started to the one under the pointer
+A single press already records a one-cell<sup>G3</sup> selection as a placeholder: `selection()` returns it, but `selected_text` returns `None` for it, and the documented rule is that an app skips the highlight in that case. A drag that returns to its starting cell stays a drag and copies that one character.
+
+On release the text is returned as `Copy` for the app to put on its clipboard. Blank-only text is dropped. Two settings control what follows: whether release copies at all, and whether the highlight stays after a copy.
+
+A finished selection survives losing terminal focus. A key press or a resize clears it unless a setting says otherwise. New output in a pane<sup>G16</sup> does not clear it (§12).
+
+### 6.3 Double, triple and Shift or Alt clicks grow a selection from where it started
+
+A second press within 500 ms and one cell<sup>G3</sup> of the first selects a word, and a third selects the logical line<sup> G13</sup>; the count then restarts. Word characters are letters, digits and a configurable set of punctuation whose default keeps paths and URLs whole, so `file.rs:12` is one word.
+
+The selection keeps the character, word or line first pressed on as its **anchor<sup>G2</sup>**, and every later position is expanded to the same kind of unit and joined to it:
 
 **File: `crates/ratatui-mouse/src/controller/select.rs`**
 
-```rust {12-14}
+```rust {6,7,8}
 impl<T: Clone + PartialEq> MouseController<T> {
     ...
-    pub(super) fn expand_point(&self, surface: &mut dyn SelectableSurface, point: ContentPoint,
-        unit: SelectionUnit) -> ContentRange {
-        let range = match unit {
-            SelectionUnit::Cell => surface.character_at(point),
-            SelectionUnit::Word => surface
-                .word_at(point, &self.settings.word_characters)
-                .unwrap_or_else(|| surface.character_at(point)),
-            SelectionUnit::Line => surface.line_at(point.line),
-        };
-        surface
-            .character_at(range.start)
-            .union(surface.character_at(range.end))
+    pub(super) fn continue_selection<S: SurfaceSet<T>>(...) -> MouseOutcome<T> {
+        ...
+        let point = ContentPoint::from_screen_position(position, area, surface.origin());
+        selection.range = selection
+            .anchor
+            .union(self.expand_point(surface, point, selection.unit));
+        ...
     }
 }
 ```
 
-The click count picks the unit: one click selects by cell, two by word, three by logical line<sup>G18</sup>, which spans every soft-wrapped<sup>G38</sup> row of that line. The press expands its point into that unit and stores the result twice, as the `anchor` and as the current `range`. Each drag expands the point under the pointer the same way and sets `range = anchor.union(expanded)`. Because the anchor<sup>G2</sup> is the whole original unit, dragging backward across the starting word still keeps that word selected, and the selection never shrinks to half of it. The highlighted lines snap both ends of every expansion to whole characters, so a word boundary that a surface<sup>G39</sup> reports in the middle of a wide character<sup>G45</sup> is widened to cover both cells.
+Take three rows that are one soft-wrapped line: `soft wrap `, `over three `, `rows`. Double-clicking `wrap` sets the anchor<sup>G2</sup> to that word on the first row. Dragging onto the `h` of `three` expands that cell<sup>G3</sup> to the word `three` and joins the two, which selects from `w` to the last `e`. The copied text is `wrap over three`, with no newline. Dragging back above the anchor still includes `wrap`.
 
-Each selection has a stage: `Pressed` (button down, no drag yet), `Dragging`, or `Done`. The `Pressed` stage is separate from the `Pressed` outcome<sup>G25</sup> a press reports. A real double click in `mouse_lab`'s left pane<sup>G27</sup> (screen shown in §8), on the `l` of `file.rs:12` (content line 3, column 2; lines and columns count from 0), logged this sequence:
+Extension<sup>G8</sup> with Shift or Alt reuses the same anchor<sup>G2</sup> and unit, so repeated extensions never drift.
 
-| Event | Outcome | Selection after it |
-| --- | --- | --- |
-| First press | `Pressed`, 1 click | line 3, columns 2 to 2, unit `Cell`, stage `Pressed` |
-| First release, no drag | `Clicked` | none: a single press with no drag is a click, so the one-cell selection the press created is dropped |
-| Second press, 3 ms after that release, same cell | `Pressed`, 2 clicks | line 3, columns 0 to 9, unit `Word`, stage `Pressed` |
-| Second release | `Copy { target: left, text: "file.rs:12" }` | line 3, columns 0 to 9, unit `Word`, stage `Done` |
+## 7. Scrolling and redraws run on times the app supplies
 
-The first row is why `selected_text`, the method an app calls to read the current selection's text, returns `None` for a single-cell selection in the `Pressed` stage: until a drag arrives, the press may still turn out to be a click, and an app should not highlight it. A word or line selection has text from the press, and the release copies it.
+This strand<sup>G25</sup> is what happens while a selection is being dragged and the wanted text is off screen. The crate starts no thread and reads no clock: the app passes `now`, waits no longer than `next_deadline()`, and calls `tick` on every loop pass.
 
-```mermaid
-stateDiagram-v2
-    [*] --> Pressed: left press on a surface
-    Pressed --> [*]: release with no drag, single cell (reported as Clicked)
-    Pressed --> Dragging: drag of the same button
-    Pressed --> Done: release of a word, line or modifier extension
-    Dragging --> Dragging: drag, including back to the start cell
-    Dragging --> Done: release
-    Done --> Pressed: selection-modifier press on the same target (extension)
-    Done --> [*]: key press, resize, new press elsewhere, target gone, clear_selection
-```
+### 7.1 A wheel turn during a drag follows the drag, and otherwise follows the area under the pointer
 
-> *A selection that has dragged ends as a selection even if the pointer returned to its starting cell; only an undragged single-cell press ends as a click.*
->
-> **Diagram key**
->
-> | | |
-> | --- | --- |
-> | **Pressed** | The button is down and has not been dragged. |
-> | **Dragging** | The pointer is being dragged with the button down. |
-> | **Done** | The selection is finished. |
-> | **clear_selection** | The call an app makes to clear the selection itself. |
+A wheel notch is three rows by default, in the direction the terminal reports. What it does depends on the moment:
 
-On release, `finish_selection` drops text that is empty or only whitespace without copying. Otherwise the stage becomes `Done` and, with `should_copy_on_release` (the default), the outcome<sup>G25</sup> is `Copy { target, text }`; the app owns the clipboard, so the crate returns text and never writes it anywhere. With `should_keep_selection_after_copy` (also the default) the finished selection stays highlighted until a key press, a resize, a press elsewhere or the target's<sup>G40</sup> disappearance clears it. Holding a selection modifier<sup>G35</sup> (Shift or Alt by default) while pressing on the same target extends a finished selection: its original anchor<sup>G2</sup> and unit stay, and the new press point is joined to them.
+- **During a selection drag** it scrolls the owner's<sup>G15</sup> text and moves the selection's end to whatever is now under the pointer.
+- **During a forwarded<sup>G9</sup> gesture<sup>G10</sup>** it is forwarded with the request stored at the press.
+- **Otherwise** it follows the pane<sup>G16</sup> routing table in §5.2, or is reported as `Wheel` for the target<sup>G27</sup> under the pointer, which need not be the focused one.
 
-The app draws the highlight after drawing the text. `HighlightRects::from_range(range, origin, area)` converts an inclusive content range into at most three screen rectangles (a partial first row, full middle rows, a partial last row), clipped to the area on both axes, and `render` patches a style onto those cells without touching their symbols. It inspects no cells, so the caller must already hold a range that covers whole characters, which every controller range does. The default style is reversed video, which reads on dark and light backgrounds and under `NO_COLOR` because it sets no colors.
+### 7.2 Dragging past a pane's edge scrolls on a timer, not on drag events
 
-### 6.3 A drag sent to a pane's program uses the mouse settings the program had at the press, all the way to the release
-
-Two settings, both on by default, appear below: pass-through<sup>G28</sup> (send the mouse to programs that ask for it) and wheel-to-arrows (turn wheel steps into arrow keys for a full-screen program that did not ask for the mouse). `press_route` and `wheel_route` are pure functions of the pane's<sup>G27</sup> request, the held modifiers, whether select mode<sup>G34</sup> is on for that pane, and the settings. They are public so an app can make the same decision outside the controller.
-
-| Pane state and input | Press goes to | Wheel goes to |
-| --- | --- | --- |
-| Select mode<sup>G34</sup> on this pane<sup>G27</sup>, a selection modifier<sup>G35</sup> held, or pass-through<sup>G28</sup> disabled | Selection | The app, as `Wheel` |
-| Program requested mouse tracking<sup>G22</sup> | The program, as mouse bytes | The program, as mouse bytes |
-| Tracking<sup>G22</sup> off, alternate screen<sup>G1</sup>, wheel-to-arrows enabled | Selection | The program, as Up or Down arrow keys |
-| Tracking<sup>G22</sup> off, otherwise | Selection | The app, as `Wheel` |
-
-"Selection" in the table means a left press; other buttons on such a pane<sup>G27</sup> are plain presses (§6.1).
-
-A forwarded<sup>G11</sup> press copies the whole `PaneMouseRequest` into the `Forward` gesture<sup>G12</sup>, and every drag and the release use that copy. If the program switched from SGR<sup>G36</sup> to the default encoding mid-drag, or the person let go of Shift, the program would otherwise receive a press in one protocol and a release in another, or a press with no release at all. Modifiers held on each event are still encoded, and coordinates use the owner's<sup>G26</sup> current area, clamped, then made one-based and relative to the pane<sup>G27</sup>.
-
-**File: `crates/ratatui-mouse/src/passthrough/encoding.rs`**
-
-```rust {4-10,15-18}
-fn build_button_code(event: MouseEvent, encoding: MouseEncoding) -> Option<u8> {
-    let button_code = match event.kind {
-        MouseEventKind::Down(button) | MouseEventKind::Drag(button) => button_to_code(button),
-        MouseEventKind::Up(button) => {
-            if encoding == MouseEncoding::Sgr {
-                button_to_code(button)
-            } else {
-                3
-            }
-        }
-        MouseEventKind::ScrollUp => 64,
-        ...
-        MouseEventKind::Moved => return None,
-    };
-    let modifier_bits: u8 = [
-        (KeyModifiers::SHIFT, 4),
-        (KeyModifiers::ALT, 8),
-        (KeyModifiers::CONTROL, 16),
-    ]
-    ...
-    .sum();
-    let drag_bits = if matches!(event.kind, MouseEventKind::Drag(_)) {
-        32
-    } else {
-        0
-    };
-    Some(button_code + modifier_bits + drag_bits)
-}
-```
-
-The three encodings differ in how releases and large coordinates are written [1]. The default and UTF-8 encodings cannot say which button was released, so a release is button code 3; SGR<sup>G36</sup> keeps the button's code and marks a release with a lowercase `m` instead of `M`. The default encoding writes each coordinate as one byte offset by 32, so it cannot represent a column or row past 223; UTF-8 encoding writes each as a UTF-8 character and stops at 2015; SGR writes decimal numbers with no limit. `build_mouse_report` returns `None` past those limits and for any event the program's tracking<sup>G22</sup> mode does not accept: press-only tracking takes only presses, press-and-release tracking adds releases and the wheel, and button-motion tracking adds drags. A forwarded<sup>G11</sup> event that produces no bytes is `Consumed`, so the app knows not to act on it.
-
-Bare `Moved` events, pointer motion with no button held, are ignored everywhere, even for a pane<sup>G27</sup> whose program requested any-motion tracking<sup>G17</sup> (mode 1003), which is served as button motion. On macOS and Linux the crate never enables host<sup>G16</sup> hover reporting (§4), so it never receives hover to forward<sup>G11</sup>. On Windows, ConPTY<sup>G4</sup> delivers hover anyway; ignoring it there gives a pane the same input on every platform.
-
-### 6.4 Scrolling during a drag past a pane's edge, and limiting how often the app redraws, are timed by the clock readings the app passes in
-
-The controller never reads a clock, starts a thread or sleeps. Every timed behaviour is a deadline computed from the `now` the app supplies, and `next_deadline()` returns the earliest pending one. The app bounds its input wait by it and calls `tick(now, areas, surfaces)` on every pass of its loop, input or not.
-
-**Redraw coalescing<sup>G30</sup> holds selection and scroll redraws to one per 16 ms.** A selection change or an actual scroll marks a redraw as pending. The first one is due at once; later ones inside the 16 ms `redraw_interval` are held, and `next_deadline` reports when the held one becomes due. The same double click from §6.2 shows it, with times in milliseconds from the lab's loop start:
-
-| Time | What happened | `is_redraw_due` | Next deadline |
-| --- | --- | --- | --- |
-| 62 | First press creates a selection | true: no earlier redraw on record | none |
-| 64 | First release clears it | false: 2 ms after the last redraw | 78 |
-| 67 | Second press selects the word | false: still inside the interval | 78 |
-| 81 | `tick` (the loop woke 3 ms late) | true: one redraw for both changes | none |
-| 94 | Second release copies | false: 13 ms after the redraw at 81 | 97 |
-| 97 | `tick` | true | none |
-
-Two changes became one frame, and a late tick did not cause an extra one.
-
-**Edge scrolling<sup>G8</sup> starts with a scheduled step, not with the drag event itself.** When a selection drag leaves its owner's<sup>G26</sup> area vertically, the drag itself does not scroll. It records the pointer and schedules a step due at that drag's `now`.
+A drag outside the pane<sup>G16</sup> does not scroll by itself. It records where the pointer is and schedules a step; `tick` performs the step. A terminal sends nothing while the pointer is held still, so scrolling tied to drag events would stop there.
 
 **File: `crates/ratatui-mouse/src/controller/timing.rs`**
 
-```rust {6,7,11,13-16}
+```rust {5,6,10}
 impl<T: Clone + PartialEq> MouseController<T> {
     ...
-    fn scroll_edge<S: SurfaceSet<T>>(&mut self, now: Instant, areas: &HitAreas<T>,
-        surfaces: &mut S) -> MouseOutcome<T> {
+    fn scroll_edge<S: SurfaceSet<T>>(...) -> MouseOutcome<T> {
         ...
         let maximum = i32::from(self.settings.auto_scroll_max_rows);
         let rows = clamped.overshoot_rows.clamp(-maximum, maximum);
-        let Some(surface) = surfaces.surface_mut(&gesture.target) else {
-            return MouseOutcome::Ignored;
-        };
+        ...
         let movement = surface.scroll_by(rows);
         ...
         if movement == rows {
@@ -491,295 +336,179 @@ impl<T: Clone + PartialEq> MouseController<T> {
                 .checked_add(self.settings.auto_scroll_interval)
                 .map(|deadline| EdgeScroll { deadline, ..edge });
         }
-        self.update_scrolled_selection(clamped.position, area, surfaces)
+        ...
     }
 }
 ```
 
-Each due tick performs one step: it scrolls by the pointer's overshoot (how many rows outside the area it is), capped at `auto_scroll_max_rows` (10), then moves the selection's end to the clamped pointer in the new content. The next step is scheduled 60 ms after this tick, not after the previous deadline, so a loop that wakes late does not replay the steps it missed in a burst. A step that moved fewer rows than requested has reached the top or bottom of the content, and scheduling stops until another drag. In `mouse_lab`'s right pane<sup>G27</sup> (27 visible rows, starting at the oldest history<sup>G33</sup> row), holding the pointer one row below the pane scrolls one row per 60 ms tick, so the selection's end reaches history row 030 after four steps; that is what scenario<sup>G32</sup> X7 in §9 waits for before releasing.
+The step size is how far the pointer is past the edge. With the pointer four rows below a pane<sup>G16</sup>, each step scrolls four rows; thirty rows below, it scrolls the maximum of ten. Steps are 60 ms apart, measured from the tick that ran, so a late loop does not replay missed steps. A scroll that moves less than asked has reached the end of the text, and no further step is scheduled until the pointer drags again.
 
-`clamp_position_into(area, position, edge_margin_rows)` computes the overshoot: negative above the area, positive below, zero inside. A nonzero margin (default 0) counts the outermost rows as outside, so a person can start edge scrolling<sup>G8</sup> without leaving the pane<sup>G27</sup>; when the top and bottom margins overlap in a short pane, the nearer edge wins, ties toward the top.
+### 7.3 The crate asks for at most one redraw per 16 ms by default
 
-Wheel input during a selection drag scrolls the owner's<sup>G26</sup> surface<sup>G39</sup> by the wheel step and moves the selection's end under the pointer; it refreshes an existing edge pointer but never starts edge scrolling<sup>G8</sup> on its own.
+A drag can produce events far faster than a screen needs drawing. When the selection or the select-mode cursor changes, the first report sets `is_redraw_due`; further changes within 16 ms are remembered and delivered by a later event or `tick`. `next_deadline()` returns the earlier of that moment and the next scroll step. Entering select mode<sup> G22</sup> is the one exception to the limit: that call is given no time, so it asks for a redraw at once. The flag covers only the crate's own visible changes: the app still decides when its focus or content change needs a frame.
 
-### 6.5 Every call first checks the controller's state against the areas just drawn, so a target that disappeared cancels its gesture and clears its selection
+## 8. Keyboard select mode reaches every selection the mouse can make
 
-`handle_event`, `tick` and `apply_command` all start with `validate_state`: a gesture<sup>G12</sup> whose owner<sup>G26</sup> has no area in the given `HitAreas` is cancelled, a selection whose target<sup>G40</sup> has no area or no surface<sup>G39</sup> is cleared, and select mode<sup>G34</sup> on a vanished target ends. This is how the controller learns that a modal closed or a pane<sup>G27</sup> was removed without the app having to tell it. Apps that recycle a target value for a new pane call `forget_target`, which also forgets the last press recorded on that target, so the new pane's first click is not counted as the second click of a double click on the old one. `cancel_gesture` and `clear_selection` are the explicit forms.
+This strand<sup>G25</sup> exists because some terminals (§1) keep a drag for their own selection, so the app never receives it. An app binds its own command to `enter_select_mode`, which places a cursor on the last visible row of a pane<sup>G16</sup>.
 
-## 7. Keyboard select mode makes every selection gesture reachable without a mouse
+```mermaid
+stateDiagram-v2
+    state "Off" as Off
+    state "Cursor moving, nothing extending" as Moving
+    state "Extending a selection with the cursor" as Extending
 
-Some hosts take a mouse gesture<sup>G12</sup> before the app sees it (§9 lists them), so the toolkit's rule that every mouse action has a keyboard path needs a keyboard way to select. Select mode<sup>G34</sup> is that path, built into the same controller so keyboard and mouse selections are the same `Selection` values and copy through the same `Copy` outcome<sup>G25</sup>.
+    Off --> Moving: app command<br/>calls<br/>enter_select_mode
+    Moving --> Extending: v, Space, V, or W
+    Extending --> Moving: same toggle again, or Esc to clear
+    Extending --> Off: y or Enter copies
+    Moving --> Off: Esc or q with<br/>no selection,<br/>or y or Enter
+```
 
-The app binds one command to `enter_select_mode(target, start, areas, surfaces)`. Without an explicit start point the cursor starts at the first visible column of the last visible row. The controller tracks the cursor in content coordinates<sup>G5</sup> and exposes it through `select_mode_cursor`; the app draws it, since the crate owns no rendering, and `mouse_lab` shows it as the terminal's own cursor.
+> *Esc takes two presses to leave when something is selected: the first clears, the second exits.*
 
-| Keys | Command |
+| Keys | Action |
 | --- | --- |
-| h/j/k/l, arrows | Move one character or one visual row |
-| w/b | Next or previous word start |
-| 0/Home, $/End | Start or end of the logical line<sup>G18</sup>, across its wrapped rows |
-| Ctrl+U/D, PageUp/Down | Half a viewport<sup>G43</sup> or a full viewport |
-| g/G | First or last content row |
-| v/Space, V | Start or stop extending a cell or logical-line selection |
+| h j k l, arrows | Move by character or row |
+| w, b | Next or previous word |
+| 0 or Home, $ or End | Start or end of the logical line<sup> G13</sup> |
+| Ctrl+U, Ctrl+D, PageUp, PageDown | Half or full page |
+| g, G | First or last row, including history<sup>G21</sup> |
+| v or Space, V | Extend<sup>G8</sup> by character or by line |
 | W | Select the word under the cursor |
-| y/Enter | Return the selected text as `Copy` and leave select mode<sup>G34</sup> |
-| Esc/q | Clear the selection, then leave when there is none |
+| y or Enter | Copy and leave |
+| Esc or q | Clear, then leave |
 
-`selection_command_from_key` is this default map, and `SelectionCommand` is public, so an app with its own bindings calls `apply_command` directly. While select mode<sup>G34</sup> is on, every key press and repeat is consumed before a pane<sup>G27</sup> can receive it, including unbound keys and bare modifiers; otherwise a stray key would reach the program in the pane. On the select-mode target<sup>G40</sup>, mouse presses and the wheel also take the selection route even when the pane's program asked for the mouse.
+Key handling is split into a pure mapping from key to `SelectionCommand` and the controller applying a command, so an app can turn off the built-in map and bind its own keys through `apply_command`.
 
-Motions reuse the selection model from §6.2: the selection's anchor<sup>G2</sup> is the expanded unit where extension started, and each motion sets `range = anchor.union(expand(cursor))`. One piece of geometry is specific to the keyboard.
+**While the mode is on, every key press is consumed**, bound or not, so no keystroke reaches the program in the pane<sup>G16</sup>. Pressing the mouse on the same pane selects even if its program asked for the mouse. Pressing on another target<sup>G27</sup> leaves the mode; a press outside every target clears the selection but leaves the mode on.
 
-**File: `crates/ratatui-mouse/src/select_mode.rs`**
+One detail differs from mouse selection: the cursor needs to know where a soft-wrapped row ends, including trailing blanks that copying would trim. The controller takes that from the registered rectangle's width, so the app must register the same rectangle it wrapped the text to.
 
-```rust {5-12}
-fn row_end(surface: &mut dyn SelectableSurface, line: i64, width: u16) -> u32 {
-    let logical_end = surface.line_at(line).end;
-    if logical_end.line == line {
-        logical_end.column
-    } else {
-        // Copied text trims trailing blanks, so wrapped-row geometry comes
-        // from the viewport the app used to render those rows.
-        surface
-            .origin()
-            .column
-            .saturating_add(u32::from(width))
-            .saturating_sub(1)
-    }
-}
-```
+## 9. An example program logs what it does, so test runners can check the crate in real terminals
 
-Moving right past the end of a row that soft-wraps must reach the row's last rendered cell before stepping to the next row. The surface's<sup>G39</sup> text cannot say where that is, because copying trims trailing blanks, so the end of an interior wrapped row comes from the width of the area the app drew it in. The consequence for apps is that the area registered in `HitAreas` must be the content rectangle the rows were wrapped to.
+This strand<sup>G25</sup> is independent of the library's design; it is how the claims above are checked where unit tests cannot reach.
+
+### 9.1 `mouse_lab` logs what it received and what the crate decided
+
+`mouse_lab` is an example program with two panes<sup>G16</sup>: fixed app-held rows on the left and a `vt100` emulator<sup>G28</sup> fed a script on the right. It has no clipboard and no child process. `Copy` text and `Forward` bytes go only to a log with one JSON record per line, covering each input event and its report, each `tick` that did something, selection changes, the layout of each drawn frame, deadlines, and the setup and teardown bytes. Each record is written in a single write, because a slow log delays the next input read and can split a double click into two single clicks.
+
+The xterm.js and iTerm2 rigs<sup>G20</sup> aim the pointer from the logged rectangles. They assert on the log, the terminal's modes and, where the terminal makes its own selection, the text it selected, never on pixels. To know that an action has been fully processed, including when the expected result is that nothing happened, they send F2 afterwards and wait for that key and its report to appear. The Orca rig sends only keys, and waits for the `Copy` record instead.
 
 ```mermaid
-%%{init: {'state': {'nodeSpacing': 220, 'rankSpacing': 100}, 'flowchart': {'nodeSpacing': 220, 'rankSpacing': 100}}}%%
-stateDiagram-v2
-    [*] --> Cursor: enter_select_mode
-    Cursor --> [*]: y or Enter, Esc with no selection, exit_select_mode, target gone
-    Extending --> [*]: y or Enter returns Copy and leaves
-    Cursor --> [*]: press on<br/>another<br/>target
+flowchart TD
+    Rig["Rig: xterm.js harness or iTerm2 in a VM"]
+    Host["Terminal, with or without tmux"]
+    Lab["mouse_lab running the crate"]
+    Log["JSON lines log: events, reports, selection, layout, bytes"]
+
+    Rig -->|"sends pointer and key input, then F2"| Host
+    Host -->|"delivers what it does not keep for itself"| Lab
+    Lab -->|"appends one record per line"| Log
+    Log -->|"rig waits for F2, then asserts on records before it"| Rig
 ```
 
-> *Copy always leaves select mode<sup>G34</sup> and removes its selection, whatever the mouse copy settings are; Esc takes two steps when a selection exists.*
->
-> **Diagram key**
->
-> | | |
-> | --- | --- |
-> | **Cursor** | Select mode<sup>G34</sup> is on and motions move the cursor without extending. |
-> | **Extending** | Select mode<sup>G34</sup> is on and motions grow or shrink the selection. |
-> | **enter_select_mode** | The call an app makes to turn select mode<sup>G34</sup> on. |
-> | **exit_select_mode** | The call an app makes to turn it off. |
-> | **Copy** | The outcome<sup>G25</sup> that hands the selected text to the app. |
+> *The rigs<sup>G20</sup> check outcomes and exact bytes from the log, so a gesture<sup>G10</sup> the host<sup>G12</sup> keeps for itself shows up as records that are absent.*
 
-```mermaid
-%%{init: {'state': {'nodeSpacing': 100, 'rankSpacing': 100}, 'flowchart': {'nodeSpacing': 100, 'rankSpacing': 100}}}%%
-stateDiagram-v2
-    Cursor --> Extending: v, Space or V starts extension, W selects a word
-    Extending --> Extending: motion grows or shrinks from the anchor
-    Extending --> Cursor: v or V again<br/>stops extending,<br/>selection kept
-    Extending --> Cursor: Esc clears<br/>the selection
-```
+### 9.2 Where the fourteen scenarios run
 
-> *Starting, stopping and clearing an extension all keep select mode<sup>G34</sup> on.*
->
-> **Diagram key**
->
-> | | |
-> | --- | --- |
-> | **Cursor** | Select mode<sup>G34</sup> is on and motions move the cursor without extending. |
-> | **Extending** | Select mode<sup>G34</sup> is on and motions grow or shrink the selection. |
+The scenarios, named X1 to X14, cover setup and teardown, panic cleanup, ignored hover, click ownership, exact copied text, selection through history<sup>G21</sup>, wheel behavior, forwarded<sup>G9</sup> bytes, modifiers, keyboard-only copy, and whether rapid right and Control clicks arrive with their button and modifiers.
 
-## 8. `mouse_lab` is an example app built only from the public API, and it logs every event, report and decision as JSON lines for the test rigs
+| Host | What runs | In CI |
+| --- | --- | --- |
+| xterm.js in headless Chromium | X1 to X14 on macOS, Linux and Windows | Yes |
+| The same through tmux, stock and full configuration | X1 to X14 on macOS and Linux | Yes |
+| Orca | X1 and X13, keyboard only | No: needs Orca |
+| iTerm2 in a macOS virtual machine | X1 to X14, alone and in tmux | No: needs nested virtualization |
 
-The rigs<sup>G31</sup> in §9 need an app that exercises every part of the crate in a real terminal and reports exactly what it received and decided. `mouse_lab` is that app. It is an example, not library code, so it owns its own loop, clock, terminal session and panic hook, which also makes it the worked integration guide for apps.
+With its default settings tmux still delivers mouse events to an app that asks for them, and the tmux runs require it. That holds even in tmux 3.3a, whose own `mouse` option is off by default; tmux 3.8 turns it on by default.
+
+CI also gains feature checks on macOS and Windows, which Linux already ran (no features, each feature alone, all of them), and a build and test on the current stable Rust on Linux.
+
+### 9.3 Three races the rigs have to close
+
+- **In the virtual machine, a click can arrive before the modifier key held for it.** Keyboard and pointer are separate devices. The iTerm2 runner presses the key, sends the click only once the guest<sup>G11</sup> reports the key down, and releases the key only after seeing the gesture<sup>G10</sup> take effect, such as the guest counting the button release.
+- **A mouse button held down is lost between separate VNC commands.** Separate VNC commands each start with no buttons held, so one connection stays open for the whole session and releases anything held when it closes.
+- **tmux can drop what the program in a pane<sup> G17</sup> writes.** While a redraw is pending, tmux discards escape sequences<sup> G7</sup> the program asks it to pass to the outer terminal, and when its client exits it discards unwritten output. The xterm.js runner lets the program start only after tmux has finished redrawing, and keeps the pane<sup>G16</sup> open until the outer terminal shows a final marker line.
+
+### 9.4 Also in this branch
+
+- `skills-lock.json` and the agent definition files under `.claude/agents/` are updated.
+- `AGENTS.md` names `/review-prep` as the review preparation step.
+- `docs/plans/2026-11-22_m1-dif-mouse-adoption.md` queues the three steps by which the `dif` app replaces its own mouse code with this crate. That work happens in the `AvandarLabs/avandar` repository and is not part of this branch.
+- A backlog task, ATK-15, records a possible timing race, never reproduced, in the iTerm2 runner's clipboard checks under `tmux -CC`, the tmux mode that iTerm2 displays as native windows.
+- The existing xterm.js scenario and unit test files, the runner tests under `rig/probe/tests/` and three iTerm2 driver modules are also split into smaller files.
+
+## 10. Interface changes
+
+The library draws nothing by itself, so the only new screen is `mouse_lab`. Image captures are omitted because only this Markdown file is published.
 
 ```text
-mouse_lab | focus: left | mouse: 0 | alternate: false                   A
-┌left───────────────────────────────┐ ┌right─────────────────────────────┐
-│alpha                              │ │right history 000 界              │
-│beta                               │ │right history 001 界              │
-│gamma                              │ │right history 002 界              │
-│file.rs:12                         │ │right history 003 界              │
-│中文 wide cells                    │ │right history 004 界              │
-│soft wrap                          │ │right history 005 界              │
-│over three                         │ │right history 006 界              │
-│rows                               │ │right history 007 界              │
-│a "quote" and punctuation          │ │right history 008 界              │
-│left history 000                   │ │right history 009 界              │
-   ... 17 more rows in each pane ...
-                  B                  C                 D
-Tab focus | s select | m mouse | a alt | PgUp/Dn scroll | q quit | ! panic  E
+mouse_lab | focus: left | mouse: 0 | alternate: false          (A)
+┌left────────────────────┐ ┌right───────────────────┐
+│alpha                   │ │right history 000 U+754C│
+│beta                    │ │right history 001 U+754C│
+│gamma                   │ │right history 002 U+754C│
+│file.rs:12              │ │...                     │
+│U+4E2D U+6587 wide cells│ │                        │
+│soft wrap               │ │                        │
+│over three              │ │                        │
+│rows                    │ │                        │
+Tab focus | s select | m mouse | a alt | PgUp/Dn scroll | q ...   (B)
 
-Key: A  title row, hit target `tab`: focus, the right pane's mouse request, alternate screen
-     B  left pane (box titled left), target `left`: a LineSurface over fixed rows;
-        rows 6 to 8 soft-wrap into one logical line
-     C  the one blank column between the two boxes, target `divider`, drawn dark gray
-     D  right pane (box titled right), target `right`: a Vt100Surface over a vt100
-        emulator holding 100 history rows
-     E  footer listing the lab's keys; not a hit target
+A  header: focused pane; the right pane's mouse request (0 none,
+   1 clicks, 2 clicks and drags, 3 clicks in the older default
+   encoding); whether it is on the alternate screen
+B  key help
+U+nnnn  stands for the wide character at that Unicode code point,
+   which fills two cells on screen
 ```
 
-The capture is the lab's real screen text in a 100 by 30 headless `xterm.js` terminal, read from the terminal's buffer right after the lab reported ready, with the pane<sup>G27</sup> width shortened and rows elided to fit the page. It is text rather than an image so it survives in the repository's Markdown. Reversed-video highlighting cannot be shown in text, so the sketch below marks with `^` the cells drawn reversed after the double click in §6.2:
+The column between the panes<sup>G16</sup> is a divider target<sup>G27</sup> that reports drags and resizes nothing.
 
-```text
-│gamma                              │
-│file.rs:12                         │
- ^^^^^^^^^^
-│中文 wide cells                    │
-```
+## 11. Decisions
 
-The lab's own keys run only when select mode<sup>G34</sup> is off: Tab switches focus, `s` enters select mode on the focused pane<sup>G27</sup>, `m` cycles the right pane's program through four mouse requests<sup>G21</sup> (off, press and release with SGR<sup>G36</sup>, button motion with SGR, press and release with the default encoding), `a` toggles its alternate screen<sup>G1</sup>, PageUp and PageDown scroll, `q` quits and `!` panics on purpose. Changing the right pane's request writes the escape sequence into the emulator<sup>G9</sup>, never to the real terminal, and logs it with `destination: "parser"`. `Copy` and `Forward` outcomes<sup>G25</sup> are logged and have no clipboard or child-program effect.
+The reversal conditions for the event loop, hover reporting, teardown, button press, text position, clock and test assertion decisions are the walkthrough author's judgment; the project docs do not record them.
 
-### 8.1 Each log line is written in one piece, and a `.ready` file appears only after the lab has logged that it started
+- **The app keeps its event loop, clock and I/O, and the crate only reports what to do.** A framework that owns<sup>G15</sup> the loop was rejected because the toolkit is meant to be adopted part by part into existing apps. An adoption that could not supply ticks or borrowed text without duplicating state would reopen it.
+- **The crate never enables hover reporting.** Using crossterm's `EnableMouseCapture` on macOS and Linux was rejected because it sets mode 1003 and takes the terminal's own hover handling. A feature that needs pointer movement with no button down would reverse it.
+- **Teardown resets every mouse mode<sup> G29</sup> and coordinate format.** Resetting only the three modes setup writes was rejected because the wider list also clears what a faulty earlier setup left behind. A terminal that misbehaves on one of those resets would reverse it.
+- **The button press fixes which screen area handles the whole drag, and whether a pane's<sup>G16</sup> program receives it.** Deciding per event was rejected because a program could receive half a gesture<sup>G10</sup> (§5.2). A host<sup>G12</sup> that only reports modifiers after the press would reopen it.
+- **Shift and Alt both select instead of forwarding<sup>G9</sup>.** Shift alone was rejected because xterm.js on Linux and Windows keeps Shift for its own selection; measurements showed Alt arrives there. The cost is that, by default, a press or wheel turn with Alt held never reaches a pane's<sup>G16</sup> program. `docs/testing.md` records a passing Windows run of `mouse_lab`, although the matching entry in `docs/decisions.md` still says that run is owed.
+- **Every app with a selectable pane<sup>G16</sup> offers keyboard select mode<sup> G22</sup>.** Relying on a second modifier was rejected because iTerm2 keeps Option and tmux 3.8 drops Alt-drag movement. No measurement would remove the keyboard path.
+- **A selection records positions in the text, not on the screen.** Screen coordinates were rejected because scrolling would move the highlight off the chosen text. A need to select a fixed region of the screen, whatever text scrolls through it, would reverse it.
+- **The crate reads no clock: the app passes the current time to it.** A library thread or clock was rejected: with the app passing the time, tests can set exact times, and the app keeps one loop. An app that cannot wake at a deadline would reopen it.
+- **The crate never flips the wheel direction.** Correcting for macOS natural scrolling was rejected because iTerm2 receives the direction with that preference already applied. A terminal measured to disagree with the system preference would reverse it.
+- **iTerm2's Option and Option+Command drags stay with iTerm2.** Claiming them was rejected because no app event is delivered for them. A change in what iTerm2 intercepts would reopen it.
+- **The crate does not clear a selection when a pane<sup>G16</sup> prints.** Clearing it was rejected because apps differ on what they want, and the crate does not see pane output. Several apps settling on the same rule would reverse it.
+- **The crate depends on `ratatui` for now.** Depending on the smaller `ratatui-core` is deferred until just before crates.io publication, when the dependency becomes permanent. A needed type missing from `ratatui-core` would keep `ratatui`.
+- **Tests assert on the example's log and terminal modes.** Comparing screenshots was rejected, and `docs/testing.md` states that no assertion compares pixels. The reason, that a screenshot cannot state which bytes or text were produced, is the walkthrough author's judgment. The gap this leaves is how the highlight looks, which was judged by a person and recorded in `docs/testing.md`. A highlight defect that the log and terminal modes cannot show would reverse it.
 
-**File: `crates/ratatui-mouse/examples/mouse_lab/log.rs`**
+## 12. Deliberately not handled
 
-```rust {6-8}
-impl<W: Write> Log<W> {
-    ...
-    pub fn record(&mut self, mut value: Value) -> io::Result<()> {
-        self.sequence += 1;
-        value["sequence"] = json!(self.sequence);
-        let mut line = serde_json::to_vec(&value)?;
-        line.push(b'\n');
-        self.writer.write_all(&line)?;
-        self.writer.flush()
-    }
-}
-```
+- No reaction to hovering, no rectangular selection, no scrollbars, no pane<sup>G16</sup> resizing, no drag and drop between targets<sup>G27</sup>, and no clipboard.
+- Only crossterm is supported, and `vt100` is the only emulator<sup>G28</sup> adapter, though the surface<sup>G26</sup> trait allows others.
+- A double click selects a word within one visual row, even when the word wraps onto the next.
+- Surfaces<sup>G26</sup> scroll vertically only, so horizontal wheel movement during a selection scrolls nothing.
+- Once a `vt100` history<sup>G21</sup> is full, each discarded row shifts the retained text by one line, so an existing selection can then point at different text. Clearing it on output is the app's choice.
+- tmux 3.8 drops Alt-drag movement and tmux 3.3a can swallow rapid right or Control presses. Both are documented limits. Select mode<sup> G22</sup> covers the lost drag; a swallowed right or Control press has no replacement in the crate, so the app needs a keyboard command for whatever that click does.
+- Orca's own scroll preference is unmeasured, because its command line cannot move a pointer.
+- Nothing is tagged or published, and `dif` has not adopted the crate.
 
-The loop logs between input reads, so logging time is time the next press waits. Serializing straight into the file issued one system call per JSON token, and on the iTerm2 VM's shared folder those round trips delayed the second press of a double click past the 500 ms click interval, so it logged as two single clicks. Building the line in memory first makes each record one write. The `event` record's `at_ms` is taken before logging, from the same `Instant` the controller uses to count clicks.
+## 13. Open questions
 
-Record kinds are `event`, `report`, `selection` (after each change), `layout` (the hit areas<sup>G15</sup> after each draw, which rigs<sup>G31</sup> use to aim the pointer), `deadline` (when it changes), `tick` (when a tick produced work), `sequence` (bytes written for setup, teardown, entering and leaving the screen, mode queries, and the right pane's<sup>G27</sup> mode changes), `mode_reply`, and `ready`. A new run deletes an old `<log>.ready` sidecar<sup>G37</sup> before setup and creates it only after the `ready` record is flushed, so a rig that waits for the file never reads a log from a previous run.
+This choice is not settled. Merging this change as it is chooses the option marked "No action required".
 
-### 8.2 `--query-modes` asks the terminal which mouse modes are on, and reads the replies on the main thread for at most 250 ms so no reader is left to steal later key presses
+1. **Should the example program `mouse_lab` stop highlighting the one cell<sup>G3</sup> under a plain click before release, as the documentation tells apps to?** `crates/ratatui-mouse/examples/mouse_lab/draw.rs` paints whatever `selection()` returns, while §6.2's rule is to skip it when `selected_text` returns `None`. From the code, a plain click shows a one-cell highlight until release.
+   - **Recommendation:** Fix the example after merging, since it is the sample an adopting app is likely to copy and no library behavior is affected.
+     - **Required after merging:** The reviewer files a task to add the `selected_text` check to `draw_pane` in `draw.rs`.
+   - **Alternative:** Fix it before merging, so the published example follows the documented rule from the start.
+     - **Required before merging:** The author adds that check and reruns the `mouse_lab` test scenarios.
+   - **Alternative:** Leave it, treating the flash as acceptable in a test program.
+     - **No action required.** The example keeps painting the placeholder.
 
-With `--query-modes`, the lab sends a DECRQM<sup>G7</sup> query [1] for each of the eight mouse modes and logs each reply as a `mode_reply` record with the mode's state, or `is_absent: true` when the terminal never answered. crossterm's public event parser does not deliver these replies, so on Unix the lab opens `/dev/tty` non-blocking (through `rustix`, since the workspace forbids `unsafe`) and polls it until all eight replies arrive, 250 ms pass, or 16 KiB arrive. A reader thread blocked on an absent reply would later steal key presses from crossterm, so the read is synchronous and finishes before the loop starts reading input. The teardown query runs before raw mode is restored, so the replies still arrive as raw input the lab can read. Windows records the expected absence, since ConPTY<sup>G4</sup> does not pass DECRQM through.
+## 14. Sources
 
-### 8.3 The lab restores the terminal exactly once, whether it quits normally or panics
-
-`Session::start` installs a panic hook that restores the terminal and then calls the hook that was installed before it, so the panic message prints on a normal screen. Restoring the terminal turns off mouse reporting<sup>G20</sup>, leaves the alternate screen<sup>G1</sup>, shows the cursor and disables raw mode; an atomic flag makes the first caller do the work and the others return. Each step runs even if an earlier one failed. The hook only uses `try_lock` on the log, because the panicking thread may hold it. This is the sequence §4.2 tells apps they must write themselves.
-
-## 9. Test harnesses send real input to `mouse_lab` in each supported terminal, and press F2 after each action to mark where its log entries end
-
-This strand builds on Milestone 0<sup>G19</sup>'s terminal harnesses. M0 measured what each terminal does with `capability_probe`; these scenarios<sup>G32</sup> check what the new crate does with those terminals, using the lab's native log rather than the probe's baselines<sup>G3</sup>.
-
-A rig<sup>G31</sup> is a test harness under `rig/` that drives one terminal, and the fourteen scenarios<sup>G32</sup> are numbered X1 to X14 (here X names a scenario, not the X11 window system). Real input is asynchronous: after the rig moves a browser pointer or sends a VNC<sup>G44</sup> click, there is no direct signal that the lab has read it. Every rig closes each step the same way. After the action, it presses F2, which the lab does not bind, and waits until the log shows the F2 key `event` followed by a `report`. Terminal input arrives in order, so everything before that F2 record is exactly what the action caused, and the step's evidence is that slice. No step waits on a fixed sleep.
-
-```mermaid
-sequenceDiagram
-    participant Rig as Rig (Playwright, Orca CLI or VNC)
-    participant Lab as Terminal and mouse_lab
-    participant Log as Lab JSONL log
-    Rig->>Lab: gesture (click, drag, wheel or keys)
-    Lab->>Log: event, report and selection records for the gesture
-    Rig->>Lab: F2 key press
-    Lab->>Log: F2 key event, then its report
-    Rig->>Log: wait until the F2 event and a later report appear
-    Log-->>Rig: records before F2 are the gesture's evidence
-```
-
-> *The fence<sup>G10</sup> turns "has the app finished reacting" into a condition the log reports, so negative assertions such as "hover<sup>G17</sup> produced no event" have a bounded window.*
-
-| Scenario | What it asserts |
-| --- | --- |
-| X1 | Exact setup and teardown bytes, the surrounding terminal's mouse tracking<sup>G22</sup> turned off again after exit, and the eight mode replies in both phases |
-| X2 | A panic exits non-zero with the same cleanup bytes, and the surrounding terminal's mouse tracking<sup>G22</sup> is off again |
-| X3 | Hover<sup>G17</sup> over app text and over a pane<sup>G27</sup> with pass-through<sup>G28</sup> produces no action, press or redraw |
-| X4 | A click on each of `left`, `right`, `tab` and `divider` is `Pressed` then `Clicked` on that target<sup>G40</sup> |
-| X5, X6 | Exact copied text from a drag, a double-click word and a triple-click soft-wrapped<sup>G38</sup> line |
-| X7 | A drag held below the right pane<sup>G27</sup> edge-scrolls until history<sup>G33</sup> row 030, and the copy matches every row |
-| X8, X9 | Wheel steps of -3 and +3 rows, and a wheel during a drag moving the selection's end |
-| X10 | Exact pane<sup>G27</sup>-relative mouse bytes for a click, drag and wheel in the right pane |
-| X11 | Shift and Alt drags in separate fresh sessions, with each host<sup>G16</sup>'s expected native or in-app result |
-| X12 | The wheel over an alternate-screen pane<sup>G27</sup> with tracking<sup>G22</sup> off sends arrow keys |
-| X13 | The keyboard-only select-mode path copies exactly `file.rs:12` with no mouse input logged |
-| X14 | Button and modifier preservation, and rapid right and Control clicks handled without phantom clicks |
-
-### 9.1 Each host has its own expected result where M0 measured that the host intercepts or filters a gesture
-
-The scenarios<sup>G32</sup> assert the measured behaviour of each host<sup>G16</sup> rather than one universal result, because the app cannot recover a gesture<sup>G12</sup> the host took:
-
-- **Shift-drag in `xterm.js` on Linux and Windows** stays native: scenario<sup>G32</sup> X11 checks the browser's native selection text before the F2 fence<sup>G10</sup> (xterm.js clears it on the next input) and then checks that the app saw no selection or forwarding<sup>G11</sup>. On macOS, Shift and Alt both reach the app.
-- **tmux 3.8 drops Alt-drag motion**, forwarding<sup>G11</sup> only the press and release, so scenario<sup>G32</sup> X11 there requires a zero-length `Pressed` selection and no `Copy`; tmux 3.3a forwards the motion and must copy. X13 supplies the complete keyboard path in both.
-- **tmux 3.3a can absorb the press of a rapid right or Control click** while delivering its release. Scenario<sup>G32</sup> X14 sends four clicks (eight press and release commands) to the browser in one Chromium DevTools Protocol batch, without waiting for the app between them, so they reach tmux close enough together to trigger this. A release whose press tmux absorbed must then produce no click, selection or copy.
-- **Mode queries go unanswered in tmux 3.3a and through ConPTY<sup>G4</sup>**, so X1 requires every reply there to be recorded as absent with null state, and never reads silence as "reset". tmux 3.8 answers state `0` for formats it does not support, which X1 keeps as "unsupported", distinct from absent.
-- **iTerm2 keeps Option-drag and Option+Command-drag for its own selection**: scenario<sup>G32</sup> X11's Option variants check the guest<sup>G14</sup> clipboard's exact text and that the app saw nothing; Command arrives as Alt and selects in the app.
-- **iTerm2 keeps right clicks and Control clicks for its own context menu by default**: there, X14 requires that the app logs no mouse event and no press, click, copy or forwarding<sup>G11</sup> for either click, and the rig<sup>G31</sup> dismisses each menu before its fence<sup>G10</sup> instead of waiting for an event iTerm2 never sends.
-
-### 9.2 The iTerm2 VM waits for the guest to report held modifiers before a modified gesture, and restores every preference it changed
-
-In the Tart<sup>G41</sup> macOS virtual machine, the VNC<sup>G44</sup> keyboard and pointer are separate devices and macOS does not keep their relative order: of 200 Command+clicks sent back to back, only 60 arrived with Command held. `run_pointer_gesture` in `rig/iterm2/driver/pointer_gesture.py` holds the keys, waits until CoreGraphics in the guest<sup>G14</sup> reports them down, sends the gesture<sup>G12</sup>, and releases the keys only after the guest has counted the button release. A single persistent VNC connection (`rig/iterm2/driver/mouse_scenarios/vnc_bridge.py`) keeps the pointer position and held buttons between log waits, which separate `vncdo` processes would reset. Pointer positions are converted to VNC pixels using the guest display's measured pixels-per-point, because Tart sizes the guest display from the main screen of the Mac that runs Tart.
-
-The VM boot wait has three phases with their own bounds (VNC<sup>G44</sup> answers, the guest<sup>G14</sup> agent answers `tart exec`, the desktop and shared folder exist), and the agent phase overlaps several `tart exec` attempts, because one started before the agent listens stays in gRPC's reconnect backoff long after the agent is up. Clipboard text, the natural scrolling preference, the test-only copy-on-select setting and the whole iTerm2 preferences domain are restored on success and failure, and a failed restore keeps its backup and refuses to overwrite it on the next run.
-
-### 9.3 The `xterm.js` harness logs each session's progress, and releases a Windows pseudo-terminal helper after a program exits on its own
-
-When `RIG_XTERM_LOG_DIR` is set, the harness<sup>G31</sup> writes `lifecycle-pid<PID>-<sequence>.jsonl` before it builds anything, and appends `enter`, `return` or `error` synchronously at each boundary (build, bridge start, app ready, gesture<sup>G12</sup>, PTY<sup>G29</sup> exit, archive, browser close). A run that hangs then names the last boundary it entered, which separates a stuck dependency from a slow test. Appends that fail are ignored, so diagnostics cannot skip cleanup or replace an operation's own error. Earlier, the full `mouse` run on Windows exceeded its 180-second deadline; its cause is still unproven, and the lifecycle file is there to locate it if it happens again.
-
-#### The Problem
-
-On Windows, node-pty<sup>G29</sup> 1.1.0 leaves its console output worker running after the child exits on its own, and the earlier disposal called `kill` on the already-exited process.
-
-#### The Solution
-
-`disposePtyHandles` in `rig/xterm/src/pty_session.mjs` now kills only a child whose exit it has not seen; for an exited child (or when `kill` threw because the child exited concurrently) it calls the worker's own dispose method, and on Windows it then destroys the input socket whether or not the child had exited, each step in its own `try`. A Windows-only regression starts real PTYs<sup>G29</sup> in child processes, requires the worker-exit and socket-close events, and rejects `AttachConsole failed` in their stderr.
-
-## 10. CI runs the mouse tests and feature checks on every platform, and the terminal docs now match what Milestone 0 measured
-
-This strand is independent of the code above and shipped on the same branch.
-
-- **CI adds the `mouse_lab` suite on Linux, macOS and Windows** (`.github/workflows/ci.yml`), along with the stock and full tmux suites on Linux and macOS, a Linux build and test at Rust stable beside the 1.88 floor, and feature checks on macOS and Windows as well as Linux. Each publishable crate is checked with no features, each feature alone and all features; Windows derives those rows from `cargo metadata` in an inline Node script, so the job needs no Bash. The lab's `required-features = ["vt100"]` keeps it out of the no-feature check.
-- **Docs gain `docs/mouse.md`, an integration guide and lab contract**, along with a mouse section and release-judgment table in `docs/testing.md`, the crate's rows in `docs/architecture.md`, and new entries in `docs/decisions.md`. The mouse spec moves to `docs/archive/`. Earlier text said stock tmux forwards<sup>G11</sup> no mouse events; M0<sup>G19</sup> measured that both tmux versions forward pane<sup>G27</sup> events once the app requests reporting, and `docs/decisions.md` and `docs/rules/tui.md` now say so; `docs/terminals.md`, which already did, gains the iTerm2 Command-drag and tmux 3.8 mode-reply details.
-- **Large files are split by concern, moving code without changing it** apart from the boot-wait change §9.2 describes in `tart_vm`: `rig/xterm/src/scenarios.mjs` into `rig/xterm/src/scenarios/`, the xterm unit tests into `rig/xterm/test/unit/`, the Orca<sup>G23</sup> and iTerm2 runner CLI tests into directories, and the iTerm2 driver's `iterm_window`, `scenarios` and `tart_vm` modules into packages.
-- **Baseline<sup>G3</sup> comparison ignores a tmux patch-release letter**, so `tmux 3.8a` from a package manager matches a `tmux 3.8` baseline.
-
-## 11. Interface changes
-
-The change adds a public crate, `ratatui-mouse` 0.1.0, unpublished and untagged, re-exported as `avandar_tui_kit::mouse` behind the umbrella<sup>G42</sup>'s new optional `mouse` feature. The umbrella feature does not turn on `vt100`. The crate has no default features; `vt100` adds `Vt100Surface` and `PaneMouseRequest::from_screen`. The public items are the ones re-exported at `crates/ratatui-mouse/src/lib.rs`, and `crates/ratatui-mouse/README.md` carries the keyboard-equivalents table and each host<sup>G16</sup>'s limits.
-
-The only screen the change adds is `mouse_lab`, shown in §8. Run it with:
-
-```sh
-cargo run -p ratatui-mouse --example mouse_lab --features vt100 -- --log mouse.jsonl --query-modes
-```
-
-## 12. Decisions
-
-- **The crate takes the current time from the app on every call and never reads a clock, starts a thread or sleeps.** The rejected alternative is a timer the crate runs itself for edge scrolling<sup>G8</sup> and redraws. Injected time lets every timed test pass exact `Instant`s and keeps the app in charge of its loop. A pattern of apps forgetting to call `tick` or to bound their wait by `next_deadline` would argue for a helper that wraps the loop.
-- **On macOS and Linux, setup writes modes 1000, 1002 and 1006 itself instead of using crossterm's `EnableMouseCapture`.** crossterm's command also enables hover<sup>G17</sup> mode 1003, which disables the host terminal's<sup>G16</sup> own hover features. A first-class app that needs hover would reverse this.
-- **Teardown resets all eight mouse modes rather than only the three setup enabled.** Resetting only known modes would make teardown depend on state, and the function is documented as safe before setup and when repeated. A terminal that misbehaves on resets of modes it never enabled would reverse this.
-- **When a drag is being sent to a program in a pane<sup>G27</sup>, the crate keeps using the mouse settings that program had at the button press, until the release.** Reading the request on every event would let a program's mode change or a modifier release split one gesture<sup>G12</sup> across two protocols. A program that legitimately changes encoding mid-gesture and expects the change to apply would reverse it.
-- **Shift and Alt both select instead of forwarding<sup>G11</sup>, by default, on every operating system.** A per-OS default was rejected because an app over SSH runs on one OS and its host terminal<sup>G16</sup> on another. Alt became a default after M0<sup>G19</sup> measured Alt clicks and drags reaching the app on Linux and Windows. A first-class host measured to deliver Alt to the app but use it for something the person expects, such as menu access, would argue for Shift alone.
-- **The crate reports wheel direction exactly as crossterm delivers it.** macOS applies natural scrolling before iTerm2 encodes the event, so flipping it again would scroll backward for people who use natural scrolling. A first-class terminal measured delivering the opposite of the system preference would reverse this.
-- **Bare pointer motion is ignored even for a pane<sup>G27</sup> whose program asked for any-motion tracking<sup>G17</sup>.** Forwarding<sup>G11</sup> hover would require enabling host<sup>G16</sup> hover on Unix, which the decision above not to enable hover mode 1003 rules out, and Windows would be the only platform where panes got hover. A pane program that cannot work without hover would reopen it.
-- **The app lends the controller its text for one call at a time, through `SurfaceSet`; the controller never keeps it.** The rejected alternative is a controller that owns or caches each target's<sup>G40</sup> text. An emulator<sup>G9</sup> surface<sup>G39</sup> borrows the emulator mutably, and the app must be able to feed it output between calls, which a stored borrow would forbid. Profiling that shows rebuilding the surfaces on every call is too slow for large panes<sup>G27</sup> would reopen this (see §14, question 2).
-- **`vt100` is an optional feature, and `serde`, `serde_json` and `rustix` are dev-dependencies used only by `mouse_lab`.** The rejected alternative is always compiling `vt100`, which every app without terminal panes<sup>G27</sup> would pay for. Keeping `serde` out of the library also means its public types gain no serialization derives, and the lab alone queries terminal modes; the crate never does. A second emulator<sup>G9</sup> backend, or apps that all enable `vt100` anyway, would change the feature layout.
-- **This milestone's crate depends on `ratatui`, not the smaller `ratatui-core`.** Moving to `ratatui-core` is scheduled for Milestone 2, before the crate is published, because a published dependency is permanent and this milestone's priority was proving behaviour for `dif`. The rejected alternative was switching now. A type the crate needs that `ratatui-core` does not provide would keep `ratatui`, as `docs/decisions.md` records.
-- **The default selection highlight is reversed video and sets no colors.** The rejected alternative is a fixed highlight color, which can disappear on some themes and is ignored under `NO_COLOR`. Apps pass their own `Style` to `HighlightRects::render`. A person judging reversed video illegible on a supported theme would change the default; on 2026-12-22 it was judged legible on dark, light and `NO_COLOR` terminals.
-- **The crate never clears a pane's<sup>G27</sup> selection when the pane prints new output.** The rejected alternative is clearing on output inside the crate, which does not see pane output and cannot know whether an app wants a selection to survive a scrolling log. Apps call `clear_selection` or `forget_target`; Milestone 7's pty<sup>G29</sup> crate is to report output arrival so that call is easy. Several apps settling on the same policy would argue for building it in.
-- **The default edge-scroll interval is 60 ms, not the spec's 50 ms.** A person judged 50 ms slightly too fast in `mouse_lab` on 2026-12-22; the other defaults (10 rows per step, 3 rows per wheel notch, reversed-video highlight) were accepted. Different judgments from more people would move them again.
-
-## 13. Deliberately not handled
-
-- Hover<sup>G17</sup>: nothing reacts to pointer motion with no button held.
-- Rectangular (block) selection, drag and drop between targets<sup>G40</sup>, scrollbars, and resizing panes<sup>G27</sup> by dragging a divider; a divider drag is reported as a plain drag for the app to interpret.
-- The clipboard: the crate returns `Copy` text and the app chooses OSC 52<sup>G24</sup>, a system clipboard, or nothing.
-- Clearing a pane's<sup>G27</sup> selection when new output arrives, or when history<sup>G33</sup> eviction shifts content lines (§5.3): the app decides, through `clear_selection` or `forget_target`.
-- Horizontal scrolling of surfaces<sup>G39</sup>: wheel left and right during a selection is consumed without scrolling, and elsewhere is reported to the app, or forwarded<sup>G11</sup> to a pane's<sup>G27</sup> program that requested the mouse.
-- Orca<sup>G23</sup> pointer scenarios<sup>G32</sup>: Orca's CLI cannot move a pointer, so Orca runs only X1 and X13, and Orca's own scroll-direction setting is unmeasured.
-- Releasing `v0.1.0` and adopting the crate in `dif`: the adoption plan in `docs/plans/2026-11-22_m1-dif-mouse-adoption.md` stays queued until the tag exists.
-
-## 14. Open questions
-
-1. `docs/architecture.md` says "Windows runtime and subjective release verification remain open", `docs/terminals.md` says the lab's "new Windows runtime gate remains pending", and the root `README.md` says "Windows runtime verification and human release judgments remain open", while `docs/testing.md`, `docs/milestones.md` and `CHANGELOG.md` record the Windows CI run and the 2026-12-22 human judgments as done. Should those three sentences be updated before merge? Resolved: all three were updated before merge.
-2. `Vt100Surface` clones a whole row of cells for every lookup and moves the emulator's<sup>G9</sup> viewport<sup>G43</sup> to read it, and is reconstructed for every controller call. That is cheap for `mouse_lab`'s 100 history<sup>G33</sup> rows; is it acceptable for `dif` panes<sup>G27</sup> with thousands of history rows, or should a large copy be measured before adoption? Resolved: measure it during the `dif` adoption, as recorded in ATK-1.
-3. `start_selection` uses `expect("surface press has content")` on the press's content point<sup>G5</sup>. The point is always set when a surface<sup>G39</sup> exists, because both come from the same lookup; is a panic in library code acceptable for that invariant, or should it return `Ignored`? Resolved: the `expect` stays, because the function is private and the invariant holds by construction.
-
-## 15. Sources
-
-[1] T. E. Dickey, "XTerm Control Sequences: Mouse Tracking and DECRQM", invisible-island.net. https://invisible-island.net/xterm/ctlseqs/ctlseqs.html
-
-[2] M. Davis and C. Chapman, "Unicode Standard Annex #29: Unicode Text Segmentation", The Unicode Consortium. https://www.unicode.org/reports/tr29/
+[1] T. Dickey et al., "XTerm Control Sequences", sections on mouse tracking. https://invisible-island.net/xterm/ctlseqs/ctlseqs.html
 
 <div style="page-break-before: always"></div>
 
@@ -787,51 +516,56 @@ cargo run -p ratatui-mouse --example mouse_lab --features vt100 -- --log mouse.j
 
 <small>
 
-1. From a fresh checkout with Rust 1.88 or later and Node.js, install the harness<sup>G31</sup>'s Node packages and the Chromium build Playwright drives. No database or seed data is involved.
+1. From the repository root, start `mouse_lab` in an interactive terminal. It needs no setup or data.
 
    ```sh
-   npm --prefix rig/xterm ci
+   cargo run -p ratatui-mouse --example mouse_lab --features vt100 -- --log target/mouse.jsonl
    ```
+
+2. In a second terminal, follow the log. `Copy` text and `Forward` bytes appear only here.
 
    ```sh
-   npx --prefix rig/xterm playwright install chromium
+   tail -f target/mouse.jsonl
    ```
 
-2. Run the full check. A pass ends with every command in the recipe succeeding.
+3. Double-click `file.rs:12` in the left pane<sup>G16</sup>. Expect a `Copy` outcome with that text.
+4. Triple-click the row `over three`. Expect the text:
 
-   ```sh
-   just check
-   ```
+   > soft wrap over three rows
 
-3. Open the lab in a terminal of your own:
+5. Double-click `wrap`, holding the second press, and drag onto `three`. Release. Expect `wrap over three`.
+6. Start a drag in the right pane<sup>G16</sup>, move below the pane and hold still. It keeps scrolling; release to copy.
+7. Press `Esc`, then press `Tab` until the header shows `focus: left`. Press `s`, `g`, `j`, `j`, `j`, `W`, `y`. Expect a `Copy` of `file.rs:12` with no mouse records.
+8. Press `m` once and click in the right pane<sup>G16</sup>. Expect `Forward` outcomes. Shift-click or Alt-click there instead and nothing is forwarded<sup>G9</sup>, where your terminal delivers the modifier.
+9. Press `m` three more times (the header shows `mouse: 0`), press `a`, and turn the wheel over the right pane<sup>G16</sup>. Expect `Forward` outcomes carrying arrow-key bytes.
+10. Press `q`. Moving the mouse afterwards prints nothing.
+11. Start `mouse_lab` again and press `!`. The panic message prints on a restored terminal.
+12. Run the automated layers. Each passes when it exits zero. The last three need Node.js 20 or later and these one-time installs, and the last two also need tmux.
 
-   ```sh
-   cargo run -p ratatui-mouse --example mouse_lab --features vt100 -- --log /tmp/mouse_lab.jsonl
-   ```
+    ```sh
+    npm --prefix rig/xterm ci
+    ```
 
-4. Double-click **file.rs:12** in the **left** pane<sup>G27</sup>. It is drawn reversed, and the log has a `report` record whose outcome<sup>G25</sup> is a `Copy` with text:
+    ```sh
+    npx --prefix rig/xterm playwright install chromium
+    ```
 
-   > file.rs:12
+    Then run each layer:
 
-5. Triple-click `soft wrap` on the left pane's<sup>G27</sup> sixth row. All three rows of `soft wrap over three rows` are drawn reversed and the `Copy` text is the whole logical line<sup>G18</sup>.
-6. Press on the **right** pane's<sup>G27</sup> first row and drag onto the footer row below the pane, then hold still. The pane scrolls about one row every 60 ms and the selection follows. Release to copy.
-7. Press **m** once (the title shows `mouse: 1`) and click in the right pane<sup>G27</sup>. The log shows a `Forward` report whose bytes start with `27, 91, 60` (`ESC [ <`, SGR<sup>G36</sup>) and no selection. Hold Shift (or Alt) and drag: it selects instead, in a host<sup>G16</sup> that delivers that modifier to the app (§9.1 lists the hosts that keep it).
-8. Press **s** to enter select mode<sup>G34</sup> on the focused pane<sup>G27</sup>, then type `g`, `j`, `j`, `j`, `Home`, `W`, `y`. The log shows `Copy` with `file.rs:12` and no mouse events.
-9. Press **!**. The lab panics, the terminal returns to its normal screen with mouse reporting<sup>G20</sup> off, and only then does the panic message print.
-10. Run the headless suites, which repeat these gestures<sup>G12</sup> and assert exactly what the lab logs for them (they do not check the highlight):
+    ```sh
+    cargo test --workspace --all-features
+    ```
 
     ```sh
     just xterm mouse_lab mouse
-    just xterm-tmux stock mouse_lab mouse
-    just xterm-tmux full mouse_lab mouse
-    just linux ./rig/xterm/run.sh mouse_lab mouse
     ```
 
-    Each prints a JSON report on stdout and exits 0.
-11. With the prepared Tart<sup>G41</sup> image, run the iTerm2 suite. It exits 0 and restores the guest's<sup>G14</sup> preferences.
+    ```sh
+    just xterm-tmux stock mouse_lab mouse
+    ```
 
     ```sh
-    just iterm2 mouse_lab mouse -- --query-modes
+    just xterm-tmux full mouse_lab mouse
     ```
 
 </small>
@@ -844,50 +578,35 @@ cargo run -p ratatui-mouse --example mouse_lab --features vt100 -- --log mouse.j
 
 | Term | Meaning |
 | --- | --- |
-| **G1** Alternate screen | The separate full-window screen that programs such as editors switch to. It has no scrollback<sup>G33</sup> of its own. |
-| **G2** Anchor | The cell, word or line where a selection started. It stays selected while a drag or a keyboard motion grows or shrinks the selection around it. |
-| **G3** Baseline | A saved record of how one terminal setup behaved, which later test runs are compared against. |
-| **G4** ConPTY | The Windows pseudo-console that sits between a terminal and the program running in it, translating input and output. |
-| **G5** Content coordinates (content point) | A position given as a line and column of the text itself, so it does not change when the view scrolls. |
-| **G6** DEC private mode | A numbered terminal setting that a program turns on or off by writing an escape sequence, such as the ones that enable mouse reporting<sup>G20</sup>. |
-| **G7** DECRQM | A request a program sends to ask the terminal whether one of its numbered settings is on. The terminal's answer is a mode reply. |
-| **G8** Edge scrolling | Scrolling that continues while the person holds a selection drag above or below a pane<sup>G27</sup>. |
-| **G9** Emulator (terminal emulator) | Software that interprets a program's terminal output and keeps the resulting screen, as iTerm2 does in a window or the `vt100` library does inside a pane<sup>G27</sup>. |
-| **G10** F2 fence (fence) | A press of the otherwise unused F2 key that a test sends after an action. Once F2 shows up in the log, everything the action caused is logged before it. |
-| **G11** Forward (forwarded) | To send a mouse action on to the program running in a pane<sup>G27</sup> instead of using it for selection or reporting it to the app. |
-| **G12** Gesture | Everything from a mouse button going down to its release, including any drag between. |
-| **G13** Grapheme cluster (grapheme) | What a person sees as one character, even when it is stored as several code points, such as a letter with a combining accent. |
-| **G14** Guest | The macOS virtual machine that the iTerm2 tests run inside. |
-| **G15** Hit area | The rectangle where a clickable thing was drawn in the last frame, used to tell what the pointer is over. |
-| **G16** Host terminal (host) | The terminal application the app is running in, such as iTerm2 or the terminal inside VS Code. |
-| **G17** Hover reporting (hover, any-motion tracking) | A terminal setting that tells the app about every pointer move, even with no button held. |
-| **G18** Logical line | One line of text as it was written, even when it is too wide and shows on several rows. |
-| **G19** M0 (Milestone 0) | The earlier stage of this project that built the terminal test harnesses and measured how each terminal behaves. |
-| **G20** Mouse reporting | A terminal setting in which mouse clicks, drags and wheel turns are sent to the app instead of being handled by the terminal. |
-| **G21** Mouse request | Which mouse events the program in a pane<sup>G27</sup> asked its terminal to send, and in which format. The crate reads it from the pane's emulator<sup>G9</sup>. |
-| **G22** Mouse tracking (tracking) | The part of a mouse setting that says which events are sent: presses, releases, drags or all movement. |
-| **G23** Orca | A desktop app with built-in terminals, one of the terminals the toolkit must work in. |
-| **G24** OSC 52 | An escape sequence a program writes to put text on the host terminal's<sup>G16</sup> clipboard. |
-| **G25** Outcome | The controller's answer to one input event, telling the app what to do, such as copy this text or send these bytes to a pane<sup>G27</sup>. |
-| **G26** Owner | The on-screen target<sup>G40</sup> where a button went down. It receives the rest of that drag and the release, even if the pointer leaves it. |
-| **G27** Pane | A rectangular region of the app's screen, often one that runs a program in an embedded terminal. |
-| **G28** Pass-through | The setting that lets mouse input reach a pane's<sup>G27</sup> program when that program asked for it. |
-| **G29** PTY (pseudo-terminal) | The operating system channel through which a program believes it is talking to a terminal. |
-| **G30** Redraw coalescing | Combining several screen changes that arrive close together into one redraw. |
-| **G31** Rig (harness) | The test code under `rig/` that runs a program in a real terminal, sends it input and checks the result. |
-| **G32** Scenario | One scripted test of `mouse_lab`, numbered X1 to X14. |
-| **G33** Scrollback (retained history, history) | The rows that have scrolled off the top of a terminal and are still kept so the person can scroll back to them. |
-| **G34** Select mode | A keyboard-only way to select and copy text by moving a cursor with keys. |
-| **G35** Selection modifier | A key held during a click or drag, Shift or Alt by default, that means select text rather than send the mouse to the pane's<sup>G27</sup> program. |
-| **G36** SGR encoding (SGR) | The mouse event format that writes positions as decimal numbers, so it has no size limit and can say which button was released. |
-| **G37** Sidecar file (sidecar) | A small extra file written next to the log to signal that the log is ready to read. |
-| **G38** Soft wrap (soft-wrap, soft-wrapped) | A line too wide for its pane<sup>G27</sup> continuing on the next row, without a real line break. |
-| **G39** Surface (selectable surface) | A source of text that can be selected: rows the app drew itself, or an embedded terminal's screen and scrollback<sup>G33</sup>. |
-| **G40** Target | The app's name for one clickable thing on screen, such as a pane<sup>G27</sup>, a tab or a divider. |
-| **G41** Tart | A tool that runs macOS virtual machines, used for the iTerm2 tests. |
-| **G42** Umbrella crate (umbrella) | The single `avandar-tui-kit` package an app can depend on to get the toolkit's separate parts, each behind a feature. |
-| **G43** Viewport | The part of a longer text that is currently visible in a pane<sup>G27</sup>. |
-| **G44** VNC | Remote screen control, which the tests use to move the pointer and press keys inside the virtual machine. |
-| **G45** Wide character | A character, such as `中`, that takes up two cells of the terminal grid. |
+| **G1** Alternate screen | The separate screen a full-screen terminal program, such as an editor, draws on. It keeps no scrolled-back history<sup>G21</sup>. |
+| **G2** Anchor | The character, word or line first pressed on, which stays selected while the selection grows from it. |
+| **G3** Cell | One character position in the terminal's grid. A wide character fills two. |
+| **G4** Console mode | A Windows setting on the terminal's input that turns mouse input on or off without writing bytes to the screen. |
+| **G5** Content coordinates (content line) | A position given as a line and column of the text, so it names the same text after the pane<sup>G16</sup> scrolls. |
+| **G6** Drawing stream | The output the app writes its screen to, and on which the crate turns mouse reporting<sup> G14</sup> on and off. |
+| **G7** Escape sequence (byte sequence, sequence) | A run of bytes that a terminal reads as a command or a program reads as input, not as text to show. |
+| **G8** Extension (extend, extends, extensions) | Growing a finished selection by pressing again on the same area with Shift or Alt held. In select mode<sup> G22</sup>, growing a selection by moving the cursor. |
+| **G9** Forward (forwarded, forwarding, forwards) | To send a mouse event on to the program running in a pane<sup>G16</sup>, instead of acting on it in the app. |
+| **G10** Gesture | Everything from a mouse button going down to its release, including any drag between. |
+| **G11** Guest | The operating system running inside a virtual machine. |
+| **G12** Host | The terminal, or tmux, that sits between the user and the app and may keep some mouse actions for itself. |
+| **G13** Logical line | A line of text as it was written, even when the screen soft-wraps it across several rows. |
+| **G14** Mouse reporting | The terminal setting that makes clicks, drags and wheel turns reach the app as input. |
+| **G15** Owner (owns) | The one screen area that receives every drag and the release after a button goes down on it. |
+| **G16** Pane | A rectangular region of the app's screen. A terminal pane shows another program running inside it. |
+| **G17** Pane program (program in a pane) | A program, such as a coding agent, running inside one of the app's panes<sup>G16</sup>. |
+| **G18** Pass-through | Letting mouse events over a pane<sup>G16</sup> reach the program in it. An app can turn this off. |
+| **G19** Pseudo-console (ConPTY) | The Windows layer that connects a terminal to the program running in it. |
+| **G20** Rig (test runner, harness) | An automated test runner that sends real keys and mouse actions to a terminal and checks what the program received. |
+| **G21** Scrollback (history, retained history) | Output that has scrolled off the top of a pane<sup>G16</sup> and is still kept, so the user can scroll back to it. |
+| **G22** Select mode | Selecting text with the keyboard, using a cursor in one pane<sup>G16</sup>. While it is on, the mouse on that pane also selects. |
+| **G23** Selection modifier | A key held with the mouse, Shift or Alt by default, that makes a press or wheel turn stay in the app. |
+| **G24** SGR coordinates (SGR) | A format for mouse reports that writes the button and position as readable numbers, so large positions fit. |
+| **G25** Strand | One of the separate parts of this change, each with its own section. |
+| **G26** Surface | A source of selectable text the app lends the crate: rows the app drew, or a terminal emulator's<sup> G28</sup> screen and history<sup>G21</sup>. |
+| **G27** Target | A clickable rectangle the app registers when it draws a frame, such as a pane<sup>G16</sup>, a tab or a divider. |
+| **G28** Terminal emulator (emulator) | Code that reads a program's output and keeps the screen it would show, which lets an app display that program in a pane<sup> G17</sup>. |
+| **G29** Tracking mode (tracking level, mouse mode) | A numbered terminal setting that chooses which mouse events are reported: presses, releases, drags or every movement. |
+| **G30** Umbrella crate | The one library that re-exports the toolkit's parts, so an app can turn on only those it wants. |
 
 </small>
