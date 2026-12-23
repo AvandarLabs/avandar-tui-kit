@@ -36,6 +36,8 @@ function fixture(failure = null) {
       return 'term_test';
     },
     async read() { calls.push({ type: 'read' }); },
+    // Recorded so the test fails if the lab run ever reaches for pointer input.
+    async pointer(handle, input) { calls.push({ type: 'pointer', input }); },
     async send(handle, text) {
       assert.ok(calls.some(call => call.type === 'ready'));
       assert.ok(existsSync(`${logPath}.ready`));

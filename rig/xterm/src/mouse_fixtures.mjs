@@ -79,10 +79,10 @@ async function drag(context, state, target, start, end, options = {}) {
   ), 'Up(Left)'));
 }
 
-async function repeatClick(context, state, target, column, row, count) {
+async function repeatClick(context, state, target, column, row, clickCount) {
   await move(context, state, point(context, target, column, row));
   const clicks = [];
-  for (let clickIndex = 0; clickIndex < count; clickIndex += 1) {
+  for (let clickIndex = 0; clickIndex < clickCount; clickIndex += 1) {
     const startCount = records(context).length;
     await observedMouse(context, () => context.bridge.page.mouse.down(), 'Down(Left)');
     await observedMouse(context, () => context.bridge.page.mouse.up(), 'Up(Left)');
@@ -208,15 +208,15 @@ async function rapidButtonClicks(context, state) {
       await inputSession.detach();
     }
   });
-  const releases = clickRecords.flatMap((record, index) => record.kind === 'event'
-    && record.event.kind === 'Mouse' && record.event.mouse_kind.startsWith('Up(') ? [index] : []);
-  assert.equal(releases.length, 4, 'X14 must observe all four click releases');
-  return Object.fromEntries(gestures.map(([name], index) => {
-    const start = index === 0 ? 0 : clickRecords.findIndex((record, offset) => offset > releases[index - 1]
-      && record.kind === 'event' && record.event.kind === 'Mouse');
-    const end = index === 3 ? clickRecords.length : clickRecords.findIndex((record, offset) =>
-      offset > releases[index] && record.kind === 'event' && record.event.kind === 'Mouse');
-    return [name, clickRecords.slice(start, end)];
+  const releaseIndices = clickRecords.flatMap((record, recordIndex) => record.kind === 'event'
+    && record.event.kind === 'Mouse' && record.event.mouse_kind.startsWith('Up(') ? [recordIndex] : []);
+  assert.equal(releaseIndices.length, 4, 'X14 must observe all four click releases');
+  return Object.fromEntries(gestures.map(([name], gestureIndex) => {
+    const startIndex = gestureIndex === 0 ? 0 : clickRecords.findIndex((record, recordIndex) =>
+      recordIndex > releaseIndices[gestureIndex - 1] && record.kind === 'event' && record.event.kind === 'Mouse');
+    const endIndex = gestureIndex === 3 ? clickRecords.length : clickRecords.findIndex((record, recordIndex) =>
+      recordIndex > releaseIndices[gestureIndex] && record.kind === 'event' && record.event.kind === 'Mouse');
+    return [name, clickRecords.slice(startIndex, endIndex)];
   }));
 }
 

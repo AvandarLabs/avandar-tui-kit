@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { readCompleteJsonLines } from '../xterm/src/ready_waiter.mjs';
+import { QUERY_MODES, SETUP_SEQUENCE, TEARDOWN_SEQUENCE } from '../xterm/src/mouse_sequences.mjs';
 
 const execute = promisify(execFile);
 const HELP = `Verify mouse laboratory lifecycle and keyboard Copy through live Orca.
@@ -28,18 +30,9 @@ Use the public wrapper to build the binary and resolve these arguments:
   just orca mouse_lab --timeout-ms 30000
 `;
 
-const setup = '\x1b[?1000h\x1b[?1002h\x1b[?1006h';
-const teardown = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l';
 const keyboardSelection = ['\t', '\t', 's', 'g', 'j', 'j', 'j', '\x1b[H',
   'v', 'l', 'v', 'V', 'j', 'V', 'g', 'j', 'j', 'j', '\x1b[H', 'W', 'y'].join('');
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
-
-function readRecords(logPath) {
-  if (!fs.existsSync(logPath)) return [];
-  // The writer flushes whole records, but a watcher can wake during a write.
-  return fs.readFileSync(logPath, 'utf8').split('\n').slice(0, -1)
-    .filter(Boolean).map(line => JSON.parse(line));
-}
 
 function waitForLog({ logPath, exitPath, timeoutMs }, predicate, label) {
   return new Promise((resolve, reject) => {
@@ -51,7 +44,8 @@ function waitForLog({ logPath, exitPath, timeoutMs }, predicate, label) {
     };
     const check = () => {
       try {
-        const records = readRecords(logPath);
+        // The writer flushes whole records, but a watcher can wake during a write.
+        const records = readCompleteJsonLines(logPath);
         if (predicate(records)) finish(null, records);
         else if (fs.existsSync(exitPath)) finish(new Error(`Lab exited before ${label}`));
       } catch (error) { finish(error); }
@@ -66,7 +60,7 @@ function waitForLog({ logPath, exitPath, timeoutMs }, predicate, label) {
 
 /** Validates X1 lifecycle and X13 keyboard Copy without inferring pointer behavior. */
 export function assertLabRecords(records, shouldQueryModes = false) {
-  for (const [label, text] of [['setup', setup], ['teardown', teardown],
+  for (const [label, text] of [['setup', SETUP_SEQUENCE], ['teardown', TEARDOWN_SEQUENCE],
     ['leave_screen', '\x1b[?1049l\x1b[?25h']]) {
     const record = records.find(record => record.kind === 'sequence' && record.label === label);
     assert.deepEqual(record?.bytes, [...Buffer.from(text)], `X1 ${label}`);
@@ -86,7 +80,7 @@ function assertModeReplies(records) {
   for (const phase of ['setup', 'teardown']) {
     const replies = records.filter(record => record.kind === 'mode_reply' && record.phase === phase);
     assert.deepEqual(replies.map(record => record.mode).sort((left, right) => left - right),
-      [9, 1000, 1002, 1003, 1005, 1006, 1015, 1016], `X1 ${phase} queried modes`);
+      [...QUERY_MODES], `X1 ${phase} queried modes`);
     for (const reply of replies) {
       const { mode } = reply;
       assert.equal(reply?.is_absent, false, `X1 ${phase} mode ${mode} reply`);
@@ -113,7 +107,7 @@ export async function runMouseLab({ driver, binaryPath, logPath, exitPath,
     await driver.send(handle, 'q');
     await driver.waitExit(handle, timeoutMs);
     assert.equal(fs.readFileSync(exitPath, 'utf8').trim(), '0', 'Lab exit status');
-    const records = readRecords(logPath);
+    const records = readCompleteJsonLines(logPath);
     assertLabRecords(records, programArgs.includes('--query-modes'));
     return records;
   } finally { await driver.close(handle); }

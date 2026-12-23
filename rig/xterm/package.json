@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test --test-concurrency=1 test/unit.test.mjs test/scenarios.test.mjs test/tmux.test.mjs test/log_archive.test.mjs test/expected.test.mjs test/mouse.test.mjs"
+    "test": "node --test --test-concurrency=1 test/unit/args.test.mjs test/unit/osc52.test.mjs test/unit/ready_waiter.test.mjs test/unit/pty_session.test.mjs test/unit/bridge_server.test.mjs test/unit/cell_coords.test.mjs test/unit/interactive_scenario.test.mjs test/unit/managed_session.test.mjs test/run_script.test.mjs test/tmux.test.mjs test/log_archive/archive.test.mjs test/log_archive/lifecycle.test.mjs test/expected.test.mjs test/mouse.test.mjs"
   },
   "dependencies": {
     "@xterm/addon-unicode11": "0.9.0",

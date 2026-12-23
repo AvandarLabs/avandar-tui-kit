@@ -4,13 +4,14 @@ import { movePointerAcrossCells } from './cell_coords.mjs';
 import { assertMouseGesture, assertMouseHover, assertMouseModeReplies, assertMouseSetup } from './mouse_assertions.mjs';
 import { readCompleteJsonLines, readJsonLines, waitForProbeReady } from './ready_waiter.mjs';
 import { runMouseFencedStep, runMouseGesture } from './mouse_fixtures.mjs';
-import { withManagedSession } from './scenarios.mjs';
+import { SETUP_SEQUENCE, TEARDOWN_SEQUENCE } from './mouse_sequences.mjs';
+import { MOUSE_SCENARIOS } from './args.mjs';
+import { withManagedSession } from './scenarios/managed_session.mjs';
 
 export { runMouseFencedStep } from './mouse_fixtures.mjs';
 
-const IMPLEMENTED_SCENARIOS = Array.from({ length: 14 }, (_, index) => `x${index + 1}`);
-const SETUP_SEQUENCE = '\x1b[?1000h\x1b[?1002h\x1b[?1006h';
-const TEARDOWN_SEQUENCE = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l';
+// Every lab scenario name except the `mouse` aggregate that runs them all.
+const LAB_SCENARIOS = MOUSE_SCENARIOS.filter((scenarioName) => scenarioName !== 'mouse');
 
 async function waitForMouseReady(context) {
   await waitForProbeReady(context.logPath, context.timeoutMs, context.session.exitPromise);
@@ -58,13 +59,12 @@ async function executeMouseScenario(runtime, scenario, modifier = null) {
   const managedArgs = scenario === 'x1' && !runtime.extraArgs.includes('--query-modes') ? ['--query-modes'] : [];
   return withManagedSession(runtime, managedArgs, async (context) => {
     const terminalStateAtReady = await context.diagnostics.run('app-ready', () => waitForMouseReady(context));
-    let pointerSteps = null;
-    await context.diagnostics.run('gesture', async () => {
-      if (scenario === 'x3') pointerSteps = await runHoverSteps(context, terminalStateAtReady);
-      else if (Number(scenario.slice(1)) >= 4) {
-        pointerSteps = await runMouseGesture(context, terminalStateAtReady, scenario, modifier);
-        assertMouseGesture(scenario, pointerSteps, process.platform, context.session.tmuxServerInfo);
-      }
+    const pointerSteps = await context.diagnostics.run('gesture', async () => {
+      if (scenario === 'x3') return runHoverSteps(context, terminalStateAtReady);
+      if (Number(scenario.slice(1)) < 4) return null;
+      const gestureSteps = await runMouseGesture(context, terminalStateAtReady, scenario, modifier);
+      assertMouseGesture(scenario, gestureSteps, process.platform, context.session.tmuxServerInfo);
+      return gestureSteps;
     });
     await context.diagnostics.run('terminating-key', () => context.bridge.page.keyboard.press(scenario === 'x2' ? '!' : 'q'));
     const exitOutcome = await context.session.waitForExit(context.timeoutMs);
@@ -86,14 +86,14 @@ async function executeMouseScenario(runtime, scenario, modifier = null) {
   }, modifier ? `${scenario}-${modifier.toLowerCase()}` : scenario);
 }
 
-/** Executes one lab scenario, or all currently implemented scenarios in order. */
+/** Executes one lab scenario, or every lab scenario in order for `mouse`. */
 export async function runMouseScenario(runtime, scenario) {
   if (scenario !== 'mouse') {
-    assert.ok(IMPLEMENTED_SCENARIOS.includes(scenario), `mouse scenario '${scenario}' is not implemented yet`);
+    assert.ok(LAB_SCENARIOS.includes(scenario), `unknown mouse scenario '${scenario}'`);
     return runSingleMouseScenario(runtime, scenario);
   }
   const scenarios = {};
-  for (const scenarioName of IMPLEMENTED_SCENARIOS) {
+  for (const scenarioName of LAB_SCENARIOS) {
     scenarios[scenarioName] = await runSingleMouseScenario(runtime, scenarioName);
   }
   return { scenario: 'mouse', scenarios };

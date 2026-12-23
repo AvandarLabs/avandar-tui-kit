@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { CliUsageError, parseHarnessArgs } from './args.mjs';
 import { archiveHarnessError, archiveHarnessReport, createLifecycleDiagnostics } from './log_archive.mjs';
-import { runScenario } from './scenarios.mjs';
+import { runScenario } from './scenarios/scenarios.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
 const MODULE_DIRECTORY = path.dirname(MODULE_FILE_PATH);
@@ -106,12 +106,12 @@ export function buildHarnessHelpText(theme, { isTmux = false } = {}) {
     ...modeHelp.argumentLines,
     '',
     `${theme.heading}Scenarios:${theme.reset}`,
-    `  ${theme.accent}mouse${theme.reset}                  Run all implemented mouse_lab scenarios (mouse_lab only)`,
+    `  ${theme.accent}mouse${theme.reset}                  Run every mouse_lab scenario, x1 through x14 (mouse_lab only)`,
     `  ${theme.accent}x1 through x14${theme.reset}          Individual mouse_lab scenarios (mouse_lab only):`,
     '    x1 clean exit and mode queries; x2 panic cleanup; x3 ignored hover',
     '    x4 targets; x5 selection drag; x6 multi-click; x7 edge scroll; x8 wheel',
     '    x9 wheel during drag; x10 forwarding; x11 modifiers; x12 wheel arrows',
-    '    x13 keyboard selection; x14 buttons and Control (x4-x14 pending)',
+    '    x13 keyboard selection; x14 buttons and Control',
     `  ${theme.accent}all${theme.reset}                    Run batch, osc52, interactive, and panic sequentially`,
     `  ${theme.accent}batch${theme.reset}                  Run non-interactive capability_probe sections and verify modes`,
     `  ${theme.accent}osc52${theme.reset}                  Verify OSC 52 clipboard payload delivery`,

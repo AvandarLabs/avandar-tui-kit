@@ -30,7 +30,6 @@ test('mouse lab defaults and explicit scenario names preserve forwarded argument
 });
 
 test('mouse example build enables only its required feature and keeps probe builds unchanged', () => {
-  assert.equal(typeof harness.buildCargoExampleArgs, 'function');
   assert.deepEqual(harness.buildCargoExampleArgs('mouse_lab', '/repo/Cargo.toml'), [
     'build', '--manifest-path', '/repo/Cargo.toml', '-p', 'ratatui-mouse',
     '--example', 'mouse_lab', '--features', 'vt100',
@@ -73,7 +72,6 @@ test('invalid lab scenario use prints usage and recovery only to stderr', () => 
 const mouseAssertions = await import('../src/mouse_assertions.mjs');
 
 test('lifecycle assertions reject wrong Unix or Windows tracking and non-SGR encoding', () => {
-  assert.equal(typeof mouseAssertions.assertMouseSetup, 'function');
   mouseAssertions.assertMouseSetup({ mouseTrackingMode: 'drag', mouseEncoding: 'SGR' }, 'darwin');
   mouseAssertions.assertMouseSetup({ mouseTrackingMode: 'any', mouseEncoding: 'SGR' }, 'win32');
   for (const [state, platform] of [
@@ -86,7 +84,6 @@ test('lifecycle assertions reject wrong Unix or Windows tracking and non-SGR enc
 });
 
 test('hover assertions reject raw Unix motion and actionable Windows motion', () => {
-  assert.equal(typeof mouseAssertions.assertMouseHover, 'function');
   const moved = { kind: 'event', event: { kind: 'Mouse', mouse_kind: 'Moved' } };
   const ignored = { kind: 'report', outcome: { kind: 'Ignored' }, pressed_target: null, is_redraw_due: false };
   mouseAssertions.assertMouseHover([], 'darwin');
@@ -103,7 +100,6 @@ test('hover assertions reject raw Unix motion and actionable Windows motion', ()
 });
 
 test('queried mode assertions distinguish missing Windows replies from Unix resets', () => {
-  assert.equal(typeof mouseAssertions.assertMouseModeReplies, 'function');
   const modes = [9, 1000, 1002, 1003, 1005, 1006, 1015, 1016];
   const records = ['setup', 'teardown'].flatMap((phase) => modes.map((mode) => ({
     kind: 'mode_reply', phase, mode, is_absent: false,
