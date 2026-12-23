@@ -638,3 +638,73 @@ go unanswered in `tmux 3.3a`.
 **Revisit when.** The minimum supported `tmux` version is raised, or the Linux
 floor container moves off Debian Bookworm and needs `tmux 3.3a` built from
 source to keep testing that floor.
+
+## The mouse crate never flips wheel direction
+
+**Decision.** `ratatui-mouse` routes the wheel direction crossterm reports,
+unchanged, on every terminal. It never reverses it for macOS natural
+scrolling.
+
+**Why.** M0 measured iTerm2 on macOS: the system applies natural scrolling
+before iTerm2 encodes the wheel event, so the direction an app receives
+already matches what the person expects. Flipping it again would reverse it.
+
+**Consequences.** Apps scroll in the direction they are told. The test rig
+asserts wheel results with natural scrolling both off and on, and pins the
+setting wherever a baseline depends on it. Orca's own scroll setting is
+unmeasured because its CLI cannot move a pointer; it does not change this
+rule.
+
+**Revisit when.** A first-class terminal is measured delivering a direction
+that disagrees with the system preference.
+
+## iTerm2's native selection keys stay with iTerm2
+
+**Decision.** In iTerm2, Option-drag (contiguous) and Option+Command-drag
+(rectangle) are left to iTerm2's own selection. Shift-drag and Command-drag,
+which iTerm2 reports as Alt, select inside the app. Select mode remains the
+complete keyboard route.
+
+**Why.** M0 measured that iTerm2 intercepts Option-drag and Option+Command-drag
+without delivering any app mouse events, so the app cannot claim them. Shift
+and Command reach the app. tmux 3.8 forwards Command's Alt press and release
+but filters its motion, so a mouse-only route cannot be complete everywhere.
+
+**Consequences.** Native selection copies screen cells through iTerm2, and
+in-app selection returns surface text and history through `Copy`. These
+limits are documented in the crate's README and `docs/terminals.md`.
+
+**Revisit when.** iTerm2 or tmux changes which modifiers it intercepts or
+filters.
+
+## `ratatui-mouse` moves to `ratatui-core` in milestone 2
+
+**Decision.** M1 keeps the workspace's `ratatui` dependency. The switch to
+`ratatui-core` happens in M2, before the crate is published to crates.io.
+
+**Why.** `ratatui-core` is the smaller dependency a widget library should
+take, but the switch belongs with publishing: a published dependency is
+permanent, and M1's priority was proving behavior for `dif`'s adoption.
+
+**Consequences.** M2 checks that `cargo tree -p ratatui-mouse` shows
+`ratatui-core` and not `ratatui`. If a type the crate uses is not in
+`ratatui-core`, the crate keeps `ratatui` for it and its spec says why.
+
+**Revisit when.** M2 starts, or `ratatui-core` stops covering the types the
+crate needs.
+
+## Clearing a pane's selection when it prints is the app's choice
+
+**Decision.** `ratatui-mouse` does not clear a selection when a pane prints
+new output. The app decides, using `clear_selection` or `forget_target`.
+Reporting when output arrived belongs to the pty crate in M7.
+
+**Why.** Whether new output should drop a selection is a product decision:
+some apps keep it while a log scrolls, and others clear it. The mouse crate
+does not see pane output, so it cannot make that decision well.
+
+**Consequences.** Apps that embed panes call the clearing API themselves.
+M7's `avandar-tui-pty` reports output arrival so that call is easy to make.
+
+**Revisit when.** Several apps settle on the same policy and want it built
+in.
