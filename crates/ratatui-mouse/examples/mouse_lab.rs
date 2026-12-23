@@ -85,7 +85,7 @@ fn event_loop(
             deadline.saturating_duration_since(Instant::now())
         });
         if crossterm::event::poll(wait)? {
-            handle_input(terminal, app, session, &mut previous_selection)?;
+            handle_input(terminal, app, session, started, &mut previous_selection)?;
         }
     }
     Ok(())
@@ -95,12 +95,15 @@ fn handle_input(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
     session: &Session,
+    started: Instant,
     previous_selection: &mut Value,
 ) -> io::Result<()> {
     let event = crossterm::event::read()?;
-    session.record(log::event_record(&event))?;
+    // Taken before logging, so click counting never includes the log's own cost.
+    let now = Instant::now();
+    session.record(log::event_record(&event, now.duration_since(started)))?;
     let old_modes = app.parser_mode_sequence();
-    let report = app.handle_event(&event, Instant::now());
+    let report = app.handle_event(&event, now);
     observe_report(app, session, &report, previous_selection)?;
     let modes = app.parser_mode_sequence();
     if modes != old_modes {

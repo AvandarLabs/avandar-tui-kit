@@ -19,7 +19,38 @@ use ratatui::layout::Rect;
 use ratatui_mouse::{
     ContentPoint, ContentRange, MouseOutcome, MouseReport, MouseSettings, SelectableSurface,
 };
+use std::io::{self, Write};
 use std::time::Duration;
+
+/// Keeps the bytes of every `write` call apart, as a file system sees them.
+#[derive(Default)]
+struct WriteCalls(Vec<Vec<u8>>);
+
+impl Write for WriteCalls {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.push(bytes.to_vec());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn each_log_record_is_one_write_so_logging_never_delays_input() {
+    let mut fixture = app::App::new(MouseSettings::default());
+    fixture.set_layout(Rect::new(0, 0, 80, 24));
+    let mut calls = WriteCalls::default();
+    let mut writer = log::Log::new(&mut calls);
+    writer.record(log::layout_record(&fixture.areas)).unwrap();
+    writer.record(log::selection_record(None)).unwrap();
+    assert_eq!(calls.0.len(), 2, "one write per record");
+    for line in &calls.0 {
+        assert_eq!(line.last(), Some(&b'\n'));
+        serde_json::from_slice::<serde_json::Value>(line).unwrap();
+    }
+}
 
 #[test]
 fn lab_fixture_and_log_records_are_deterministic() {
@@ -199,10 +230,9 @@ fn app_keys_yield_to_selection_and_mouse_reports_drive_the_fixture() {
         row: area.y,
         modifiers: KeyModifiers::NONE,
     });
-    assert_eq!(
-        log::event_record(&event)["event"]["mouse_kind"],
-        "Down(Left)"
-    );
+    let record = log::event_record(&event, Duration::from_millis(1_250));
+    assert_eq!(record["event"]["mouse_kind"], "Down(Left)");
+    assert_eq!(record["at_ms"], 1_250);
     let _ = app.handle_event(&key(KeyCode::Char('q')), now);
     assert!(app.should_quit);
 }

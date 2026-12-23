@@ -600,11 +600,13 @@ SGR, press/release with default encoding. `a` switches its alternate screen.
 Copy and Forward outcomes are logged and have no clipboard or child effects.
 
 Every JSONL record is flushed and contains a strictly increasing `sequence`
-starting at one. The interaction contract is:
+starting at one. Each record reaches the file in one write: the event loop logs
+between input reads, so a slow log would delay the next press and could turn a
+double click into two single clicks. The interaction contract is:
 
 | `kind` | Payload |
 | --- | --- |
-| `event` | `event.kind` is `Mouse`, `Key`, or `Resize`; mouse records include `mouse_kind`, `column`, `row`, and `modifiers`; key records include `code`, `key_kind`, and `modifiers`. Event enums use their Rust debug spelling. |
+| `event` | `at_ms` is when the event was read, as a millisecond offset from loop start and before any logging: the same instant counts multi-clicks. `event.kind` is `Mouse`, `Key`, or `Resize`; mouse records include `mouse_kind`, `column`, `row`, and `modifiers`; key records include `code`, `key_kind`, and `modifiers`. Event enums use their Rust debug spelling. |
 | `report` | `outcome: {kind, target, ...}`, `pressed_target`, and `is_redraw_due`. Outcome names use Rust variant spelling. Copy has original `text`; Forward has numeric `bytes`. Target is `left`, `right`, `tab`, `divider`, or null for targetless outcomes. |
 | `selection` | `selection` is null or `{target, range: {start: {line,column}, end: {line,column}}, unit, stage}`. Units and stages use Rust variant spelling. Emitted after changes. |
 | `layout` | `areas: [{target,x,y,width,height}]` in drawing order, with zero-based terminal cell coordinates. Each completed draw emits one. |

@@ -1,5 +1,6 @@
 //! Flushed, sequenced JSONL observability, private to the laboratory.
 use std::io::{self, Write};
+use std::time::Duration;
 
 use crossterm::event::Event;
 use ratatui_mouse::{HitAreas, MouseOutcome, MouseReport, PointerPress, Selection};
@@ -24,11 +25,15 @@ impl<W: Write> Log<W> {
         file.write_all(b"ready\n")?;
         file.flush()
     }
+    /// Appends one record in a single write. Serializing straight into the file
+    /// issues a system call per JSON token, and on a shared folder those round
+    /// trips delay the next input read enough to split a double click.
     pub fn record(&mut self, mut value: Value) -> io::Result<()> {
         self.sequence += 1;
         value["sequence"] = json!(self.sequence);
-        serde_json::to_writer(&mut self.writer, &value)?;
-        self.writer.write_all(b"\n")?;
+        let mut line = serde_json::to_vec(&value)?;
+        line.push(b'\n');
+        self.writer.write_all(&line)?;
         self.writer.flush()
     }
 }
@@ -42,7 +47,8 @@ pub fn layout_record(areas: &HitAreas<Target>) -> Value {
     json!({"kind":"layout","areas":areas})
 }
 
-pub fn event_record(event: &Event) -> Value {
+/// `at` is when the event was read, relative to the start of the event loop.
+pub fn event_record(event: &Event, at: Duration) -> Value {
     let event = match event {
         Event::Mouse(mouse) => {
             json!({"kind":"Mouse","mouse_kind":format!("{:?}",mouse.kind),"column":mouse.column,"row":mouse.row,"modifiers":format!("{:?}",mouse.modifiers)})
@@ -53,7 +59,7 @@ pub fn event_record(event: &Event) -> Value {
         Event::Resize(width, height) => json!({"kind":"Resize","width":width,"height":height}),
         _ => json!({"kind":format!("{event:?}")}),
     };
-    json!({"kind":"event","event":event})
+    json!({"kind":"event","at_ms":at.as_millis(),"event":event})
 }
 
 pub fn selection_record(selection: Option<&Selection<Target>>) -> Value {
