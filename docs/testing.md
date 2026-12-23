@@ -388,6 +388,19 @@ sends the gesture, and releases the key only after CoreGraphics has counted the
 button release. Waiting on only the first half is not enough (16 of 25). Key
 chords stay in one batch: the keyboard alone does keep its order.
 
+The `OSC 52` probes under `stock` and `full` tmux (the `osc52` scenario and the
+`matrix` sweep) are fenced inside the pane, for the two reasons the xterm.js
+harness gates its own pane (Layer 4). The guest's PTY runner sends a palette
+query (`OSC 4 ; n ; ?`), which tmux forwards to iTerm2 even while a redraw is
+pending, and whose reply arrives behind everything iTerm2 sent before it. Two
+round trips before the program prove tmux has parsed every attach reply and
+finished the redraws they scheduled; one after it proves iTerm2 has read
+everything the program forwarded, so the pane may close. A query iTerm2 never
+answers fails the probe with that reason instead of a clipboard that did not
+change. `tmux -CC` runs are not fenced: tmux draws nothing for a control client
+and forwards no query through it. `test_outer_terminal_fence_unit.py` runs the
+real PTY runner against a scripted terminal.
+
 `expected_compare.mjs` verifies that output against the four iTerm2
 baselines in `rig/expected/`: `iterm2.json` (no `--tmux` flag),
 `iterm2-tmux-stock.json` (`--tmux stock`), `iterm2-tmux-full.json`

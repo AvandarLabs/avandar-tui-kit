@@ -85,6 +85,8 @@ def _run_single_osc52_probe(
         tmux_mode=tmux_mode,
         guest_tmux_conf_path=context.get_guest_tmux_config_path_from_mode(tmux_mode),
         should_allow_clipboard_access=should_allow_clipboard_access,
+        # A control-mode client has no redraws, and tmux cannot forward a query through it.
+        should_fence_outer_terminal=tmux_mode in ("stock", "full"),
     )
     session = launch_iterm_session(context.vm, spec)
     try:

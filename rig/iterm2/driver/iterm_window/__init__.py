@@ -29,6 +29,10 @@ from driver.vnc_input import (
 )
 from driver.wait_helpers import poll_until, read_complete_jsonl_records
 
+# How long the pane waits for iTerm2 to answer through tmux, and how often it asks again.
+OUTER_FENCE_SECONDS = 10.0
+OUTER_FENCE_RETRY_SECONDS = 1.0
+
 
 @dataclass(frozen=True)
 class SessionLaunchSpec:
@@ -45,6 +49,7 @@ class SessionLaunchSpec:
     option_sends: int = 0
     should_allow_clipboard_access: bool = False
     should_copy_selection: bool = True
+    should_fence_outer_terminal: bool = False
 
 
 @dataclass(frozen=True)
@@ -144,6 +149,8 @@ def launch_iterm_session(vm: TartVmSession, spec: SessionLaunchSpec) -> GuestIte
         "tmux_bin": "/opt/homebrew/bin/tmux",
         "wait_cc_attach": bool(spec.tmux_mode and spec.tmux_mode.startswith("cc-")),
         "query_decrqm": True,
+        "outer_fence_seconds": OUTER_FENCE_SECONDS if spec.should_fence_outer_terminal else None,
+        "outer_fence_retry_seconds": OUTER_FENCE_RETRY_SECONDS,
     }
     (vm.shared_dir / f"{session_id}.spec.json").write_text(json.dumps(runner_spec), encoding="utf-8")
     guest_spec_path = f"{GUEST_SHARED_ROOT}/{session_id}.spec.json"

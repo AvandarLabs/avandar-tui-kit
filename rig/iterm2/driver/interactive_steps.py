@@ -18,7 +18,8 @@ from driver.vnc_input import (
 )
 from driver.wait_helpers import (
     extract_fence_slice, has_delivered_paste_payload, parse_decrqm_snapshot,
-    poll_until, read_all_jsonl_records, read_complete_jsonl_records, wait_for_probe_ready,
+    poll_until, raise_if_pane_runner_failed, read_all_jsonl_records, read_complete_jsonl_records,
+    wait_for_probe_ready,
 )
 
 
@@ -303,6 +304,7 @@ def wait_for_session_exit_and_teardown(
         timeout_seconds,
         f"session '{session.session_id}' exit status",
     )
+    raise_if_pane_runner_failed(exit_data)
     teardown = parse_decrqm_snapshot(str(exit_data.get("decrqm", "")))
     if exit_data.get("decrqm"):
         has_leaked_mode = (

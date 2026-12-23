@@ -45,9 +45,49 @@ print(json.dumps({
 """
 
 # Guest Python wrapper running inside the iTerm2/tmux PTY and recording DECRQM teardown state.
-PTY_RUNNER_SCRIPT = """import fcntl, json, os, select, struct, subprocess, sys, termios, time, tty
+PTY_RUNNER_SCRIPT = """import fcntl, json, os, re, select, struct, subprocess, sys, termios, time, tty
 
 launch_spec = json.loads(open(sys.argv[1], encoding="utf-8").read())
+next_palette_index = 16
+
+def write_exit_record(exit_code, signal_number=0, decrqm="", tmux_buffer=None, error=None):
+    with open(launch_spec["exit_path"], "w", encoding="utf-8") as exit_file:
+        json.dump({"exitCode": exit_code, "signal": signal_number, "decrqm": decrqm, "tmuxBuffer": tmux_buffer, "error": error}, exit_file)
+
+# One round trip to the outer terminal: tmux forwards a pane's palette query even while a
+# redraw is pending, and the reply arrives behind every reply the terminal sent before it.
+# tmux gives up on a slow reply, and has nobody to ask before its client attaches, so ask again.
+def has_outer_round_trip(tty_fd, deadline):
+    global next_palette_index
+    first_index, reply_buffer = next_palette_index, b""
+    while time.monotonic() < deadline:
+        os.write(tty_fd, b"\\x1b]4;%d;?\\x1b\\\\" % next_palette_index)
+        next_palette_index += 1
+        retry_at = min(deadline, time.monotonic() + launch_spec["outer_fence_retry_seconds"])
+        while time.monotonic() < retry_at:
+            if select.select([tty_fd], [], [], 0.05)[0]:
+                reply_buffer += os.read(tty_fd, 1024)
+                for reply in re.finditer(rb"\\x1b\\]4;(\\d+);rgb:[0-9a-fA-F/]+(?:\\x07|\\x1b\\\\)", reply_buffer):
+                    if int(reply.group(1)) >= first_index:
+                        return True
+    return False
+
+def fence_outer_terminal(round_trip_count):
+    if not launch_spec.get("outer_fence_seconds"):
+        return
+    deadline = time.monotonic() + launch_spec["outer_fence_seconds"]
+    tty_fd = os.open("/dev/tty", os.O_RDWR)
+    saved_attributes = termios.tcgetattr(tty_fd)
+    try:
+        tty.setraw(tty_fd)
+        is_fenced = all(has_outer_round_trip(tty_fd, deadline) for _ in range(round_trip_count))
+    finally:
+        termios.tcsetattr(tty_fd, termios.TCSAFLUSH, saved_attributes)
+        os.close(tty_fd)
+    if not is_fenced:
+        write_exit_record(1, error="the outer terminal never answered a palette query sent through tmux")
+        sys.exit(1)
+
 if launch_spec.get("wait_cc_attach", False):
     try:
         tty_fd = os.open("/dev/tty", os.O_RDWR)
@@ -99,6 +139,9 @@ if launch_spec.get("tmux_sock"):
 with open(launch_spec["meta_path"], "w", encoding="utf-8") as metadata_file:
     json.dump({"rows": row_count or 30, "cols": column_count or 100, "tmuxVersion": tmux_version}, metadata_file)
 
+# The first reply proves tmux has parsed every attach reply, the second that the redraws
+# those scheduled are done: from here on tmux forwards what the program writes.
+fence_outer_terminal(2)
 child_process = subprocess.run([launch_spec["program_path"], *launch_spec["program_args"]])
 exit_code = child_process.returncode if child_process.returncode >= 0 else 128 + (-child_process.returncode)
 signal_number = -child_process.returncode if child_process.returncode < 0 else 0
@@ -131,8 +174,9 @@ if launch_spec.get("tmux_sock"):
     buffer_process = subprocess.run([launch_spec["tmux_bin"], "-S", launch_spec["tmux_sock"], "show-buffer"], capture_output=True, text=True)
     tmux_buffer = buffer_process.stdout if buffer_process.returncode == 0 else None
 
-with open(launch_spec["exit_path"], "w", encoding="utf-8") as exit_file:
-    json.dump({"exitCode": exit_code, "signal": signal_number, "decrqm": raw_decrqm_reply, "tmuxBuffer": tmux_buffer}, exit_file)
+# tmux discards unwritten output when its client exits, so leave only once iTerm2 has it all.
+fence_outer_terminal(1)
+write_exit_record(exit_code, signal_number, raw_decrqm_reply, tmux_buffer)
 """
 
 # Guest Python script updating iTerm2 user preferences before opening a session.
