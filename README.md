@@ -9,8 +9,9 @@ for coding agents. It wraps ratatui. It is not a new TUI framework: every part
 is something your app calls, and your app keeps its own event loop and state.
 
 > **Status: early, unreleased.** Mouse interaction and its laboratory are
-> implemented. Windows runtime verification and human release judgments remain
-> open, followed by branch review, release, and adoption. See
+> implemented and verified on every supported terminal and platform, and the
+> human release judgments are recorded. Branch review, release, and adoption
+> remain. See
 > [`docs/testing.md`](docs/testing.md) for the gates.
 
 ## How it is organized

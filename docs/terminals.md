@@ -73,8 +73,7 @@ across all thirteen configurations, in these versions:
 The capability measurements below are backed by `capability_probe` and checked
 against `rig/expected/*.json`. M1's separate `mouse_lab` asserts the library's
 outcomes against those facts: exact text/bytes, modifier routing, ignored hover,
-and cleanup. Its local Unix and VM matrices pass; its new Windows runtime gate
-remains pending. See [testing](testing.md) for the distinction and release gates.
+and cleanup. Its local Unix, VM and Windows runtime matrices pass. See [testing](testing.md) for the distinction and release gates.
 
 ### Rules that hold everywhere
 

@@ -74,7 +74,8 @@ impl App {
     }
 
     /// Recomputes the hit areas for a frame of size `area` and fits the right
-    /// pane's emulator to its area, filling its history on the first frame.
+    /// pane's emulator to its area, filling its history whenever the
+    /// emulator's screen is empty.
     pub fn set_layout(&mut self, area: Rect) {
         self.areas.clear();
         let height = area.height.saturating_sub(3);

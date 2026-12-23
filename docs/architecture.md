@@ -151,8 +151,8 @@ the app keeps ownership of its event loop and panic hook. Surface lookups borrow
 app state only for a controller call; ticks use injected time and expose the
 next deadline, without a background task. No crate component queries terminal
 modes. The laboratory alone queries, logs, and performs terminal I/O for the
-test rigs. Implementation is present; Windows runtime and subjective release
-verification remain open as recorded in [testing](testing.md).
+test rigs. Implementation is present and verified on Windows too, and the
+subjective release judgments are recorded in [testing](testing.md).
 
 | Dependency | Mouse crate use |
 | --- | --- |

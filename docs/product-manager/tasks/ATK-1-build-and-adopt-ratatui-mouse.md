@@ -59,6 +59,9 @@ Kept here from the deleted toolkit plan's Task 18.
 - Then follow the adoption plan in dif's own worktree and under dif's own
   rules. Keep this task open until dif's adoption is merged with its tests
   passing.
+- During adoption, measure `Vt100Surface` on a dif pane with thousands of
+  history rows. It copies a row and moves the viewport on every lookup, which
+  is cheap for `mouse_lab` but unmeasured at that size.
 
 ### Log
 
