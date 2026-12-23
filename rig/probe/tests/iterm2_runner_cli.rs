@@ -326,7 +326,11 @@ done
         assert!(err_vncdo.contains("vncdo") && err_vncdo.contains("\n  \u{26a0}\u{fe0f} "));
     }
 
-    fn setup_mock_harness(temp: &TempTestDir) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+    /// Builds the mocked `tart`/`vncdo` harness. The returned home directory is
+    /// empty, so the driver never sees the real VM's disk lock under `HOME`.
+    fn setup_mock_harness(temp: &TempTestDir) -> (PathBuf, PathBuf, PathBuf, PathBuf, PathBuf) {
+        let home_dir = temp.path.join("home");
+        fs::create_dir_all(&home_dir).expect("isolated home dir");
         let bin_dir = temp.path.join("mock-bin");
         create_hermetic_bin(&bin_dir, &["env", "bash", "uname", "python3"]);
         write_executable(&bin_dir.join("tart"), MOCK_TART_PY);
@@ -335,19 +339,20 @@ done
         write_executable(&stub_prog, "#!/bin/sh\nexit 0\n");
         let calls_file = temp.path.join("calls.tsv");
         let stop_flag = temp.path.join("stopped.flag");
-        (bin_dir, stub_prog, calls_file, stop_flag)
+        (bin_dir, stub_prog, calls_file, stop_flag, home_dir)
     }
 
     #[test]
     fn mock_tart_and_vncdo_execute_batch_and_stop_vm_cleanly() {
         let temp = TempTestDir::create("mock-ok");
-        let (bin_dir, stub_prog, calls_file, stop_flag) = setup_mock_harness(&temp);
+        let (bin_dir, stub_prog, calls_file, stop_flag, home_dir) = setup_mock_harness(&temp);
         let shared_ptr = temp.path.join("shared.ptr");
         let out = run_iterm2_script(
             &["capability_probe", "batch"],
             &temp.path,
             &[
                 ("PATH", bin_dir.to_str().expect("utf8")),
+                ("HOME", home_dir.to_str().expect("utf8")),
                 ("RIG_ITERM2_STRICT_PATH", "1"),
                 ("RIG_ITERM2_PROGRAM_BIN", stub_prog.to_str().expect("utf8")),
                 ("MOCK_TART_CALLS_FILE", calls_file.to_str().expect("utf8")),
@@ -374,7 +379,7 @@ done
     #[test]
     fn failed_step_captures_failure_screenshot_and_stops_vm() {
         let temp = TempTestDir::create("mock-fail");
-        let (bin_dir, stub_prog, calls_file, stop_flag) = setup_mock_harness(&temp);
+        let (bin_dir, stub_prog, calls_file, stop_flag, home_dir) = setup_mock_harness(&temp);
         let shared_ptr = temp.path.join("shared.ptr");
         let log_dir = temp.path.join("artifacts");
         let out = run_iterm2_script(
@@ -382,6 +387,7 @@ done
             &temp.path,
             &[
                 ("PATH", bin_dir.to_str().expect("utf8")),
+                ("HOME", home_dir.to_str().expect("utf8")),
                 ("RIG_ITERM2_STRICT_PATH", "1"),
                 ("RIG_ITERM2_PROGRAM_BIN", stub_prog.to_str().expect("utf8")),
                 ("RIG_ITERM2_LOG_DIR", log_dir.to_str().expect("utf8")),
