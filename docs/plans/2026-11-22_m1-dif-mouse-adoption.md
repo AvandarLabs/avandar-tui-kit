@@ -18,9 +18,9 @@ input writers. Pass-through stays disabled until stages 1 and 2 pass.
 crossterm 0.29, vt100 0.16; git-tagged ratatui-mouse with vt100 enabled.
 
 **Spec:** [Reconciled mouse spec](../archive/ratatui-mouse.md), especially
-How dif adopts it, and [ATK-1](../product-manager/tasks/ATK-1-build-and-adopt-ratatui-mouse.md).
+How dif adopts it, and the [toolkit walkthrough](../code-walkthroughs/2026-12-23_m1-ratatui-mouse.md).
 After toolkit completion, read the spec at `docs/archive/ratatui-mouse.md`
-and the permanent toolkit walkthrough instead of the deleted toolkit plan.
+and that permanent toolkit walkthrough instead of the deleted toolkit plan.
 
 **State:** Queued and blocked on the reviewed, verified, accessible v0.1.0
 release. Planning authorizes no changes in AvandarLabs/avandar and no Git
