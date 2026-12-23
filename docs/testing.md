@@ -342,8 +342,10 @@ VirtioFS shared directory, waits for each boot phase in turn (zero fixed
 sleeps), calibrates the VNC Option modifier before key chords,
 backs up and restores guest `defaults` (`com.googlecode.iterm2` and
 `NSGlobalDomain`) around every run, captures a VNC screenshot automatically on
-failure, emits a JSON probe report on `stdout`, and stops the VM cleanly on
-exit. Pointer targets are converted from window points to VNC pixels using
+failure, emits a JSON probe report on `stdout`, and always stops the VM on
+exit, including after a failure. The guest records that stop as a power-off,
+not a shutdown, so everything the run changed in the guest is restored before
+it. Pointer targets are converted from window points to VNC pixels using
 the guest display's measured pixels-per-point, never an assumed Retina
 factor: Tart sizes a macOS guest's display from the host's main screen, so
 the guest is 2x behind a Retina host screen and 1x behind a standard one.
