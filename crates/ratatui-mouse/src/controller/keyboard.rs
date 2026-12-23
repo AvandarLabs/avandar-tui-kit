@@ -94,13 +94,9 @@ impl<T: Clone + PartialEq> MouseController<T> {
         areas: &HitAreas<T>,
         surfaces: &mut S,
     ) -> MouseReport<T> {
-        let previous_selection = self.selection_visual();
-        let previous_cursor = self.select_mode_cursor();
-        self.validate_state(areas, surfaces);
-        let outcome = self.run_command(command, areas, surfaces);
-        let has_changed = previous_selection != self.selection_visual()
-            || previous_cursor != self.select_mode_cursor();
-        self.complete_report(create_mouse_report(outcome, None), has_changed, now)
+        self.run_reported(now, areas, surfaces, |controller, surfaces| {
+            create_mouse_report(controller.run_command(command, areas, surfaces), None)
+        })
     }
 
     pub(super) fn handle_select_key<S: SurfaceSet<T>>(

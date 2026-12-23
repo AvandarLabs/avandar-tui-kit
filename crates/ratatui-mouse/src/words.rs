@@ -16,10 +16,7 @@ pub fn word_columns_in_line(
     let mut word_start = None;
     let mut word_end = 0;
     for (_, grapheme, first, last) in grapheme_cells(line) {
-        let is_word = grapheme.chars().next().is_some_and(|character| {
-            !character.is_whitespace() && word_characters.contains(character)
-        });
-        if is_word {
+        if word_characters.is_word_cluster(grapheme) {
             word_start.get_or_insert(first);
             word_end = last;
         } else if let Some(start) = word_start.take()

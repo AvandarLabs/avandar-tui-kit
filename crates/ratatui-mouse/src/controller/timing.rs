@@ -97,6 +97,26 @@ impl<T: Clone + PartialEq> MouseController<T> {
         })
     }
 
+    /// Runs one event or command against state checked against the drawn
+    /// areas, then completes its report. Used by `handle_event` and
+    /// `apply_command`, so both flag a redraw when the selection or the
+    /// select-mode cursor moved.
+    pub(super) fn run_reported<S: SurfaceSet<T>>(
+        &mut self,
+        now: Instant,
+        areas: &HitAreas<T>,
+        surfaces: &mut S,
+        operation: impl FnOnce(&mut Self, &mut S) -> MouseReport<T>,
+    ) -> MouseReport<T> {
+        let previous_selection = self.selection_visual();
+        let previous_cursor = self.select_mode_cursor();
+        self.validate_state(areas, surfaces);
+        let report = operation(self, surfaces);
+        let has_changed = previous_selection != self.selection_visual()
+            || previous_cursor != self.select_mode_cursor();
+        self.complete_report(report, has_changed, now)
+    }
+
     pub(super) fn complete_report(
         &mut self,
         mut report: MouseReport<T>,

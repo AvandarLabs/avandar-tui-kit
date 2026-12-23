@@ -90,13 +90,9 @@ impl<T: Clone + PartialEq> MouseController<T> {
         areas: &HitAreas<T>,
         surfaces: &mut S,
     ) -> MouseReport<T> {
-        let previous_selection = self.selection_visual();
-        let previous_cursor = self.select_mode_cursor();
-        self.validate_state(areas, surfaces);
-        let report = self.dispatch_event(event, now, areas, surfaces);
-        let has_changed = previous_selection != self.selection_visual()
-            || previous_cursor != self.select_mode_cursor();
-        self.complete_report(report, has_changed, now)
+        self.run_reported(now, areas, surfaces, |controller, surfaces| {
+            controller.dispatch_event(event, now, areas, surfaces)
+        })
     }
 
     fn dispatch_event<S: SurfaceSet<T>>(

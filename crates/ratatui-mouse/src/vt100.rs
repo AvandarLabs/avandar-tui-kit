@@ -2,6 +2,7 @@
 
 use std::ops::RangeInclusive;
 
+use crate::surface::{finish_copied_row, trim_trailing_newlines};
 use crate::{
     ContentPoint, ContentRange, MouseEncoding, MouseTracking, PaneMouseRequest, SelectableSurface,
     WordCharacters,
@@ -65,11 +66,8 @@ impl<'a> Vt100Surface<'a> {
 
     fn row(&mut self, line: i64) -> Option<SurfaceRow> {
         let line = usize::try_from(line).ok()?;
-        if line
-            >= self
-                .history_rows
-                .saturating_add(usize::from(self.visible_rows))
-        {
+        let total_rows = self.total_rows();
+        if line >= total_rows {
             return None;
         }
         let guard = ScrollbackGuard::new(self.screen);
@@ -81,12 +79,14 @@ impl<'a> Vt100Surface<'a> {
             cells: (0..self.columns)
                 .filter_map(|column| guard.screen.cell(row, column).cloned())
                 .collect(),
-            is_wrapped: guard.screen.row_wrapped(row)
-                && line + 1
-                    < self
-                        .history_rows
-                        .saturating_add(usize::from(self.visible_rows)),
+            is_wrapped: guard.screen.row_wrapped(row) && line + 1 < total_rows,
         })
+    }
+
+    // Retained history rows followed by the live screen.
+    fn total_rows(&self) -> usize {
+        self.history_rows
+            .saturating_add(usize::from(self.visible_rows))
     }
 }
 
@@ -100,12 +100,9 @@ impl SelectableSurface for Vt100Surface<'_> {
     }
 
     fn line_bounds(&self) -> RangeInclusive<i64> {
-        0..=i64::try_from(
-            self.history_rows
-                .saturating_add(usize::from(self.visible_rows)),
-        )
-        .unwrap_or(i64::MAX)
-        .saturating_sub(1)
+        0..=i64::try_from(self.total_rows())
+            .unwrap_or(i64::MAX)
+            .saturating_sub(1)
     }
 
     fn character_at(&mut self, point: ContentPoint) -> ContentRange {
@@ -114,7 +111,7 @@ impl SelectableSurface for Vt100Surface<'_> {
             .map_or((point.column, point.column), |row| {
                 row.character_columns(point.column)
             });
-        range_in_row(point.line, first, last)
+        ContentRange::from_line_columns(point.line, first, last)
     }
 
     fn word_at(
@@ -135,12 +132,12 @@ impl SelectableSurface for Vt100Surface<'_> {
         {
             last += 1;
         }
-        Some(range_in_row(point.line, first, last))
+        Some(ContentRange::from_line_columns(point.line, first, last))
     }
 
     fn line_at(&mut self, line: i64) -> ContentRange {
         if !self.line_bounds().contains(&line) {
-            return range_in_row(line, 0, 0);
+            return ContentRange::from_line_columns(line, 0, 0);
         }
         let mut first = line;
         let mut last = line;
@@ -179,29 +176,19 @@ impl SelectableSurface for Vt100Surface<'_> {
                 u32::MAX
             };
             row.append_text(&mut text, first_column, last_column);
-            if line == last || !row.is_wrapped {
-                text.truncate(
-                    text.trim_end_matches(|character: char| {
-                        character != '\n' && character.is_whitespace()
-                    })
-                    .len(),
-                );
-                if line != last {
-                    text.push('\n');
-                }
-            }
+            finish_copied_row(&mut text, row.is_wrapped, line == last);
         }
-        text.truncate(text.trim_end_matches('\n').len());
+        trim_trailing_newlines(&mut text);
         text
     }
 
     fn scroll_by(&mut self, rows: i32) -> i32 {
-        let previous = self.screen.scrollback();
-        let requested = i128::try_from(previous).unwrap_or(i128::MAX) - i128::from(rows);
+        let previous_offset = self.screen.scrollback();
+        let requested = i128::try_from(previous_offset).unwrap_or(i128::MAX) - i128::from(rows);
         self.screen
             .set_scrollback(usize::try_from(requested.max(0)).unwrap_or(usize::MAX));
         i32::try_from(
-            i128::try_from(previous).unwrap_or(i128::MAX)
+            i128::try_from(previous_offset).unwrap_or(i128::MAX)
                 - i128::try_from(self.screen.scrollback()).unwrap_or(i128::MAX),
         )
         .unwrap_or(0)
@@ -239,10 +226,7 @@ impl SurfaceRow {
         usize::try_from(first)
             .ok()
             .and_then(|index| self.cells.get(index))
-            .and_then(|cell| cell.contents().chars().next())
-            .is_some_and(|character| {
-                !character.is_whitespace() && word_characters.contains(character)
-            })
+            .is_some_and(|cell| word_characters.is_word_cluster(cell.contents()))
     }
 
     fn append_text(&self, text: &mut String, first: u32, last: u32) {
@@ -259,16 +243,6 @@ impl SurfaceRow {
             }
         }
     }
-}
-
-fn range_in_row(line: i64, first: u32, last: u32) -> ContentRange {
-    ContentRange::new(
-        ContentPoint {
-            line,
-            column: first,
-        },
-        ContentPoint { line, column: last },
-    )
 }
 
 // Every temporary viewport change is restored, including during unwinding.

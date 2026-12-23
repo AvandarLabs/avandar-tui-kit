@@ -15,7 +15,7 @@ struct Press<T> {
     target: T,
     position: Position,
     time: Instant,
-    count: u8,
+    click_count: u8,
 }
 
 impl<T: Clone + PartialEq> ClickCounter<T> {
@@ -33,7 +33,7 @@ impl<T: Clone + PartialEq> ClickCounter<T> {
         now: Instant,
         settings: &MouseSettings,
     ) -> u8 {
-        let count = self
+        let click_count = self
             .last_press
             .as_ref()
             .filter(|press| {
@@ -44,14 +44,14 @@ impl<T: Clone + PartialEq> ClickCounter<T> {
                         .checked_duration_since(press.time)
                         .is_some_and(|elapsed| elapsed <= settings.multi_click_interval)
             })
-            .map_or(1, |press| press.count % 3 + 1);
+            .map_or(1, |press| press.click_count % 3 + 1);
         self.last_press = Some(Press {
             target: target.clone(),
             position,
             time: now,
-            count,
+            click_count,
         });
-        count
+        click_count
     }
 
     /// Forgets the last press, so the next counts as the first.

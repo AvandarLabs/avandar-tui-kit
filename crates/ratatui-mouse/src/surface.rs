@@ -50,6 +50,26 @@ impl<T> SurfaceSet<T> for NoSurfaces {
     }
 }
 
+/// Ends one row of copied text for a surface's [`SelectableSurface::text`].
+/// The end of a logical line drops its trailing blanks and, unless it is the
+/// last copied row, gets a newline; a soft-wrapped row joins the next directly.
+pub(crate) fn finish_copied_row(text: &mut String, is_wrapped: bool, is_last_row: bool) {
+    if is_last_row || !is_wrapped {
+        text.truncate(
+            text.trim_end_matches(|character: char| character != '\n' && character.is_whitespace())
+                .len(),
+        );
+        if !is_last_row {
+            text.push('\n');
+        }
+    }
+}
+
+/// Drops the newlines a copy ends with, so copied text never ends in one.
+pub(crate) fn trim_trailing_newlines(text: &mut String) {
+    text.truncate(text.trim_end_matches('\n').len());
+}
+
 /// Where an app-held view is scrolled to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ScrollPosition {

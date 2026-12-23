@@ -62,6 +62,21 @@ impl ContentRange {
         self.start <= point && point <= self.end
     }
 
+    /// The cells from `first_column` to `last_column` of one content line, for
+    /// surfaces that report a character or word inside a single row.
+    pub(crate) const fn from_line_columns(line: i64, first_column: u32, last_column: u32) -> Self {
+        Self {
+            start: ContentPoint {
+                line,
+                column: first_column,
+            },
+            end: ContentPoint {
+                line,
+                column: last_column,
+            },
+        }
+    }
+
     /// The smallest range that covers both.
     #[must_use]
     pub fn union(self, other: Self) -> Self {

@@ -24,6 +24,15 @@ impl WordCharacters {
     pub fn contains(&self, character: char) -> bool {
         character.is_alphanumeric() || self.punctuation.contains(character)
     }
+
+    /// Whether a grapheme cluster, judged by its first character, is part of a
+    /// word, so every surface's double-click finds the same word boundaries.
+    pub(crate) fn is_word_cluster(&self, cluster: &str) -> bool {
+        cluster
+            .chars()
+            .next()
+            .is_some_and(|character| !character.is_whitespace() && self.contains(character))
+    }
 }
 
 impl Default for WordCharacters {

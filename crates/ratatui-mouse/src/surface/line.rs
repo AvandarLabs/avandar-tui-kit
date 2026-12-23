@@ -1,5 +1,6 @@
 use std::ops::RangeInclusive;
 
+use crate::surface::{finish_copied_row, trim_trailing_newlines};
 use crate::words::line_cell_width;
 use crate::{
     ContentPoint, ContentRange, ScrollPosition, SelectableSurface, WordCharacters,
@@ -20,9 +21,7 @@ impl<'a, L: AsRef<str>> LineSurface<'a, L> {
     /// A zero-height viewport uses one row when calculating scroll limits.
     #[must_use]
     pub fn new(rows: &'a [L], scroll: &'a mut ScrollPosition, visible_rows: u16) -> Self {
-        scroll.line = scroll
-            .line
-            .min(rows.len().saturating_sub(usize::from(visible_rows.max(1))));
+        scroll.line = scroll.line.min(max_scroll_line(rows.len(), visible_rows));
         Self {
             rows,
             scroll,
@@ -85,16 +84,7 @@ impl<L: AsRef<str>> SelectableSurface for LineSurface<'_, L> {
             .row(point.line)
             .and_then(|row| character_columns_in_line(row, point.column))
             .unwrap_or((point.column, point.column));
-        ContentRange::new(
-            ContentPoint {
-                column: first,
-                ..point
-            },
-            ContentPoint {
-                column: last,
-                ..point
-            },
-        )
+        ContentRange::from_line_columns(point.line, first, last)
     }
 
     fn word_at(
@@ -104,16 +94,7 @@ impl<L: AsRef<str>> SelectableSurface for LineSurface<'_, L> {
     ) -> Option<ContentRange> {
         let (first, last) =
             word_columns_in_line(self.row(point.line)?, point.column, word_characters)?;
-        Some(ContentRange::new(
-            ContentPoint {
-                column: first,
-                ..point
-            },
-            ContentPoint {
-                column: last,
-                ..point
-            },
-        ))
+        Some(ContentRange::from_line_columns(point.line, first, last))
     }
 
     fn line_at(&mut self, line: i64) -> ContentRange {
@@ -160,36 +141,27 @@ impl<L: AsRef<str>> SelectableSurface for LineSurface<'_, L> {
             .skip(first)
         {
             text.push_str(self.text_in_row(row_index, range));
-            if row_index == last || !self.is_wrapped(row_index) {
-                text.truncate(
-                    text.trim_end_matches(|character: char| {
-                        character != '\n' && character.is_whitespace()
-                    })
-                    .len(),
-                );
-                if row_index != last {
-                    text.push('\n');
-                }
-            }
+            finish_copied_row(&mut text, self.is_wrapped(row_index), row_index == last);
         }
-        text.truncate(text.trim_end_matches('\n').len());
+        trim_trailing_newlines(&mut text);
         text
     }
 
     fn scroll_by(&mut self, rows: i32) -> i32 {
-        let previous = self.scroll.line;
-        let maximum = self
-            .rows
-            .len()
-            .saturating_sub(usize::from(self.visible_rows.max(1)));
-        let requested = i128::try_from(previous).unwrap_or(i128::MAX) + i128::from(rows);
+        let previous_line = self.scroll.line;
+        let requested = i128::try_from(previous_line).unwrap_or(i128::MAX) + i128::from(rows);
         self.scroll.line = usize::try_from(requested.max(0))
             .unwrap_or(usize::MAX)
-            .min(maximum);
+            .min(max_scroll_line(self.rows.len(), self.visible_rows));
         i32::try_from(
             i128::try_from(self.scroll.line).unwrap_or(i128::MAX)
-                - i128::try_from(previous).unwrap_or(i128::MAX),
+                - i128::try_from(previous_line).unwrap_or(i128::MAX),
         )
         .unwrap_or(0)
     }
+}
+
+// A zero-height viewport still scrolls as if it showed one row.
+fn max_scroll_line(row_count: usize, visible_rows: u16) -> usize {
+    row_count.saturating_sub(usize::from(visible_rows.max(1)))
 }

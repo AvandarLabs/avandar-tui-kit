@@ -57,7 +57,7 @@ const fn tracking_allows(kind: MouseEventKind, tracking: MouseTracking) -> bool 
 }
 
 fn build_button_code(event: MouseEvent, encoding: MouseEncoding) -> Option<u8> {
-    let mut code = match event.kind {
+    let button_code = match event.kind {
         MouseEventKind::Down(button) | MouseEventKind::Drag(button) => button_to_code(button),
         MouseEventKind::Up(button) => {
             if encoding == MouseEncoding::Sgr {
@@ -72,19 +72,21 @@ fn build_button_code(event: MouseEvent, encoding: MouseEncoding) -> Option<u8> {
         MouseEventKind::ScrollRight => 67,
         MouseEventKind::Moved => return None,
     };
-    for (modifier, value) in [
+    let modifier_bits: u8 = [
         (KeyModifiers::SHIFT, 4),
         (KeyModifiers::ALT, 8),
         (KeyModifiers::CONTROL, 16),
-    ] {
-        if event.modifiers.contains(modifier) {
-            code += value;
-        }
-    }
-    if matches!(event.kind, MouseEventKind::Drag(_)) {
-        code += 32;
-    }
-    Some(code)
+    ]
+    .into_iter()
+    .filter(|(modifier, _)| event.modifiers.contains(*modifier))
+    .map(|(_, bits)| bits)
+    .sum();
+    let drag_bits = if matches!(event.kind, MouseEventKind::Drag(_)) {
+        32
+    } else {
+        0
+    };
+    Some(button_code + modifier_bits + drag_bits)
 }
 
 const fn button_to_code(button: MouseButton) -> u8 {
@@ -126,9 +128,5 @@ fn build_utf8_report(code: u8, column: u32, row: u32) -> Option<Vec<u8>> {
 pub fn build_wheel_arrow_keys(rows: i32, is_application_cursor: bool) -> Vec<u8> {
     let prefix = if is_application_cursor { b'O' } else { b'[' };
     let direction = if rows < 0 { b'A' } else { b'B' };
-    let mut report = Vec::new();
-    for _ in 0..rows.unsigned_abs() {
-        report.extend_from_slice(&[0x1b, prefix, direction]);
-    }
-    report
+    [0x1b, prefix, direction].repeat(usize::try_from(rows.unsigned_abs()).unwrap_or(usize::MAX))
 }
