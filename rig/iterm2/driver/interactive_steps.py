@@ -9,6 +9,7 @@ from driver.cli_args import DriverRuntimeError
 from driver.iterm_window import (
     GuestItermSession, dismiss_popup_menus_if_any, query_frontmost_app_name, resolve_session_geometry,
 )
+from driver.pointer_gesture import run_pointer_gesture
 from driver.tart_vm import TartVmSession
 from driver.vnc_input import (
     ModifierMap, VncController, WindowGeometry, build_chord_tokens, build_click_tokens,
@@ -117,23 +118,24 @@ def assert_iterm2_pointer_results(
 
 def _build_pointer_step_specs(
     geometry: WindowGeometry, modifiers: ModifierMap,
-) -> list[tuple[str, list[str], bool]]:
+) -> list[tuple[str, list[str], tuple[str, ...], bool]]:
+    """Lists each step's name, gesture tokens, held modifier keys, and whether it opens a menu."""
     def cell_pixels(column: int, row: int) -> tuple[int, int]:
         return cell_center_to_vnc_pixels(geometry, column, row)
 
     return [
-        ("hover", build_move_tokens([cell_pixels(2, 2), cell_pixels(4, 2), cell_pixels(6, 2)]), False),
-        ("left_click", build_click_tokens(*cell_pixels(10, 5), 1), False),
-        ("left_drag", build_drag_tokens(cell_pixels(12, 6), cell_pixels(18, 6), 1), False),
-        ("wheel_down", build_wheel_tokens(*cell_pixels(10, 5), "down"), False),
-        ("wheel_up", build_wheel_tokens(*cell_pixels(10, 5), "up"), False),
-        ("right_click", build_click_tokens(*cell_pixels(15, 7), 3), True),
-        ("shift_click", build_click_tokens(*cell_pixels(11, 5), 1, (modifiers.shift_key,)), False),
-        ("alt_click", build_click_tokens(*cell_pixels(12, 5), 1, (modifiers.option_key,)), False),
-        ("cmd_click", build_click_tokens(*cell_pixels(12, 5), 1, (modifiers.command_key,)), False),
-        ("alt_drag", build_drag_tokens(cell_pixels(12, 8), cell_pixels(16, 8), 1, (modifiers.option_key,)), False),
-        ("ctrl_click", build_click_tokens(*cell_pixels(13, 5), 1, (modifiers.ctrl_key,)), True),
-        ("double_click", build_click_tokens(*cell_pixels(14, 5), 1, (), 2), False),
+        ("hover", build_move_tokens([cell_pixels(2, 2), cell_pixels(4, 2), cell_pixels(6, 2)]), (), False),
+        ("left_click", build_click_tokens(*cell_pixels(10, 5), 1), (), False),
+        ("left_drag", build_drag_tokens(cell_pixels(12, 6), cell_pixels(18, 6), 1), (), False),
+        ("wheel_down", build_wheel_tokens(*cell_pixels(10, 5), "down"), (), False),
+        ("wheel_up", build_wheel_tokens(*cell_pixels(10, 5), "up"), (), False),
+        ("right_click", build_click_tokens(*cell_pixels(15, 7), 3), (), True),
+        ("shift_click", build_click_tokens(*cell_pixels(11, 5), 1), (modifiers.shift_key,), False),
+        ("alt_click", build_click_tokens(*cell_pixels(12, 5), 1), (modifiers.option_key,), False),
+        ("cmd_click", build_click_tokens(*cell_pixels(12, 5), 1), (modifiers.command_key,), False),
+        ("alt_drag", build_drag_tokens(cell_pixels(12, 8), cell_pixels(16, 8), 1), (modifiers.option_key,), False),
+        ("ctrl_click", build_click_tokens(*cell_pixels(13, 5), 1), (modifiers.ctrl_key,), True),
+        ("double_click", build_click_tokens(*cell_pixels(14, 5), 1, click_count=2), (), False),
     ]
 
 
@@ -147,10 +149,12 @@ def run_pointer_steps(
 ) -> dict[str, list[dict[str, object]]]:
     """Runs basic and modified pointer steps over VNC with F2 fences."""
     steps: dict[str, list[dict[str, object]]] = {}
-    for step_name, step_tokens, should_dismiss_menu in _build_pointer_step_specs(geometry, modifiers):
+    for step_name, step_tokens, held_keys, should_dismiss_menu in _build_pointer_step_specs(geometry, modifiers):
         steps[step_name] = run_fenced_vnc_step(
             vm, vnc, session, step_name,
-            lambda tokens=step_tokens: vnc.run_tokens(tokens),
+            lambda tokens=step_tokens, keys=held_keys: run_pointer_gesture(
+                vm, vnc, tokens, keys, modifiers, timeout_seconds
+            ),
             timeout_seconds,
             should_dismiss_menu_before_fence=should_dismiss_menu,
         )

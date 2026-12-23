@@ -161,30 +161,25 @@ class VncAndWindowMathTests(unittest.TestCase):
         self.assertGreater(title_y, int(SAMPLE_RETINA_GEOMETRY.window_y_pt * 2))
 
     def test_build_drag_tokens_emits_interpolated_moves_without_slow_drag_verb(self) -> None:
-        drag_tokens = build_drag_tokens((200, 300), (260, 300), modifiers=("meta",), steps=3)
+        drag_tokens = build_drag_tokens((200, 300), (260, 300), steps=3)
         self.assertNotIn("drag", drag_tokens)
         self.assertIn("mousedown", drag_tokens)
         self.assertIn("mouseup", drag_tokens)
-        self.assertEqual(drag_tokens.count("keydown"), 1)
-        self.assertEqual(drag_tokens.count("keyup"), 1)
 
     def test_click_wheel_and_chord_builders_wrap_modifiers_in_reverse_release_order(self) -> None:
-        click_tokens = build_click_tokens(
-            343, 587, button=1, modifiers=("shift", "meta"), click_count=2
-        )
-        self.assertEqual(click_tokens.count("click"), 2)
         self.assertEqual(
-            click_tokens,
-            [
-                "move", "343", "587", "keydown", "shift", "keydown", "meta",
-                "click", "1", "click", "1", "keyup", "meta", "keyup", "shift",
-            ],
+            build_click_tokens(343, 587, button=1, click_count=2),
+            ["move", "343", "587", "click", "1", "click", "1"],
         )
         self.assertEqual(build_wheel_tokens(343, 587, "down"), ["move", "343", "587", "click", "4"])
         self.assertEqual(build_wheel_tokens(343, 587, "up"), ["move", "343", "587", "click", "5"])
         self.assertEqual(
             build_chord_tokens("enter", ("meta",)),
             ["keydown", "meta", "key", "enter", "keyup", "meta"],
+        )
+        self.assertEqual(
+            build_chord_tokens("a", ("shift", "meta")),
+            ["keydown", "shift", "keydown", "meta", "key", "a", "keyup", "meta", "keyup", "shift"],
         )
 
     def test_select_calibrated_modifiers_matches_option_and_command_flag_bits(self) -> None:

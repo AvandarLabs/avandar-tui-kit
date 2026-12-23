@@ -24,8 +24,8 @@ from driver.iterm_window import (
     has_popup_menu_window, query_iterm_windows,
     resolve_session_geometry, set_guest_natural_scrolling,
 )
+from driver.pointer_gesture import wait_for_guest_modifier_flags
 from driver.vnc_input import build_chord_tokens, build_click_tokens, build_drag_tokens, cell_center_to_vnc_pixels
-from driver.tart_vm import GUEST_SHARED_ROOT
 from driver.wait_helpers import poll_until, read_complete_jsonl_records, wait_for_probe_ready
 
 if TYPE_CHECKING:
@@ -504,10 +504,7 @@ def _modifiers(driver):
 
 def wait_for_guest_modifiers(context, mask):
     """Waits until CoreGraphics confirms every modifier used by a gesture."""
-    def modifiers_are_down():
-        flags = context.vm.exec_guest(f'python3 "{GUEST_SHARED_ROOT}/_cg_flags.py"',10.0).stdout.strip()
-        return True if int(flags,16) & mask == mask else None
-    poll_until(modifiers_are_down,context.timeout_seconds,'guest CoreGraphics modifier state')
+    wait_for_guest_modifier_flags(context.vm,mask,context.timeout_seconds)
 
 
 def wait_for_control_modifier(context):

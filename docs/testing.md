@@ -359,6 +359,15 @@ because one started before the agent listens stays in gRPC's reconnect backoff
 for up to 14 seconds or more after the agent is up, while a fresh one answers at
 once.
 
+The VM's keyboard and pointer are separate devices, and macOS does not keep the
+order in which VNC sent a key and a click. Sent back to back, either can
+overtake the other: of 200 Command+clicks sent that way, only 60 arrived with
+Command. Every modified click or drag therefore goes through
+`run_pointer_gesture`, which holds the key until CoreGraphics reports it down,
+sends the gesture, and releases the key only after CoreGraphics has counted the
+button release. Waiting on only the first half is not enough (16 of 25). Key
+chords stay in one batch: the keyboard alone does keep its order.
+
 `expected_compare.mjs` verifies that output against the four iTerm2
 baselines in `rig/expected/`: `iterm2.json` (no `--tmux` flag),
 `iterm2-tmux-stock.json` (`--tmux stock`), `iterm2-tmux-full.json`
