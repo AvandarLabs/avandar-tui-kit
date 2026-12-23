@@ -273,6 +273,12 @@ function createBridgeController(bridgeState, httpServer, socketServer, port, col
       await flushPendingTerminalWrites(bridgeState, timeoutMs);
       return bridgeState.page.evaluate(() => window.__getTerminalState());
     },
+    /** Waits until one screen row contains `expectedText`; `timeoutMs` 0 never times out. */
+    async waitForScreenText(expectedText, timeoutMs = 5000) {
+      await bridgeState.page.waitForFunction(
+        (text) => window.__hasScreenText(text), expectedText, { timeout: timeoutMs },
+      );
+    },
     clearOsc52Payloads: () => bridgeState.page.evaluate(() => window.__clearOsc52Payloads()),
     pasteText: (textToPaste) =>
       bridgeState.page.evaluate((value) => window.__pasteText(value), textToPaste),

@@ -11,8 +11,13 @@ import { fileURLToPath } from 'node:url';
 
 import { VALID_TMUX_CONFIGS } from './args.mjs';
 import { isDirectCliExecution, runHarnessCliMain } from './harness.mjs';
-import { isTmux33Version } from './interactive_scenario.mjs';
 import { buildSanitizedPtyEnv, startPtySession } from './pty_session.mjs';
+import {
+  closePaneWhenDrained,
+  createAttachReplyWaiter,
+  releaseSettledPane,
+  writePaneWrapperScript,
+} from './tmux_pane_gate.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
 const MODULE_DIRECTORY = path.dirname(MODULE_FILE_PATH);
@@ -122,26 +127,6 @@ function buildPosixShellCommand(tokens) {
   return tokens.map((token) => `'${String(token).replaceAll("'", "'\\''")}'`).join(' ');
 }
 
-function writePaneWrapperScript(scratchDir) {
-  const wrapperPath = path.join(scratchDir, 'run-pane.sh');
-  const paneExitTemporaryPath = path.join(scratchDir, 'pane.exit.tmp');
-  const paneExitPath = path.join(scratchDir, 'pane.exit');
-  const scriptLines = [
-    '#!/bin/sh',
-    'tmux_socket=$1; pane_exit_tmp=$2; pane_exit_file=$3; shift 3',
-    'tmux -L "$tmux_socket" wait-for -L __rig_client_ready',
-    'tmux -L "$tmux_socket" wait-for -U __rig_client_ready',
-    '"$@"; pane_status=$?',
-    'printf "%s\\n" "$pane_status" > "$pane_exit_tmp"',
-    'mv "$pane_exit_tmp" "$pane_exit_file"',
-    'exit "$pane_status"',
-    '',
-  ];
-  fs.writeFileSync(wrapperPath, scriptLines.join('\n'), { encoding: 'utf8', mode: 0o755 });
-  fs.chmodSync(wrapperPath, 0o755);
-  return { wrapperPath, paneExitTemporaryPath, paneExitPath };
-}
-
 function startDetachedKeeperSession({ socketName, configPath, cols, rows, sanitizedEnv }) {
   const keeperArgs = [
     '-L', socketName, '-f', configPath,
@@ -249,57 +234,9 @@ function preparePaneLaunchPlan(options, socketName) {
   return { ownedScratchDir, paneExitPath, paneCommand };
 }
 
-function createHandshakeReplyWaiter(bridge, expectedReplyPrefix, timeoutMs) {
-  let accumulatedInput = '';
-  let resolveReply = null;
-  let rejectReply = null;
-  const replyPromise = new Promise((resolve, reject) => {
-    resolveReply = resolve;
-    rejectReply = reject;
-  });
-  const timer = setTimeout(() => {
-    cleanup();
-    rejectReply(new Error(`Timed out after ${timeoutMs}ms waiting for tmux client handshake`));
-  }, timeoutMs);
-  const unsubscribe = bridge.onTerminalInput((chunk) => {
-    accumulatedInput += chunk;
-    if (accumulatedInput.includes(expectedReplyPrefix)) {
-      cleanup();
-      resolveReply();
-    }
-  });
-  function cleanup() {
-    clearTimeout(timer);
-    unsubscribe();
-  }
-  return { replyPromise, cleanup };
-}
-
-async function completeTmuxClientHandshake({
-  bridge, ptySession, handshakeWaiter, socketName, sanitizedEnv, timeoutMs,
-}) {
-  const unexpectedExit = ptySession.exitPromise.then(({ exitCode }) => {
-    throw new Error(`tmux client exited (${exitCode}) before outer handshake completed`);
-  });
-  try {
-    await Promise.race([handshakeWaiter.replyPromise, unexpectedExit]);
-    await bridge.flushTerminalWrites(timeoutMs);
-    spawnSync('tmux', ['-L', socketName, 'wait-for', '-U', '__rig_client_ready'], {
-      env: sanitizedEnv,
-      stdio: 'ignore',
-    });
-  } finally {
-    handshakeWaiter.cleanup();
-  }
-}
-
 async function attachGatedTmuxClient({
   options, socketName, paneCommand, tmuxServerInfo, sanitizedEnv, cols, rows, timeoutMs,
 }) {
-  spawnSync('tmux', ['-L', socketName, 'wait-for', '-L', '__rig_client_ready'], {
-    env: sanitizedEnv,
-    stdio: 'ignore',
-  });
   const ptySession = startPtySession({
     command: 'tmux',
     args: ['-L', socketName, 'new-session', '-s', 'probe', paneCommand],
@@ -312,11 +249,16 @@ async function attachGatedTmuxClient({
     diagnostics: options.diagnostics,
     timeoutMs,
   });
-  const expectedPrefix = isTmux33Version(tmuxServerInfo.version) ? '\x1b[>' : '\x1b]11;rgb:';
-  const handshakeWaiter = createHandshakeReplyWaiter(options.bridge, expectedPrefix, timeoutMs);
+  const attachReplyWaiter = createAttachReplyWaiter(
+    options.bridge, tmuxServerInfo.version, timeoutMs,
+  );
   try {
-    await completeTmuxClientHandshake({
-      bridge: options.bridge, ptySession, handshakeWaiter, socketName, sanitizedEnv, timeoutMs,
+    await releaseSettledPane({
+      bridge: options.bridge, ptySession, attachReplyWaiter, socketName, sanitizedEnv, timeoutMs,
+      diagnostics: options.diagnostics,
+    });
+    closePaneWhenDrained({
+      bridge: options.bridge, socketName, sanitizedEnv, diagnostics: options.diagnostics,
     });
     return ptySession;
   } catch (handshakeError) {
@@ -327,7 +269,7 @@ async function attachGatedTmuxClient({
 
 /**
  * Starts `options.programPath` inside a private `tmux -L <socket>` server
- * gated on the outer `options.bridge` handshake, returning a session handle.
+ * gated on the outer `options.bridge` (`tmux_pane_gate.mjs`), returning a session handle.
  */
 export async function createTmuxSession(options) {
   if (!options?.bridge || options.bridge.isTerminalReady !== true) {

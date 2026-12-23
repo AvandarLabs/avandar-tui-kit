@@ -224,6 +224,24 @@ a private `tmux` server (its own socket and no user config), once with
 `expected_compare.mjs` normalizes and verifies that output against
 `rig/expected/xterm-tmux-{stock,full}-{macos,linux}.json`.
 
+Two gates in `rig/xterm/src/tmux_pane_gate.mjs` surround the pane program, so
+what it forwards to the outer terminal (`OSC 52` and `DCS tmux;` passthrough)
+never depends on how fast Node or Chromium runs:
+
+- **It starts only once tmux has settled.** Attaching a client schedules full
+  redraws (in tmux 3.8, so does each reply to its device and `?2026` queries),
+  and tmux drops forwarded sequences while one is pending. The harness types
+  Enter behind the replies, so the pane reads it only after tmux has parsed them
+  all. The pane then shows a marker, which reaches xterm.js only when no redraw
+  is pending.
+- **Its pane closes only once xterm.js has everything.** tmux discards output
+  it has not written yet when its client exits. The pane shows a second marker
+  after the program finishes and stays open until xterm.js displays it.
+
+`tmux_pane_gate.test.mjs` proves both by stalling Node from the moment the pane
+is released until its program has finished. The lifecycle artifact records the
+gates as `pane-release` and `pane-drained`.
+
 Proved: **30 consecutive identical runs** in `stock` and **30 consecutive
 identical runs** in `full` both natively on macOS (`tmux 3.8`) and inside the
 `rig/linux` container (`tmux 3.3a`) - `90/90` consecutive runs combined with

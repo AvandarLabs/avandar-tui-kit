@@ -186,7 +186,8 @@ function normalizeSessionOptions(options) {
 
 /**
  * Spawns `options.command` inside `node-pty` wired to an already-ready browser
- * `bridge`, returning `{ pid, exitPromise, waitForExit, dispose }`.
+ * `bridge`, returning `{ pid, exitPromise, write, waitForExit, dispose }`. `write`
+ * queues input behind every terminal reply already forwarded to the program.
  */
 export function startPtySession(options) {
   const config = normalizeSessionOptions(options);
@@ -207,6 +208,11 @@ export function startPtySession(options) {
   return {
     pid: ptyProcess.pid,
     exitPromise: wired.exitPromise,
+    write(inputData) {
+      if (wired.isRunning()) {
+        ptyProcess.write(inputData);
+      }
+    },
     async waitForExit(timeoutMs = 10000) {
       const exitOutcome = await diagnostics.run('pty-exit-wait', () => raceExitWithTimeout(wired.exitPromise, timeoutMs));
       if (config.bridge.isOpen) {

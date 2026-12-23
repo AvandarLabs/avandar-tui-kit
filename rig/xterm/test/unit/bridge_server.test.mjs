@@ -167,3 +167,20 @@ test('flushTerminalWrites rejects immediately when the browser WebSocket closes 
     await rawBridge.close();
   }
 });
+
+test('bridge waitForScreenText resolves for text written before or after the wait starts', async () => {
+  const bridge = await startBrowserBridge({ cols: 40, rows: 5 });
+  try {
+    await bridge.writeAndFlush('already visible');
+    await bridge.waitForScreenText('already visible');
+
+    const laterText = bridge.waitForScreenText('RIG-LATER');
+    // Cursor movement splits the bytes, so only the rendered row holds the whole text.
+    bridge.writeToTerminal('\r\nRIG-\x1b[1;1H\x1b[2;5HLATER');
+    await laterText;
+
+    await assert.rejects(() => bridge.waitForScreenText('never written', 50), /Timeout 50ms/);
+  } finally {
+    await bridge.close();
+  }
+});
