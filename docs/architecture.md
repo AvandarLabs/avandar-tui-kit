@@ -78,7 +78,8 @@ The crates are created as their specs are written, not ahead of them.
 from: each crate's modules and features, which inventory element lands where
 and which are left out, the conventions every public API follows, and the
 platform, release and testing policies. The first per-crate spec is
-[`specs/ratatui-mouse.md`](specs/ratatui-mouse.md).
+[`archive/ratatui-mouse.md`](archive/ratatui-mouse.md),
+archived now that it is implemented.
 
 Three things are shared across crates, and each has one home:
 

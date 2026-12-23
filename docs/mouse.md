@@ -5,7 +5,7 @@ click counting, settings, borrowed text surfaces, selection reports, highlight
 geometry, and pane routing and encoders for ratatui apps using crossterm. It is
 a library building block: the app owns its event loop, drawing stream, terminal
 lifecycle, and panic hook. Gesture behavior follows the
-[mouse specification](specs/ratatui-mouse.md).
+[mouse specification](archive/ratatui-mouse.md).
 
 ## Event-loop integration
 

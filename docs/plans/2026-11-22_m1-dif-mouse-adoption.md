@@ -17,8 +17,8 @@ input writers. Pass-through stays disabled until stages 1 and 2 pass.
 **Tech Stack:** Existing dif Rust edition 2024/Rust 1.89, ratatui 0.30,
 crossterm 0.29, vt100 0.16; git-tagged ratatui-mouse with vt100 enabled.
 
-**Spec:** [Reconciled mouse spec](../specs/ratatui-mouse.md), especially
-How dif adopts it, and [toolkit plan](2026-11-22_m1-ratatui-mouse.md).
+**Spec:** [Reconciled mouse spec](../archive/ratatui-mouse.md), especially
+How dif adopts it, and [ATK-1](../product-manager/tasks/ATK-1-build-and-adopt-ratatui-mouse.md).
 After toolkit completion, read the spec at `docs/archive/ratatui-mouse.md`
 and the permanent toolkit walkthrough instead of the deleted toolkit plan.
 

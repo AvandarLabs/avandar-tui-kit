@@ -5,7 +5,7 @@ all eight building blocks in use by the source apps. Each milestone is meant
 to be specific enough to write its implementation plan from.
 
 The designs are settled in [`specs/architecture.md`](specs/architecture.md),
-[`specs/ratatui-mouse.md`](specs/ratatui-mouse.md) and
+[`archive/ratatui-mouse.md`](archive/ratatui-mouse.md) and
 [`decisions.md`](decisions.md). This page orders the work and says what ends
 each piece of it. It does not reopen a design. "M3" means Milestone 3. The
 mouse spec's own rules, also named M1 to M8, are always called "rule M1" and
@@ -282,9 +282,10 @@ crate, and dif can adopt it with no upgrade first.
 
 Implementation status: the crate, laboratory, local Unix terminal matrices,
 three-platform CI, Windows runtime execution, and the human release judgments
-(recorded 2026-12-22, edge interval moved to 60 ms) are complete. The current
-branch still needs the closing code reviews and walkthrough. The in-progress plan/spec stay
-in place until those gates finish. No tag, release, or adoption is implied.
+(recorded 2026-12-22, edge interval moved to 60 ms) are complete. The spec is
+archived and the toolkit plan deleted; the dif adoption plan stays queued. The
+branch still needs the closing code review and walkthrough. No tag, release,
+or adoption is implied.
 
 Inventory elements: dif's mouse modes, pane hit-testing and pointer clamping,
 multi-click tracker, word and line finders, selection model with highlight

@@ -7,7 +7,7 @@ inside panes. It keeps the host terminal's own mouse features working, and
 every action has a keyboard equivalent. It uses crossterm.
 
 This is the first building block to be built. It follows
-[`architecture.md`](architecture.md) for conventions, and
+[`../specs/architecture.md`](../specs/architecture.md) for conventions, and
 [`../terminals.md`](../terminals.md) is the source of every claim here about
 what a terminal does. Its first user is `dif` (`AvandarLabs/avandar`).
 

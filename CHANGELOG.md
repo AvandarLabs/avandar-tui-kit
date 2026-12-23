@@ -15,7 +15,8 @@
 
 ### Release gates
 
-- Windows execution of the new laboratory and feature matrix is pending.
+- Windows CI runs the new laboratory and feature matrix under ConPTY and
+  passes.
 - Human judgments of edge scrolling, wheel distance, and highlight legibility
   on dark/light/`NO_COLOR` terminals were recorded on 2026-12-22. The edge
   interval moved from 50 ms to 60 ms; the other defaults were accepted.
