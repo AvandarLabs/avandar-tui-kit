@@ -24,7 +24,12 @@ from driver.cli_args import (
 from driver.iterm_window import backup_guest_defaults, restore_guest_defaults
 from driver.matrix_probes import run_iterm2_matrix
 from driver.scenarios import ScenarioRuntimeContext, run_named_scenario
-from driver.tart_vm import GUEST_SHARED_ROOT, TartVmSession, resolve_host_binary
+from driver.tart_vm import (
+    BOOT_PHASE_TIMEOUT_SECONDS,
+    GUEST_SHARED_ROOT,
+    TartVmSession,
+    resolve_host_binary,
+)
 from driver.vnc_input import VncController
 
 # Directory containing the `driver` Python package.
@@ -206,7 +211,7 @@ def _execute_with_vm(
     vm = TartVmSession(tart_bin=tart_binary, vm_name=vm_name, env=env)
     log_progress(theme, f"Cold-booting headless Tart VM '{vm_name}' with loopback VNC...")
     try:
-        endpoint = vm.boot(timeout_seconds=max(parsed.timeout_ms / 1000.0, 60.0))
+        endpoint = vm.boot(timeout_seconds=max(parsed.timeout_ms / 1000.0, BOOT_PHASE_TIMEOUT_SECONDS))
         vnc = VncController(vncdo_bin=vncdo_binary, endpoint=endpoint, env=env)
         payload = _run_booted_vm_payload(vm, vnc, parsed, binary_path, env, theme)
         return {

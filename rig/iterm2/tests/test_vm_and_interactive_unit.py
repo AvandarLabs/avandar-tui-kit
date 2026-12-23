@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -108,6 +109,13 @@ def build_valid_pointer_steps() -> dict[str, list[dict[str, object]]]:
     }
 
 
+def patch_agent_answer(has_answer: Callable[[], bool]) -> mock._patch[mock.MagicMock]:
+    """Replaces the overlapping `tart exec` probes with a scripted guest agent."""
+    probes = mock.MagicMock()
+    probes.return_value.__enter__.return_value.has_answer.side_effect = has_answer
+    return mock.patch("driver.tart_vm.AgentProbes", probes)
+
+
 class TartVmLifecycleAndSubprocessTests(unittest.TestCase):
     def test_stop_terminates_and_kills_hung_tart_process_when_tart_stop_times_out(self) -> None:
         vm = TartVmSession("/usr/local/bin/tart", vm_name="tuikit-macos", env={"HOME": "/nonexistent"})
@@ -118,6 +126,7 @@ class TartVmLifecycleAndSubprocessTests(unittest.TestCase):
             mock.patch("driver.tart_vm.subprocess.Popen", return_value=hung_process),
             mock.patch("driver.tart_vm.subprocess.run", side_effect=_fake_tart_run_dispatch),
             mock.patch("driver.tart_vm.check_rfb_port_ready", return_value=True),
+            patch_agent_answer(lambda: True),
         ):
             endpoint = vm.boot(timeout_seconds=5.0)
         self.assertEqual(endpoint, VncEndpoint(host="127.0.0.1", port=59001, password="pw"))
@@ -151,11 +160,49 @@ class TartVmLifecycleAndSubprocessTests(unittest.TestCase):
             mock.patch("driver.tart_vm.subprocess.Popen", side_effect=[failed_process, ready_process]) as popen_mock,
             mock.patch("driver.tart_vm.subprocess.run", side_effect=_fake_tart_run_dispatch),
             mock.patch("driver.tart_vm.check_rfb_port_ready", return_value=True),
+            patch_agent_answer(lambda: True),
         ):
             endpoint = vm.boot(timeout_seconds=10.0)
             self.assertEqual(endpoint, VncEndpoint(host="127.0.0.1", port=59001, password="pw"))
             self.assertEqual(popen_mock.call_count, 2)
             vm.stop()
+
+    def _boot_with_scripted_guest(
+        self, has_agent_answer: Callable[[], bool], is_desktop_ready: Callable[[], bool], timeout_seconds: float
+    ) -> VncEndpoint:
+        def _run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            if command[1] == "exec":
+                return subprocess.CompletedProcess(command, 0 if is_desktop_ready() else 1, "", "")
+            return _fake_tart_run_dispatch(command, **kwargs)
+
+        vm = TartVmSession("/usr/local/bin/tart", vm_name="tuikit-macos", env={"HOME": "/nonexistent"})
+        with (
+            mock.patch("driver.tart_vm.subprocess.Popen", return_value=StubHungProcess()),
+            mock.patch("driver.tart_vm.subprocess.run", side_effect=_run),
+            mock.patch("driver.tart_vm.check_rfb_port_ready", return_value=True),
+            patch_agent_answer(has_agent_answer),
+        ):
+            try:
+                vm._spawn_tart_run()
+                return vm._wait_until_boot_ready(timeout_seconds)
+            finally:
+                vm.stop()
+
+    def test_boot_bounds_each_phase_so_a_slow_guest_still_becomes_ready(self) -> None:
+        started = time.monotonic()
+        agent_ready_at, desktop_ready_at, phase_timeout = started + 0.6, started + 1.2, 0.9
+        endpoint = self._boot_with_scripted_guest(
+            lambda: time.monotonic() >= agent_ready_at,
+            lambda: time.monotonic() >= desktop_ready_at,
+            phase_timeout,
+        )
+        self.assertEqual(endpoint.port, 59001)
+
+    def test_boot_failure_names_the_phase_that_stalled(self) -> None:
+        with self.assertRaisesRegex(DriverRuntimeError, "guest agent"):
+            self._boot_with_scripted_guest(lambda: False, lambda: True, 0.1)
+        with self.assertRaisesRegex(DriverRuntimeError, "desktop and shared folder"):
+            self._boot_with_scripted_guest(lambda: True, lambda: False, 0.1)
 
     def test_subprocess_timeouts_and_oserrors_raise_driver_runtime_error(self) -> None:
         endpoint = VncEndpoint(host="127.0.0.1", port=59000, password="secret")

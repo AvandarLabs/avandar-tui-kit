@@ -338,8 +338,8 @@ One-time preparation of the `tuikit-macos` Tart guest:
 
 `just iterm2` (`./rig/iterm2/run.sh`) boots `tuikit-macos` headless with
 `tart run --no-graphics --no-audio --no-clipboard --vnc-experimental` and a
-VirtioFS shared directory, waits on `tart exec` and RFB handshake readiness
-(zero fixed sleeps), calibrates the VNC Option modifier before key chords,
+VirtioFS shared directory, waits for each boot phase in turn (zero fixed
+sleeps), calibrates the VNC Option modifier before key chords,
 backs up and restores guest `defaults` (`com.googlecode.iterm2` and
 `NSGlobalDomain`) around every run, captures a VNC screenshot automatically on
 failure, emits a JSON probe report on `stdout`, and stops the VM cleanly on
@@ -347,6 +347,18 @@ exit. Pointer targets are converted from window points to VNC pixels using
 the guest display's measured pixels-per-point, never an assumed Retina
 factor: Tart sizes a macOS guest's display from the host's main screen, so
 the guest is 2x behind a Retina host screen and 1x behind a standard one.
+
+Boot readiness has three phases: the VNC server answers, the guest agent
+answers `tart exec`, then the Dock, Finder and shared folder exist. How long the
+guest takes depends on the host: the agent has been measured at 13 to 17 seconds
+on a quiet host and past 40 on a contended one, where the earlier single
+60-second budget failed boots that were slow but healthy. Each phase therefore
+has its own bound, which only a stuck VM should reach, and a timeout names the
+phase that stalled. The agent phase overlaps several `tart exec` attempts,
+because one started before the agent listens stays in gRPC's reconnect backoff
+for up to 14 seconds or more after the agent is up, while a fresh one answers at
+once.
+
 `expected_compare.mjs` verifies that output against the four iTerm2
 baselines in `rig/expected/`: `iterm2.json` (no `--tmux` flag),
 `iterm2-tmux-stock.json` (`--tmux stock`), `iterm2-tmux-full.json`

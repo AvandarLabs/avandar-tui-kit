@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import atexit
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 import fcntl
 import json
@@ -19,6 +19,7 @@ import threading
 import time
 
 from driver import DEFAULT_VM_NAME
+from driver.agent_probe import AgentProbes
 from driver.cli_args import DriverRuntimeError
 from driver.wait_helpers import poll_until
 
@@ -27,6 +28,12 @@ VNC_URL_PATTERN = re.compile(r"vnc://:([^@\s]+)@([^:\s]+):(\d+)")
 
 # Guest mount point for the `tuikit` VirtioFS shared folder.
 GUEST_SHARED_ROOT = "/Volumes/My Shared Files/tuikit"
+
+# Bound for each guest boot phase, which only a stuck VM should reach: waits end
+# as soon as their condition holds. The guest agent answers about 18 seconds into
+# a normal boot, over 40 on a contended host, and 87 with the VM process held at
+# background priority.
+BOOT_PHASE_TIMEOUT_SECONDS = 180.0
 
 # Recovery installation hints for required host tools on macOS.
 TOOL_INSTALL_HINTS: dict[str, str] = {
@@ -286,7 +293,7 @@ class TartVmSession:
         ).start()
 
     def boot(self, timeout_seconds: float) -> VncEndpoint:
-        """Cold-boots `vm_name` headless and waits for both RFB and VirtioFS/GUI readiness."""
+        """Cold-boots `vm_name` headless, bounding each boot phase by `timeout_seconds`."""
         ensure_vm_present_and_cold(self.tart_bin, self.vm_name, self.env)
         self._register_cleanup_hooks()
         deadline = time.monotonic() + timeout_seconds
@@ -295,7 +302,7 @@ class TartVmSession:
                 self._reap_tart_process(should_terminate_immediately=True)
                 self._spawn_tart_run()
                 try:
-                    return self._wait_until_boot_ready(max(deadline - time.monotonic(), 5.0))
+                    return self._wait_until_boot_ready(timeout_seconds)
                 except DriverRuntimeError as boot_error:
                     if attempt < 2 and "VZErrorDomain" in boot_error.message and time.monotonic() < deadline:
                         wait_until_vm_fully_stopped(self.tart_bin, self.vm_name, self.env)
@@ -306,25 +313,42 @@ class TartVmSession:
             self.stop()
             raise
 
-    def _wait_until_boot_ready(self, timeout_seconds: float) -> VncEndpoint:
+    def _raise_if_tart_exited(self) -> None:
+        if self._process is not None and self._process.poll() is not None:
+            tail = " | ".join(self._boot_lines[-5:])
+            raise DriverRuntimeError(
+                f"'tart run' exited prematurely (code {self._process.returncode}): {tail}",
+                "Ensure macOS Virtualization entitlements are available and at most 2 macOS VMs run.",
+            )
+
+    def _wait_until_boot_ready(self, phase_timeout_seconds: float) -> VncEndpoint:
+        """Waits for the VNC server, the guest agent, then the desktop and shared folder.
+
+        Each phase has its own bound, so a guest that boots slowly on a busy host
+        keeps its remaining phases, and a timeout names the phase that stalled.
+        """
+
+        def _poll_phase(condition: Callable[[], bool], description: str) -> None:
+            def _check() -> bool:
+                self._raise_if_tart_exited()
+                return condition()
+
+            poll_until(_check, phase_timeout_seconds, f"VM '{self.vm_name}' {description}", 0.25)
+
+        _poll_phase(
+            lambda: self._endpoint is not None and check_rfb_port_ready(self._endpoint),
+            "VNC server to answer",
+        )
+        with AgentProbes([self.tart_bin, "exec", self.vm_name, "true"], self.env) as probes:
+            _poll_phase(probes.has_answer, "guest agent to answer 'tart exec'")
         readiness_probe = (
             f'pgrep -x Dock >/dev/null && pgrep -x Finder >/dev/null && test -d "{GUEST_SHARED_ROOT}"'
         )
-
-        def _is_ready() -> VncEndpoint | None:
-            if self._process is not None and self._process.poll() is not None:
-                tail = " | ".join(self._boot_lines[-5:])
-                raise DriverRuntimeError(
-                    f"'tart run' exited prematurely (code {self._process.returncode}): {tail}",
-                    "Ensure macOS Virtualization entitlements are available and at most 2 macOS VMs run.",
-                )
-            if self._endpoint is None or not check_rfb_port_ready(self._endpoint):
-                return None
-            if self.exec_guest(readiness_probe, timeout_seconds=8.0, should_check=False).returncode == 0:
-                return self._endpoint
-            return None
-
-        return poll_until(_is_ready, timeout_seconds, f"VM '{self.vm_name}' VNC + guest desktop readiness", 0.25)
+        _poll_phase(
+            lambda: self.exec_guest(readiness_probe, should_check=False).returncode == 0,
+            "desktop and shared folder to appear",
+        )
+        return self.vnc_endpoint
 
     def exec_guest(
         self, shell_command: str, timeout_seconds: float = 25.0, should_check: bool = True,
