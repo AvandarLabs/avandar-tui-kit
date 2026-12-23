@@ -1,144 +1,14 @@
-//! Pane routing priorities, protocol bytes, and emulator-request detection.
+//! The bytes each protocol encoder writes for buttons, modifiers, and wheels.
 
+use crate::common::pane::create_pane_request;
+use crate::create_event;
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
-use ratatui_mouse::{
-    MouseEncoding, MouseSettings, MouseTracking, PaneMouseRequest, PressRoute, WheelRoute,
-    build_mouse_report, build_wheel_arrow_keys, press_route, wheel_route,
-};
-
-const fn create_request(tracking: MouseTracking, encoding: MouseEncoding) -> PaneMouseRequest {
-    PaneMouseRequest {
-        tracking,
-        encoding,
-        is_alternate_screen: false,
-        is_application_cursor: false,
-    }
-}
-
-const fn create_event(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
-    MouseEvent {
-        kind,
-        column,
-        row,
-        modifiers: KeyModifiers::NONE,
-    }
-}
-
-#[test]
-fn routing_priority_selects_before_forwarding() {
-    use MouseTracking::{AnyMotion, ButtonMotion, Off, Press, PressRelease};
-    use PressRoute::{Forward, Select};
-    use WheelRoute::{ArrowKeys, Forward as WheelForward, Report};
-    let settings = MouseSettings::default();
-    let mut request = create_request(ButtonMotion, MouseEncoding::Sgr);
-    request.is_alternate_screen = true;
-    assert_selection_overrides();
-    for (tracking, alternate, press, wheel) in [
-        (Off, false, Select, Report),
-        (Off, true, Select, ArrowKeys),
-        (Press, true, Forward, WheelForward),
-        (PressRelease, false, Forward, WheelForward),
-        (ButtonMotion, false, Forward, WheelForward),
-        (AnyMotion, true, Forward, WheelForward),
-    ] {
-        request.tracking = tracking;
-        request.is_alternate_screen = alternate;
-        assert_eq!(
-            press_route(&request, KeyModifiers::CONTROL, false, &settings),
-            press
-        );
-        assert_eq!(
-            wheel_route(&request, KeyModifiers::CONTROL, false, &settings),
-            wheel
-        );
-    }
-}
-
-fn assert_selection_overrides() {
-    let settings = MouseSettings::default();
-    let mut request = create_request(MouseTracking::ButtonMotion, MouseEncoding::Sgr);
-    request.is_alternate_screen = true;
-    for (modifiers, select_mode) in [
-        (KeyModifiers::NONE, true),
-        (KeyModifiers::SHIFT, false),
-        (KeyModifiers::ALT, false),
-    ] {
-        assert_eq!(
-            press_route(&request, modifiers, select_mode, &settings),
-            PressRoute::Select
-        );
-        assert_eq!(
-            wheel_route(&request, modifiers, select_mode, &settings),
-            WheelRoute::Report
-        );
-        request.tracking = MouseTracking::Off;
-        assert_eq!(
-            wheel_route(&request, modifiers, select_mode, &settings),
-            WheelRoute::Report
-        );
-        request.tracking = MouseTracking::ButtonMotion;
-    }
-}
-
-#[test]
-fn routing_respects_disabled_features() {
-    let mut settings = MouseSettings::default();
-    let mut request = create_request(MouseTracking::ButtonMotion, MouseEncoding::Sgr);
-    request.is_alternate_screen = true;
-    settings.is_passthrough_enabled = false;
-    assert_eq!(
-        press_route(&request, KeyModifiers::NONE, false, &settings),
-        PressRoute::Select
-    );
-    assert_eq!(
-        wheel_route(&request, KeyModifiers::NONE, false, &settings),
-        WheelRoute::Report
-    );
-    request.tracking = MouseTracking::Off;
-    assert_eq!(
-        wheel_route(&request, KeyModifiers::NONE, false, &settings),
-        WheelRoute::Report
-    );
-    settings.is_passthrough_enabled = true;
-    settings.is_wheel_to_arrows_enabled = false;
-    assert_eq!(
-        wheel_route(&request, KeyModifiers::NONE, false, &settings),
-        WheelRoute::Report
-    );
-    request.tracking = MouseTracking::PressRelease;
-    assert_eq!(
-        wheel_route(&request, KeyModifiers::NONE, false, &settings),
-        WheelRoute::Forward
-    );
-}
-
-#[test]
-fn routing_respects_custom_selection_modifiers() {
-    let mut settings = MouseSettings::default();
-    let request = create_request(MouseTracking::PressRelease, MouseEncoding::Sgr);
-    settings.selection_modifiers = KeyModifiers::CONTROL;
-    for (modifiers, press, wheel) in [
-        (
-            KeyModifiers::CONTROL,
-            PressRoute::Select,
-            WheelRoute::Report,
-        ),
-        (KeyModifiers::ALT, PressRoute::Forward, WheelRoute::Forward),
-    ] {
-        assert_eq!(press_route(&request, modifiers, false, &settings), press);
-        assert_eq!(wheel_route(&request, modifiers, false, &settings), wheel);
-    }
-    settings.selection_modifiers = KeyModifiers::NONE;
-    assert_eq!(
-        press_route(&request, KeyModifiers::NONE, false, &settings),
-        PressRoute::Forward
-    );
-}
+use ratatui_mouse::{MouseEncoding, MouseTracking, build_mouse_report, build_wheel_arrow_keys};
 
 #[test]
 fn encoders_use_pane_coordinates_and_protocol_limits() {
-    let request = create_request(MouseTracking::ButtonMotion, MouseEncoding::Sgr);
+    let request = create_pane_request(MouseTracking::ButtonMotion, MouseEncoding::Sgr);
     let area = Rect::new(10, 5, 20, 8);
     let left_down = create_event(MouseEventKind::Down(MouseButton::Left), 10, 5);
     let left_up = create_event(MouseEventKind::Up(MouseButton::Left), 10, 5);
@@ -181,7 +51,7 @@ fn assert_protocol_limits() {
         (Sgr, u16::MAX, u16::MAX, None),
     ];
     for (encoding, column, row, expected) in cases {
-        let request = create_request(MouseTracking::ButtonMotion, encoding);
+        let request = create_pane_request(MouseTracking::ButtonMotion, encoding);
         let event = create_event(MouseEventKind::Down(MouseButton::Left), column, row);
         assert_eq!(
             build_mouse_report(&event, area, &request).as_deref(),
@@ -190,7 +60,7 @@ fn assert_protocol_limits() {
         );
     }
     let event = create_event(MouseEventKind::Down(MouseButton::Left), 65534, 65534);
-    let request = create_request(MouseTracking::ButtonMotion, Sgr);
+    let request = create_pane_request(MouseTracking::ButtonMotion, Sgr);
     assert_eq!(
         build_mouse_report(&event, Rect::new(65530, 65530, 20, 20), &request),
         Some(b"\x1b[<0;5;5M".to_vec())
@@ -264,7 +134,7 @@ fn assert_button_encodings(event: MouseEvent, code: u8, release_code: u8, is_rel
         MouseEncoding::Utf8,
         MouseEncoding::Sgr,
     ] {
-        let request = create_request(MouseTracking::ButtonMotion, encoding);
+        let request = create_pane_request(MouseTracking::ButtonMotion, encoding);
         let expected = if encoding == MouseEncoding::Sgr {
             let suffix = if is_release { 'm' } else { 'M' };
             format!("\x1b[<{code};1;1{suffix}").into_bytes()
@@ -281,7 +151,7 @@ fn assert_button_encodings(event: MouseEvent, code: u8, release_code: u8, is_rel
 }
 
 #[test]
-fn tracking_filters_and_cursor_arrows() {
+fn tracking_mode_decides_which_event_kinds_are_reported() {
     let kinds = [
         MouseEventKind::Down(MouseButton::Left),
         MouseEventKind::Up(MouseButton::Left),
@@ -298,7 +168,7 @@ fn tracking_filters_and_cursor_arrows() {
             MouseEncoding::Utf8,
             MouseEncoding::Sgr,
         ] {
-            let request = create_request(tracking, encoding);
+            let request = create_pane_request(tracking, encoding);
             for (kind, should_forward) in kinds.into_iter().zip(expected) {
                 let event = create_event(kind, 10, 5);
                 assert_eq!(
@@ -346,65 +216,4 @@ fn wheel_rows_emit_arrows_in_the_requested_cursor_mode() {
     ] {
         assert_eq!(build_wheel_arrow_keys(rows, application), expected);
     }
-}
-
-#[cfg(feature = "vt100")]
-#[test]
-fn pane_requests_map_real_parser_modes_and_encodings() {
-    use ratatui_mouse::{SelectableSurface, Vt100Surface};
-    for (mode, tracking) in [
-        (b"".as_slice(), MouseTracking::Off),
-        (b"\x1b[?9h", MouseTracking::Press),
-        (b"\x1b[?1000h", MouseTracking::PressRelease),
-        (b"\x1b[?1002h", MouseTracking::ButtonMotion),
-        (b"\x1b[?1003h", MouseTracking::AnyMotion),
-    ] {
-        for (sequence, encoding) in [
-            (b"".as_slice(), MouseEncoding::Default),
-            (b"\x1b[?1005h", MouseEncoding::Utf8),
-            (b"\x1b[?1006h", MouseEncoding::Sgr),
-        ] {
-            for (flags, alternate, application) in [
-                (b"".as_slice(), false, false),
-                (b"\x1b[?1049h", true, false),
-                (b"\x1b[?1h", false, true),
-                (b"\x1b[?1049h\x1b[?1h", true, true),
-            ] {
-                let mut parser = vt100::Parser::new(3, 8, 0);
-                parser.process(mode);
-                parser.process(sequence);
-                parser.process(flags);
-                let expected = PaneMouseRequest {
-                    tracking,
-                    encoding,
-                    is_alternate_screen: alternate,
-                    is_application_cursor: application,
-                };
-                assert_eq!(PaneMouseRequest::from_screen(parser.screen()), expected);
-                let surface = Vt100Surface::new(parser.screen_mut());
-                assert_eq!(surface.pane_request(), Some(expected));
-            }
-        }
-    }
-}
-
-#[cfg(feature = "vt100")]
-#[test]
-fn pane_requests_reflect_mode_resets() {
-    let mut parser = vt100::Parser::new(3, 8, 0);
-    parser.process(b"\x1b[?1003h\x1b[?1006h\x1b[?1049h\x1b[?1h");
-    assert_eq!(
-        PaneMouseRequest::from_screen(parser.screen()),
-        PaneMouseRequest {
-            tracking: MouseTracking::AnyMotion,
-            encoding: MouseEncoding::Sgr,
-            is_alternate_screen: true,
-            is_application_cursor: true,
-        }
-    );
-    parser.process(b"\x1b[?1003l\x1b[?1006l\x1b[?1049l\x1b[?1l");
-    assert_eq!(
-        PaneMouseRequest::from_screen(parser.screen()),
-        create_request(MouseTracking::Off, MouseEncoding::Default)
-    );
 }

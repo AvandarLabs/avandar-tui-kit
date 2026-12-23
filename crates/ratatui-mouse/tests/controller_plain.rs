@@ -137,12 +137,21 @@ fn focus_resize_forgetting_and_explicit_cancel_never_finish_gestures() {
     assert!(!harness.controller.forget_target(&TestTarget::Right));
     assert!(harness.controller.forget_target(&TestTarget::Left));
     assert!(!harness.controller.forget_target(&TestTarget::Left));
+    assert_release_finishes_nothing(&mut harness);
     let _ = harness.mouse(LEFT_DOWN, 12, 6, KeyModifiers::NONE);
     assert!(harness.controller.cancel_gesture());
     assert!(!harness.controller.cancel_gesture());
-    assert!(harness.controller.selection().is_none());
-    assert_eq!(harness.controller.selected_text(&mut NoSurfaces), None);
-    assert!(!harness.controller.clear_selection());
+    assert_release_finishes_nothing(&mut harness);
+}
+
+// A release after the gesture was dropped is neither a click nor a drag end.
+fn assert_release_finishes_nothing(harness: &mut ControllerHarness<NoSurfaces>) {
+    assert_eq!(harness.controller.gesture_owner(), None);
+    let release = harness.mouse(LEFT_UP, 12, 6, KeyModifiers::NONE);
+    assert!(matches!(
+        release.outcome,
+        MouseOutcome::Ignored | MouseOutcome::Consumed
+    ));
 }
 
 #[test]

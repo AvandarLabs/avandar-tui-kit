@@ -1,5 +1,8 @@
 //! Frame geometry, content coordinates and inclusive ranges.
 
+pub mod common;
+
+use common::surface_contract::create_point;
 use ratatui::layout::{Position, Rect};
 use ratatui_mouse::{ContentPoint, ContentRange, HitAreas, clamp_position_into};
 
@@ -7,7 +10,7 @@ use ratatui_mouse::{ContentPoint, ContentRange, HitAreas, clamp_position_into};
 struct Target(String);
 
 #[test]
-fn topmost_hit_clamp_and_content_roundtrip() {
+fn topmost_area_wins_an_overlapping_hit() {
     let mut areas = HitAreas::new();
     areas.push(Rect::new(0, 0, 40, 20), Target("pane".into()));
     areas.push(Rect::new(10, 5, 20, 8), Target("modal".into()));
@@ -83,38 +86,38 @@ fn margins_count_outer_rows_and_resolve_overlap_by_nearest_edge() {
 #[test]
 fn content_roundtrip_tracks_both_origin_axes() {
     let area = Rect::new(10, 5, 20, 8);
-    let origin = point(-12, 40);
+    let origin = create_point(-12, 40);
     let content = ContentPoint::from_screen_position(Position::new(17, 8), area, origin);
-    assert_eq!(content, point(-9, 47));
+    assert_eq!(content, create_point(-9, 47));
     assert_eq!(
         content.to_screen_position(area, origin),
         Some(Position::new(17, 8))
     );
-    for point in [
-        point(-13, 40),
-        point(-4, 40),
-        point(-12, 39),
-        point(-12, 60),
+    for outside_point in [
+        create_point(-13, 40),
+        create_point(-4, 40),
+        create_point(-12, 39),
+        create_point(-12, 60),
     ] {
-        assert_eq!(point.to_screen_position(area, origin), None);
+        assert_eq!(outside_point.to_screen_position(area, origin), None);
     }
 }
 
 #[test]
 fn inclusive_ranges_normalize_contain_and_union_both_ends() {
-    let first = point(-2, 8);
-    let last = point(3, 2);
+    let first = create_point(-2, 8);
+    let last = create_point(3, 2);
     let range = ContentRange::new(last, first);
     assert_eq!(range.start, first);
     assert_eq!(range.end, last);
-    for point in [first, last, point(0, 999)] {
-        assert!(range.contains(point));
+    for inside_point in [first, last, create_point(0, 999)] {
+        assert!(range.contains(inside_point));
     }
-    assert!(!range.contains(point(-2, 7)));
-    assert!(!range.contains(point(3, 3)));
-    let union = range.union(ContentRange::new(last, point(5, 0)));
+    assert!(!range.contains(create_point(-2, 7)));
+    assert!(!range.contains(create_point(3, 3)));
+    let union = range.union(ContentRange::new(last, create_point(5, 0)));
     assert_eq!(union.start, first);
-    assert_eq!(union.end, point(5, 0));
+    assert_eq!(union.end, create_point(5, 0));
     assert_eq!(ContentRange::new(last, last).union(range), range);
 }
 
@@ -122,7 +125,7 @@ fn inclusive_ranges_normalize_contain_and_union_both_ends() {
 fn empty_and_extreme_geometry_does_not_overflow() {
     for area in [Rect::new(10, 5, 0, 8), Rect::new(10, 5, 8, 0)] {
         assert!(clamp_position_into(area, Position::new(0, 0), u16::MAX).is_none());
-        let origin = point(i64::MIN, u32::MAX);
+        let origin = create_point(i64::MIN, u32::MAX);
         assert_eq!(origin.to_screen_position(area, origin), None);
     }
     let area = Rect {
@@ -133,25 +136,22 @@ fn empty_and_extreme_geometry_does_not_overflow() {
     };
     let clamped = clamp_position_into(area, Position::new(u16::MAX, u16::MAX), u16::MAX).unwrap();
     assert_eq!(clamped.position, Position::new(u16::MAX - 1, u16::MAX - 1));
-    let origin = point(i64::MAX - 1, u32::MAX - 1);
+    let origin = create_point(i64::MAX - 1, u32::MAX - 1);
     assert_eq!(
         ContentPoint::from_screen_position(Position::new(u16::MAX - 1, u16::MAX - 1), area, origin),
-        point(i64::MAX, u32::MAX)
+        create_point(i64::MAX, u32::MAX)
     );
     assert_eq!(
-        (point(i64::MAX, u32::MAX)).to_screen_position(area, origin),
+        (create_point(i64::MAX, u32::MAX)).to_screen_position(area, origin),
         Some(Position::new(u16::MAX - 1, u16::MAX - 1))
     );
     assert_eq!(
-        (point(i64::MAX, 0)).to_screen_position(Rect::new(0, 0, 3, 3), point(i64::MIN, 0)),
+        (create_point(i64::MAX, 0))
+            .to_screen_position(Rect::new(0, 0, 3, 3), create_point(i64::MIN, 0)),
         None
     );
     assert_eq!(
         ContentPoint::from_screen_position(Position::new(2, 2), Rect::new(0, 0, 3, 3), origin),
-        point(i64::MAX, u32::MAX)
+        create_point(i64::MAX, u32::MAX)
     );
-}
-
-const fn point(line: i64, column: u32) -> ContentPoint {
-    ContentPoint { line, column }
 }

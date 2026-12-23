@@ -2,69 +2,25 @@
 
 pub mod common;
 
-use std::ops::RangeInclusive;
-
+use common::pane::{TextPane, create_pane_request, create_text_pane};
 use common::{ControllerHarness, TestTarget};
 use crossterm::event::MouseButton::{Left, Middle, Right};
 use crossterm::event::MouseEventKind::{Down, Drag, Up};
 use crossterm::event::{Event, KeyModifiers, MouseEventKind};
 use ratatui::layout::Rect;
-use ratatui_mouse::{
-    ContentPoint, ContentRange, LineSurface, MouseEncoding, MouseOutcome, MouseTracking,
-    PaneMouseRequest, ScrollPosition, SelectableSurface, SurfaceSet, WordCharacters,
-};
+use ratatui_mouse::{MouseEncoding, MouseOutcome, MouseTracking, ScrollPosition};
 
-struct Pane<'a> {
-    surface: LineSurface<'a, &'static str>,
-    request: PaneMouseRequest,
-}
-
-impl SurfaceSet<TestTarget> for Pane<'_> {
-    fn surface_mut(&mut self, target: &TestTarget) -> Option<&mut dyn SelectableSurface> {
-        (*target == TestTarget::Left).then_some(self)
-    }
-}
-
-impl SelectableSurface for Pane<'_> {
-    fn origin(&self) -> ContentPoint {
-        self.surface.origin()
-    }
-    fn line_bounds(&self) -> RangeInclusive<i64> {
-        self.surface.line_bounds()
-    }
-    fn character_at(&mut self, point: ContentPoint) -> ContentRange {
-        self.surface.character_at(point)
-    }
-    fn word_at(
-        &mut self,
-        point: ContentPoint,
-        characters: &WordCharacters,
-    ) -> Option<ContentRange> {
-        self.surface.word_at(point, characters)
-    }
-    fn line_at(&mut self, line: i64) -> ContentRange {
-        self.surface.line_at(line)
-    }
-    fn text(&mut self, range: ContentRange) -> String {
-        self.surface.text(range)
-    }
-    fn scroll_by(&mut self, rows: i32) -> i32 {
-        self.surface.scroll_by(rows)
-    }
-    fn pane_request(&self) -> Option<PaneMouseRequest> {
-        Some(self.request)
-    }
-}
-
-fn create_pane(scroll: &mut ScrollPosition) -> Pane<'_> {
-    Pane {
-        surface: LineSurface::new(&["alpha", "beta", "gamma", "delta"], scroll, 4),
-        request: PaneMouseRequest {
-            tracking: MouseTracking::AnyMotion,
-            encoding: MouseEncoding::Sgr,
-            is_alternate_screen: false,
-            is_application_cursor: false,
-        },
+fn create_pane(scroll: &mut ScrollPosition) -> TextPane<'_> {
+    TextPane {
+        request: Some(create_pane_request(
+            MouseTracking::AnyMotion,
+            MouseEncoding::Sgr,
+        )),
+        ..create_text_pane(
+            TestTarget::Left,
+            &["alpha", "beta", "gamma", "delta"],
+            scroll,
+        )
     }
 }
 
@@ -86,8 +42,10 @@ fn forward_route_is_fixed_at_press() {
     assert_eq!(press.pressed_target, Some(TestTarget::Left));
     assert_forward(&press.outcome, b"\x1b[<0;3;2M");
     assert_eq!(harness.controller.gesture_owner(), Some(&TestTarget::Left));
-    harness.surfaces.request.tracking = MouseTracking::Off;
-    harness.surfaces.request.encoding = MouseEncoding::Default;
+    harness.surfaces.request = Some(create_pane_request(
+        MouseTracking::Off,
+        MouseEncoding::Default,
+    ));
     harness.controller.settings_mut().is_passthrough_enabled = false;
     assert!(!harness.controller.settings().is_passthrough_enabled);
     let drag = harness.mouse(Drag(Left), 35, 9, KeyModifiers::ALT);
@@ -142,7 +100,10 @@ fn forward_uses_current_owner_area_and_drops_vanished_owners() {
 fn press_only_tracking_drops_release_without_leaving_a_gesture() {
     let mut scroll = ScrollPosition::default();
     let mut harness = ControllerHarness::new(create_pane(&mut scroll));
-    harness.surfaces.request.tracking = MouseTracking::Press;
+    harness.surfaces.request = Some(create_pane_request(
+        MouseTracking::Press,
+        MouseEncoding::Sgr,
+    ));
     let _ = harness.mouse(Down(Middle), 12, 6, KeyModifiers::NONE);
     let release = harness.mouse(Up(Middle), 12, 6, KeyModifiers::NONE);
     assert_eq!(release.outcome, MouseOutcome::Consumed);

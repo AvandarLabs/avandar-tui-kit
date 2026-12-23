@@ -9,12 +9,12 @@ use ratatui_mouse::{ClickCounter, MouseSettings, WordCharacters};
 struct Target(String);
 
 #[test]
-fn click_run_obeys_time_target_distance_and_reset() {
+fn quick_repeat_presses_count_to_three_then_restart() {
     let settings = MouseSettings::default();
     let target = Target("pane".into());
     let now = Instant::now();
     let mut counter = ClickCounter::new();
-    let counts = [0, 100, 200, 300].map(|millis| {
+    let click_counts = [0, 100, 200, 300].map(|millis| {
         counter.register_press(
             &target,
             Position::new(10, 5),
@@ -22,7 +22,7 @@ fn click_run_obeys_time_target_distance_and_reset() {
             &settings,
         )
     });
-    assert_eq!(counts, [1, 2, 3, 1]);
+    assert_eq!(click_counts, [1, 2, 3, 1]);
 }
 
 #[test]
@@ -59,36 +59,39 @@ fn click_boundaries_are_inclusive_and_compared_with_previous_press() {
 fn slow_distant_other_target_and_reset_restart_runs() {
     let settings = MouseSettings::default();
     let target = Target("pane".into());
-    let other = Target("modal".into());
+    let modal_target = Target("modal".into());
     let now = Instant::now();
     for (second_target, position, gap) in [
         (&target, Position::new(10, 5), 501),
         (&target, Position::new(12, 5), 100),
         (&target, Position::new(10, 7), 100),
-        (&other, Position::new(10, 5), 100),
+        (&modal_target, Position::new(10, 5), 100),
     ] {
         let mut counter = ClickCounter::new();
         counter.register_press(&target, Position::new(10, 5), now, &settings);
-        let first = counter.register_press(
+        let second_press_clicks = counter.register_press(
             second_target,
             position,
             now + Duration::from_millis(gap),
             &settings,
         );
-        let second = counter.register_press(
+        let third_press_clicks = counter.register_press(
             second_target,
             position,
             now + Duration::from_millis(gap + 100),
             &settings,
         );
         counter.reset();
-        let after_reset = counter.register_press(
+        let clicks_after_reset = counter.register_press(
             second_target,
             position,
             now + Duration::from_millis(gap + 200),
             &settings,
         );
-        assert_eq!([first, second, after_reset], [1, 2, 1]);
+        assert_eq!(
+            [second_press_clicks, third_press_clicks, clicks_after_reset],
+            [1, 2, 1]
+        );
     }
 }
 

@@ -1,5 +1,6 @@
 //! Reusable surface behavior checks.
 
+pub mod pane;
 pub mod surface_contract;
 
 use crossterm::event::{Event, KeyModifiers, MouseEvent, MouseEventKind};
@@ -28,7 +29,12 @@ pub fn create_areas() -> HitAreas<TestTarget> {
 
 /// A caller-supplied pointer event.
 #[must_use]
-pub const fn mouse(kind: MouseEventKind, column: u16, row: u16, modifiers: KeyModifiers) -> Event {
+pub const fn create_mouse_event(
+    kind: MouseEventKind,
+    column: u16,
+    row: u16,
+    modifiers: KeyModifiers,
+) -> Event {
     Event::Mouse(MouseEvent {
         kind,
         column,
@@ -68,7 +74,7 @@ impl<S: ratatui_mouse::SurfaceSet<TestTarget>> ControllerHarness<S> {
         row: u16,
         modifiers: KeyModifiers,
     ) -> ratatui_mouse::MouseReport<TestTarget> {
-        self.event(&mouse(kind, column, row, modifiers))
+        self.event(&create_mouse_event(kind, column, row, modifiers))
     }
 
     /// Passes any event through the public controller API.

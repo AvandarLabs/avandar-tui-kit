@@ -13,7 +13,7 @@ pub const VISIBLE_ROWS: u16 = 2;
 
 /// Creates a stable content coordinate for contract assertions.
 #[must_use]
-pub const fn point(line: i64, column: u32) -> ContentPoint {
+pub const fn create_point(line: i64, column: u32) -> ContentPoint {
     ContentPoint { line, column }
 }
 
@@ -35,8 +35,8 @@ pub fn assert_surface_contract(surface: &mut dyn SelectableSurface) {
 fn assert_copy_contract(surface: &mut dyn SelectableSurface, origin: ContentPoint) {
     assert_eq!(
         surface.text(ContentRange::new(
-            point(0, 0),
-            point(4, u32::from(WIDTH - 1))
+            create_point(0, 0),
+            create_point(4, u32::from(WIDTH - 1))
         )),
         "alpha\nbeta\na界b\nwrapped"
     );
@@ -46,24 +46,24 @@ fn assert_copy_contract(surface: &mut dyn SelectableSurface, origin: ContentPoin
         "copy must preserve both origin axes"
     );
     assert_eq!(
-        surface.text(ContentRange::new(point(2, 2), point(2, 2))),
+        surface.text(ContentRange::new(create_point(2, 2), create_point(2, 2))),
         "界"
     );
     assert_eq!(
-        surface.character_at(point(2, 2)),
-        ContentRange::new(point(2, 1), point(2, 2))
+        surface.character_at(create_point(2, 2)),
+        ContentRange::new(create_point(2, 1), create_point(2, 2))
     );
     assert_eq!(
-        surface.word_at(point(2, 2), &WordCharacters::default()),
-        Some(ContentRange::new(point(2, 0), point(2, 3)))
+        surface.word_at(create_point(2, 2), &WordCharacters::default()),
+        Some(ContentRange::new(create_point(2, 0), create_point(2, 3)))
     );
     assert_eq!(
-        surface.word_at(point(1, 5), &WordCharacters::default()),
+        surface.word_at(create_point(1, 5), &WordCharacters::default()),
         None
     );
     for line in [3, 4] {
         let range = surface.line_at(line);
-        assert_eq!(range.start, point(3, 0));
+        assert_eq!(range.start, create_point(3, 0));
         assert_eq!(range.end.line, 4);
         assert_eq!(surface.text(range), "wrapped");
     }
@@ -74,11 +74,11 @@ fn assert_scroll_contract(surface: &mut dyn SelectableSurface, origin: ContentPo
         surface.scroll_by(i32::MIN),
         -i32::try_from(origin.line).unwrap()
     );
-    assert_eq!(surface.origin(), point(0, origin.column));
+    assert_eq!(surface.origin(), create_point(0, origin.column));
     assert_eq!(surface.scroll_by(-1), 0);
     assert_eq!(surface.scroll_by(i32::MAX), 3);
-    assert_eq!(surface.origin(), point(3, origin.column));
+    assert_eq!(surface.origin(), create_point(3, origin.column));
     assert_eq!(surface.scroll_by(1), 0);
     assert_eq!(surface.scroll_by(-2), -2);
-    assert_eq!(surface.origin(), point(1, origin.column));
+    assert_eq!(surface.origin(), create_point(1, origin.column));
 }
