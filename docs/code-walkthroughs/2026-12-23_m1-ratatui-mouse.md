@@ -473,7 +473,7 @@ The reversal conditions for the event loop, hover reporting, teardown, button pr
 - **The crate never enables hover reporting.** Using crossterm's `EnableMouseCapture` on macOS and Linux was rejected because it sets mode 1003 and takes the terminal's own hover handling. A feature that needs pointer movement with no button down would reverse it.
 - **Teardown resets every mouse mode<sup> G29</sup> and coordinate format.** Resetting only the three modes setup writes was rejected because the wider list also clears what a faulty earlier setup left behind. A terminal that misbehaves on one of those resets would reverse it.
 - **The button press fixes which screen area handles the whole drag, and whether a pane's<sup>G16</sup> program receives it.** Deciding per event was rejected because a program could receive half a gesture<sup>G10</sup> (§5.2). A host<sup>G12</sup> that only reports modifiers after the press would reopen it.
-- **Shift and Alt both select instead of forwarding<sup>G9</sup>.** Shift alone was rejected because xterm.js on Linux and Windows keeps Shift for its own selection; measurements showed Alt arrives there. The cost is that, by default, a press or wheel turn with Alt held never reaches a pane's<sup>G16</sup> program. `docs/testing.md` records a passing Windows run of `mouse_lab`, although the matching entry in `docs/decisions.md` still says that run is owed.
+- **Shift and Alt both select instead of forwarding<sup>G9</sup>.** Shift alone was rejected because xterm.js on Linux and Windows keeps Shift for its own selection; measurements showed Alt arrives there. The cost is that, by default, a press or wheel turn with Alt held never reaches a pane's<sup>G16</sup> program. `docs/testing.md` records a passing Windows run of `mouse_lab`.
 - **Every app with a selectable pane<sup>G16</sup> offers keyboard select mode<sup> G22</sup>.** Relying on a second modifier was rejected because iTerm2 keeps Option and tmux 3.8 drops Alt-drag movement. No measurement would remove the keyboard path.
 - **A selection records positions in the text, not on the screen.** Screen coordinates were rejected because scrolling would move the highlight off the chosen text. A need to select a fixed region of the screen, whatever text scrolls through it, would reverse it.
 - **The crate reads no clock: the app passes the current time to it.** A library thread or clock was rejected: with the app passing the time, tests can set exact times, and the app keeps one loop. An app that cannot wake at a deadline would reopen it.
@@ -496,7 +496,7 @@ The reversal conditions for the event loop, hover reporting, teardown, button pr
 
 ## 13. Open questions
 
-This choice is not settled. Merging this change as it is chooses the option marked "No action required".
+**Resolved:** fixed before merge in this branch by the commit `fix(mouse): skip the mouse_lab highlight for a plain click`; the question is kept below as it was asked.
 
 1. **Should the example program `mouse_lab` stop highlighting the one cell<sup>G3</sup> under a plain click before release, as the documentation tells apps to?** `crates/ratatui-mouse/examples/mouse_lab/draw.rs` paints whatever `selection()` returns, while §6.2's rule is to skip it when `selected_text` returns `None`. From the code, a plain click shows a one-cell highlight until release.
    - **Recommendation:** Fix the example after merging, since it is the sample an adopting app is likely to copy and no library behavior is affected.

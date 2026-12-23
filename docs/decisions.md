@@ -524,8 +524,8 @@ Native selection copies screen cells through the host, while in-app selection
 returns surface text/history through `Copy`. Neither route replaces the other.
 
 **Revisit when.** New host measurements change the documented delivery limits.
-The M1 Windows laboratory still requires its own CI execution; M0 measurements
-alone do not establish the new crate's runtime correctness.
+The M1 laboratory's passing Windows run is recorded under "M1 Windows
+evidence" in [`testing.md`](testing.md#7-windows-on-ci-runners).
 
 ## crates.io publishing starts in milestone 2
 
