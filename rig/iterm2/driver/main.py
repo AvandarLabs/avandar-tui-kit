@@ -21,15 +21,15 @@ from driver.cli_args import (
     create_cli_theme,
     parse_cli_args,
 )
-from driver.iterm_window import backup_guest_defaults, restore_guest_defaults
+from driver.iterm_window.guest_defaults import backup_guest_defaults, restore_guest_defaults
 from driver.matrix_probes import run_iterm2_matrix
 from driver.scenarios import ScenarioRuntimeContext, run_named_scenario
 from driver.tart_vm import (
     BOOT_PHASE_TIMEOUT_SECONDS,
     GUEST_SHARED_ROOT,
     TartVmSession,
-    resolve_host_binary,
 )
+from driver.tart_vm.host_tools import resolve_host_binary
 from driver.vnc_input import VncController
 
 # Directory containing the `driver` Python package.
@@ -140,15 +140,15 @@ def _stage_guest_binaries_and_configs(
 
 def _install_lab_signal_handlers(program):
     """Ensures lab interrupts unwind guest defaults before Tart stops the VM."""
-    previous = {}
+    previous_handlers = {}
     if program != "mouse_lab":
-        return previous
-    def interrupt_lab(number, _frame):
-        raise SystemExit(128 + number)
-    for number in (signal.SIGINT, signal.SIGTERM):
-        previous[number] = signal.getsignal(number)
-        signal.signal(number, interrupt_lab)
-    return previous
+        return previous_handlers
+    def interrupt_lab(signal_number, _frame):
+        raise SystemExit(128 + signal_number)
+    for signal_number in (signal.SIGINT, signal.SIGTERM):
+        previous_handlers[signal_number] = signal.getsignal(signal_number)
+        signal.signal(signal_number, interrupt_lab)
+    return previous_handlers
 
 
 def _run_booted_vm_payload(
@@ -194,8 +194,8 @@ def _run_booted_vm_payload(
         try:
             _restore_defaults_once()
         finally:
-            for number, previous in previous_handlers.items():
-                signal.signal(number, previous)
+            for signal_number, previous_handler in previous_handlers.items():
+                signal.signal(signal_number, previous_handler)
 
 
 def _execute_with_vm(

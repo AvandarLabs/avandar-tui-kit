@@ -1,4 +1,7 @@
-"""Tart macOS VM lifecycle management, loopback VNC handshake, and guest command execution."""
+"""Tart macOS VM lifecycle management, loopback VNC handshake, and guest command execution.
+
+Finding the host tools themselves lives in `driver.tart_vm.host_tools`.
+"""
 
 from __future__ import annotations
 
@@ -35,14 +38,6 @@ GUEST_SHARED_ROOT = "/Volumes/My Shared Files/tuikit"
 # background priority.
 BOOT_PHASE_TIMEOUT_SECONDS = 180.0
 
-# Recovery installation hints for required host tools on macOS.
-TOOL_INSTALL_HINTS: dict[str, str] = {
-    "tart": "Install Tart via 'brew install cirruslabs/cli/tart' and ensure 'tart' is in PATH.",
-    "vncdo": "Install vncdotool via 'uv tool install vncdotool' and ensure 'vncdo' is in PATH.",
-    "cargo": "Install Rust via rustup and ensure '~/.cargo/bin' is in PATH.",
-}
-
-
 @dataclass(frozen=True)
 class VncEndpoint:
     """Loopback VNC server connection parameters emitted by `tart run --vnc-experimental`."""
@@ -58,50 +53,6 @@ def parse_vnc_connection_url(text: str) -> VncEndpoint | None:
     if match is None:
         return None
     return VncEndpoint(host=match.group(2), port=int(match.group(3)), password=match.group(1))
-
-
-def _default_fallback_dirs(tool_name: str, env: Mapping[str, str]) -> list[str]:
-    directories: list[str] = []
-    home = env.get("HOME", "")
-    if tool_name == "vncdo" and home:
-        directories.append(str(Path(home) / ".local" / "bin"))
-    if tool_name in ("tart", "vncdo"):
-        directories.extend(["/opt/homebrew/bin", "/usr/local/bin"])
-    return directories
-
-
-def resolve_host_binary(
-    tool_name: str,
-    env: Mapping[str, str] | None = None,
-    fallback_dirs: Sequence[str] | None = None,
-) -> str:
-    """Finds an executable host tool in override env, PATH, or non-strict standard locations."""
-    active_env = os.environ if env is None else env
-    override_key = f"RIG_ITERM2_{tool_name.upper()}_BIN"
-    override_value = active_env.get(override_key, "").strip()
-    if override_value:
-        resolved = Path(override_value).expanduser().resolve()
-        if resolved.is_file() and os.access(resolved, os.X_OK):
-            return str(resolved)
-        raise DriverRuntimeError(
-            f"{override_key} does not point to an executable binary: '{override_value}'.",
-            f"Unset {override_key} or point it to a valid '{tool_name}' executable.",
-        )
-    found_in_path = shutil.which(tool_name, path=active_env.get("PATH", ""))
-    if found_in_path:
-        return found_in_path
-    if not active_env.get("RIG_ITERM2_STRICT_PATH"):
-        candidates = (
-            list(fallback_dirs)
-            if fallback_dirs is not None
-            else _default_fallback_dirs(tool_name, active_env)
-        )
-        for directory in candidates:
-            candidate = Path(directory) / tool_name
-            if candidate.is_file() and os.access(candidate, os.X_OK):
-                return str(candidate)
-    hint = TOOL_INSTALL_HINTS.get(tool_name, f"Ensure '{tool_name}' is installed and available in PATH.")
-    raise DriverRuntimeError(f"Could not find required host tool '{tool_name}' in PATH.", hint)
 
 
 def check_rfb_port_ready(endpoint: VncEndpoint) -> bool:

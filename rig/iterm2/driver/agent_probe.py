@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 import subprocess
 import time
 
-# Seconds between fresh attempts. Probing every second noticed the agent no sooner.
+# Seconds between fresh attempts. A shorter interval notices the agent no sooner.
 PROBE_INTERVAL_SECONDS = 2.0
 
 # Attempts kept alive at once. With the interval, each one has 20 seconds to answer.

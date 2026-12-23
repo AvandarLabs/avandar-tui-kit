@@ -31,8 +31,8 @@ from driver.iterm_window import (  # noqa: E402
 from driver.tart_vm import (  # noqa: E402
     VncEndpoint,
     parse_vnc_connection_url,
-    resolve_host_binary,
 )
+from driver.tart_vm.host_tools import resolve_host_binary  # noqa: E402
 from driver.vnc_input import (  # noqa: E402
     WindowGeometry,
     backing_scale_from_display_mode,

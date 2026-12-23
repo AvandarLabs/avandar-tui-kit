@@ -9,10 +9,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from driver.cli_args import DriverRuntimeError
-from driver.mouse_scenarios import PersistentLabVnc
-from driver.tart_vm import VncEndpoint
+from driver.mouse_scenarios.vnc_bridge import PersistentLabVnc
+
+from .fake_vnc_controller import create_fake_vnc_controller
 
 
 FAULT_API = '''
@@ -35,17 +36,10 @@ def shutdown(): record('shutdown')
 
 class BridgeLifecycleTests(unittest.TestCase):
     def bridge_fixture(self, root, fault):
-        package = root/'vncdotool'
-        package.mkdir()
-        (package/'__init__.py').write_text('')
-        (package/'api.py').write_text(FAULT_API)
-        launcher = root/'vncdo'
-        launcher.write_text('#!'+sys.executable+'\n')
         events = root/'events.jsonl'
-        original = mock.Mock(vncdo_bin=str(launcher), endpoint=VncEndpoint('localhost', 5900, 'test'),
-                             env={**os.environ, 'PYTHONPATH':str(root), 'BRIDGE_FAULT':fault,
-                                  'BRIDGE_EVENTS':str(events)})
-        return PersistentLabVnc(original), events
+        vnc_controller = create_fake_vnc_controller(root, FAULT_API, {
+            **os.environ, 'PYTHONPATH':str(root), 'BRIDGE_FAULT':fault, 'BRIDGE_EVENTS':str(events)})
+        return PersistentLabVnc(vnc_controller), events
 
     def test_down_error_after_delivery_still_releases_owned_input(self):
         # Moving ownership after the down call must omit the required release.
@@ -73,7 +67,7 @@ class BridgeLifecycleTests(unittest.TestCase):
                     start_process = subprocess.Popen
                     def start_with_diagnostics(*args, **kwargs):
                         return start_process(*args, **kwargs, stderr=diagnostics)
-                    with mock.patch('driver.mouse_scenarios.subprocess.Popen', side_effect=start_with_diagnostics):
+                    with mock.patch('driver.mouse_scenarios.vnc_bridge.subprocess.Popen', side_effect=start_with_diagnostics):
                         with self.assertRaisesRegex(DriverRuntimeError, 'Persistent VNC cleanup'):
                             with bridge:
                                 bridge.run_tokens(['keydown','meta','keydown','alt','mousedown','1'])
@@ -95,8 +89,8 @@ class BridgeLifecycleTests(unittest.TestCase):
             original_error = ValueError('original scenario failure')
             with tempfile.TemporaryFile(mode='w+t') as diagnostics:
                 start_process = subprocess.Popen
-                with mock.patch('driver.mouse_scenarios.subprocess.Popen',
-                                side_effect=lambda *a, **k:start_process(*a, **k, stderr=diagnostics)):
+                with mock.patch('driver.mouse_scenarios.vnc_bridge.subprocess.Popen',
+                                side_effect=lambda *arguments, **options:start_process(*arguments, **options, stderr=diagnostics)):
                     with self.assertRaises(DriverRuntimeError) as caught:
                         with bridge:
                             raise original_error
@@ -136,7 +130,7 @@ class BridgeLifecycleTests(unittest.TestCase):
                 process.wait(timeout=5)
                 return process
             try:
-                with mock.patch('driver.mouse_scenarios.subprocess.Popen', side_effect=start_exited_child):
+                with mock.patch('driver.mouse_scenarios.vnc_bridge.subprocess.Popen', side_effect=start_exited_child):
                     with self.assertRaises(DriverRuntimeError) as caught:
                         with bridge: self.fail('A dead child cannot enter a VNC session.')
                 self.assertIsInstance(caught.exception.__cause__, BrokenPipeError)

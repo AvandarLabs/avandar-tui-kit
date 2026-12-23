@@ -1,4 +1,8 @@
-"""Guest iTerm2 preference management, session launching (`tmux` / `tmux -CC`), and CGWindow queries."""
+"""Guest iTerm2 session launching (`tmux` / `tmux -CC`) and CGWindow queries.
+
+Saving and restoring the guest defaults a run changes lives in
+`driver.iterm_window.guest_defaults`.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +15,6 @@ import shlex
 from driver import DEFAULT_CELL_HEIGHT_PT, DEFAULT_CELL_WIDTH_PT, DEFAULT_COLUMNS, DEFAULT_ROWS
 from driver.cli_args import DriverRuntimeError
 from driver.guest_scripts import (
-    ACTIVATE_SETTINGS_BINARY,
     CG_DISPLAY_MODE_SCRIPT,
     CG_WINDOWS_SCRIPT,
     ITERM_PREFERENCES_UPDATER_SCRIPT,
@@ -25,17 +28,6 @@ from driver.vnc_input import (
     normalize_cell_size_pt,
 )
 from driver.wait_helpers import poll_until, read_complete_jsonl_records
-
-
-@dataclass(frozen=True)
-class GuestDefaultsBackup:
-    """Tracks original guest iTerm2 plist, scroll direction, and Sequoia desktop-click state."""
-
-    plist_backup_guest_path: str
-    had_swipe_direction: bool
-    is_natural_swipe_direction: bool
-    had_click_show_desktop: bool = False
-    is_click_show_desktop_enabled: bool = True
 
 
 @dataclass(frozen=True)
@@ -78,110 +70,6 @@ def ensure_guest_helper_scripts(vm: TartVmSession) -> None:
     runner_path = vm.shared_dir / "_pty_runner.py"
     if not runner_path.is_file():
         runner_path.write_text(PTY_RUNNER_SCRIPT, encoding="utf-8")
-
-
-def _copy_guest_preference_backup(vm: TartVmSession) -> str:
-    """Copies original preferences without clobbering a retained recovery file."""
-    path = "/tmp/tuikit_iterm2_plist_backup.plist"
-    quoted_path = shlex.quote(path)
-    result = vm.exec_guest(
-        f"if test -e {quoted_path} || test -L {quoted_path}; then exit 73; fi\n"
-        f"cp ~/Library/Preferences/com.googlecode.iterm2.plist {quoted_path}",
-        should_check=False,
-    )
-    if result.returncode == 73:
-        raise DriverRuntimeError(
-            f"Retained guest iTerm2 preferences backup found at '{path}'.",
-            f"Inside the guest, recover with: defaults import com.googlecode.iterm2 {quoted_path}. "
-            "Remove the saved backup only after successful recovery, then retry.",
-        )
-    if result.returncode != 0:
-        raise DriverRuntimeError("Could not save original guest iTerm2 preferences.", result.stderr.strip())
-    return path
-
-
-def backup_guest_defaults(vm: TartVmSession) -> GuestDefaultsBackup:
-    """Snapshots iTerm2 plist, scroll direction, and Sequoia wallpaper-click setting."""
-    backup_path = _copy_guest_preference_backup(vm)
-    swipe_process = vm.exec_guest("defaults read -g com.apple.swipescrolldirection", should_check=False)
-    had_swipe_direction = swipe_process.returncode == 0
-    is_natural_swipe_direction = (
-        swipe_process.stdout.strip() in ("1", "true", "TRUE", "YES") if had_swipe_direction else True
-    )
-    desktop_process = vm.exec_guest(
-        "defaults read com.apple.WindowManager EnableStandardClickToShowDesktop",
-        should_check=False,
-    )
-    had_click_show_desktop = desktop_process.returncode == 0
-    is_click_show_desktop_enabled = (
-        desktop_process.stdout.strip() in ("1", "true", "TRUE", "YES")
-        if had_click_show_desktop
-        else True
-    )
-    vm.exec_guest(
-        f"defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false && "
-        f"{ACTIVATE_SETTINGS_BINARY} -u 2>/dev/null || true",
-        should_check=False,
-    )
-    return GuestDefaultsBackup(
-        backup_path,
-        had_swipe_direction,
-        is_natural_swipe_direction,
-        had_click_show_desktop,
-        is_click_show_desktop_enabled,
-    )
-
-
-def _build_global_restore_script(backup: GuestDefaultsBackup) -> str:
-    """Builds independent global cleanup attempts while retaining any failure."""
-    swipe_flag = "true" if backup.is_natural_swipe_direction else "false"
-    swipe_restore = (
-        f"defaults write -g com.apple.swipescrolldirection -bool {swipe_flag}"
-        if backup.had_swipe_direction
-        else "defaults delete -g com.apple.swipescrolldirection 2>/dev/null || true"
-    )
-    desktop_flag = "true" if backup.is_click_show_desktop_enabled else "false"
-    desktop_restore = (
-        f"defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool {desktop_flag}"
-        if backup.had_click_show_desktop
-        else "defaults delete com.apple.WindowManager EnableStandardClickToShowDesktop 2>/dev/null || true"
-    )
-    return "\n".join([
-        "global_restore_status=0",
-        f"{swipe_restore} || global_restore_status=$?",
-        f"{desktop_restore} || global_restore_status=$?",
-        "killall cfprefsd 2>/dev/null || true",
-        f"{ACTIVATE_SETTINGS_BINARY} -u 2>/dev/null || global_restore_status=$?",
-    ])
-
-
-def restore_guest_defaults(vm: TartVmSession, backup: GuestDefaultsBackup) -> None:
-    """Restores defaults, retaining the plist backup and reporting failed imports.
-
-    Global cleanup is attempted independently even when the iTerm2 import fails.
-    """
-    quoted_backup = shlex.quote(backup.plist_backup_guest_path)
-    restore_command = "\n".join([
-        "killall -9 iTerm2 2>/dev/null || true",
-        "killall -9 iTermServer 2>/dev/null || true",
-        "preference_restore_status=0",
-        # A coherent import updates the daemon cache as well as the file.
-        f"if test -f {quoted_backup} && defaults import com.googlecode.iterm2 {quoted_backup}; then",
-        f"  rm -f {quoted_backup} || preference_restore_status=$?",
-        "else",
-        "  preference_restore_status=$?",
-        "fi",
-        _build_global_restore_script(backup),
-        'if [ "$preference_restore_status" -ne 0 ]; then exit "$preference_restore_status"; fi',
-        'exit "$global_restore_status"',
-    ])
-    vm.exec_guest(restore_command, should_check=True)
-
-
-def set_guest_natural_scrolling(vm: TartVmSession, is_enabled: bool) -> None:
-    """Sets macOS global `com.apple.swipescrolldirection` and activates it immediately."""
-    flag = "true" if is_enabled else "false"
-    vm.exec_guest(f"defaults write -g com.apple.swipescrolldirection -bool {flag} && {ACTIVATE_SETTINGS_BINARY} -u")
 
 
 def configure_iterm_preferences(vm: TartVmSession, spec: SessionLaunchSpec) -> None:

@@ -16,16 +16,17 @@ if str(DRIVER_PARENT) not in sys.path:
     sys.path.insert(0, str(DRIVER_PARENT))
 
 from driver.cli_args import DriverRuntimeError  # noqa: E402
-from driver.iterm_window import GuestDefaultsBackup, GuestItermSession, restore_guest_defaults  # noqa: E402
+from driver.iterm_window import GuestItermSession  # noqa: E402
+from driver.iterm_window.guest_defaults import GuestDefaultsBackup, restore_guest_defaults  # noqa: E402
 from driver.main import run_cli  # noqa: E402
 from driver.matrix_probes import measure_row_1_wheel_direction, run_iterm2_matrix  # noqa: E402
 from driver.scenarios import (  # noqa: E402
     ScenarioRuntimeContext,
-    capture_failure_screenshot_safe,
     execute_interactive_scenario,
     execute_panic_scenario,
     run_named_scenario,
 )
+from driver.scenarios.runtime_context import capture_failure_screenshot_safe  # noqa: E402
 from driver.tart_vm import VncEndpoint  # noqa: E402
 from driver.vnc_input import WindowGeometry  # noqa: E402
 
@@ -112,7 +113,7 @@ class ScenarioAndCleanupTests(unittest.TestCase):
                 created_dirs.append(Path(allocated))
                 return allocated
 
-            with mock.patch("driver.scenarios.tempfile.mkdtemp", side_effect=tracking_mkdtemp):
+            with mock.patch("driver.scenarios.runtime_context.tempfile.mkdtemp", side_effect=tracking_mkdtemp):
                 outcome = capture_failure_screenshot_safe(FailingCaptureVnc(), None)
             self.assertIsNone(outcome)
             self.assertEqual(len(created_dirs), 1)

@@ -14,8 +14,8 @@ from driver.iterm_window import (
     GuestItermSession,
     SessionLaunchSpec,
     launch_iterm_session,
-    set_guest_natural_scrolling,
 )
+from driver.iterm_window.guest_defaults import set_guest_natural_scrolling
 from driver.pointer_gesture import run_pointer_gesture
 from driver.scenarios import (
     ScenarioRuntimeContext,
