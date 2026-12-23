@@ -6,8 +6,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The DEC private mouse modes the lab asks the terminal about with
+/// `--query-modes`, to observe what setup and teardown left set.
 pub const MODES: [u16; 8] = [9, 1000, 1002, 1003, 1005, 1006, 1015, 1016];
 
+/// The `(mode, state)` pairs of every complete DECRPM reply in `bytes` for a
+/// queried mode; noise and partial replies are skipped.
 pub fn parse_mode_replies(bytes: &[u8]) -> Vec<(u16, u8)> {
     String::from_utf8_lossy(bytes)
         .split("\x1b[?")
@@ -22,6 +26,8 @@ pub fn parse_mode_replies(bytes: &[u8]) -> Vec<(u16, u8)> {
         .collect()
 }
 
+/// Reads mode replies from `reader` until every queried mode has answered,
+/// the reader ends, `timeout` passes, or 16 KiB arrive.
 #[cfg(unix)]
 pub fn collect_reply<R: Read + AsFd>(reader: &mut R, timeout: Duration) -> io::Result<Vec<u8>> {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -39,7 +45,7 @@ pub fn collect_reply<R: Read + AsFd>(reader: &mut R, timeout: Duration) -> io::R
         let mut buffer = [0; 1024];
         match reader.read(&mut buffer) {
             Ok(0) => break,
-            Ok(count) => bytes.extend_from_slice(&buffer[..count]),
+            Ok(read_length) => bytes.extend_from_slice(&buffer[..read_length]),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(error),
@@ -59,6 +65,8 @@ pub fn collect_reply<R: Read + AsFd>(reader: &mut R, timeout: Duration) -> io::R
     Ok(bytes)
 }
 
+/// Reads mode replies from the controlling terminal, waiting at most
+/// `timeout`, without a background reader competing with crossterm.
 #[cfg(unix)]
 pub fn read_terminal_replies(timeout: Duration) -> io::Result<Vec<u8>> {
     use rustix::fs::{Mode, OFlags, open};

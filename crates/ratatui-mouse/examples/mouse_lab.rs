@@ -101,7 +101,10 @@ fn handle_input(
     let event = crossterm::event::read()?;
     // Taken before logging, so click counting never includes the log's own cost.
     let now = Instant::now();
-    session.record(log::event_record(&event, now.duration_since(started)))?;
+    session.record(log::create_record_from_event(
+        &event,
+        now.duration_since(started),
+    ))?;
     let old_modes = app.parser_mode_sequence();
     let report = app.handle_event(&event, now);
     observe_report(app, session, &report, previous_selection)?;
@@ -121,8 +124,8 @@ fn observe_report(
     report: &MouseReport<Target>,
     previous_selection: &mut Value,
 ) -> io::Result<()> {
-    session.record(log::report_record(report))?;
-    let selection = log::selection_record(app.controller.selection());
+    session.record(log::create_record_from_report(report))?;
+    let selection = log::create_record_from_selection(app.controller.selection());
     if selection != *previous_selection {
         session.record(selection.clone())?;
         *previous_selection = selection;
@@ -136,5 +139,5 @@ fn draw_frame(
     session: &Session,
 ) -> io::Result<()> {
     terminal.draw(|frame| draw::draw(frame, app))?;
-    session.record(log::layout_record(&app.areas))
+    session.record(log::create_layout_record_from_areas(&app.areas))
 }

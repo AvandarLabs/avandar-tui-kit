@@ -38,13 +38,19 @@ impl Write for WriteCalls {
 }
 
 #[test]
-fn each_log_record_is_one_write_so_logging_never_delays_input() {
+fn each_log_record_is_one_json_line_write() {
     let mut fixture = app::App::new(MouseSettings::default());
     fixture.set_layout(Rect::new(0, 0, 80, 24));
     let mut calls = WriteCalls::default();
+    // A record split over several writes delays the next input read on a
+    // shared folder enough to split a double click.
     let mut writer = log::Log::new(&mut calls);
-    writer.record(log::layout_record(&fixture.areas)).unwrap();
-    writer.record(log::selection_record(None)).unwrap();
+    writer
+        .record(log::create_layout_record_from_areas(&fixture.areas))
+        .unwrap();
+    writer
+        .record(log::create_record_from_selection(None))
+        .unwrap();
     assert_eq!(calls.0.len(), 2, "one write per record");
     for line in &calls.0 {
         assert_eq!(line.last(), Some(&b'\n'));
@@ -104,10 +110,14 @@ fn assert_log_protocol(fixture: &app::App) {
     };
     let mut bytes = Vec::new();
     let mut writer = log::Log::new(&mut bytes);
-    writer.record(log::report_record(&report)).unwrap();
-    writer.record(log::layout_record(&fixture.areas)).unwrap();
     writer
-        .record(log::report_record(&MouseReport {
+        .record(log::create_record_from_report(&report))
+        .unwrap();
+    writer
+        .record(log::create_layout_record_from_areas(&fixture.areas))
+        .unwrap();
+    writer
+        .record(log::create_record_from_report(&MouseReport {
             outcome: MouseOutcome::Forward {
                 target: app::Target::Right,
                 bytes: vec![27, 91, 77],
@@ -230,7 +240,7 @@ fn app_keys_yield_to_selection_and_mouse_reports_drive_the_fixture() {
         row: area.y,
         modifiers: KeyModifiers::NONE,
     });
-    let record = log::event_record(&event, Duration::from_millis(1_250));
+    let record = log::create_record_from_event(&event, Duration::from_millis(1_250));
     assert_eq!(record["event"]["mouse_kind"], "Down(Left)");
     assert_eq!(record["at_ms"], 1_250);
     let _ = app.handle_event(&key(KeyCode::Char('q')), now);
@@ -249,7 +259,7 @@ fn assert_keyboard_path_copy(app: &mut app::App, now: std::time::Instant) {
     ] {
         let _ = app.handle_event(&key(code), now);
     }
-    let selection = log::selection_record(app.controller.selection());
+    let selection = log::create_record_from_selection(app.controller.selection());
     assert_eq!(selection["selection"]["range"]["start"]["line"], 3);
     assert_eq!(selection["selection"]["unit"], "Word");
     let report = app.handle_event(&key(KeyCode::Char('y')), now);
@@ -265,7 +275,7 @@ fn assert_keyboard_path_copy(app: &mut app::App, now: std::time::Instant) {
 use session::query;
 
 #[test]
-fn mode_reply_parser_handles_partial_noise_and_absence() {
+fn mode_reply_parser_keeps_complete_replies_and_skips_noise_and_partials() {
     let replies = query::parse_mode_replies(b"noise\x1b[?1002;1$y\x1b[?1006;2$y\x1b[?1003;");
     assert_eq!(replies, vec![(1002, 1), (1006, 2)]);
     assert_eq!(
@@ -290,7 +300,9 @@ fn absent_mode_replies_leave_no_reader_stealing_later_input() {
     reader.read_exact(&mut byte).unwrap();
     assert_eq!(byte, [b'q']);
     writer.write_all(b"\x1b[?1002;1$y\x1b[?1006;1$y").unwrap();
-    let bytes = query::collect_reply(&mut reader, Duration::from_millis(1)).unwrap();
+    // Closing the writer ends the read at EOF, so the timeout only means failure.
+    drop(writer);
+    let bytes = query::collect_reply(&mut reader, Duration::from_secs(5)).unwrap();
     assert_eq!(
         query::parse_mode_replies(&bytes),
         vec![(1002, 1), (1006, 1)]

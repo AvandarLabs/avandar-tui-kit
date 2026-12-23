@@ -8,6 +8,8 @@ use ratatui_mouse::{
 };
 use std::time::Instant;
 
+/// The lab's hit targets: the controller reports which one a pointer event
+/// landed on, and the log names them through [`Target::name`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Left,
@@ -17,6 +19,7 @@ pub enum Target {
 }
 
 impl Target {
+    /// The lowercase name the log and the title bar use for this target.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Left => "left",
@@ -27,26 +30,40 @@ impl Target {
     }
 }
 
+/// Everything the lab's event loop owns: the mouse controller, the hit areas
+/// of the last frame, and the two panes' fixed content. The library borrows
+/// from it per call and never holds it.
 pub struct App {
+    /// The library's mouse state machine, fed every event and tick.
     pub controller: MouseController<Target>,
+    /// The hit areas of the most recently drawn frame.
     pub areas: HitAreas<Target>,
+    /// The left pane's fixed rows of app-held text.
     pub lines: Vec<String>,
-    pub wrapped: Vec<bool>,
+    /// Which left-pane rows soft-wrap into the row after them.
+    pub is_row_wrapped: Vec<bool>,
+    /// The left pane's scroll position, lent to its surface.
     pub scroll: ScrollPosition,
+    /// The right pane's terminal emulator, standing in for a child program.
     pub parser: vt100::Parser,
+    /// The pane that keyboard commands act on.
     pub focused: Target,
+    /// Which of the four pane mouse-mode requests the right pane makes.
     pub request_index: u8,
+    /// Whether the right pane is on its alternate screen.
     pub is_alternate: bool,
+    /// Set by the quit keys to end the event loop.
     pub should_quit: bool,
 }
 
 impl App {
+    /// The lab's starting state, with the controller using `settings`.
     pub fn new(settings: MouseSettings) -> Self {
         Self {
             controller: MouseController::new(settings),
             areas: HitAreas::new(),
             lines: create_lines(),
-            wrapped: vec![false, false, false, false, false, true, true, false],
+            is_row_wrapped: vec![false, false, false, false, false, true, true, false],
             scroll: ScrollPosition::default(),
             parser: vt100::Parser::new(10, 30, 200),
             focused: Target::Left,
@@ -56,6 +73,8 @@ impl App {
         }
     }
 
+    /// Recomputes the hit areas for a frame of size `area` and fits the right
+    /// pane's emulator to its area, filling its history on the first frame.
     pub fn set_layout(&mut self, area: Rect) {
         self.areas.clear();
         let height = area.height.saturating_sub(3);
@@ -100,33 +119,36 @@ impl App {
         }
     }
 
+    /// The left pane's surface, for drawing code that needs its origin.
     pub fn left_surface(&mut self) -> LineSurface<'_, String> {
-        LineSurface::new(
+        create_left_surface(
             &self.lines,
             &mut self.scroll,
-            self.areas
-                .area_of(&Target::Left)
-                .map_or(1, |area| area.height),
+            &self.is_row_wrapped,
+            &self.areas,
         )
-        .with_wrapped_rows(&self.wrapped)
     }
 
+    /// Lends the controller, the hit areas and both panes' surfaces to one
+    /// controller call, so it can read and scroll either pane.
     pub fn with_surfaces<R>(
         &mut self,
         operation: impl FnOnce(&mut MouseController<Target>, &HitAreas<Target>, &mut Surfaces<'_>) -> R,
     ) -> R {
-        let height = self
-            .areas
-            .area_of(&Target::Left)
-            .map_or(1, |area| area.height);
         let mut surfaces = Surfaces {
-            left: LineSurface::new(&self.lines, &mut self.scroll, height)
-                .with_wrapped_rows(&self.wrapped),
+            left: create_left_surface(
+                &self.lines,
+                &mut self.scroll,
+                &self.is_row_wrapped,
+                &self.areas,
+            ),
             right: Vt100Surface::new(self.parser.screen_mut()),
         };
         operation(&mut self.controller, &self.areas, &mut surfaces)
     }
 
+    /// Feeds one input event to the controller, then applies the lab's own
+    /// decisions: focus on press, wheel scrolling, and the lab's key bindings.
     pub fn handle_event(&mut self, event: &Event, now: Instant) -> MouseReport<Target> {
         let was_selecting = self.controller.select_mode_target().is_some();
         let mut report = self.with_surfaces(|controller, areas, surfaces| {
@@ -184,6 +206,8 @@ impl App {
         true
     }
 
+    /// The bytes that put the right pane's emulator in its requested mouse
+    /// and screen modes; the event loop logs them whenever they change.
     pub fn parser_mode_sequence(&self) -> String {
         let mouse = match self.request_index {
             1 => "\x1b[?1000h\x1b[?1006h",
@@ -211,15 +235,18 @@ impl App {
         });
     }
 
+    /// Advances the controller's timers, such as edge scrolling, to `now`.
     pub fn tick(&mut self, now: Instant) -> MouseReport<Target> {
         self.with_surfaces(|controller, areas, surfaces| controller.tick(now, areas, surfaces))
     }
 
+    /// The right pane's surface, for drawing code that needs its origin.
     pub fn right_surface(&mut self) -> Vt100Surface<'_> {
         Vt100Surface::new(self.parser.screen_mut())
     }
 }
 
+/// Both panes' surfaces, looked up by target during one controller call.
 pub struct Surfaces<'a> {
     left: LineSurface<'a, String>,
     right: Vt100Surface<'a>,
@@ -232,6 +259,16 @@ impl SurfaceSet<Target> for Surfaces<'_> {
             _ => None,
         }
     }
+}
+
+fn create_left_surface<'a>(
+    lines: &'a [String],
+    scroll: &'a mut ScrollPosition,
+    is_row_wrapped: &'a [bool],
+    areas: &HitAreas<Target>,
+) -> LineSurface<'a, String> {
+    let height = areas.area_of(&Target::Left).map_or(1, |area| area.height);
+    LineSurface::new(lines, scroll, height).with_wrapped_rows(is_row_wrapped)
 }
 
 fn create_lines() -> Vec<String> {

@@ -9,6 +9,8 @@ use ratatui::{
 };
 use ratatui_mouse::{DEFAULT_HIGHLIGHT_STYLE, HighlightRects, SelectableSurface};
 
+/// Draws one lab frame and records its hit areas in `app` for the events
+/// that follow it.
 pub fn draw(frame: &mut Frame<'_>, app: &mut App) {
     app.set_layout(frame.area());
     let title = format!(

@@ -6,19 +6,22 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-#[cfg(unix)]
-use std::time::Duration;
 
 use super::log::Log;
 use ratatui_mouse::{disable_mouse_reporting, enable_mouse_reporting};
 use serde_json::{Value, json};
 
+#[path = "session/platform.rs"]
+mod platform;
+/// Mode queries and the parsing of the terminal's replies.
 #[path = "session/query.rs"]
 pub mod query;
 
 const ENTER_SCREEN: &[u8] = b"\x1b[?1049h\x1b[?25l";
 const LEAVE_SCREEN: &[u8] = b"\x1b[?1049l\x1b[?25h";
 
+/// The lab's hold on the terminal: raw mode, the alternate screen, mouse
+/// reporting and the log, given back on finish, on drop and on panic.
 pub struct Session {
     state: Arc<State>,
     ready_path: PathBuf,
@@ -42,8 +45,14 @@ impl State {
         );
         // Cleanup never waits on a lock potentially held by the panicking thread.
         if let Ok(mut log) = self.log.try_lock() {
-            let _ = log.record(sequence_record("teardown", teardown_bytes()));
-            let _ = log.record(sequence_record("leave_screen", LEAVE_SCREEN));
+            let _ = log.record(create_sequence_record_from_bytes(
+                "teardown",
+                platform::TEARDOWN_BYTES,
+            ));
+            let _ = log.record(create_sequence_record_from_bytes(
+                "leave_screen",
+                LEAVE_SCREEN,
+            ));
         }
         let query_result = after_modes();
         let raw_result = if self.is_raw.swap(false, Ordering::AcqRel) {
@@ -56,6 +65,8 @@ impl State {
 }
 
 impl Session {
+    /// Takes over the terminal and opens the log at `path`, installing a panic
+    /// hook that gives the terminal back before the panic message prints.
     pub fn start(path: &Path) -> io::Result<Self> {
         let mut ready_name = path.as_os_str().to_os_string();
         ready_name.push(".ready");
@@ -75,20 +86,24 @@ impl Session {
             state: Arc::clone(&state),
             ready_path,
         };
-        let previous = std::panic::take_hook();
+        let previous_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             let _ = state.restore(|| Ok(()));
-            previous(info);
+            previous_hook(info);
         }));
         crossterm::terminal::enable_raw_mode()?;
         session.state.is_raw.store(true, Ordering::Release);
         session.state.is_alternate.store(true, Ordering::Release);
         session.write_sequence("enter_screen", ENTER_SCREEN)?;
         enable_mouse_reporting(&mut io::stdout()).map_err(io::Error::other)?;
-        session.record(sequence_record("setup", setup_bytes()))?;
+        session.record(create_sequence_record_from_bytes(
+            "setup",
+            platform::SETUP_BYTES,
+        ))?;
         Ok(session)
     }
 
+    /// Appends one record to the log.
     pub fn record(&self, value: Value) -> io::Result<()> {
         self.state
             .log
@@ -97,6 +112,7 @@ impl Session {
             .record(value)
     }
 
+    /// Logs readiness and writes the marker file test rigs wait on.
     pub fn ready(&self) -> io::Result<()> {
         self.state
             .log
@@ -105,6 +121,8 @@ impl Session {
             .ready(&self.ready_path)
     }
 
+    /// Gives the terminal back, querying the modes left set afterwards when
+    /// `should_query_modes` is on.
     pub fn finish(&self, should_query_modes: bool) -> io::Result<()> {
         self.state.restore(|| {
             if should_query_modes {
@@ -119,20 +137,15 @@ impl Session {
         let mut stdout = io::stdout();
         stdout.write_all(bytes)?;
         stdout.flush()?;
-        self.record(sequence_record(label, bytes))
+        self.record(create_sequence_record_from_bytes(label, bytes))
     }
 
+    /// Asks the terminal for every mode in [`query::MODES`] and logs each
+    /// reply, or its absence, as a `mode_reply` record for `phase`.
     pub fn query_modes(&self, phase: &str) -> io::Result<()> {
-        let mut query = String::new();
-        for mode in query::MODES {
-            use std::fmt::Write as _;
-            write!(query, "\x1b[?{mode}$p").expect("formatting into a String cannot fail");
-        }
+        let query = query::MODES.map(|mode| format!("\x1b[?{mode}$p")).concat();
         self.write_sequence(&format!("query_{phase}"), query.as_bytes())?;
-        #[cfg(unix)]
-        let bytes = query::read_terminal_replies(Duration::from_millis(250))?;
-        #[cfg(not(unix))]
-        let bytes: Vec<u8> = Vec::new();
+        let bytes = platform::read_mode_replies()?;
         let replies = query::parse_mode_replies(&bytes);
         for mode in query::MODES {
             let state = replies
@@ -151,6 +164,8 @@ impl Drop for Session {
     }
 }
 
+/// Turns mouse reporting off and, when `is_alternate`, leaves the alternate
+/// screen; used by every cleanup path.
 pub fn restore_output<W: Write>(writer: &mut W, is_alternate: bool) -> io::Result<()> {
     let mouse_result = disable_mouse_reporting(writer).map_err(io::Error::other);
     let screen_result = if is_alternate {
@@ -161,23 +176,6 @@ pub fn restore_output<W: Write>(writer: &mut W, is_alternate: bool) -> io::Resul
     mouse_result.and(screen_result)
 }
 
-fn sequence_record(label: &str, bytes: &[u8]) -> Value {
+fn create_sequence_record_from_bytes(label: &str, bytes: &[u8]) -> Value {
     json!({"kind":"sequence","label":label,"bytes":bytes})
-}
-
-#[cfg(unix)]
-const fn setup_bytes() -> &'static [u8] {
-    ratatui_mouse::ENABLE_MOUSE_REPORTING
-}
-#[cfg(not(unix))]
-const fn setup_bytes() -> &'static [u8] {
-    b""
-}
-#[cfg(unix)]
-const fn teardown_bytes() -> &'static [u8] {
-    ratatui_mouse::DISABLE_MOUSE_REPORTING
-}
-#[cfg(not(unix))]
-const fn teardown_bytes() -> &'static [u8] {
-    b""
 }
