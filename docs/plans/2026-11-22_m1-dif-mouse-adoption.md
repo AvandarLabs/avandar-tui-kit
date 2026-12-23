@@ -29,7 +29,7 @@ publication or integration actions.
 ## Global Constraints
 
 - Work in `AvandarLabs/avandar`, under
-  `agent-skills/public-skills/skills/diff-review/scripts/dif/`; every path in
+  `apps/difit-wrapper/`; every path in
   these tasks is relative to that crate unless qualified. Set `DIF_ROOT`
   to this repo-relative path when running commands from that repository root.
 - Read that repository's current instructions and actual code before edits;

@@ -45,6 +45,10 @@ release `v0.1.0`, and complete the three-stage adoption in dif.
   release judgments, and the commands to reverify each layer before a tag.
 - `docs/inventory/dif.md` - Locate the mouse, selection, and pane behaviors
   that the new crate replaces during adoption.
+  dif now lives at `apps/difit-wrapper/` in `AvandarLabs/avandar`. As of
+  2026-12-23, five inventory paths no longer exist there (`src/config.rs`,
+  `src/difit/transcript.rs`, `src/slug.rs`, `src/tui/control.rs`,
+  `src/tui/session_meta.rs`), so re-check the inventory before adopting.
 
 ### Release criteria still open
 

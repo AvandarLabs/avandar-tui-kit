@@ -40,7 +40,7 @@ M9.a and M10 without blocking M10 to M13. Releases move from git tags to crates.
 
 | App | Repository | Where the UI code is |
 | --- | --- | --- |
-| dif | `AvandarLabs/avandar` | `agent-skills/public-skills/skills/diff-review/scripts/dif/`. Paths for dif below are relative to this directory, as in the inventory. |
+| dif | `AvandarLabs/avandar` | `apps/difit-wrapper/`. Paths for dif below are relative to this directory, as in the inventory. |
 | brain | `jpsyx/brain` | The repository root |
 | huckleberry-cli | `jpsyx/huckleberry-cli` | The repository root |
 | quickstarter | `AvandarLabs/quickstarter` | `templates/capabilities/rust-tui/` |

@@ -18,7 +18,7 @@ crates/
 docs/
 ├── archive/            completed specs, moved from specs/ for reference
 ├── architecture.md     this file
-├── code-walkthroughs/  dated code walkthroughs copied from diff-review
+├── code-walkthroughs/  dated code walkthroughs copied from review-prep
 ├── decisions.md        one section per decision worth remembering
 ├── inventory/          every extractable UI element in the source apps
 ├── milestones.md       the order the crates are built in, and what ends each
@@ -185,7 +185,7 @@ reimplements them as generic parts:
 
 | App | Repository | What it is |
 | --- | --- | --- |
-| `dif` | `AvandarLabs/avandar`, under `agent-skills/public-skills/skills/diff-review/scripts/dif/` | A two-pane review shell: diff server log and markdown views on the left, a coding agent in an embedded terminal on the right |
+| `dif` | `AvandarLabs/avandar`, under `apps/difit-wrapper/` | A two-pane review shell: diff server log and markdown views on the left, a coding agent in an embedded terminal on the right |
 | `brain` | `jpsyx/brain` | A persistent shell: tasks, fuzzy search, file tree and logs on the left, agent sessions in tabs on the right |
 | `huckleberry-cli` | `jpsyx/huckleberry-cli` | A menu-driven shell with dashboards, forms and pickers. No embedded terminal. |
 | `quickstarter` | `AvandarLabs/quickstarter` | Its `rust-tui` template carries a command palette, shortcuts table and pure keymap |
