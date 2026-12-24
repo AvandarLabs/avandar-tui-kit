@@ -69,15 +69,43 @@ function collectStructuralDiffs(expectedValue, actualValue, currentPath, diffs) 
   appendValueDiff(diffs, currentPath || '<root>', expectedValue, actualValue);
 }
 
+const TMUX_PATCH_RELEASE_PATTERN = /^(tmux \d+\.\d+)[a-z]$/;
+
+/**
+ * Drops a tmux patch-release letter (`tmux 3.8a` becomes `tmux 3.8`) so a
+ * package manager's patch release still matches the recorded baseline.
+ */
+function buildComparableXtversion(xtversion) {
+  return typeof xtversion === 'string'
+    ? xtversion.replace(TMUX_PATCH_RELEASE_PATTERN, '$1')
+    : xtversion;
+}
+
+function createComparableReport(normalizedReport) {
+  return {
+    ...normalizedReport,
+    identity: {
+      ...normalizedReport.identity,
+      xtversion: buildComparableXtversion(normalizedReport.identity.xtversion),
+    },
+  };
+}
+
 /**
  * Normalizes `liveReport` and `expectedBaseline` and returns `{ isMatch, diffs,
- * normalizedActual, normalizedExpected }` for baseline parity checks.
+ * normalizedActual, normalizedExpected }` for baseline parity checks. tmux
+ * patch-release letters are ignored when comparing identities.
  */
 export function compareReportAgainstExpected(liveReport, expectedBaseline) {
   const normalizedActual = normalizeProbeReport(liveReport);
   const normalizedExpected = normalizeProbeReport(expectedBaseline);
   const diffs = [];
-  collectStructuralDiffs(normalizedExpected, normalizedActual, '', diffs);
+  collectStructuralDiffs(
+    createComparableReport(normalizedExpected),
+    createComparableReport(normalizedActual),
+    '',
+    diffs,
+  );
   return {
     isMatch: diffs.length === 0,
     diffs,

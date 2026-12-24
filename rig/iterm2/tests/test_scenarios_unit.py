@@ -16,15 +16,17 @@ if str(DRIVER_PARENT) not in sys.path:
     sys.path.insert(0, str(DRIVER_PARENT))
 
 from driver.cli_args import DriverRuntimeError  # noqa: E402
-from driver.iterm_window import GuestDefaultsBackup, GuestItermSession, restore_guest_defaults  # noqa: E402
+from driver.iterm_window import GuestItermSession  # noqa: E402
+from driver.iterm_window.guest_defaults import GuestDefaultsBackup, restore_guest_defaults  # noqa: E402
 from driver.main import run_cli  # noqa: E402
 from driver.matrix_probes import measure_row_1_wheel_direction, run_iterm2_matrix  # noqa: E402
 from driver.scenarios import (  # noqa: E402
     ScenarioRuntimeContext,
-    capture_failure_screenshot_safe,
+    execute_interactive_scenario,
     execute_panic_scenario,
     run_named_scenario,
 )
+from driver.scenarios.runtime_context import capture_failure_screenshot_safe  # noqa: E402
 from driver.tart_vm import VncEndpoint  # noqa: E402
 from driver.vnc_input import WindowGeometry  # noqa: E402
 
@@ -111,7 +113,7 @@ class ScenarioAndCleanupTests(unittest.TestCase):
                 created_dirs.append(Path(allocated))
                 return allocated
 
-            with mock.patch("driver.scenarios.tempfile.mkdtemp", side_effect=tracking_mkdtemp):
+            with mock.patch("driver.scenarios.runtime_context.tempfile.mkdtemp", side_effect=tracking_mkdtemp):
                 outcome = capture_failure_screenshot_safe(FailingCaptureVnc(), None)
             self.assertIsNone(outcome)
             self.assertEqual(len(created_dirs), 1)
@@ -135,6 +137,42 @@ class ScenarioAndCleanupTests(unittest.TestCase):
 
             self.assertTrue(context.is_restored)
             self.assertEqual(events, ["probe_started", "restored"])
+
+    def test_interactive_pointer_steps_pin_natural_scrolling_and_restore_it(self) -> None:
+        events: list[object] = []
+        geometry = WindowGeometry(93.0, 168.0, 725.0, 543.0, 100, 30, 7.0, 17.0, 2.0)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            base = Path(temp_dir)
+            fake_session = GuestItermSession(
+                "i1", base / "i1.jsonl", base / "i1.meta.json", base / "i1.exit.json", None, None
+            )
+            context = ScenarioRuntimeContext(
+                vm=mock.MagicMock(),
+                vnc=mock.MagicMock(),
+                program="capability_probe",
+                guest_program_path="/tmp/probe",
+                tmux_mode=None,
+                guest_tmux_stocks={},
+                timeout_ms=500,
+                is_initial_natural_scrolling=False,
+            )
+
+            def failing_pointer_steps(*_arguments: object) -> None:
+                events.append("pointer_steps")
+                raise DriverRuntimeError("pointer failure", "retry")
+
+            with (
+                mock.patch(
+                    "driver.scenarios.set_guest_natural_scrolling",
+                    side_effect=lambda _vm, is_enabled: events.append(is_enabled),
+                ),
+                mock.patch("driver.scenarios.launch_iterm_session", return_value=fake_session),
+                mock.patch("driver.scenarios.prepare_ready_interactive_session", return_value=geometry),
+                mock.patch("driver.scenarios.run_pointer_steps", side_effect=failing_pointer_steps),
+            ):
+                with self.assertRaises(DriverRuntimeError):
+                    execute_interactive_scenario(context)
+        self.assertEqual(events, [True, "pointer_steps", False])
 
     def test_row_1_wheel_sweeps_off_then_on_and_restores_backed_up_scroll_direction(self) -> None:
         scroll_states: list[bool] = []

@@ -13,14 +13,16 @@ Cargo.toml              the workspace: members, shared package settings,
                         shared dependency versions, shared lints
 justfile                one-command entry points for every check and test layer
 crates/
-└── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
+├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
+└── ratatui-mouse/      reporting, selection, keyboard select mode, pane routing
 docs/
 ├── archive/            completed specs, moved from specs/ for reference
 ├── architecture.md     this file
-├── code-walkthroughs/  dated code walkthroughs copied from diff-review
+├── code-walkthroughs/  dated code walkthroughs copied from review-prep
 ├── decisions.md        one section per decision worth remembering
 ├── inventory/          every extractable UI element in the source apps
 ├── milestones.md       the order the crates are built in, and what ends each
+├── mouse.md            mouse integration, surfaces, routing, and laboratory contract
 ├── plans/              in-progress or queued implementation plans (deleted on completion)
 ├── specs/              unimplemented designs waiting to be built
 ├── terminals.md        the first-class terminals and platforms, and what each does
@@ -76,7 +78,8 @@ The crates are created as their specs are written, not ahead of them.
 from: each crate's modules and features, which inventory element lands where
 and which are left out, the conventions every public API follows, and the
 platform, release and testing policies. The first per-crate spec is
-[`specs/ratatui-mouse.md`](specs/ratatui-mouse.md).
+[`archive/ratatui-mouse.md`](archive/ratatui-mouse.md),
+archived now that it is implemented.
 
 Three things are shared across crates, and each has one home:
 
@@ -125,9 +128,38 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | --- | --- |
 | `ratatui` | The rendering library every part builds on. Declared without default features so each crate turns on only what it uses. |
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
+| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text; shared with ratatui's dependency tree. |
+| `vt100` | Optional emulator-backed mouse surfaces, enabled only by the mouse crate's `vt100` feature. |
 
 Adding to this table means saying what the crate is for, in one line, in the
 same change. See `docs/rules/rust.md`.
+
+## ratatui-mouse
+
+The [mouse building block](mouse.md) combines reporting lifecycle, frame hit
+areas, click counting, content coordinates, borrowed text/emulator surfaces,
+selection and highlights, pane routing/encoding, and keyboard select mode.
+`MouseController` owns gesture and deadline state, while the app owns its loop,
+clock, drawing stream, focus, clipboard, and child I/O. The crate root
+re-exports the public interfaces; the optional umbrella `mouse` feature exposes
+them without enabling `vt100`.
+
+`modes/platform.rs` is the only place that writes and flushes the supplied
+drawing stream on macOS and Linux or invokes crossterm's console operations
+on Windows. The guard handles cleanup and failures without platform branches;
+the app keeps ownership of its event loop and panic hook. Surface lookups borrow
+app state only for a controller call; ticks use injected time and expose the
+next deadline, without a background task. No crate component queries terminal
+modes. The laboratory alone queries, logs, and performs terminal I/O for the
+test rigs. Implementation is present and verified on Windows too, and the
+subjective release judgments are recorded in [testing](testing.md).
+
+| Dependency | Mouse crate use |
+| --- | --- |
+| `ratatui` | Shared rectangles, positions, buffers, styles, and cell width, with default features disabled. |
+| `crossterm` | Windows mouse console setup and restoration, and shared event types. |
+| `unicode-segmentation` | Grapheme boundaries for app-held-text selection. |
+| `vt100` | Borrowed emulator-backed surfaces behind feature `vt100`; no default feature. |
 
 ## Public READMEs and crate docs
 
@@ -153,7 +185,25 @@ reimplements them as generic parts:
 
 | App | Repository | What it is |
 | --- | --- | --- |
-| `dif` | `AvandarLabs/avandar`, under `agent-skills/public-skills/skills/diff-review/scripts/dif/` | A two-pane review shell: diff server log and markdown views on the left, a coding agent in an embedded terminal on the right |
+| `dif` | `AvandarLabs/avandar`, under `apps/difit-wrapper/` | A two-pane review shell: diff server log and markdown views on the left, a coding agent in an embedded terminal on the right |
 | `brain` | `jpsyx/brain` | A persistent shell: tasks, fuzzy search, file tree and logs on the left, agent sessions in tabs on the right |
 | `huckleberry-cli` | `jpsyx/huckleberry-cli` | A menu-driven shell with dashboards, forms and pickers. No embedded terminal. |
 | `quickstarter` | `AvandarLabs/quickstarter` | Its `rust-tui` template carries a command palette, shortcuts table and pure keymap |
+
+### Mouse laboratory dependencies
+
+The optional umbrella `mouse` feature re-exports `ratatui-mouse` through an
+optional path-and-version dependency. `mouse_lab` is a standalone example,
+requiring the mouse crate's `vt100` feature. Its JSON settings and flushed JSONL
+protocol use `serde` and `serde_json` as dev-dependencies, with versions declared
+once in the workspace. A dev-only ratatui dependency enables the crossterm
+backend for drawing. Normal ratatui edges still disable default features, and
+the public library types acquire no serialization derives.
+
+The example's Unix-only dev-dependency on `rustix` supplies safe nonblocking
+terminal reads and readiness polling for bounded DECRPM mode queries.
+Crossterm's public event parser does not expose these replies. A synchronous
+bounded reader finishes before crossterm consumes input and leaves no blocked
+thread behind. Windows uses the console backend and records expected reply
+absence. The [mouse documentation](mouse.md) defines the observable lab
+fixtures, event loop, logs, and readiness handshake used by the terminal rigs.

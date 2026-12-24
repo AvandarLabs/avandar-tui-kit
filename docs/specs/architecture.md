@@ -9,7 +9,7 @@ workspace as it is. This spec is the plan it grows toward. Everything in
 [`../decisions.md`](../decisions.md) is settled and is not reopened here. Where
 this spec decides something new, the decision is also recorded there.
 
-The per-crate specs (the first is [`ratatui-mouse.md`](ratatui-mouse.md)) give
+The per-crate specs (the first is [`ratatui-mouse.md`](../archive/ratatui-mouse.md)) give
 each crate's public API. This spec gives what they share.
 
 ## Goals
@@ -119,7 +119,7 @@ Not dependencies, on purpose:
 ### `ratatui-mouse`
 
 Mouse support for ratatui apps, usable alone. Its spec is
-[`ratatui-mouse.md`](ratatui-mouse.md).
+[`ratatui-mouse.md`](../archive/ratatui-mouse.md).
 
 | Module | Holds | Inventory elements that land here |
 | --- | --- | --- |

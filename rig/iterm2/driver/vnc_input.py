@@ -10,6 +10,12 @@ import subprocess
 from driver.cli_args import DriverRuntimeError
 from driver.tart_vm import GUEST_SHARED_ROOT, TartVmSession, VncEndpoint
 
+# CoreGraphics modifier bitmask corresponding to macOS Shift (`kCGEventFlagMaskShift`).
+CG_FLAG_SHIFT = 0x20000
+
+# CoreGraphics modifier bitmask corresponding to macOS Control (`kCGEventFlagMaskControl`).
+CG_FLAG_CONTROL = 0x40000
+
 # CoreGraphics modifier bitmask corresponding to macOS Option (`kCGEventFlagMaskAlternate`).
 CG_FLAG_OPTION = 0x80000
 
@@ -26,6 +32,20 @@ core_graphics.CGEventSourceFlagsState.argtypes = [ctypes.c_int32]
 core_graphics.CGEventSourceFlagsState.restype = ctypes.c_uint64
 print(hex(core_graphics.CGEventSourceFlagsState(1)))
 """
+
+# Shared-folder file name of `CG_FLAGS_SCRIPT`.
+CG_FLAGS_SCRIPT_NAME = "_cg_flags.py"
+
+# Guest Python script counting the left button releases macOS has processed since boot.
+LEFT_MOUSE_UPS_SCRIPT = """import ctypes
+core_graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+core_graphics.CGEventSourceCounterForEventType.argtypes = [ctypes.c_int32, ctypes.c_uint32]
+core_graphics.CGEventSourceCounterForEventType.restype = ctypes.c_uint32
+print(core_graphics.CGEventSourceCounterForEventType(1, 2))
+"""
+
+# Shared-folder file name of `LEFT_MOUSE_UPS_SCRIPT`.
+LEFT_MOUSE_UPS_SCRIPT_NAME = "_cg_left_mouse_ups.py"
 
 
 @dataclass(frozen=True)
@@ -51,6 +71,35 @@ class ModifierMap:
     command_key: str
     shift_key: str = "shift"
     ctrl_key: str = "ctrl"
+
+    def build_flag_mask_from_keys(self, key_names: Sequence[str]) -> int:
+        """Combines the CoreGraphics flags macOS reports while `key_names` are held."""
+        flag_by_key = {
+            self.shift_key: CG_FLAG_SHIFT,
+            self.ctrl_key: CG_FLAG_CONTROL,
+            self.option_key: CG_FLAG_OPTION,
+            self.command_key: CG_FLAG_COMMAND,
+        }
+        flag_mask = 0
+        for key_name in key_names:
+            flag_mask |= flag_by_key[key_name]
+        return flag_mask
+
+
+def backing_scale_from_display_mode(display_mode: Mapping[str, object]) -> float:
+    """Returns the guest display's pixels per point, which maps window points to VNC pixels.
+
+    Tart sizes a macOS VM's display from the host's main screen, so the guest is
+    Retina (2.0) behind a Retina host screen and 1.0 behind a standard one.
+    """
+    pixel_width = display_mode.get("pixelWidth")
+    point_width = display_mode.get("pointWidth")
+    if not all(isinstance(value, int | float) and value > 0 for value in (pixel_width, point_width)):
+        raise DriverRuntimeError(
+            f"Guest display mode reported unusable dimensions {dict(display_mode)}.",
+            "Check that the VM booted with a display, then retry.",
+        )
+    return float(pixel_width) / float(point_width)  # type: ignore[arg-type]
 
 
 def normalize_cell_size_pt(
@@ -107,14 +156,16 @@ def titlebar_point_vnc_pixels(geometry: WindowGeometry) -> tuple[int, int]:
     )
 
 
-def _modifier_down_tokens(modifiers: Sequence[str]) -> list[str]:
+def build_modifier_down_tokens(modifiers: Sequence[str]) -> list[str]:
+    """Builds `keydown` tokens that press `modifiers` in order."""
     tokens: list[str] = []
     for modifier_name in modifiers:
         tokens.extend(["keydown", modifier_name])
     return tokens
 
 
-def _modifier_up_tokens(modifiers: Sequence[str]) -> list[str]:
+def build_modifier_up_tokens(modifiers: Sequence[str]) -> list[str]:
+    """Builds `keyup` tokens that release `modifiers` in reverse order."""
     tokens: list[str] = []
     for modifier_name in reversed(modifiers):
         tokens.extend(["keyup", modifier_name])
@@ -133,10 +184,13 @@ def build_click_tokens(
     x_px: int,
     y_px: int,
     button: int = 1,
-    modifiers: Sequence[str] = (),
     click_count: int = 1,
 ) -> list[str]:
-    """Builds VNC pointer move + optional modifiers + click token sequence."""
+    """Builds a VNC pointer move followed by `click_count` clicks.
+
+    To hold a modifier, pass these tokens to `run_pointer_gesture`: a key sent in
+    the same batch as a click can reach macOS after it.
+    """
     clicks: list[str] = []
     for _ in range(max(click_count, 1)):
         clicks.extend(["click", str(button)])
@@ -144,9 +198,7 @@ def build_click_tokens(
         "move",
         str(x_px),
         str(y_px),
-        *_modifier_down_tokens(modifiers),
         *clicks,
-        *_modifier_up_tokens(modifiers),
     ]
 
 
@@ -154,7 +206,6 @@ def build_drag_tokens(
     start_xy: tuple[int, int],
     end_xy: tuple[int, int],
     button: int = 1,
-    modifiers: Sequence[str] = (),
     steps: int = 3,
 ) -> list[str]:
     """Builds multi-point `mousedown`/`move`/`mouseup` tokens without `vncdo`'s slow `drag`."""
@@ -169,13 +220,11 @@ def build_drag_tokens(
         "move",
         str(start_xy[0]),
         str(start_xy[1]),
-        *_modifier_down_tokens(modifiers),
         "mousedown",
         str(button),
         *build_move_tokens(waypoints),
         "mouseup",
         str(button),
-        *_modifier_up_tokens(modifiers),
     ]
 
 
@@ -191,7 +240,7 @@ def build_chord_tokens(key_name: str, modifiers: Sequence[str] = ()) -> list[str
     """Builds VNC key chord tokens wrapping `key <key_name>` with `keydown`/`keyup`."""
     if not modifiers:
         return ["key", key_name]
-    return [*_modifier_down_tokens(modifiers), "key", key_name, *_modifier_up_tokens(modifiers)]
+    return [*build_modifier_down_tokens(modifiers), "key", key_name, *build_modifier_up_tokens(modifiers)]
 
 
 def select_calibrated_modifiers(flag_samples: Mapping[str, int]) -> ModifierMap:
@@ -267,14 +316,14 @@ class VncController:
         """Measures which VNC modifier keys arrive in macOS as `Option` vs `Command`."""
         if self._cached_modifiers is not None:
             return self._cached_modifiers
-        helper_file = vm.shared_dir / "_cg_flags.py"
-        helper_file.write_text(CG_FLAGS_SCRIPT, encoding="utf-8")
+        (vm.shared_dir / CG_FLAGS_SCRIPT_NAME).write_text(CG_FLAGS_SCRIPT, encoding="utf-8")
+        (vm.shared_dir / LEFT_MOUSE_UPS_SCRIPT_NAME).write_text(LEFT_MOUSE_UPS_SCRIPT, encoding="utf-8")
         samples: dict[str, int] = {}
         for modifier_name in CANDIDATE_VNC_MODIFIERS:
             self.run_tokens(["keydown", modifier_name])
             try:
                 flags_output = vm.exec_guest(
-                    f'python3 "{GUEST_SHARED_ROOT}/_cg_flags.py"', 10.0
+                    f'python3 "{GUEST_SHARED_ROOT}/{CG_FLAGS_SCRIPT_NAME}"', 10.0
                 ).stdout.strip()
                 samples[modifier_name] = int(flags_output, 16) if flags_output.startswith("0x") else 0
             finally:

@@ -1,7 +1,7 @@
 ---
 id: ATK-1
 title: Build and adopt ratatui-mouse
-status: todo
+status: in-progress
 priority: high
 assignee: jpsyx
 labels: [feature, terminal, release, adoption]
@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: []
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2026-12-23
 ---
 
 # ATK-1: Build and adopt ratatui-mouse
@@ -32,17 +32,52 @@ release `v0.1.0`, and complete the three-stage adoption in dif.
 
 ## Notes
 
-### Pointers (as of 2026-11-21)
+### Pointers (as of 2026-12-23)
 
 - `docs/milestones.md` - Read Milestone 1 first for scope, dependencies,
   cross-repository adoption steps, and exit criteria.
-- `docs/specs/ratatui-mouse.md` - The settled crate design and public API. Use
-  it to write the implementation plan before creating crate code.
-- `docs/testing.md` and `rig/` - Extend the M0 harness with mouse scenarios
-  X1 through X14 across every required terminal layer.
+- `docs/archive/ratatui-mouse.md` and `docs/mouse.md` - The implemented
+  design and its integration and surface contracts. The spec is archived and
+  the toolkit plan is deleted because the toolkit side is built.
+- `docs/plans/2026-11-22_m1-dif-mouse-adoption.md` - The queued three-stage
+  dif adoption plan. Start it only once `v0.1.0` is tagged and reachable.
+- `docs/testing.md` and `rig/` - The X1-X14 harnesses, the recorded human
+  release judgments, and the commands to reverify each layer before a tag.
 - `docs/inventory/dif.md` - Locate the mouse, selection, and pane behaviors
   that the new crate replaces during adoption.
+  dif now lives at `apps/difit-wrapper/` in `AvandarLabs/avandar`. As of
+  2026-12-23, five inventory paths no longer exist there (`src/config.rs`,
+  `src/difit/transcript.rs`, `src/slug.rs`, `src/tui/control.rs`,
+  `src/tui/session_meta.rs`), so re-check the inventory before adopting.
+
+### Release criteria still open
+
+Kept here from the deleted toolkit plan's Task 18.
+
+- Pablo approves the full-branch review of `docs/mouse-m0-reconciliation`.
+  Only then reverify, merge to `main`, and clean up the merged worktree.
+- Tag `v0.1.0` only with separate approval for the tag and its push, and only
+  on a clean `main` whose Windows CI passed. The human judgments are already
+  recorded in `docs/testing.md`. No crates.io publishing in M1.
+- Record the exact release commit in this task's log.
+- Then follow the adoption plan in dif's own worktree and under dif's own
+  rules. Keep this task open until dif's adoption is merged with its tests
+  passing.
+- During adoption, measure `Vt100Surface` on a dif pane with thousands of
+  history rows. It copies a row and moves the viewport on every lookup, which
+  is cheap for `mouse_lab` but unmeasured at that size.
 
 ### Log
 
 - 2026-11-21 created from roadmap Milestone 1.
+- 2026-11-22 implementation is in progress: crate and local terminal matrices
+  are present, with Task 17 wiring CI and permanent docs. Windows runtime
+  execution and the named human release judgments remain pending, followed by
+  required closing reviews/walkthrough, release, and adoption. No acceptance
+  criterion is closed by local implementation alone.
+- 2026-12-23 toolkit implementation complete. Windows CI passes all three
+  platforms. Pablo recorded the human judgments on 2026-12-22 and changed
+  the edge-scroll interval from 50 ms to 60 ms, then confirmed 60 ms in the
+  lab. The iTerm2 VM rig drift found while reverifying is fixed. The spec is
+  archived and the toolkit plan deleted. Closing code review and walkthrough
+  come next, then the release criteria above.

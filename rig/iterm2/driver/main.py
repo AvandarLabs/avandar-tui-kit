@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import signal
 import subprocess
 import sys
 
@@ -20,10 +21,15 @@ from driver.cli_args import (
     create_cli_theme,
     parse_cli_args,
 )
-from driver.iterm_window import backup_guest_defaults, restore_guest_defaults
+from driver.iterm_window.guest_defaults import backup_guest_defaults, restore_guest_defaults
 from driver.matrix_probes import run_iterm2_matrix
 from driver.scenarios import ScenarioRuntimeContext, run_named_scenario
-from driver.tart_vm import GUEST_SHARED_ROOT, TartVmSession, resolve_host_binary
+from driver.tart_vm import (
+    BOOT_PHASE_TIMEOUT_SECONDS,
+    GUEST_SHARED_ROOT,
+    TartVmSession,
+)
+from driver.tart_vm.host_tools import resolve_host_binary
 from driver.vnc_input import VncController
 
 # Directory containing the `driver` Python package.
@@ -63,9 +69,10 @@ def _build_workspace_example(
             "Run this script from an intact avandar-tui-kit checkout.",
         )
     log_progress(theme, f"Building workspace example '{program_name}'...")
+    cargo_scope = ["-p", "ratatui-mouse", "--features", "vt100"] if program_name == "mouse_lab" else ["--workspace"]
     try:
         completed = subprocess.run(
-            [cargo_binary, "build", "--manifest-path", str(manifest_path), "--workspace", "--example", program_name],
+            [cargo_binary, "build", "--manifest-path", str(manifest_path), *cargo_scope, "--example", program_name],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             env=dict(environment),
@@ -131,6 +138,19 @@ def _stage_guest_binaries_and_configs(
     }
 
 
+def _install_lab_signal_handlers(program):
+    """Ensures lab interrupts unwind guest defaults before Tart stops the VM."""
+    previous_handlers = {}
+    if program != "mouse_lab":
+        return previous_handlers
+    def interrupt_lab(signal_number, _frame):
+        raise SystemExit(128 + signal_number)
+    for signal_number in (signal.SIGINT, signal.SIGTERM):
+        previous_handlers[signal_number] = signal.getsignal(signal_number)
+        signal.signal(signal_number, interrupt_lab)
+    return previous_handlers
+
+
 def _run_booted_vm_payload(
     vm: TartVmSession,
     vnc: VncController,
@@ -156,7 +176,7 @@ def _run_booted_vm_payload(
         is_initial_natural_scrolling=backup.is_natural_swipe_direction,
     )
     is_defaults_restored = False
-
+    previous_handlers = _install_lab_signal_handlers(parsed.program)
     def _restore_defaults_once() -> None:
         nonlocal is_defaults_restored
         if not is_defaults_restored:
@@ -171,7 +191,11 @@ def _run_booted_vm_payload(
             return run_iterm2_matrix(context, restore_callback=_restore_defaults_once)
         return run_named_scenario(parsed.scenario, context)
     finally:
-        _restore_defaults_once()
+        try:
+            _restore_defaults_once()
+        finally:
+            for signal_number, previous_handler in previous_handlers.items():
+                signal.signal(signal_number, previous_handler)
 
 
 def _execute_with_vm(
@@ -187,7 +211,7 @@ def _execute_with_vm(
     vm = TartVmSession(tart_bin=tart_binary, vm_name=vm_name, env=env)
     log_progress(theme, f"Cold-booting headless Tart VM '{vm_name}' with loopback VNC...")
     try:
-        endpoint = vm.boot(timeout_seconds=max(parsed.timeout_ms / 1000.0, 60.0))
+        endpoint = vm.boot(timeout_seconds=max(parsed.timeout_ms / 1000.0, BOOT_PHASE_TIMEOUT_SECONDS))
         vnc = VncController(vncdo_bin=vncdo_binary, endpoint=endpoint, env=env)
         payload = _run_booted_vm_payload(vm, vnc, parsed, binary_path, env, theme)
         return {

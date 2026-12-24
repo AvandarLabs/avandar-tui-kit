@@ -136,6 +136,15 @@ def has_delivered_paste_payload(records_after_start: Sequence[dict[str, object]]
     return False
 
 
+def raise_if_pane_runner_failed(exit_info: dict[str, object]) -> None:
+    """Raises with the guest pane runner's own reason when it gave up on the session."""
+    if exit_info.get("error"):
+        raise DriverRuntimeError(
+            f"Guest pane runner failed: {exit_info['error']}.",
+            "Check that iTerm2 is attached to the tmux session and answers OSC 4 queries.",
+        )
+
+
 def wait_for_probe_ready(
     log_path: Path,
     timeout_seconds: float,
@@ -151,6 +160,7 @@ def wait_for_probe_ready(
                 return records
         if exit_json_path is not None and exit_json_path.is_file() and not ready_sentinel.is_file():
             exit_info = json.loads(exit_json_path.read_text(encoding="utf-8"))
+            raise_if_pane_runner_failed(exit_info)
             raise DriverRuntimeError(
                 f"Program exited before writing ready sentinel (exitCode={exit_info.get('exitCode')}).",
                 "Verify <program> supports --log <path> and writes <path>.ready.",

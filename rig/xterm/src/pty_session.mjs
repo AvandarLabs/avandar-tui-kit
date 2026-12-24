@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import pty from 'node-pty';
 
 import { startBrowserBridge } from './bridge_server.mjs';
+import { createLifecycleDiagnostics } from './log_archive.mjs';
 
 const MODULE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const NODE_PTY_ROOT = path.resolve(MODULE_DIRECTORY, '..', 'node_modules', 'node-pty');
@@ -108,7 +109,7 @@ function raceExitWithTimeout(exitPromise, timeoutMs) {
   });
 }
 
-function wirePtyStreams(ptyProcess, bridge) {
+function wirePtyStreams(ptyProcess, bridge, diagnostics) {
   let hasExited = false;
   let resolveExitPromise = null;
   const exitPromise = new Promise((resolve) => {
@@ -125,6 +126,7 @@ function wirePtyStreams(ptyProcess, bridge) {
     }
   });
   ptyProcess.onExit(({ exitCode, signal }) => {
+    diagnostics.record('pty-exit', 'return', { ptyPid: ptyProcess.pid, exitCode, signal: signal ?? 0 });
     hasExited = true;
     unsubscribeInput();
     resolveExitPromise({ exitCode, signal: signal ?? 0 });
@@ -137,14 +139,25 @@ function wirePtyStreams(ptyProcess, bridge) {
 }
 
 function disposePtyHandles(ptyProcess, isRunning, platform) {
-  if (isRunning || platform === 'win32') {
+  let needsWorkerDisposal = !isRunning;
+  if (isRunning) {
     try {
       ptyProcess.kill();
     } catch {
-      // Process may have exited concurrently.
+      // Process may have exited concurrently, before kill released its worker.
+      needsWorkerDisposal = true;
     }
   }
   if (platform === 'win32') {
+    if (needsWorkerDisposal) {
+      try {
+        // node-pty 1.1.0 natural exit leaves this worker alive. Its dispose
+        // preserves the dependency's drain interval without a dead-PID kill.
+        ptyProcess._agent?._conoutSocketWorker?.dispose?.();
+      } catch {
+        // Worker cleanup must not prevent releasing the input socket.
+      }
+    }
     try {
       ptyProcess._agent?._inSocket?.destroy?.();
     } catch {
@@ -155,6 +168,7 @@ function disposePtyHandles(ptyProcess, isRunning, platform) {
 
 function normalizeSessionOptions(options) {
   return {
+    diagnostics: options?.diagnostics ?? createLifecycleDiagnostics({ env: {} }),
     command: options?.command,
     args: options?.args ?? [],
     cwd: options?.cwd ?? process.cwd(),
@@ -172,7 +186,8 @@ function normalizeSessionOptions(options) {
 
 /**
  * Spawns `options.command` inside `node-pty` wired to an already-ready browser
- * `bridge`, returning `{ pid, exitPromise, waitForExit, dispose }`.
+ * `bridge`, returning `{ pid, exitPromise, write, waitForExit, dispose }`. `write`
+ * queues input behind every terminal reply already forwarded to the program.
  */
 export function startPtySession(options) {
   const config = normalizeSessionOptions(options);
@@ -186,16 +201,22 @@ export function startPtySession(options) {
     cwd: config.cwd,
     env: buildSanitizedPtyEnv(config.env, config.envOverrides),
   });
-  const wired = wirePtyStreams(ptyProcess, config.bridge);
+  const diagnostics = config.diagnostics.withLabels({ ptyPid: ptyProcess.pid });
+  const wired = wirePtyStreams(ptyProcess, config.bridge, diagnostics);
   let hasDisposed = false;
 
   return {
     pid: ptyProcess.pid,
     exitPromise: wired.exitPromise,
+    write(inputData) {
+      if (wired.isRunning()) {
+        ptyProcess.write(inputData);
+      }
+    },
     async waitForExit(timeoutMs = 10000) {
-      const exitOutcome = await raceExitWithTimeout(wired.exitPromise, timeoutMs);
+      const exitOutcome = await diagnostics.run('pty-exit-wait', () => raceExitWithTimeout(wired.exitPromise, timeoutMs));
       if (config.bridge.isOpen) {
-        await config.bridge.flushTerminalWrites(timeoutMs);
+        await diagnostics.run('write-flush', () => config.bridge.flushTerminalWrites(timeoutMs));
       }
       return exitOutcome;
     },

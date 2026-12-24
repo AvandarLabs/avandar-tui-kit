@@ -122,6 +122,8 @@
             screenLeftPx: layoutMetrics.screenLeftPx,
             screenTopPx: layoutMetrics.screenTopPx,
             mouseTrackingMode: terminal.modes.mouseTrackingMode,
+            // Pinned xterm.js 6.0.0 exposes encoding only through its test-rig internals.
+            mouseEncoding: terminal._core.coreMouseService.activeEncoding,
             bracketedPasteMode: terminal.modes.bracketedPasteMode,
             sendFocusMode: terminal.modes.sendFocusMode,
             synchronizedOutputMode: terminal.modes.synchronizedOutputMode,
@@ -131,8 +133,15 @@
           };
         };
         window.__terminalState = window.__getTerminalState;
+        window.__getNativeSelection = () => terminal.getSelection();
         window.__getActiveBufferLine = (rowIndex) =>
           terminal.buffer.active.getLine(rowIndex)?.translateToString(true) ?? '';
+        window.__hasScreenText = (expectedText) => {
+          const activeBuffer = terminal.buffer.active;
+          return Array.from({ length: terminal.rows }, (_, rowIndex) =>
+            activeBuffer.getLine(activeBuffer.baseY + rowIndex)?.translateToString(true) ?? '',
+          ).some((rowText) => rowText.includes(expectedText));
+        };
         window.__clearOsc52Payloads = () => {
           window.__osc52Payloads.length = 0;
         };

@@ -197,6 +197,25 @@ test('normalizeProbeReport strips host-specific arch, ssh, timing, and drag-coun
   assert.deepEqual(normalizedOrca, normalizeProbeReport(createSampleBatchRecords()));
 });
 
+test('compareReportAgainstExpected ignores tmux patch letters only', () => {
+  const baselineFor = (xtversion) => normalizeProbeReport(
+    createSampleBatchRecords({ identity: { xtversion } }),
+  );
+  const matches = (liveVersion, expectedVersion) => compareReportAgainstExpected(
+    createSampleBatchRecords({ identity: { xtversion: liveVersion } }),
+    baselineFor(expectedVersion),
+  ).isMatch;
+  assert.equal(matches('tmux 3.8a', 'tmux 3.8'), true);
+  assert.equal(matches('tmux 3.3', 'tmux 3.3a'), true);
+  assert.equal(matches('tmux 3.8', 'tmux 3.9'), false);
+  assert.equal(matches('tmux 3.8a', 'tmux 3.9'), false);
+  assert.equal(matches('iTerm2 3.7.7a', 'iTerm2 3.7.7'), false);
+  assert.equal(matches(null, 'tmux 3.8'), false);
+  assert.equal(normalizeProbeReport(
+    createSampleBatchRecords({ identity: { xtversion: 'tmux 3.3a' } }),
+  ).identity.xtversion, 'tmux 3.3a');
+});
+
 test('normalizeProbeReport promotes background_color_late across CRLF JSONL blank lines', () => {
   const lateColorRecords = createSampleBatchRecords().map((record) =>
     record.section === 'background_color'

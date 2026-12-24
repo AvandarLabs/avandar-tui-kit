@@ -14,14 +14,16 @@ from driver.iterm_window import (
     GuestItermSession,
     SessionLaunchSpec,
     launch_iterm_session,
-    set_guest_natural_scrolling,
 )
+from driver.iterm_window.guest_defaults import set_guest_natural_scrolling
+from driver.pointer_gesture import run_pointer_gesture
 from driver.scenarios import (
     ScenarioRuntimeContext,
     _run_single_osc52_probe,
     run_with_failure_screenshot,
 )
 from driver.vnc_input import (
+    ModifierMap,
     build_chord_tokens,
     build_drag_tokens,
     build_wheel_tokens,
@@ -91,8 +93,8 @@ def _measure_single_selection_drag(
     start_xy: tuple[int, int],
     end_xy: tuple[int, int],
     label: str,
-    modifiers: tuple[str, ...],
-    command_key: str,
+    held_keys: tuple[str, ...],
+    modifiers: ModifierMap,
 ) -> dict[str, object]:
     context.vm.write_guest_clipboard("EMPTY")
     pty_events = run_fenced_vnc_step(
@@ -100,7 +102,10 @@ def _measure_single_selection_drag(
         context.vnc,
         session,
         f"row4_{label}",
-        lambda: context.vnc.run_tokens(build_drag_tokens(start_xy, end_xy, 1, modifiers)),
+        lambda: run_pointer_gesture(
+            context.vm, context.vnc, build_drag_tokens(start_xy, end_xy, 1),
+            held_keys, modifiers, context.timeout_seconds,
+        ),
         context.timeout_seconds,
     )
     auto_clipboard = context.vm.read_guest_clipboard()
@@ -109,12 +114,12 @@ def _measure_single_selection_drag(
         context.vnc,
         session,
         f"row4_cmdc_{label}",
-        lambda: context.vnc.run_tokens(build_chord_tokens("c", (command_key,))),
+        lambda: context.vnc.run_tokens(build_chord_tokens("c", (modifiers.command_key,))),
         context.timeout_seconds,
     )
     command_c_clipboard = context.vm.read_guest_clipboard()
     return {
-        "modifiers": list(modifiers),
+        "modifiers": list(held_keys),
         "ptyMouseEventCount": sum(1 for record in pty_events if record.get("event_type") == "mouse"),
         "ptyEvents": pty_events,
         "autoClipboard": auto_clipboard,
@@ -152,9 +157,9 @@ def measure_row_4_native_selection(context: ScenarioRuntimeContext) -> dict[str,
     ]
     results = {
         label: _measure_single_selection_drag(
-            context, session, start_xy, end_xy, label, modifier_names, modifiers.command_key
+            context, session, start_xy, end_xy, label, held_keys, modifiers
         )
-        for label, modifier_names in modifier_cases
+        for label, held_keys in modifier_cases
     }
     finish_interactive_clean_exit(context.vnc, session, context.timeout_seconds)
     return results
