@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-30
+
 ### Added
 
 - `ratatui-mouse`: reporting lifecycle, hit areas, cell-aware text selection,
@@ -20,5 +22,5 @@
 - Human judgments of edge scrolling, wheel distance, and highlight legibility
   on dark/light/`NO_COLOR` terminals were recorded on 2026-12-22. The edge
   interval moved from 50 ms to 60 ms; the other defaults were accepted.
-- No version tag or publication has occurred. The full checklist lives in
+- The full checklist lives in
   [testing](docs/testing.md#human-release-judgments).
