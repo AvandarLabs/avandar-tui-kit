@@ -118,8 +118,10 @@ and runs X1 through X14, or one scenario by its `x1` through `x14` name.
 The default aggregate `mouse` runs fifteen fresh managed sessions: X11 uses
 independent Shift and Alt sessions. X1 checks drag tracking plus SGR on Unix,
 any-motion plus SGR on Windows, and restored tracking after exit. Windows
-query silence is recorded as absence, never interpreted as reset. X3 checks
-hover before and after pane pass-through with a FIFO F2 event/report fence.
+query silence is recorded as absence, never interpreted as reset. The lab
+flushes its initial selection record before signaling readiness. X3 then
+checks hover before and after pane pass-through with a FIFO F2 event/report
+fence.
 The remaining scenarios assert target ownership, exact copied characters and
 soft-wrap joining, timed history selection, signed wheel steps, wheel during
 a drag, exact pane-relative mouse bytes and arrow keys, modifier routing,

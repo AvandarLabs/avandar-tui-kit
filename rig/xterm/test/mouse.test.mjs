@@ -129,6 +129,20 @@ test('terminal state observes actual outer SGR encoding independently of mode re
 });
 
 
+test('live mouse lab logs the empty selection before signaling readiness', () => {
+  const outcome = spawnSync(process.execPath, [harnessPath, 'mouse_lab', 'x1'], {
+    encoding: 'utf8', timeout: 180000,
+    env: { ...process.env, NO_COLOR: '1', RIG_XTERM_PROGRAM_BIN: '' },
+  });
+  assert.equal(outcome.status, 0, describeChildOutcome(outcome, { label: 'mouse-startup' }));
+  const { records } = JSON.parse(outcome.stdout);
+  const readyIndex = records.findIndex((record) => record.kind === 'ready');
+  assert.ok(readyIndex >= 0, 'lab must signal readiness');
+  const selectionRecords = records.slice(0, readyIndex).filter((record) => record.kind === 'selection');
+  assert.deepEqual(selectionRecords.map((record) => record.selection), [null],
+    'initial empty selection must be logged before readiness');
+});
+
 test('live mouse lab covers X1 through X14 with independent modifier sessions and keys-only copy', () => {
   const outcome = spawnSync(process.execPath, [harnessPath, 'mouse_lab'], {
     encoding: 'utf8', timeout: 180000,

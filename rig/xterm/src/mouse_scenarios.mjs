@@ -26,8 +26,7 @@ async function waitForMouseReady(context) {
 }
 
 async function runHoverSteps(context, terminalState) {
-  // Prime initial selection observations before either negative assertion window.
-  await runMouseFencedStep(context, async () => {});
+  // Readiness guarantees the initial selection precedes this window.
   const hover = await runMouseFencedStep(context, () => movePointerAcrossCells(
     context.bridge.page, terminalState, { column: 2, row: 2 }, { column: 6, row: 2 },
   ));

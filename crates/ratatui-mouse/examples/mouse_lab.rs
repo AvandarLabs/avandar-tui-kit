@@ -48,7 +48,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = App::new(args.settings);
     terminal.clear()?;
     draw_frame(&mut terminal, &mut app, &session)?;
-    session.ready()?;
     let result = event_loop(&mut terminal, &mut app, &session);
     let cleanup = session.finish(args.should_query_modes);
     result?;
@@ -62,8 +61,10 @@ fn event_loop(
     app: &mut App,
     session: &Session,
 ) -> io::Result<()> {
+    let mut previous_selection = log::create_record_from_selection(app.controller.selection());
+    session.record(previous_selection.clone())?;
+    session.ready()?;
     let started = Instant::now();
-    let mut previous_selection = Value::Null;
     let mut previous_deadline = None;
     while !app.should_quit {
         let now = Instant::now();
