@@ -210,6 +210,10 @@ What `record_size`, and so a draw, does:
 given and records nothing, so it gives the same lines whether or not `record_size` ran
 for that size before it.
 
+A page down never passes a line of a list that was on no screen. A row taller
+than the list is shown from its start, so the page before one may be shorter
+than the screen.
+
 - A part that is typed into has
   `cursor_position(&self, area: Rect) -> Option<Position>`: the cell for the
   terminal's own cursor when the part is drawn in `area`. No part draws a
