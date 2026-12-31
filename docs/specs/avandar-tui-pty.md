@@ -1444,7 +1444,7 @@ arrives as one there on every platform.
 | `--writes <path>` | A file of writes. One JSON object per line: `{"settle_ms":400,"hex":"0d"}` |
 | `--paste-wait <ms>` | `bracketed_paste_wait` |
 | `--inherit` | Gives the child the lab's whole environment |
-| `--child <program> [arguments]` | The child. Everything after it belongs to the child. |
+| `--child <program> [arguments]` | The child. Everything after it belongs to the child. Its variable `PANE_LAB_CHILD_LOG` holds the path `<path of the log>.child-1`. |
 
 Every key goes to the child except Ctrl+], which makes the next key a command.
 On macOS and Linux crossterm reports it as Control with `5`, so the lab takes

@@ -181,6 +181,7 @@ Modules are private. The crate root re-exports every public item, as
 | `markdown/table.rs` | Tables. Private. |
 | `markdown/table_builder.rs` | The parser's cells to one logical line per table row. Private. |
 | `log/mod.rs` | `LogState`, `LogSettings`, `LogOutcome` |
+| `log/lines.rs` | The lines kept, and dropping old ones. Private. |
 | `log/view.rs` | `LogView` |
 | `log/tail.rs` | `LogTail`, `TailSettings` |
 | `row_window.rs` | Scroll arithmetic and `positions_between`, shared by documents and logs. Private. |
@@ -833,7 +834,10 @@ impl LogState {
     /// Scrolls by `rows` and returns the rows moved. Moving up stops
     /// following. Reaching the last row starts it again.
     pub fn scroll_by(&mut self, rows: i32) -> i32;
-    /// Shows the first row and stops following.
+    /// Scrolls sideways by `columns` cells, up to the widest row. Lines are
+    /// wider than the view only with `LineOverflow::Scroll`.
+    pub fn scroll_sideways(&mut self, columns: i32);
+    /// Shows the first row and stops following, unless the log fits the view.
     pub fn scroll_to_start(&mut self);
     /// Shows the last row and follows.
     pub fn scroll_to_end(&mut self);
@@ -980,7 +984,8 @@ pub fn find_urls(text: &str) -> Vec<&str>;
   `` ` ) ] > " ' , ; . * `` are dropped, and so is a lone `:` at the end. A
   colon with a line reference stays.
 - A URL starts with `http://` or `https://` and runs to whitespace or one of
-  `< > ( ) [ ] { } | \ ^`. Trailing `. , ; : ! ? " ' » …` are dropped.
+  `< > ( ) [ ] { } | \ ^`. Trailing `. , ; : ! ? " ' » …` and a backtick are
+  dropped.
 - Any other `scheme://` is not a target. Text on screen must not be able to
   start an arbitrary handler.
 - A path holds a `.` or a `/`, or a `\` in the Windows style.
@@ -1055,7 +1060,8 @@ impl CommandLine {
         arguments: impl IntoIterator<Item = A>,
     ) -> Self;
 
-    /// An editor in a new tmux window, started in the file's directory.
+    /// An editor in a new tmux window, started in the file's directory, with
+    /// an absolute path.
     pub fn from_tmux_window(editor: &EditorCommand, path: &Path, line: Option<u32>) -> Self;
 
     /// Runs it with no input or output, and waits for it to end.
@@ -1089,7 +1095,9 @@ impl EditorCommand {
     #[must_use]
     pub fn without_line_argument(self) -> Self;
 
-    /// The editor on `path`, at `line`.
+    /// The editor on `path`, at `line`. A path that starts with `-` or `+` gets
+    /// `./` in front: an editor would read it as an option or as a command to
+    /// run, and the path comes from text on screen.
     pub fn to_command_line(&self, path: &Path, line: Option<u32>) -> CommandLine;
 }
 
@@ -1131,7 +1139,7 @@ The command lines, as pure functions a test on any platform can call:
 | Action | macOS | Linux | Windows |
 | --- | --- | --- | --- |
 | System handler | Built by the `open` crate | The same | The same |
-| Reveal a file | `open`, `-R`, the path | The parent directory with the system handler | `explorer.exe`, `/select,`, the path |
+| Reveal a file | `open`, `-R`, the path | The parent directory with the system handler | `explorer.exe`, `/select,`, the path with `\` as its only separator |
 | Reveal a directory with no parent | The directory with the system handler | The same | The same |
 | Editor in tmux | `tmux`, `new-window`, `-c`, the parent directory, `--`, the editor, its arguments, `+12`, the path | The same | None: use another opener |
 

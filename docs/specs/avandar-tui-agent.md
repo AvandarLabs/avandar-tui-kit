@@ -83,9 +83,9 @@ this one.
 | `registry` | `registry.rs` | `AgentRegistry<T>` | core |
 | `status` | `status.rs` | `AgentStatus`, `AgentExit` | core |
 | `transport` | `transport.rs` | `AgentTransport`, `SendId`, `SendResult`, `SendOutcome` | control |
-| `controller` | `controller/{mod,readiness}.rs` | `AgentController<T>`, and when text can be sent | control |
+| `controller` | `controller/{mod,readiness,submissions}.rs` | `AgentController<T>`, and when text can be sent | control |
 | `queue` | `queue/{mod,reply_watcher}.rs` | `PromptQueue`, `ReplyWatcher` | control |
-| `pane` | `pane.rs` | `PaneTransport` and `PaneLaunch`, behind `pty` | control |
+| `pane` | `pane/{mod,launch,ledger}.rs` | `PaneTransport` and `PaneLaunch`, behind `pty` | control |
 
 The crate root re-exports every public type. Each file stays under 400 lines
 of production code and each function under 45 lines. Tests of one agent sit
@@ -1165,7 +1165,8 @@ impl<T: AgentTransport> AgentController<T> {
     pub fn paste_mode(&self, now: Instant) -> Option<PasteMode>;
 
     /// When to ask [`AgentController::paste_mode`] again, if nothing else
-    /// wakes the app before: the end of the wait. `None` when nothing waits.
+    /// wakes the app before: the end of the wait. `None` when nothing waits,
+    /// and once `paste_mode` was asked at that moment or later.
     #[must_use]
     pub fn next_deadline(&self) -> Option<Instant>;
 
@@ -1242,6 +1243,9 @@ nothing was queued.
 | Exited or `Lost` | Starts, in the same screen. `CleanupPending` when something the old one started may be alive. | `NotRunning` | `NotRunning` | Ends what is left |
 | A shutdown failed | `CleanupPending` | `NotRunning` | `NotRunning` | Tries again |
 
+- **A `Lost` agent ends with the shutdown that finds it.** `shutdown` returns the
+  error once and leaves nothing pending: trying again would change nothing, and no
+  agent could ever start.
 - **The app's checks go between the halves.** `prepare` returns, the app looks
   at the spec, adds its variables and writes what it must, then calls `spawn`.
   When `spawn` returns, the app checks again and calls `shutdown` if something
@@ -1508,8 +1512,9 @@ impl PaneLaunch {
 - **After a result that is not `Written`,** `send` fails until the next start.
   Half a prompt may sit in the composer, and the next one must not join it.
 - **Errors.** A pty error becomes `AgentError::Transport` with the error as its
-  source. `Unsupported` keeps its text, and "still running" becomes
-  `CleanupPending`.
+  source. `Unsupported` keeps its text. From `spawn`, the pane's `StillRunning`
+  and `CleanupUncertain` are `CleanupPending`. From `shutdown` they are
+  `Transport { action: Shutdown }` with the pane's error as the source.
 - **Environment.** With a cleared one, the agent's names and prefixes join the
   allowlist. With an inherited one they change nothing. Values win in both.
 - An app draws, resizes and scrolls the pane as it likes. It leaves
@@ -1650,7 +1655,8 @@ No test starts a real agent, needs a login or uses the network.
 
 ### The stub agent
 
-`crates/avandar-tui-agent/examples/stub_agent.rs`: a small program that behaves
+`crates/avandar-tui-agent/examples/stub_agent.rs`, with its parts in
+`examples/stub_agent/`: a small program that behaves
 like an agent's terminal side and records what it gets.
 
 - It turns on raw mode and bracketed paste, writes a prompt line, then a
@@ -1662,9 +1668,13 @@ like an agent's terminal side and records what it gets.
   and fails, `exit` ends after the first submit, `exit-on-text` ends after the
   text and before the key, `deaf` never reads, `no-paste` never turns on
   bracketed paste, `spawn-child` starts a second process that outlives it.
-- On Windows a program gets key records from the console, not bytes. There it
-  logs crossterm's events. It writes the request for bracketed paste itself on
-  every platform, because crossterm refuses to on Windows.
+- `--mode` says the same as `STUB_AGENT_MODE`, and `PANE_LAB_CHILD_LOG` the same
+  as `STUB_AGENT_LOG`.
+- On Windows it asks the console for escape sequences when it asks for bracketed
+  paste, as the agents do, and logs the bytes. With `no-paste` it reads key
+  events, and logs each with the bytes the key stands for. It writes the request
+  for bracketed paste itself on every platform, because crossterm refuses to on
+  Windows.
 - Ctrl+D ends it.
 
 `examples/input_script.rs` takes an agent key, an intent and a text, and prints
@@ -1730,9 +1740,8 @@ pass before `m8-agent-control` lands.
 | A5 | A1 in the typed form, with `no-paste` | Both lines, `LF` between them and no marker, then the key |
 
 The 400 ms is asserted on the writer's own clock. The stub's side asserts order
-and content only, joined across reads, since a loaded runner may read late. On
-Windows the bytes are asserted in `pane_lab`'s log and the characters in the
-stub's.
+and content only, joined across reads, since a loaded runner may read late. The
+stub's log has the bytes on Windows too.
 
 ### Proof 1: an agent installed as a `.cmd` shim
 
