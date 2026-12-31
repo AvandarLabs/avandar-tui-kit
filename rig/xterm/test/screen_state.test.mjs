@@ -116,10 +116,10 @@ test('a pane query fails once the program and its pane are gone',
     }
   });
 
-/** A directory holding links to the only programs a tmux pane needs from `PATH`. */
+/** A directory linking the only programs a session needs from `PATH`: the keeper session runs `cat`. */
 function createToolDirectory() {
   const toolDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tuikit-tools-'));
-  for (const toolName of ['tmux', 'mv']) {
+  for (const toolName of ['tmux', 'mv', 'cat']) {
     const toolPath = execFileSync('/bin/sh', ['-c', `command -v ${toolName}`], { encoding: 'utf8' }).trim();
     fs.symlinkSync(toolPath, path.join(toolDirectory, toolName));
   }
@@ -128,12 +128,15 @@ function createToolDirectory() {
 
 test('a pane query says why tmux could not start',
   { skip: process.platform === 'win32' }, async () => {
-    const toolDirectory = createToolDirectory();
-    const tmuxLink = path.join(toolDirectory, 'tmux');
-    const tmuxPath = fs.readlinkSync(tmuxLink);
     const bridge = await startBrowserBridge({ cols: 40, rows: 5 });
+    let toolDirectory = null;
+    let tmuxLink = null;
+    let tmuxPath = null;
     let session = null;
     try {
+      toolDirectory = createToolDirectory();
+      tmuxLink = path.join(toolDirectory, 'tmux');
+      tmuxPath = fs.readlinkSync(tmuxLink);
       session = await createTmuxSession({
         programPath: process.execPath,
         programArgs: ['-e', FULL_SCREEN_SCRIPT],
@@ -145,9 +148,9 @@ test('a pane query says why tmux could not start',
       assert.throws(() => session.captureScreenRows(), /ENOENT/);
     } finally {
       // Disposing needs tmux again to end its private server.
-      if (!fs.existsSync(tmuxLink)) fs.symlinkSync(tmuxPath, tmuxLink);
+      if (tmuxPath !== null && !fs.existsSync(tmuxLink)) fs.symlinkSync(tmuxPath, tmuxLink);
       session?.dispose();
       await bridge.close();
-      fs.rmSync(toolDirectory, { recursive: true, force: true });
+      if (toolDirectory !== null) fs.rmSync(toolDirectory, { recursive: true, force: true });
     }
   });
