@@ -622,8 +622,9 @@ A person reviews each release pull request:
       breaking change in any crate raises the minor version of all of them, and
       everything else the patch version.
 - [ ] The changelog says what a user of the crates needs to know.
-- [ ] CI passed. GitHub starts no run for a pull request a workflow opened:
-      close it and open it again to start one.
+- [ ] CI passed. On a pull request a workflow opened, the runs wait for
+      approval: someone with write access selects **Approve workflows to run**
+      in the merge box.
 - [ ] It is merged with **Squash and merge**. After a merge commit the release
       is refused if `main` moved on in between, because `release-plz` would
       publish other files than CI tested.
