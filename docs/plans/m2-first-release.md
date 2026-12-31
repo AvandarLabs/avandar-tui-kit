@@ -251,7 +251,8 @@ just lint-targets
 ./scripts/ci/check-features.sh
 cargo +stable publish --workspace --dry-run
 git push -u origin HEAD
-gh run watch "$(gh run list --branch "$(git branch --show-current)" --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
+gh run watch "$run" --exit-status
 ```
 
 Expected: every command succeeds, and every job of the run does.
@@ -294,7 +295,8 @@ The workflow follows a CI run on `main`. If the variable was set after that run
 ended, run CI again on the same commit:
 
 ```sh
-CI_RUN="$(gh run list --workflow ci.yml --branch main --limit 1 --json databaseId,headSha --jq '.[0].databaseId')"
+git fetch origin
+CI_RUN="$(gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)" --limit 1 --json databaseId --jq '.[0].databaseId')"
 gh run rerun "$CI_RUN"
 gh run watch "$CI_RUN" --exit-status
 ```
@@ -383,8 +385,11 @@ run more than once (Task 5).
 Run:
 
 ```sh
-gh run watch "$(gh run list --workflow ci.yml --branch main --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
-RELEASE_RUN="$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+git fetch origin
+MERGED="$(git rev-parse origin/main)"
+CI_RUN=$(until gh run list --workflow ci.yml --commit "$MERGED" --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
+gh run watch "$CI_RUN" --exit-status
+RELEASE_RUN=$(until gh run list --workflow release.yml --commit "$MERGED" --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
 gh run watch "$RELEASE_RUN"
 gh run view "$RELEASE_RUN" --json jobs --jq '.jobs[] | "\(.name): \(.conclusion)"'
 ```
@@ -621,7 +626,8 @@ git commit -m "docs: remove the completed first-release plan"
 
 ```sh
 git push -u origin HEAD
-gh run watch "$(gh run list --branch "$(git branch --show-current)" --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
+gh run watch "$run" --exit-status
 ```
 
 Expected: every job succeeds. Landing this on `main` ends the slice. It makes

@@ -1610,7 +1610,8 @@ git commit -m "docs: describe how the workspace is released"
 
 ```sh
 git push -u origin HEAD
-gh run watch "$(gh run list --branch "$(git branch --show-current)" --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
+gh run watch "$run" --exit-status
 ```
 
 Expected: Linux, macOS and Windows succeed. The macOS job packages both crates.

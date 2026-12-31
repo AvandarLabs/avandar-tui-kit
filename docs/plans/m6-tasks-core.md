@@ -5134,7 +5134,8 @@ Run: `git rm docs/plans/m6-tasks-core.md`
 git add crates/avandar-tui-tasks docs/tasks.md docs/architecture.md
 git commit -m "docs(tasks): describe the background work crate"
 git push -u origin HEAD
-gh run watch "$(gh run list --branch "$(git branch --show-current)" --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
+gh run watch "$run" --exit-status
 ```
 
 Expected: every job succeeds. In the Windows job, "Clippy, tests, and docs" and

@@ -369,7 +369,8 @@ Fix what they report, then run all of them again.
 git rm -q docs/plans/roadmap-closeout.md
 git commit -m "docs: remove the completed closeout plan"
 git push -u origin HEAD
-gh run watch "$(gh run list --branch "$(git branch --show-current)" --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
+gh run watch "$run" --exit-status
 ```
 
 Expected: every job succeeds. Landing this on `main` leaves no plan and no spec
