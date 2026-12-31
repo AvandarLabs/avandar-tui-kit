@@ -1,12 +1,13 @@
 //! Lanes with real threads. A job waits for a token the test cancels, so no
-//! test depends on time.
+//! test depends on time. The one exception checks that a drop takes at least
+//! its limit, a lower bound that correct code cannot fail.
 
 use std::{
     sync::{
         Mutex,
         mpsc::{self, TryRecvError},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::*;
@@ -275,7 +276,11 @@ fn a_drop_waits_for_a_running_change_and_starts_nothing() {
 #[test]
 fn a_drop_does_not_wait_for_a_preview_or_past_its_limit() {
     let gate = CancelToken::new();
-    let (mut lanes, calls) = create_lanes(JobSettings { drop_wait: LONG });
+    // Longer than a job stays at the gate, so a drop that waited for the
+    // preview would see it end.
+    let (mut lanes, calls) = create_lanes(JobSettings {
+        drop_wait: LONG * 2,
+    });
     accept(
         &mut lanes,
         JobRequest::new(Kind::Preview, Work::AnswerWhenOpen("preview", gate.clone())),
@@ -298,5 +303,23 @@ fn a_drop_does_not_wait_for_a_preview_or_past_its_limit() {
     assert_eq!(calls.try_recv(), Err(TryRecvError::Empty));
 
     // Both jobs are still at the gate, which opens only now.
+    gate.cancel();
+}
+
+#[test]
+fn a_drop_gives_a_running_change_its_whole_limit() {
+    let drop_wait = Duration::from_millis(50);
+    let (mut lanes, calls) = create_lanes(JobSettings { drop_wait });
+    let gate = CancelToken::new();
+    accept(
+        &mut lanes,
+        JobRequest::new(Kind::Change, Work::AnswerWhenOpen("change", gate.clone())).holding_quit(),
+    );
+    calls.recv().unwrap();
+
+    let started = Instant::now();
+    drop(lanes);
+
+    assert!(started.elapsed() >= drop_wait);
     gate.cancel();
 }

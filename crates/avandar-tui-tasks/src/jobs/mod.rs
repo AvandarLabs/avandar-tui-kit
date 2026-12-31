@@ -98,6 +98,9 @@ where
 
     /// One settled job, if there is one, and starts what was waiting behind
     /// it. Never waits. Call it until it returns `None`.
+    ///
+    /// Lanes are looked at in the order of `L`, so the app puts its changes
+    /// before its previews.
     pub fn collect(&mut self) -> Option<JobSettlement<S>> {
         let (name, settlement) = self.lanes.iter_mut().find_map(|(name, lane)| {
             let settlement = lane.collect(&self.work_function)?;
