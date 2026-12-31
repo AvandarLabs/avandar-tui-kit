@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import dataclasses
 
 from driver.interactive_steps import (
@@ -20,7 +19,6 @@ from driver.pointer_gesture import run_pointer_gesture
 from driver.scenarios import (
     ScenarioRuntimeContext,
     _run_single_osc52_probe,
-    run_with_failure_screenshot,
 )
 from driver.vnc_input import (
     ModifierMap,
@@ -238,7 +236,8 @@ def _measure_tmux_osc52_with_outer_clipboard_on(
     ]
 
 
-def _run_default_matrix_sweeps(context: ScenarioRuntimeContext) -> dict[str, object]:
+def run_iterm2_matrix(context: ScenarioRuntimeContext) -> dict[str, object]:
+    """Runs the full Milestone 0 iTerm2 matrix. The driver restores the guest defaults afterward."""
     row_1 = measure_row_1_wheel_direction(context)
     row_4 = measure_row_4_native_selection(context)
     rows_5_6 = measure_rows_5_and_6_keys(context)
@@ -255,16 +254,3 @@ def _run_default_matrix_sweeps(context: ScenarioRuntimeContext) -> dict[str, obj
         "row_7_osc52_iterm2": row_7,
         "rows_9_to_13_osc52_outer_clipboard_enabled": tmux_osc52_allow_on,
     }
-
-
-def run_iterm2_matrix(
-    context: ScenarioRuntimeContext,
-    restore_callback: Callable[[], None],
-    probe_runner: Callable[[ScenarioRuntimeContext], dict[str, object]] | None = None,
-) -> dict[str, object]:
-    """Runs the full Milestone 0 iTerm2 matrix and guarantees guest defaults are restored afterward."""
-    active_runner = _run_default_matrix_sweeps if probe_runner is None else probe_runner
-    try:
-        return run_with_failure_screenshot(context, lambda: active_runner(context))
-    finally:
-        restore_callback()

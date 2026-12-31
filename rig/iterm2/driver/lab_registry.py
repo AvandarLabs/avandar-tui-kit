@@ -9,7 +9,7 @@ in, with `None` for no tmux, where that is not all of them.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 import importlib
 from pathlib import Path
@@ -71,13 +71,29 @@ def find_lab(program: str) -> Lab | None:
     if program not in list_lab_names():
         return None
     module = importlib.import_module(f"driver.labs.{program}")
-    return Lab(
+    lab = Lab(
         name=program,
         default_scenario=module.DEFAULT_SCENARIO,
         scenarios=module.SCENARIOS,
         in_all=tuple(getattr(module, "IN_ALL", ())),
         tmux_modes=getattr(module, "TMUX_MODES", {}),
     )
+    _reject_unknown_names(lab, "IN_ALL", lab.in_all)
+    _reject_unknown_names(lab, "TMUX_MODES", lab.tmux_modes)
+    return lab
+
+
+def _reject_unknown_names(lab: Lab, field_name: str, names: Iterable[str]) -> None:
+    """Refuses a lab whose `field_name` names a scenario that `SCENARIOS` does not have."""
+    # Imported here because `driver.cli_args` imports this module.
+    from driver.cli_args import DriverRuntimeError
+
+    for name in names:
+        if name not in lab.scenarios:
+            raise DriverRuntimeError(
+                f"Lab '{lab.name}': {field_name} names '{name}', which is not in SCENARIOS.",
+                f"Correct 'rig/iterm2/driver/labs/{lab.name}.py'.",
+            )
 
 
 def is_lab_of_another_driver(program: str) -> bool:

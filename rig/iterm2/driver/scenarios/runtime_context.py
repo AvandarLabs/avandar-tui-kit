@@ -38,7 +38,6 @@ class ScenarioRuntimeContext:
     artifact_dir: Path | None = None
     is_initial_natural_scrolling: bool = True
     is_natural_scrolling: bool = False
-    restore_guest_defaults: Callable[[], None] = lambda: None
     _session_counter: int = 0
 
     @property

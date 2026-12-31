@@ -14,7 +14,7 @@ from driver.scenarios.runtime_context import ScenarioRuntimeContext
 
 def execute_matrix_scenario(context: ScenarioRuntimeContext) -> dict[str, object]:
     """Sweeps every measured row, starting tmux itself, and restores the guest defaults."""
-    return run_iterm2_matrix(context, restore_callback=context.restore_guest_defaults)
+    return run_iterm2_matrix(context)
 
 
 DEFAULT_SCENARIO = "all"

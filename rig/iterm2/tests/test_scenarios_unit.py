@@ -15,11 +15,12 @@ DRIVER_PARENT = Path(__file__).resolve().parents[1]
 if str(DRIVER_PARENT) not in sys.path:
     sys.path.insert(0, str(DRIVER_PARENT))
 
-from driver.cli_args import DriverRuntimeError  # noqa: E402
+from driver import main  # noqa: E402
+from driver.cli_args import DriverRuntimeError, create_cli_theme, parse_cli_args  # noqa: E402
 from driver.iterm_window import GuestItermSession  # noqa: E402
 from driver.iterm_window.guest_defaults import GuestDefaultsBackup, restore_guest_defaults  # noqa: E402
 from driver.main import run_cli  # noqa: E402
-from driver.matrix_probes import measure_row_1_wheel_direction, run_iterm2_matrix  # noqa: E402
+from driver.matrix_probes import measure_row_1_wheel_direction  # noqa: E402
 from driver.scenarios import (  # noqa: E402
     ScenarioRuntimeContext,
     execute_interactive_scenario,
@@ -119,24 +120,28 @@ class ScenarioAndCleanupTests(unittest.TestCase):
             self.assertEqual(len(created_dirs), 1)
             self.assertFalse(created_dirs[0].exists())
 
-    def test_matrix_always_restores_guest_defaults_on_error(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            context = FakeContext(Path(temp_dir))
-            events: list[str] = []
-
-            def fake_probe(_context: FakeContext) -> dict[str, object]:
-                events.append("probe_started")
-                raise RuntimeError("boom during matrix probe")
-
-            def fake_restore() -> None:
-                context.is_restored = True
-                events.append("restored")
-
-            with self.assertRaises(RuntimeError):
-                run_iterm2_matrix(context, restore_callback=fake_restore, probe_runner=fake_probe)  # type: ignore[arg-type]
-
-            self.assertTrue(context.is_restored)
-            self.assertEqual(events, ["probe_started", "restored"])
+    def test_a_failed_matrix_takes_one_screenshot_before_the_defaults_are_restored(self) -> None:
+        events: list[str] = []
+        vnc = mock.Mock()
+        vnc.capture_screenshot.side_effect = lambda _path: events.append("screenshot")
+        backup = GuestDefaultsBackup("/tmp/backup.plist", True, True)
+        parsed = parse_cli_args(["capability_probe", "matrix"])
+        failure = DriverRuntimeError("row 1 failed", "Read the log.")
+        with (
+            tempfile.TemporaryDirectory() as temp_dir,
+            mock.patch("driver.main._stage_guest_binaries_and_configs", return_value=("/tmp/probe", {})),
+            mock.patch("driver.main.backup_guest_defaults", return_value=backup),
+            mock.patch("driver.main.restore_guest_defaults", side_effect=lambda *_: events.append("restored")),
+            mock.patch("driver.matrix_probes.measure_row_1_wheel_direction", side_effect=failure),
+            mock.patch("sys.stderr", io.StringIO()),
+            self.assertRaises(DriverRuntimeError) as raised,
+        ):
+            main._run_booted_vm_payload(
+                mock.Mock(), vnc, parsed, Path("/tmp/probe"),
+                {"RIG_ITERM2_LOG_DIR": temp_dir}, create_cli_theme(False, {}),
+            )
+        self.assertEqual(events, ["screenshot", "restored"])
+        self.assertEqual(raised.exception.recovery_hint.count("Screenshot saved to"), 1)
 
     def test_interactive_pointer_steps_pin_natural_scrolling_and_restore_it(self) -> None:
         events: list[object] = []
@@ -243,7 +248,7 @@ class ScenarioAndCleanupTests(unittest.TestCase):
             mock.patch("driver.main.restore_guest_defaults") as restore_mock,
             mock.patch(
                 "driver.labs.capability_probe.run_iterm2_matrix",
-                side_effect=lambda _ctx, restore_callback: (restore_callback(), {"scenario": "matrix"})[1],
+                return_value={"scenario": "matrix"},
             ),
             mock.patch("sys.stdout", captured_stdout),
             mock.patch("sys.stderr", captured_stderr),

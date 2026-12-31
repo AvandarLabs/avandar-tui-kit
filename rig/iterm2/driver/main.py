@@ -66,7 +66,8 @@ def _read_cargo_scope(program_name: str, environment: Mapping[str, str]) -> list
     )
     if completed.returncode != 0:
         raise DriverRuntimeError(
-            f"Could not read how to build '{program_name}'.", "Correct the lab file named above, then retry."
+            f"Could not read how to build '{program_name}'.",
+            "Read the error above: correct the lab file it names, or use Node 22 or later, then retry.",
         )
     description = json.loads(completed.stdout)
     if description["package"] is None:
@@ -190,15 +191,7 @@ def _run_booted_vm_payload(
         artifact_dir=artifact_directory,
         is_initial_natural_scrolling=backup.is_natural_swipe_direction,
     )
-    is_defaults_restored = False
     previous_handlers = _install_interrupt_handlers()
-    def _restore_defaults_once() -> None:
-        nonlocal is_defaults_restored
-        if not is_defaults_restored:
-            restore_guest_defaults(vm, backup)
-            is_defaults_restored = True
-
-    context.restore_guest_defaults = _restore_defaults_once
     try:
         log_progress(
             theme, f"Running Layer 6 scenario '{parsed.scenario}' (tmux={parsed.tmux_mode or 'none'})..."
@@ -206,7 +199,7 @@ def _run_booted_vm_payload(
         return run_named_scenario(parsed.scenario, context)
     finally:
         try:
-            _restore_defaults_once()
+            restore_guest_defaults(vm, backup)
         finally:
             for signal_number, previous_handler in previous_handlers.items():
                 signal.signal(signal_number, previous_handler)

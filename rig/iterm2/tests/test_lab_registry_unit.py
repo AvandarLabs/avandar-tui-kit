@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from driver import lab_registry, main  # noqa: E402
-from driver.cli_args import CliUsageError, build_help_text, create_cli_theme, parse_cli_args  # noqa: E402
+from driver.cli_args import CliUsageError, DriverRuntimeError, build_help_text, create_cli_theme, parse_cli_args  # noqa: E402
 from driver.labs.support import read_measured, read_tmux_rows  # noqa: E402
 from driver.scenarios import run_named_scenario  # noqa: E402
 
@@ -55,6 +55,14 @@ class SampleLabTests(unittest.TestCase):
         lab = lab_registry.find_lab("sample_lab")
         assert lab is not None
         self.assertEqual(lab.scenario_names, ("all", "first", "second", "alone"))
+
+    def test_a_lab_that_names_a_scenario_it_lacks_is_refused(self) -> None:
+        module = sys.modules["driver.labs.sample_lab"]
+        for field, value in (("IN_ALL", ("first", "misspelt")), ("TMUX_MODES", {"misspelt": (None,)})):
+            with self.subTest(field=field), mock.patch.object(module, field, value):
+                with self.assertRaises(DriverRuntimeError) as refused:
+                    lab_registry.find_lab("sample_lab")
+                self.assertIn(f"{field} names 'misspelt'", refused.exception.message)
 
     def test_all_runs_its_own_list_in_order_and_only_where_every_part_runs(self) -> None:
         report = run_named_scenario("all", mock.Mock(program="sample_lab"))
