@@ -18,6 +18,16 @@ fail() {
   exit 1
 }
 
+# Whether GitHub has what the path names. Only "not found" is a no: any other
+# error says nothing about the release.
+is_on_github() {
+  local error
+  if error="$(gh api "$1" 2>&1 >/dev/null)"; then return 0; fi
+  case "$error" in *"(HTTP 404)"*) return 1 ;; esac
+  printf '%s\n' "$error" >&2
+  fail "cannot ask GitHub for ${1}" "Run the failed job again."
+}
+
 if ! version="$(cargo metadata --no-deps --format-version 1 \
   | jq -ern 'input | .packages[] | select(.name == "avandar-tui-kit") | .version')"; then
   fail "cannot read the version of avandar-tui-kit from cargo metadata" \
@@ -26,9 +36,10 @@ fi
 tag="v${version}"
 
 missing=""
-gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" >/dev/null || missing="no tag"
-gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" >/dev/null \
-  || missing="${missing:+${missing} and }no release"
+if ! is_on_github "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}"; then missing="no tag"; fi
+if ! is_on_github "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}"; then
+  missing="${missing:+${missing} and }no release"
+fi
 
 if [ -n "$missing" ]; then
   fail "GitHub shows ${missing} for ${tag}" \

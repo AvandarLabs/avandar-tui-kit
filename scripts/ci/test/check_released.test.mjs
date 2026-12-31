@@ -14,8 +14,8 @@ const RELEASE = `repos/${REPOSITORY}/releases/tags/v0.2.0`;
 // Like gh, it prints GitHub's answer also when that is an error.
 const FAKE_GH = `#!/usr/bin/env bash
 if [ "$1" = "api" ] && grep -qxF -- "$2" "$FAKE_FOUND"; then echo '{}'; exit 0; fi
-echo '{"message":"Not Found"}'
-echo 'gh: Not Found (HTTP 404)' >&2
+echo '{"message":"an error"}'
+echo "$FAKE_ERROR" >&2
 exit 1
 `;
 const FAKE_CARGO = `#!/usr/bin/env bash
@@ -36,7 +36,11 @@ before(() => {
 
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-function runScript({ found = [TAG, RELEASE], metadata = JSON.stringify(METADATA) }) {
+function runScript({
+  found = [TAG, RELEASE],
+  metadata = JSON.stringify(METADATA),
+  error = 'gh: Not Found (HTTP 404)',
+}) {
   const foundFile = path.join(scratch, 'found');
   const metadataFile = path.join(scratch, 'metadata.json');
   writeFileSync(foundFile, `${found.join('\n')}\n`);
@@ -47,6 +51,7 @@ function runScript({ found = [TAG, RELEASE], metadata = JSON.stringify(METADATA)
       ...process.env,
       PATH: `${scratch}:${process.env.PATH}`,
       FAKE_FOUND: foundFile,
+      FAKE_ERROR: error,
       FAKE_METADATA: metadataFile,
       GITHUB_REPOSITORY: REPOSITORY,
       CI_COMMIT: COMMIT,
@@ -73,6 +78,22 @@ for (const [found, missing] of [
     assert.match(result.stderr, /If avandar-tui-kit 0\.2\.0 is on crates\.io/);
     assert.ok(result.stderr.includes(`\n    gh release create v0.2.0 --target ${COMMIT}`), result.stderr);
     assert.match(result.stderr, /If it is not/);
+  });
+}
+
+for (const [found, error] of [
+  [[], 'gh: Bad Gateway (HTTP 502)'],
+  [[TAG], 'gh: Bad Gateway (HTTP 502)'],
+  [[], 'error connecting to api.github.com'],
+]) {
+  test(`'${error}' with ${found.length} found is not taken for a missing release`, () => {
+    const result = runScript({ found, error });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.ok(result.stderr.includes(error), result.stderr);
+    assert.match(result.stderr, /cannot ask GitHub/);
+    assert.match(result.stderr, /Run the failed job again/);
+    assert.doesNotMatch(result.stderr, /gh release create|GitHub shows/);
   });
 }
 
