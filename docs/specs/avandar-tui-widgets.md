@@ -74,7 +74,7 @@ and this crate's `style` module.
 | `ratatui` 0.30, no default features | always | Lines, styles, buffers, widgets |
 | `crossterm` 0.29 | always | `KeyEvent` |
 | `unicode-segmentation` 1 | always | Grapheme clusters |
-| `nucleo-matcher` 0.3 | `fuzzy` | Scoring in the fuzzy picker. Private. |
+| `nucleo-matcher` 0.3, no default features, with `unicode-casefold` and `unicode-normalization` | `fuzzy` | Scoring in the fuzzy picker. Private. |
 | `tui-tree-widget` 0.24 | `tree` | Drawing a tree and holding its open nodes. Private. |
 | `walkdir` 2 | `tree-walk` | Reading directories. Private. |
 | `clap` 4 with `std`, no default features | `clap` | Building menus from a command definition. Its types are public. |
@@ -126,8 +126,8 @@ below it. `style` imports from none.
 | `command` (keys) | `mod.rs`, `motion.rs`, `motion/chord.rs`, `motion/tables.rs`, `motion/settings.rs`, `vim.rs`, `keys.rs`, `keys/option_glyph.rs`, `keys/layer.rs` | `m10-keys` |
 | `command` (the rest) | `catalog.rs`, `palette.rs`, `palette/{layout,row,settings,view}.rs`, `shortcuts.rs`, `shortcuts/parity.rs`, `shortcuts/help.rs`, `shortcuts/help/entry.rs` | `m10-command`. `palette/target.rs` with `m10-widget-lab`. |
 | `pick` | `mod.rs`, `core.rs`, `view.rs`, `menu.rs`, `menu/{set,view}.rs`, `clap_menu.rs`, `select.rs`, `select/view.rs`, `listing.rs`, `listing/{words,body,table,title,state,view}.rs`, `list.rs`, `filter.rs`, `quick.rs`, `checklist.rs` | `m11-pick` |
-| `pick` (fuzzy) | `fuzzy.rs`, `fuzzy/matcher.rs`, `fuzzy/state.rs`, `fuzzy/view.rs` | `m11-fuzzy-tree` |
-| `tree` | `mod.rs`, `build.rs`, `state.rs`, `kind.rs`, `view.rs`, `walk.rs` | `m11-fuzzy-tree` |
+| `pick` (fuzzy) | `fuzzy.rs`, `fuzzy/body.rs`, `fuzzy/matcher.rs`, `fuzzy/state.rs`, `fuzzy/view.rs` | `m11-fuzzy-tree` |
+| `tree` | `mod.rs`, `build.rs`, `settings.rs`, `state.rs`, `state/motion.rs`, `kind.rs`, `view.rs`, `walk.rs` | `m11-fuzzy-tree` |
 | `input` (the rest) | `text.rs`, `compose.rs`, `confirm.rs`, `choice.rs`, `question.rs`, `dial.rs`, `dial/wheel.rs`, `dial/view.rs`, `amount_dial.rs`, `time_dial.rs` | `m12-fields` |
 | `input::form` | `form.rs`, `form/control.rs`, `form/controls.rs`, `form/state.rs`, `form/prepared.rs`, `form/session.rs`, `form/hold.rs` | `m12-form` |
 
@@ -2563,7 +2563,9 @@ pub struct FuzzyMatch {
     pub ranges: Vec<Range<usize>>,
 }
 
-/// Scores texts against a query. Keeps its scratch memory between calls.
+/// Scores texts against a query. Keeps its scratch memory between calls, which
+/// `Debug` leaves out.
+#[derive(Clone)]
 pub struct FuzzyMatcher { /* private */ }
 impl Default for FuzzyMatcher;
 impl FuzzyMatcher {
@@ -2625,16 +2627,22 @@ impl<T> FuzzyState<T> {
   Case counts once the query has a capital, and accents once it has one. `-`,
   `_` and `.` are dropped from text and query first, so `roadmapspec` finds
   `roadmap-spec.md`. A word of separators alone is dropped.
-- **Positions.** The matcher is given one character per grapheme cluster, in a
-  buffer the crate builds with the byte offset of each beside it, and the
-  answer is mapped back through the offsets. nucleo's own conversion is not
-  used: for some decomposed text it counts bytes instead of clusters, and
-  highlights would drift.
+- **Positions.** The crate finds the words itself, in one character per grapheme
+  cluster with the byte offset of each beside it, and maps the answer back
+  through the offsets. nucleo only scores each run it found. Its own search is
+  not used: version 0.3.1 misses a run at the end of a text outside ASCII and a
+  word that starts with two digits, and in a text outside ASCII it takes the
+  first run, not the best. Its conversion counts bytes instead of clusters for
+  some decomposed text. The ranges leave out the separators between them. A word
+  of more than 1,024 clusters is not found, because a score is 16 bits wide.
 - **Order**: group, then score from high to low, then the order of the items.
   An empty query keeps the order of the items.
 - The screen is the title with `{matched} of {total}`, the query, a rule, then
   headings with their counts and the items. Matched text is `Accent` and bold.
   A heading cannot be highlighted, and stays visible above the first item.
+  Without items the screen says `nothing here`, muted, and without matches
+  `nothing matches`, as a warning. A low window keeps an item longest, then the
+  field, the title, the hint and the rule.
 - Moving does not wrap. A query change highlights the best match.
 - Matching runs inside `handle_key`, only when the query or items change. A
   list too long for that belongs in a task, with `FuzzyMatcher` in it.
@@ -2659,6 +2667,7 @@ pub struct TreeEntry {
     pub paint: Option<Paint>,
 }
 impl TreeEntry {
+    /// Not hidden, in the style of its kind.
     pub fn new(path: PathBuf, is_directory: bool) -> Self;
 }
 
@@ -2722,13 +2731,16 @@ pub enum TreeOutcome {
 }
 
 impl TreeState {
+    /// Highlights the first entry, not the `../` row.
     pub fn new(root: PathBuf, entries: Vec<TreeEntry>, settings: TreeSettings) -> Self;
     pub fn root(&self) -> &Path;
     /// Show the tree from another directory. The old root is highlighted when
-    /// it is below the new one.
+    /// it is below the new one, as soon as there is an entry for it. A move
+    /// before that cancels it.
     pub fn set_root(&mut self, root: PathBuf);
     /// Fresh entries. Open directories and the highlight stay when they are
-    /// still there. Otherwise the highlight goes to the nearest row.
+    /// still there. Otherwise the highlight goes to the next row that is still
+    /// there, else to the one before.
     pub fn replace_entries(&mut self, entries: Vec<TreeEntry>);
     pub fn set_showing_hidden(&mut self, is_showing_hidden: bool);
     /// Open every directory above `path` and highlight it. `false` when it is
@@ -2768,9 +2780,14 @@ impl TreeState {
   selection.
 - A move never leaves the tree without a highlighted row, unless it is empty.
 - Closed nodes show `▸`, open ones `▾`, which the crate sets itself: the
-  widget's defaults are characters terminals draw at two widths.
-- Styled rows are kept until the entries, the open directories or the theme
-  change.
+  widget's defaults are characters terminals draw at two widths. An empty
+  directory has neither. An empty tree draws nothing. A name that is too long
+  ends in `…`.
+- **Colors by kind.** A directory is `Accent`, a program `Value`, data and media
+  `Info`, archives and other files `Muted`, and a document has the terminal's
+  own. A hidden entry is `Faint`, and an entry's `paint` wins.
+- Styled rows are kept until the entries, the open directories, the theme or the
+  width change.
 - It has no `to_lines` and so no `record_size`: it is drawn by the widget it wraps, and
   no app prints one. Drawing again and resizing follow the table in
   [Drawing](#drawing): the open directories and the highlighted path stay.
@@ -2785,9 +2802,9 @@ impl TreeState {
 pub struct WalkSettings {
     /// Default: no.
     pub should_include_hidden: bool,
-    /// Directory names never entered, `target` for one.
+    /// Directory names neither listed nor entered, `target` for one.
     pub skipped_directories: Vec<String>,
-    /// Default: no limit.
+    /// Default: no limit. 1 is what is directly in a root.
     pub max_depth: Option<usize>,
 }
 impl WalkSettings {
@@ -2806,12 +2823,13 @@ pub struct WalkReport {
 }
 
 /// Everything below `roots`. The roots themselves are not listed, a root that
-/// does not exist is skipped, and links are not followed.
+/// does not exist is skipped, and links below them are listed and not followed.
+/// A root may be a link.
 pub fn walk(roots: &[PathBuf], settings: &WalkSettings) -> WalkReport;
 ```
 
-One directory without permission does not hide the rest of the tree. The walk
-blocks, so an app with a large tree runs it in a task.
+One directory without permission does not hide the rest of the tree: it is listed
+and is in `errors`. The walk blocks, so an app with a large tree runs it in a task.
 
 ## Slices of M11
 
@@ -4167,7 +4185,8 @@ Test data is invented. No text of an app is copied into the crate.
    types differ, so that app keeps its own dial until it moves to `jiff` 1.
    *Recommendation: build it as planned, test it with its own cases, and say in
    its docs that no app uses it yet.*
-5. **How long may a fuzzy query take on the thread that draws?**
-   *Recommendation: measure in `m11-fuzzy-tree` with 50,000 paths, and write
-   the number in `docs/widgets.md`.* An app past it uses `FuzzyMatcher` in a
+5. **How long may a fuzzy query take on the thread that draws?** *Answered by
+   `m11-fuzzy-tree`: 15 to 20 ms per key over 50,000 paths of 51 bytes, in a
+   release build on an Apple M4 Pro. `examples/fuzzy_speed.rs` measures it, and
+   `docs/widgets.md` has the number.* An app past it uses `FuzzyMatcher` in a
    task.
