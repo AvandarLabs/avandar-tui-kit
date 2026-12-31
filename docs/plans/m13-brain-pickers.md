@@ -5054,7 +5054,7 @@ fn a_link_that_is_cut_on_the_screen_opens_whole() {
 
     let row = highlighted(&mut app);
     assert!(row.starts_with("1. https://example.com/long/"), "{row}");
-    assert!(row.ends_with('…'), "{row}");
+    assert!(row.ends_with("…"), "{row}");
     press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
     assert_eq!(opened(&app), Some(long.as_str()));
 }
