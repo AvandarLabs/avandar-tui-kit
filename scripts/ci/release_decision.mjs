@@ -47,11 +47,11 @@ const OPTIONS = Object.freeze({
   '--pulls': 'pulls',
 });
 
-function refuse(reason) {
+function _createRefusal(reason) {
   return { shouldPublish: false, reason };
 }
 
-function isReleasePullRequest(pull, repository) {
+function _isReleasePullRequest(pull, repository) {
   return (
     pull.head?.ref?.startsWith(RELEASE_BRANCH_PREFIX) === true &&
     pull.head?.repo?.full_name === repository &&
@@ -60,59 +60,106 @@ function isReleasePullRequest(pull, repository) {
   );
 }
 
-/** Says whether the commit in `facts` may be published, and why. */
-export function decideRelease(facts) {
-  if (facts.enabled !== 'true') return refuse('releases are turned off');
-  if (facts.ciEvent !== 'push' || facts.ciBranch !== DEFAULT_BRANCH) {
-    return refuse(`CI did not run for a push to ${DEFAULT_BRANCH}`);
+/** Says why the CI run behind `facts` can publish nothing, if it cannot. */
+function _findRunRefusal(facts) {
+  if (facts.enabled !== 'true') {
+    return 'releases are turned off';
   }
-  if (facts.ciConclusion !== 'success') return refuse('CI did not succeed on this commit');
+  if (facts.ciEvent !== 'push' || facts.ciBranch !== DEFAULT_BRANCH) {
+    return `CI did not run for a push to ${DEFAULT_BRANCH}`;
+  }
+  if (facts.ciConclusion !== 'success') {
+    return 'CI did not succeed on this commit';
+  }
+  return undefined;
+}
 
-  const releasePulls = facts.pulls.filter((pull) =>
-    isReleasePullRequest(pull, facts.repository),
-  );
-  if (releasePulls.length === 0) return refuse('no release pull request is behind this commit');
-
-  // Any second pull request is refused, not only a second release. release-plz
-  // picks one by its branch prefix, decide-release.sh takes the branch's tree
-  // from one, and with two neither has to be the one checked here.
-  if (facts.pulls.length > 1) return refuse('more than one pull request is behind this commit');
-
-  const mergedPull = releasePulls.find(
-    (pull) => pull.merged_at && pull.merge_commit_sha === facts.commit,
-  );
-  if (!mergedPull) return refuse('the commit is not the merge commit of the release pull request');
-
+/** Says why the merged files must not be published, if they must not. */
+function _findContentRefusal(facts) {
   // After a merge with a merge commit release-plz publishes the branch's last
   // commit and not the one CI ran on. That is safe only with the same files.
   const isSquashed = facts.parents === '1';
   if (!isSquashed && (facts.commitTree === '' || facts.commitTree !== facts.branchTree)) {
-    return refuse('the merge commit and the release branch hold different files');
+    return 'the merge commit and the release branch hold different files';
   }
   // release-plz skips a crate whose tag exists and publishes the others, which
   // would leave half a release behind.
-  if (facts.isTagged !== 'false') return refuse('the version in this commit has a tag already');
+  if (facts.isTagged !== 'false') {
+    return 'the version in this commit has a tag already';
+  }
+  return undefined;
+}
+
+/**
+ * Says whether the commit in `facts` may be published, and why. `main` calls
+ * it to answer the release workflow's script.
+ */
+export function decideRelease(facts) {
+  const runRefusal = _findRunRefusal(facts);
+  if (runRefusal) {
+    return _createRefusal(runRefusal);
+  }
+
+  const releasePulls = facts.pulls.filter((pull) =>
+    _isReleasePullRequest(pull, facts.repository),
+  );
+  if (releasePulls.length === 0) {
+    return _createRefusal('no release pull request is behind this commit');
+  }
+
+  // Any second pull request is refused, not only a second release. release-plz
+  // picks one by its branch prefix, decide-release.sh takes the branch's tree
+  // from one, and with two neither has to be the one checked here.
+  if (facts.pulls.length > 1) {
+    return _createRefusal('more than one pull request is behind this commit');
+  }
+
+  const mergedPull = releasePulls.find(
+    (pull) => pull.merged_at && pull.merge_commit_sha === facts.commit,
+  );
+  if (!mergedPull) {
+    return _createRefusal('the commit is not the merge commit of the release pull request');
+  }
+
+  const contentRefusal = _findContentRefusal(facts);
+  if (contentRefusal) {
+    return _createRefusal(contentRefusal);
+  }
   return { shouldPublish: true, reason: `release pull request #${mergedPull.number} was merged` };
 }
 
-/** Reads the command line. Throws an `Error` that names what is wrong. */
+/**
+ * Reads the command line into the facts `main` hands to `decideRelease`.
+ * Throws an `Error` that names what is wrong.
+ */
 export function parseArguments(argv) {
-  const facts = {};
-  for (let index = 0; index < argv.length; index += 2) {
-    const name = OPTIONS[argv[index]];
-    const value = argv[index + 1];
-    if (!name) throw new Error(`unknown argument '${argv[index]}'`);
-    if (value === undefined) throw new Error(`'${argv[index]}' needs a value`);
-    facts[name] = value;
+  const pairCount = Math.ceil(argv.length / 2);
+  const entries = Array.from({ length: pairCount }, (_, pairIndex) => {
+    const [flag, value] = argv.slice(pairIndex * 2, pairIndex * 2 + 2);
+    const factName = OPTIONS[flag];
+    if (!factName) {
+      throw new Error(`unknown argument '${flag}'`);
+    }
+    if (value === undefined) {
+      throw new Error(`'${flag}' needs a value`);
+    }
+    return [factName, value];
+  });
+  const facts = Object.fromEntries(entries);
+  const missingOptions = Object.keys(OPTIONS).filter(
+    (option) => facts[OPTIONS[option]] === undefined,
+  );
+  if (missingOptions.length > 0) {
+    throw new Error(`missing ${missingOptions.join(', ')}`);
   }
-  const missing = Object.keys(OPTIONS).filter((option) => facts[OPTIONS[option]] === undefined);
-  if (missing.length > 0) throw new Error(`missing ${missing.join(', ')}`);
   return facts;
 }
 
-function readPulls(source) {
+function _readPulls(source) {
   const pulls = JSON.parse(readFileSync(source === '-' ? 0 : source, 'utf8'));
-  if (!Array.isArray(pulls)) throw new Error('--pulls is not a list of pull requests');
+  if (!Array.isArray(pulls)) {
+    throw new Error('--pulls is not a list of pull requests');
+  }
   return pulls;
 }
 
@@ -123,7 +170,7 @@ function main(argv) {
   }
   try {
     const facts = parseArguments(argv);
-    const decision = decideRelease({ ...facts, pulls: readPulls(facts.pulls) });
+    const decision = decideRelease({ ...facts, pulls: _readPulls(facts.pulls) });
     process.stdout.write(`${JSON.stringify(decision)}\n`);
     return 0;
   } catch (error) {
@@ -133,12 +180,14 @@ function main(argv) {
 }
 
 /** Whether Node was started with this file, also through a symbolic link. */
-function isEntryPoint() {
+function _isEntryPoint() {
   const startedPath = process.argv[1];
-  if (!startedPath) return false;
+  if (!startedPath) {
+    return false;
+  }
   return realpathSync(startedPath) === realpathSync(fileURLToPath(import.meta.url));
 }
 
-if (isEntryPoint()) {
+if (_isEntryPoint()) {
   process.exitCode = main(process.argv.slice(2));
 }

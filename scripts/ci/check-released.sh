@@ -35,14 +35,14 @@ if ! version="$(cargo metadata --no-deps --format-version 1 \
 fi
 tag="v${version}"
 
-missing=""
-if ! is_on_github "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}"; then missing="no tag"; fi
+missing_parts=""
+if ! is_on_github "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}"; then missing_parts="no tag"; fi
 if ! is_on_github "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}"; then
-  missing="${missing:+${missing} and }no release"
+  missing_parts="${missing_parts:+${missing_parts} and }no release"
 fi
 
-if [ -n "$missing" ]; then
-  fail "GitHub shows ${missing} for ${tag}" \
+if [ -n "$missing_parts" ]; then
+  fail "GitHub shows ${missing_parts} for ${tag}" \
     "If avandar-tui-kit ${version} is on crates.io, make what is missing by hand, on the commit that was published:" \
     "  gh release create ${tag} --target ${CI_COMMIT} --repo ${GITHUB_REPOSITORY} --title ${tag} --notes 'See CHANGELOG.md.'" \
     "If it is not, the release is not complete: run the failed job again."

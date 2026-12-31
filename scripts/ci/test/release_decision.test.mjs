@@ -13,7 +13,7 @@ const REPOSITORY = 'AvandarLabs/avandar-tui-kit';
 const COMMIT = 'c'.repeat(40);
 const TREE = 't'.repeat(40);
 
-function createReleasePull(changes = {}) {
+function _createReleasePull(changes = {}) {
   return {
     number: 12,
     merged_at: '2026-01-02T03:04:05Z',
@@ -25,7 +25,7 @@ function createReleasePull(changes = {}) {
   };
 }
 
-function createFacts(changes = {}) {
+function _createFacts(changes = {}) {
   return {
     enabled: 'true',
     ciEvent: 'push',
@@ -37,20 +37,20 @@ function createFacts(changes = {}) {
     commitTree: TREE,
     branchTree: TREE,
     isTagged: 'false',
-    pulls: [createReleasePull()],
+    pulls: [_createReleasePull()],
     ...changes,
   };
 }
 
 test('the merged release pull request publishes', () => {
-  assert.deepEqual(decideRelease(createFacts()), {
+  assert.deepEqual(decideRelease(_createFacts()), {
     shouldPublish: true,
     reason: 'release pull request #12 was merged',
   });
 });
 
 test('a squashed release publishes though main moved on in between', () => {
-  const decision = decideRelease(createFacts({ parents: '1', branchTree: 'u'.repeat(40) }));
+  const decision = decideRelease(_createFacts({ parents: '1', branchTree: 'u'.repeat(40) }));
   assert.equal(decision.shouldPublish, true);
 });
 
@@ -65,44 +65,44 @@ const REFUSED = [
   ['an ordinary push', { pulls: [] }, /no release pull request/],
   [
     'an ordinary pull request was merged',
-    { pulls: [createReleasePull({ head: { ref: 'feat/x', repo: { full_name: REPOSITORY } } })] },
+    { pulls: [_createReleasePull({ head: { ref: 'feat/x', repo: { full_name: REPOSITORY } } })] },
     /no release pull request/,
   ],
   [
     'someone else used the branch name',
-    { pulls: [createReleasePull({ user: { login: 'someone' } })] },
+    { pulls: [_createReleasePull({ user: { login: 'someone' } })] },
     /no release pull request/,
   ],
   [
     'the branch is in a copy of the repository',
     {
       pulls: [
-        createReleasePull({ head: { ref: 'release-plz-1', repo: { full_name: 'someone/copy' } } }),
+        _createReleasePull({ head: { ref: 'release-plz-1', repo: { full_name: 'someone/copy' } } }),
       ],
     },
     /no release pull request/,
   ],
   [
     'the release branch went into another branch',
-    { pulls: [createReleasePull({ base: { ref: 'next' } })] },
+    { pulls: [_createReleasePull({ base: { ref: 'next' } })] },
     /no release pull request/,
   ],
   [
     'the pull request is still open',
-    { pulls: [createReleasePull({ merged_at: null })] },
+    { pulls: [_createReleasePull({ merged_at: null })] },
     /not the merge commit/,
   ],
   [
     'a later commit names the pull request',
-    { pulls: [createReleasePull({ merge_commit_sha: 'd'.repeat(40) })] },
+    { pulls: [_createReleasePull({ merge_commit_sha: 'd'.repeat(40) })] },
     /not the merge commit/,
   ],
   [
     'a second pull request is behind the commit',
     {
       pulls: [
-        createReleasePull({ number: 11, head: { ref: 'feat/x', repo: { full_name: REPOSITORY } } }),
-        createReleasePull(),
+        _createReleasePull({ number: 11, head: { ref: 'feat/x', repo: { full_name: REPOSITORY } } }),
+        _createReleasePull(),
       ],
     },
     /more than one pull request/,
@@ -113,13 +113,13 @@ const REFUSED = [
   ['nobody knows whether the version is tagged', { isTagged: '' }, /has a tag already/],
 ];
 
-for (const [name, changes, reason] of REFUSED) {
+REFUSED.forEach(([name, changes, reason]) => {
   test(`nothing is published when ${name}`, () => {
-    const decision = decideRelease(createFacts(changes));
+    const decision = decideRelease(_createFacts(changes));
     assert.equal(decision.shouldPublish, false);
     assert.match(decision.reason, reason);
   });
-}
+});
 
 test('every argument is required', () => {
   assert.throws(() => parseArguments(['--enabled', 'true']), /missing --ci-event/);
@@ -127,7 +127,7 @@ test('every argument is required', () => {
   assert.throws(() => parseArguments(['--force', 'true']), /unknown argument '--force'/);
 });
 
-function run(input, script = SCRIPT) {
+function _runDecisionCommand(input, script = SCRIPT) {
   const facts = [
     '--enabled', 'true', '--ci-event', 'push', '--ci-branch', 'main',
     '--ci-conclusion', 'success', '--commit', COMMIT, '--repository', REPOSITORY,
@@ -138,7 +138,7 @@ function run(input, script = SCRIPT) {
 }
 
 test('the command prints one line of JSON', () => {
-  const result = run(JSON.stringify([createReleasePull()]));
+  const result = _runDecisionCommand(JSON.stringify([_createReleasePull()]));
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
     shouldPublish: true,
@@ -146,18 +146,18 @@ test('the command prints one line of JSON', () => {
   });
 });
 
-test('the command answers through a symbolic link too', (t) => {
+test('the command answers through a symbolic link too', (testContext) => {
   const directory = mkdtempSync(path.join(tmpdir(), 'tuikit-decision-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  testContext.after(() => rmSync(directory, { recursive: true, force: true }));
   const link = path.join(directory, 'decide.mjs');
   symlinkSync(SCRIPT, link);
-  const result = run('[]', link);
+  const result = _runDecisionCommand('[]', link);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /"shouldPublish":false/);
 });
 
 test('an answer that is not a list is an error and publishes nothing', () => {
-  const result = run('{"message":"Not Found"}');
+  const result = _runDecisionCommand('{"message":"Not Found"}');
   assert.equal(result.status, 2);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /not a list/);

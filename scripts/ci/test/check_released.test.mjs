@@ -28,15 +28,15 @@ let scratch;
 
 before(() => {
   scratch = mkdtempSync(path.join(tmpdir(), 'tuikit-released-'));
-  for (const [name, body] of [['gh', FAKE_GH], ['cargo', FAKE_CARGO]]) {
+  [['gh', FAKE_GH], ['cargo', FAKE_CARGO]].forEach(([name, body]) => {
     writeFileSync(path.join(scratch, name), body);
     chmodSync(path.join(scratch, name), 0o755);
-  }
+  });
 });
 
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-function runScript({
+function _runScript({
   found = [TAG, RELEASE],
   metadata = JSON.stringify(METADATA),
   error = 'gh: Not Found (HTTP 404)',
@@ -60,34 +60,34 @@ function runScript({
 }
 
 test('a version with its tag and its GitHub release passes', () => {
-  const result = runScript({});
+  const result = _runScript({});
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, 'v0.2.0 has its tag and its GitHub release\n');
 });
 
-for (const [found, missing] of [
+[
   [[RELEASE], 'no tag'],
   [[TAG], 'no release'],
   [[], 'no tag and no release'],
-]) {
-  test(`a version with ${missing} fails and says what to do`, () => {
-    const result = runScript({ found });
+].forEach(([found, missingParts]) => {
+  test(`a version with ${missingParts} fails and says what to do`, () => {
+    const result = _runScript({ found });
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
-    assert.ok(result.stderr.includes(`check-released.sh: GitHub shows ${missing} for v0.2.0\n`), result.stderr);
+    assert.ok(result.stderr.includes(`check-released.sh: GitHub shows ${missingParts} for v0.2.0\n`), result.stderr);
     assert.match(result.stderr, /If avandar-tui-kit 0\.2\.0 is on crates\.io/);
     assert.ok(result.stderr.includes(`\n    gh release create v0.2.0 --target ${COMMIT}`), result.stderr);
     assert.match(result.stderr, /If it is not/);
   });
-}
+});
 
-for (const [found, error] of [
+[
   [[], 'gh: Bad Gateway (HTTP 502)'],
   [[TAG], 'gh: Bad Gateway (HTTP 502)'],
   [[], 'error connecting to api.github.com'],
-]) {
+].forEach(([found, error]) => {
   test(`'${error}' with ${found.length} found is not taken for a missing release`, () => {
-    const result = runScript({ found, error });
+    const result = _runScript({ found, error });
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
     assert.ok(result.stderr.includes(error), result.stderr);
@@ -95,16 +95,16 @@ for (const [found, error] of [
     assert.match(result.stderr, /Run the failed job again/);
     assert.doesNotMatch(result.stderr, /gh release create|GitHub shows/);
   });
-}
+});
 
-for (const [name, metadata] of [
+[
   ['the crate is not there', JSON.stringify({ packages: [OTHER_CRATE] })],
   ['cargo prints nothing', ''],
-]) {
+].forEach(([name, metadata]) => {
   test(`an unknown version fails when ${name}`, () => {
-    const result = runScript({ metadata });
+    const result = _runScript({ metadata });
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
     assert.match(result.stderr, /cannot read the version of avandar-tui-kit/);
   });
-}
+});
