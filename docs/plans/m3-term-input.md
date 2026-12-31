@@ -8689,6 +8689,9 @@ with:
 - On Windows a paste shorter than eight characters arrives as keys, and eight keys
   sent in one write by a script look like a paste. crossterm may lose a character
   above U+FFFF there, for example an emoji, because the console sends it in halves.
+- On macOS and Linux, a key that arrives in the same moment as a new window size
+  is read together with the next key. crossterm 0.29 hands over the size and looks
+  at the keys again only when another one comes.
 - An answer to a color query that comes after the two seconds, or after the app
   has ended, looks like typing. An app does not exit while it waits for one.
 - A tmux session that was started locally and is attached over SSH still looks

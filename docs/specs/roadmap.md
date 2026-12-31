@@ -835,7 +835,7 @@ recorded run:
    that app's inventory page: `m12-dif-confirm`, `m4-huckleberry-background` and
    `m13-brain-cleanup`. brain's architecture guards pass on its new boundaries.
 7. The brain bugs listed under M13 are each covered by a test that failed
-   before its slice. The iTerm2 wheel is on that list only if the maintainer
+   before its slice. The mouse wheel is on that list only if the maintainer
    lets brain see drags.
 8. The same key, paste or wheel movement gives the same outcome in each app as
    before its adoption, except for the changes listed under
@@ -885,7 +885,7 @@ person using an app.
 | brain | Where tmux is known to drop a copy, brain sends nothing, says that tmux blocked it and names `set-clipboard on` as a way to allow it. Any other copy through OSC 52 is reported as sent and not confirmed. | M13 |
 | brain | A pane whose child's state the system cannot tell stays open, where it closes today | M13 |
 | brain | Colors that a shared role covers follow the terminal's background. Its priority, due and status colors stay its own. | M13 |
-| brain | Dragging is reported to brain, so the wheel works in iTerm2. Only if the maintainer agrees (U1). | M13 |
+| brain | The wheel scrolls the panel under the pointer. Today no terminal reports the mouse to brain, because it resets two of the three tracking modes, and that turns off all of them. In return a plain drag no longer selects text in the terminal. Only if the maintainer agrees (U1). | M13 |
 | All three | A joined emoji is drawn as its first person or character, and other sequences the terminals disagree on in a plainer form. What is stored, edited and copied keeps them whole, also across a soft wrap. Piped output is not rewritten. | M4 on |
 
 ## Slices
@@ -1098,7 +1098,7 @@ umbrella's `mouse` glue they share.
 | `m13-brain-documents` | Log viewer, log tail, links, openers and clipboard | Fixes the log modal's stuck `k`. The clipboard keeps preferring tmux's own route inside tmux, as brain does today. | `m13-brain-inputs`, `m9a-document-open` |
 | `m13-brain-background` | The debouncer, job lanes and process worker | A lane whose worker died restarts by checking what was done, never by repeating it | `m13-brain-documents`, `m6-tasks-process` |
 | `m13-brain-cleanup` | Leftovers deleted, architecture guards on the new boundaries, the inventory checked, and a test for every listed bug that is fixed. Ends brain's engineering. | No release needed | `m13-brain-background` |
-| `m13-brain-mouse` | The toolkit's full mouse step replaces brain's own, so brain sees drags and the iTerm2 wheel works | Starts only after the maintainer agrees to reverse the recorded choice. Dropped if they decline. | `m13-brain-cleanup` |
+| `m13-brain-mouse` | The toolkit's full mouse step replaces brain's own, so brain sees drags and the wheel works in every terminal | Starts only after the maintainer agrees to reverse the recorded choice. Dropped if they decline. | `m13-brain-cleanup` |
 
 ### Releases
 
@@ -1231,7 +1231,7 @@ answer: the step it stands for is not done before they decide.
 | --- | --- | --- | --- |
 | A2 | Who publishes, when, and with which credential | Nothing is published. All engineering goes ahead. | `m2-first-release` starts, or is dropped together with the switches |
 | B8 | Whether huckleberry-cli may publish one release per slice | Its slices land on `feat/toolkit`, and its `main` does not move | Its `main` moves as often as the answer allows, after the palettes were judged if that push carries detection |
-| U1 | Whether brain may see drags, which reverses its recorded choice to leave dragging to the terminal | brain keeps the mouse setup it has, as a guard step of its own, and the iTerm2 wheel stays as it is | `m13-brain-mouse` starts, or is dropped |
+| U1 | Whether brain may see drags, which reverses its recorded choice to leave dragging to the terminal. With it the wheel works. Selecting text on the screen then needs Option in iTerm2 and Shift in xterm.js on Linux and Windows, and xterm.js on macOS has no key for it by default. | brain keeps the mouse setup it has, as a guard step of its own, and the wheel does not reach it, as today in every terminal | `m13-brain-mouse` starts, or is dropped |
 | U2 | Who opens the signed-in brain app after a launch change | A person, if they want to. It holds nothing. | An agent does it only if the user says so, and sends no prompt |
 
 ## Pending proofs

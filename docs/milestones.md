@@ -1275,8 +1275,8 @@ Oklab; layout, the palette, the catalog, shortcuts, help, motions and key
 decoding; the fuzzy picker, filter, quick-pick, variable-height list and the
 tree; the input family and the captive wizard as a form; the log viewer,
 links and opener; and the debouncer, the job coordinator and the process
-worker. Then the leftovers are deleted. Letting brain see drags, which fixes
-its iTerm2 wheel bug and reverses a choice recorded there, is a change of its
+worker. Then the leftovers are deleted. Letting brain see drags, which makes
+the wheel work and reverses a choice recorded there, is a change of its
 own that waits for the maintainer's answer. The switch to a published version
 is the last change.
 
@@ -1306,7 +1306,7 @@ brain's move to ratatui 0.30 (see
   the new boundaries and pass.
 - The bugs brain's inventory page lists are gone: the missing panic hook, the
   unbracketed paste, the help modal's scroll limit, the log modal's stuck `k`,
-  footer hints naming the wrong keys, and width math. The iTerm2 wheel is
+  footer hints naming the wrong keys, and width math. The mouse wheel is
   fixed too, unless the maintainer keeps drags with the terminal.
 - Every toolkit change it needed is on `main` and tested in the layers it
   touches.

@@ -1337,6 +1337,9 @@ to the ones an app supports today.
 - A tmux session started locally and later attached over SSH still looks
   local, so a tool on the first machine gets the text.
 - Two processes that share one terminal do not know of each other.
+- On macOS and Linux, a key that arrives in the same moment as a new window size
+  is read together with the next key. crossterm 0.29 hands over the size and
+  looks at the keys again only when another one comes.
 
 ## Pending proofs
 
