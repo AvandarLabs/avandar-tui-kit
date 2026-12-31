@@ -1,7 +1,7 @@
 ---
 id: ATK-3
 title: Build and adopt avandar-tui-term
-status: todo
+status: in-progress
 priority: medium
 assignee: jpsyx
 labels: [feature, terminal, release, adoption]
@@ -11,7 +11,7 @@ milestone: MS-3
 cycle:
 parent:
 github:
-blocked_by: [ATK-2]
+blocked_by: []
 created: 2026-11-21
 updated: 2026-11-21
 ---
