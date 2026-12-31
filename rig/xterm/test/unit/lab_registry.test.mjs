@@ -121,3 +121,40 @@ test('the labs of this repository load and keep every scenario they had', async 
     ['mouse', ...Array.from({ length: 14 }, (_, index) => `x${index + 1}`)]);
   assert.deepEqual([mouse.defaultScenario, mouse.package, mouse.features], ['mouse', 'ratatui-mouse', ['vt100']]);
 });
+
+test('loadLabs names a lab file that cannot be loaded and keeps what was thrown', async () => {
+  const unloadableSources = [
+    ['syntax error', 'export default {\n', (cause) => cause.name === 'SyntaxError'],
+    ['missing import', "import './broken_lab/absent.mjs';\n", (cause) => cause.code === 'ERR_MODULE_NOT_FOUND'],
+    ['thrown null', 'throw null;\n', (cause) => cause === null],
+  ];
+  for (const [caseName, source, isExpectedCause] of unloadableSources) {
+    await withLabFiles({ 'broken_lab.mjs': source }, async (directory) => {
+      await assert.rejects(loadLabs(directory), (error) => {
+        assert.ok(error instanceof LabFileError, `${caseName}: ${error?.stack}`);
+        assert.ok(error.message.startsWith("Lab file 'broken_lab.mjs' cannot be loaded: "), error.message);
+        assert.ok(isExpectedCause(error.cause), `${caseName}: ${error.cause}`);
+        assert.ok(error.recoveryHint.includes('broken_lab.mjs'));
+        assert.ok(!/timeout/i.test(error.recoveryHint), error.recoveryHint);
+        return true;
+      });
+    });
+  }
+});
+
+test('loadLabs refuses a CI configuration that ci.scenario runs on no platform', async () => {
+  const sources = [
+    VALID_LAB_SOURCE.replace("'all', tmux: ['none']", "'all', tmux: ['none', 'full']"),
+    VALID_LAB_SOURCE.replace("scenario: 'all', tmux: ['none']", "scenario: 'first', tmux: ['stock']"),
+  ];
+  for (const source of sources) {
+    assert.notEqual(source, VALID_LAB_SOURCE);
+    await withLabFiles({ 'broken_lab.mjs': source }, async (directory) => {
+      await assert.rejects(loadLabs(directory), (error) => {
+        assert.ok(error instanceof LabFileError, error.stack);
+        assert.ok(error.message.startsWith("Lab file 'broken_lab.mjs': field 'ci.tmux' "), error.message);
+        return true;
+      });
+    });
+  }
+});

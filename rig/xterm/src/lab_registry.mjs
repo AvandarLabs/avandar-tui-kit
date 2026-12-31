@@ -26,13 +26,29 @@ const LAB_FIELDS = Object.freeze([
 ]);
 const SCENARIO_FIELDS = Object.freeze(['summary', 'isInAll', 'tmux', 'platforms', 'run']);
 
-/** A descriptor file that cannot be used, naming the file and the field. */
+/** A descriptor file that cannot be used, naming the file and what is wrong. */
 export class LabFileError extends Error {
-  constructor(filePath, fieldPath, problem) {
-    super(`Lab file '${path.basename(filePath)}': field '${fieldPath}' ${problem}.`);
+  constructor(message, recoveryHint, options) {
+    super(message, options);
     this.name = 'LabFileError';
-    this.recoveryHint = `Correct '${fieldPath}' in '${filePath}'.`;
+    this.recoveryHint = recoveryHint;
   }
+}
+
+function createLabFieldError(filePath, fieldPath, problem) {
+  return new LabFileError(
+    `Lab file '${path.basename(filePath)}': field '${fieldPath}' ${problem}.`,
+    `Correct '${fieldPath}' in '${filePath}'.`,
+  );
+}
+
+// A module may throw anything, `null` included.
+function createLabImportError(filePath, cause) {
+  return new LabFileError(
+    `Lab file '${path.basename(filePath)}' cannot be loaded: ${cause?.message ?? String(cause)}`,
+    `Run 'node "${filePath}"' to see where loading it fails.`,
+    { cause },
+  );
 }
 
 function isPlainObject(value) {
@@ -79,6 +95,16 @@ function checkScenarioReference(scenarioName, scenarios, fieldPath, fail) {
   }
 }
 
+// CI skips a configuration its scenario cannot run in, so one that no platform
+// can run would be dropped without a word.
+function checkCiConfigurations(descriptor, fail) {
+  const { scenario, tmux: tmuxConfigurations } = descriptor.ci;
+  for (const tmux of tmuxConfigurations) {
+    const isRunnable = PLATFORM_NAMES.some((platform) => canRunScenario(descriptor, scenario, { platform, tmux }));
+    if (!isRunnable) fail('ci.tmux', `lists '${tmux}', where '${scenario}' runs on no platform`);
+  }
+}
+
 function checkDescriptor(descriptor, fail) {
   if (!isPlainObject(descriptor)) fail('default', 'must be an exported object');
   rejectUnknownFields(descriptor, LAB_FIELDS, '', fail);
@@ -101,6 +127,7 @@ function checkDescriptor(descriptor, fail) {
   if (!isSubset(descriptor.ci.tmux, TMUX_CONFIGURATIONS)) {
     fail('ci.tmux', `must list some of ${TMUX_CONFIGURATIONS.join(', ')}`);
   }
+  checkCiConfigurations(descriptor, fail);
   if (descriptor.baselineFor !== undefined && typeof descriptor.baselineFor !== 'function') {
     fail('baselineFor', 'must be a function');
   }
@@ -108,9 +135,12 @@ function checkDescriptor(descriptor, fail) {
 
 async function readLabFile(filePath) {
   const fail = (fieldPath, problem) => {
-    throw new LabFileError(filePath, fieldPath, problem);
+    throw createLabFieldError(filePath, fieldPath, problem);
   };
-  const descriptor = (await import(pathToFileURL(filePath).href)).default;
+  const module = await import(pathToFileURL(filePath).href).catch((cause) => {
+    throw createLabImportError(filePath, cause);
+  });
+  const descriptor = module.default;
   checkDescriptor(descriptor, fail);
   return Object.freeze({
     ...descriptor,
