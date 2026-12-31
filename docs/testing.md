@@ -644,9 +644,20 @@ already. Do not revert: read the error, then run the failed job again with
 `gh run rerun <run> --failed`. It skips what is published and goes on with the
 rest.
 
-If a release was refused (`Decide` succeeded, its log gives the reason, and
-`Publish` was skipped), `main` holds a version that is not published. Revert the
-merge, and `release-plz` opens a new pull request on the next push. The refused run may already have opened a new pull request.
+If a release was refused (`Decide` succeeded and `Publish` was skipped), first
+confirm that the commit merged a release pull request, and read the reason in
+the `Decide` log. A rerun of CI for a completed release looks the same, because
+its version has a tag. Then check every crate at this version on crates.io, the
+tag and the GitHub release:
+
+- A completed release needs no action.
+- If any crate is already published, use the recovery steps above.
+- Revert only a refused release merge, after confirming that nothing was
+  published and no `Release` run is still active. `release-plz` then opens a
+  new pull request on the next push.
+
+An ordinary push or a rerun of a completed release never calls for a revert.
+The refused run may already have opened a new pull request.
 Do not merge it before the revert: it repeats the changelog section and does
 not list every crate.
 
