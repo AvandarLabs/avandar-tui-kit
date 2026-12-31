@@ -201,8 +201,8 @@ optional path-and-version dependency. `mouse_lab` is a standalone example,
 requiring the mouse crate's `vt100` feature. Its JSON settings and flushed JSONL
 protocol use `serde` and `serde_json` as dev-dependencies, with versions declared
 once in the workspace. A dev-only ratatui dependency enables the crossterm
-backend for drawing. Normal ratatui edges still disable default features, and
-the public library types acquire no serialization derives.
+backend for drawing. The normal dependency is `ratatui-core`, with default
+features disabled, and the public library types acquire no serialization derives.
 
 The example's Unix-only dev-dependency on `rustix` supplies safe nonblocking
 terminal reads and readiness polling for bounded DECRPM mode queries.

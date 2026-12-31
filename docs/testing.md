@@ -569,11 +569,14 @@ that carries the crate, and gets a row in the table above when it is:
 
 | Judgment | Comes with |
 | --- | --- |
-| The light, the dark and the unknown palette read well, each on the background it is for | `avandar-tui-widgets`, from its `style` module on |
+| The light and the dark palette read well on their background, and the unknown palette on both | `avandar-tui-widgets`, from its `style` module on |
 | Scrolling a pane feels right with a wheel and with a trackpad | `avandar-tui-pty` |
 | Scrolling a list, a tree and a document feels right with a wheel and with a trackpad | `avandar-tui-widgets` and `avandar-tui-document` |
 
 ## Releasing
+
+The first published version is set by hand, once, before releases are first
+turned on (see [`decisions.md`](decisions.md)).
 
 Everything for a release is in place and turned off. A published version cannot
 be taken back, so publishing starts only when a person does all of this:
@@ -600,10 +603,10 @@ refused. `scripts/ci/test/` has a test for every case that publishes
 nothing, and CI runs them.
 
 The GitHub release holds a link to `CHANGELOG.md`, not the notes. The body of
-the release pull request lists the versions and any breaking changes, and
-points to `CHANGELOG.md` for the rest. Only a crate with notable changes (a
-feature, a fix, a performance change, a refactor or a breaking change) gets a
-section there.
+the release pull request lists the versions and any breaking API changes it
+detects, and points to `CHANGELOG.md` for the rest. Only a crate with notable
+changes (a feature, a fix, a performance change, a refactor or a breaking
+change) gets a section there.
 
 The publishing job ends with `scripts/ci/check-released.sh`, which checks that
 the version has its tag and its GitHub release. If it fails although the
@@ -631,11 +634,19 @@ branch right before the merge. The next push to `main` replaces that branch.
 GitHub keeps only one waiting run in a concurrency group and drops the older
 one, in both the CI workflow and the Release workflow. If the CI run or the
 Release run of the release merge was cancelled, nothing was refused: run it
-again with `gh run rerun <run>`, the CI run first if it was CI. Push nothing to
-`main` between the merge and the end of its Release run.
+again with `gh run rerun <run>`. If it was the CI run, run only that one again,
+since a new Release run follows it (running the old cancelled Release run again
+does nothing). Push nothing to `main` between the merge and the end of its
+Release run.
 
-If a release was refused, `main` holds a version that is not published. Revert
-the merge, and `release-plz` opens a new pull request on the next push.
+If the `Publish` job failed before that check, some crates may be on crates.io
+already. Do not revert: read the error, then run the failed job again with
+`gh run rerun <run> --failed`. It skips what is published and goes on with the
+rest.
+
+If a release was refused (`Decide` succeeded, its log gives the reason, and
+`Publish` was skipped), `main` holds a version that is not published. Revert the
+merge, and `release-plz` opens a new pull request on the next push.
 
 Try the version and the order without publishing anything, with the version of
 `release-plz` the workflow uses:
@@ -643,7 +654,7 @@ Try the version and the order without publishing anything, with the version of
 ```sh
 cargo install release-plz@0.5.1 --locked
 release-plz update          # changes files only: look at them, then git restore .
-cargo publish --workspace --dry-run
+cargo +stable publish --workspace --dry-run
 ```
 
 `release-plz` finds the last version of a crate in the registry. A crate that is
