@@ -280,12 +280,8 @@ crate, and dif can adopt it with no upgrade first.
   `testing.md` (edge-scroll interval, its maximum, the wheel step, whether the
   highlight reads well), which the architecture spec's release steps refer to.
 
-Implementation status: the crate, laboratory, local Unix terminal matrices,
-three-platform CI, Windows runtime execution, and the human release judgments
-(recorded 2026-12-22, edge interval moved to 60 ms) are complete. The spec is
-archived and the toolkit plan deleted; the dif adoption plan stays queued. The
-branch still needs the closing code review and walkthrough. No tag, release,
-or adoption is implied.
+Implementation status: complete. `v0.1.0` is tagged and dif adopted it, with
+all three steps merged.
 
 Inventory elements: dif's mouse modes, pane hit-testing and pointer clamping,
 multi-click tracker, word and line finders, selection model with highlight

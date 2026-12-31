@@ -28,7 +28,7 @@ adoption, documentation, review, and walkthrough work required by the roadmap.
 
 ## Milestones
 
-- **MS-1 - M1: `ratatui-mouse`** (status: planned)
+- **MS-1 - M1: `ratatui-mouse`** (status: completed)
   - Build and release mouse support, then adopt it in dif.
   - Tasks: ATK-1
 - **MS-2 - M2: Publishing to crates.io** (status: planned)

@@ -1,7 +1,7 @@
 ---
 id: ATK-1
 title: Build and adopt ratatui-mouse
-status: in-progress
+status: done
 priority: high
 assignee: jpsyx
 labels: [feature, terminal, release, adoption]
@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: []
 created: 2026-11-21
-updated: 2026-12-23
+updated: 2026-12-31
 ---
 
 # ATK-1: Build and adopt ratatui-mouse
@@ -39,8 +39,7 @@ release `v0.1.0`, and complete the three-stage adoption in dif.
 - `docs/archive/ratatui-mouse.md` and `docs/mouse.md` - The implemented
   design and its integration and surface contracts. The spec is archived and
   the toolkit plan is deleted because the toolkit side is built.
-- `docs/plans/2026-11-22_m1-dif-mouse-adoption.md` - The queued three-stage
-  dif adoption plan. Start it only once `v0.1.0` is tagged and reachable.
+- The three-stage dif adoption plan (completed and deleted).
 - `docs/testing.md` and `rig/` - The X1-X14 harnesses, the recorded human
   release judgments, and the commands to reverify each layer before a tag.
 - `docs/inventory/dif.md` - Locate the mouse, selection, and pane behaviors
@@ -81,3 +80,20 @@ Kept here from the deleted toolkit plan's Task 18.
   lab. The iTerm2 VM rig drift found while reverifying is fixed. The spec is
   archived and the toolkit plan deleted. Closing code review and walkthrough
   come next, then the release criteria above.
+- 2026-12-30 confirmed `v0.1.0` at
+  [1e360eb](https://github.com/AvandarLabs/avandar-tui-kit/commit/1e360ebf3729c8ec2f580488041d009b1da17e01).
+  The [toolkit checks](https://github.com/AvandarLabs/avandar-tui-kit/actions/runs/52825749454)
+  passed. [AvandarLabs/avandar#420](https://github.com/AvandarLabs/avandar/pull/420)
+  adopts the tag with `vt100` in `apps/difit-wrapper`. All three steps
+  passed dif's release tests. After review, 663 tests passed on each of
+  macOS and Linux with one live test skipped. Windows ConPTY remains
+  unverified in dif due to the same Unix-only build errors on its base.
+  The restart repair in ATK-16 is part of the adoption PR. ATK-17 remains
+  a separate decision about mouse input in scrollback.
+- 2026-12-30 measured `Vt100Surface` in a 24 by 80 dif pane with 8,178
+  history rows at offset 4,000. Median word lookup took 667 ns. Copying
+  three rows took 2.71 µs and copying the full history took 7.19 ms
+  (13.94 ms at the 95th percentile). Every sample restored the viewport.
+- 2026-12-31 closed. [AvandarLabs/avandar#420](https://github.com/AvandarLabs/avandar/pull/420)
+  merged into `develop` as
+  [8a25af00](https://github.com/AvandarLabs/avandar/commit/8a25af00cb8f5905196c85d9bda7c87e141d0035).
