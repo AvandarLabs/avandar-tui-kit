@@ -11,6 +11,8 @@ this spec decides something new, the decision is also recorded there.
 
 The per-crate specs (the first is [`ratatui-mouse.md`](../archive/ratatui-mouse.md)) give
 each crate's public API. This spec gives what they share.
+[`roadmap.md`](roadmap.md) says in which slices the rest is built, and pins the
+signatures that cross a crate boundary.
 
 ## Goals
 
@@ -86,12 +88,13 @@ one-line reason, in the change that creates the first crate that uses it.
 | Dependency | Used by | Behind feature | Why |
 | --- | --- | --- | --- |
 | `ratatui` 0.30 | every crate except tasks | always | The rendering library |
-| `crossterm` 0.29 | every crate except tasks and charts | always | Backend and event types |
+| `crossterm` 0.29 | every crate except tasks, charts and agent | always | Backend and event types |
+| `crossterm_winapi` 0.9 (Windows only) | term | always | Writes text outside ASCII to the console output without `unsafe`. Already in crossterm's tree. |
 | `unicode-segmentation` 1 | widgets, mouse | always | Grapheme clusters, for the one width function and for columns in app-held text. Already in ratatui's own tree. |
 | `vt100` 0.16 | mouse, pty | `vt100` in mouse; always in pty | The terminal emulator. Held at the version `tui-term` builds against. |
 | `tui-term` 0.3 | pty | always | Draws a `vt100` screen into a ratatui buffer |
 | `portable-pty` 0.9 | pty | always | Pseudo-terminals on Unix, ConPTY on Windows |
-| `nix` (Unix only) | pty | always | Signals a child's process group without `unsafe` |
+| `nix` 0.28 (Unix only) | pty | always | Signals a child's process group without `unsafe`. The version `portable-pty` 0.9 uses. |
 | `nucleo-matcher` 0.3 | widgets | `fuzzy` | The one fuzzy matcher |
 | `tui-tree-widget` 0.24 | widgets | `tree` | The tree widget |
 | `walkdir` 2 | widgets | `tree-walk` | Directory walking for the file tree |
@@ -99,7 +102,8 @@ one-line reason, in the change that creates the first crate that uses it.
 | `jiff` 1 | widgets | `jiff` | Calendar types for the time dial and time field |
 | `pulldown-cmark` 0.13 | document | `markdown` | The markdown parser |
 | `open` | document | always | Opens a file or link with the system handler on all three platforms |
-| `process-wrap` 10 | tasks | `process` | A child in a process group on Unix and a job object on Windows, behind one API |
+| `process-wrap` 11 | tasks | `process` | A child in a process group on Unix and a job object on Windows, behind one API |
+| `rustix` 1 (Unix only) | tasks | `process` | Sees that a child ended before collecting it, so its group can still be signalled safely |
 | `tokio` 1 | tasks | `tokio` | Async variants of the helpers |
 | `serde_json` 1 | agent | `resume-evidence` | Reading agents' session files |
 | `uuid` 1 | agent | `uuid` | New session ids |
@@ -160,10 +164,12 @@ A child program in a pane.
 | Module | Holds | Inventory elements that land here |
 | --- | --- | --- |
 | `pane` | Spawning into a pseudo-terminal, reader, writer and waiter threads, a writer that paces writes by each write's settle delay, resize that is a no-op when unchanged, scrollback, the app's own lines written into the screen, respawn into the same screen, kill on drop | brain: embedded terminal pane. dif: embedded terminal pane, activity log written into a pane, restart a child in place |
-| `env` | A cleared environment plus an allowlist, with a default list per platform | brain: environment allowlist |
+| `env` | A cleared environment plus an allowlist of names and prefixes with overrides, and a default list per platform. Inheriting everything except named variables, only when the app asks for it. | brain: environment allowlist. dif: cleared repository variables |
 | `keys` | A crossterm key as the bytes the child expects: application cursor mode, modified arrows, function keys, Insert | brain, dif: key events to bytes, with the gaps filled |
 | `paste` | A paste forwarded as a bracketed paste when the child asked for it | new: fixes the unbracketed paste in dif and brain |
 | `screen` | A trait over the emulator's screen, so `vt100` stays out of other crates' signatures | brain: the lesson from `vt100` in a public trait |
+| `queries` | Bounded answers to what a child asks its terminal: the cursor position, device attributes, and colors the app supplies. A query may arrive split across reads. | brain: query responses |
+| `shutdown` | Stopping a child and its descendants in stages within a budget, reported honestly and repeatable | brain: process group shutdown |
 | `render` | Drawing the screen, placing the real cursor when focused and alive, the exited-child placeholder | dif: embedded terminal renderer, exited-child placeholder. brain: agent pane renderer (the terminal part) |
 | `supervise` | Pure decisions: a child counts as started after it stays alive for a set time, relaunch in place or close on exit, a refused resume is remembered | brain: crash-on-arrival detector, pane supervision |
 
@@ -389,6 +395,19 @@ A part returns what happened and the app decides what it means.
 - A part never performs an effect it can report instead: it does not write to
   the clipboard, send bytes to a child, move focus, or open a link.
 
+### Rows as lines
+
+An app does not always have a screen: huckleberry-cli prints the same tables,
+lists and menus into a pipe, or inline below a prompt.
+
+- A part whose layout is rows of text returns those rows as ratatui `Line`s,
+  for a width or for a box the caller names, and at their natural width for
+  output that is not a screen.
+- Its widget draws exactly those rows, and a test compares the two cell by
+  cell.
+- The toolkit stops there. ANSI codes, the choice of stream, plain output and
+  cursor movement belong to the app.
+
 ### Typed errors
 
 - One enum per crate, named `{Crate}Error` (`MouseError`, `TermError`,
@@ -508,8 +527,8 @@ bindings, because `unsafe` is forbidden.
 | Key releases | Not reported | Reported: every handler acts on presses only | every handler | convention |
 | A child in a pseudo-terminal | A Unix pseudo-terminal | ConPTY | `pty::pane` | portable-pty |
 | Launching through the user's shell | `$SHELL` with `-c`, and `-l` or `-i` when the app asks, so aliases resolve | No login shell: the program is found through `PATH` and `PATHEXT`, and a `.cmd` or `.bat` runs through `cmd.exe /D /S /C`. Asking for a login shell is not an error and changes nothing. | `agent::launch`, `pty::pane` | std, portable-pty |
-| Shell quoting | POSIX single-quote rules | The rules `cmd.exe` and the Windows argument parser apply | `agent::quote` | pure functions |
-| Stopping a pane's child and its descendants | Signal the child's process group, then kill it after a grace period | Close the pseudo-console, which ends every process attached to it | `pty::pane` | nix, portable-pty |
+| Shell quoting | POSIX rules: single quotes for a user's own shell, the shorter of single and double quotes for `sh` | The rules `cmd.exe` and the Windows argument parser apply | `agent::quote` | pure functions |
+| Stopping a pane's child and its descendants | Signal the child's process group in stages, and kill what is left when the budget ends. An exited leader is not reaped while its group has live members, so its id cannot be reused. | Close the pseudo-console, which ends every process attached to it | `pty::shutdown` | nix, portable-pty |
 | Stopping any other child and its descendants | A process group | A job object | `tasks::process` | process-wrap |
 | Interrupting a pane's child | Write the interrupt byte to the pane | The same | `pty::pane` | none |
 | The default environment allowlist | `HOME`, `PATH`, `SHELL`, `TERM`, `LANG`, `LC_*`, `USER`, `TMPDIR` | `SystemRoot`, `PATH`, `PATHEXT`, `COMSPEC`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`, `USERNAME` | `pty::env` | data |
@@ -665,15 +684,17 @@ a test in each drawing crate checks its glyph constants against the allowed
 set.
 
 **3. Text from the app is made portable before it is drawn.**
-`text_to_portable(text)` rewrites the three kinds of cluster the terminals
+`text_to_portable(text)` rewrites the kinds of cluster the terminals
 disagree on into a form they agree on. Each rule comes from a measurement:
 
 | Cluster | iTerm2 | xterm.js | tmux | Raw `cell_width` | Portable form | Width after |
 | --- | --- | --- | --- | --- | --- | --- |
 | An emoji with a variation selector (a red heart) | 1 | 1 | 2 | 2 | The selector is removed | 1 in all three |
 | An emoji with a skin tone | 2 | 4 | 2 | 2 | The skin tone is removed | 2 in all three |
-| A ZWJ sequence that starts with a one-cell character (the rainbow flag) | 1 | 1 | 2 | 2 | Cut to its first character | 1, to be confirmed: the flag alone is not in the first measurements |
-| A ZWJ sequence that starts with a two-cell character (a family) | 2 | 2 | 2 | 2 | Unchanged | 2 |
+| A ZWJ sequence that starts with a one-cell character (the rainbow flag) | 1 | 1 | 2 | 2 | Cut to its first character | 1 |
+| A ZWJ sequence that starts with a two-cell character (a family). Standalone xterm.js draws one 6 cells wide and the Windows console 8. | 2 | 2 | 2 | 2 | Cut to its first character | 2 |
+| A letter with a combining mark (`e` and U+0301). The Windows console uses 2 cells. | 1 | 1 | 1 | 1 | The one-character form, where there is one | 1 |
+| A control character (a tab, an escape), which ratatui does not draw | | | | 0 | One space | 1 |
 | A cluster of zero cells (a zero-width space) | 1 | 1 | 0 | 0 | Removed | 0 |
 
 - Every toolkit function that turns app text into spans or cells calls it
@@ -727,7 +748,13 @@ Until the first building block has a real user, a release is a git tag.
 
 Tagging and pushing are done by a person or with their explicit say-so. When
 publishing to crates.io starts, `release-plz` takes over steps 3 and 4 and
-publishes in dependency order.
+publishes in dependency order. It stays off until a person authorizes
+publishing, and then publishes only a verified merge of its own release pull
+request on a commit CI passed (see [`roadmap.md`](roadmap.md#release-flow)).
+
+A crate that is not finished has `publish = false`, and the umbrella does not
+depend on it. The change that completes the crate removes the first and adds
+the second, so a release between two changes never carries half a crate.
 
 ### Published READMEs and crate docs
 
@@ -753,14 +780,15 @@ publishes in dependency order.
 
 ## How an app adopts a crate
 
-An app depends on a tag, never on a branch.
+An app depends on a published version. Until one has every part the app uses,
+it pins a commit that has landed on `main`, never a branch.
 
 ```toml
 # Most apps: the umbrella, with the parts they use.
-avandar-tui-kit = { git = "https://github.com/AvandarLabs/avandar-tui-kit", tag = "v0.1.0", features = ["mouse", "term"] }
+avandar-tui-kit = { git = "https://github.com/AvandarLabs/avandar-tui-kit", rev = "<full commit>", features = ["mouse", "term"] }
 
 # Or one building block alone.
-ratatui-mouse = { git = "https://github.com/AvandarLabs/avandar-tui-kit", tag = "v0.1.0", features = ["vt100"] }
+ratatui-mouse = { git = "https://github.com/AvandarLabs/avandar-tui-kit", rev = "<full commit>", features = ["vt100"] }
 ```
 
 The steps, one part at a time:
@@ -769,9 +797,9 @@ The steps, one part at a time:
    1.88 or newer. An app on older versions upgrades first, as its own work.
    An app that shares a type with a feature's dependency (`vt100`, `jiff`,
    `clap`) is on the same major version of it.
-2. **Take every toolkit crate from the same tag.** Two tags would compile two
-   copies and their types would not pass between each other. The umbrella
-   makes this automatic.
+2. **Take every toolkit crate from the same version or commit.** Two would
+   compile two copies and their types would not pass between each other. The
+   umbrella makes this automatic.
 3. **Replace one module with one part.** The app keeps its state and its
    event loop. It creates the part's state type, calls the part from its
    handlers, and matches on the outcome where its own code used to act.

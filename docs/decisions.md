@@ -708,3 +708,121 @@ M7's `avandar-tui-pty` reports output arrival so that call is easy to make.
 
 **Revisit when.** Several apps settle on the same policy and want it built
 in.
+
+## Parts whose rows are text return them as lines
+
+**Decision.** A part whose layout is rows of text (a table, a listing, a menu,
+a document, most charts) returns those rows as ratatui `Line`s, for the size
+the caller names or at their natural width. Its widget draws exactly the same
+rows, and a test compares them cell by cell. The toolkit never writes ANSI
+codes.
+
+**Why.** One source app prints most of these parts into pipes and inline below
+a prompt. A part that can only draw itself into a frame cannot replace that
+code, and the app would keep a second renderer beside the toolkit's.
+
+**Consequences.** Apps own ANSI, plain output, the choice of stream and cursor
+movement. A part with two ways to draw is a bug the comparison test catches.
+
+**Revisit when.** An app needs a form of output that lines cannot carry.
+
+## Apps pin one landed commit until a release has what they use
+
+**Decision.** Until a published version holds every part an app uses, the app
+names one full commit SHA of `main` for all toolkit crates and commits its
+lockfile. This replaces depending on a tag. Each app's last adoption change
+moves it to one published version.
+
+**Why.** Publishing needs a person's authorization and a credential. Waiting
+for either would stop every adoption, and an extra tag per milestone would look
+like releases that never happened.
+
+**Consequences.** A pinned commit has always landed and can be fetched by
+anyone. No app names a branch or an unlanded commit. Two crates pinned to
+different commits would not share types, so all move together.
+
+**Revisit when.** The first release has every part the apps use.
+
+## Only a verified merge of the release pull request publishes
+
+**Decision.** `release-plz` is configured and off until a person authorizes
+publishing, adds the credential and sets a repository variable. After that it
+keeps a release pull request open. Publishing runs only on the commit that
+merged that pull request, after CI passed on the same commit, and the job
+confirms the merge itself instead of trusting a branch name.
+
+**Why.** A published version is permanent. `release-plz` recognizes its own
+merge by a branch prefix, which anyone who can push a branch can imitate, and
+its default publishes on any push to `main`.
+
+**Consequences.** Merging the release pull request is the one act that
+publishes, so its reviewer checks the version against the diff. Packaging is
+checked in CI on every push, whether or not releases are on.
+
+**Revisit when.** Releases become frequent enough that the review is a
+formality, or `release-plz` verifies the merge itself.
+
+## A crate under construction cannot be published
+
+**Decision.** A new crate has `publish = false`, and the umbrella has no
+feature for it, until the change that completes it. That change removes the
+one and adds the other.
+
+**Why.** A release may be cut between two changes. Without this it would
+publish a terminal guard with no way to read input, under a version that can
+never be withdrawn.
+
+**Consequences.** Feature checks cover every crate under `crates/`, whether it
+can be published or not. Packaging checks cover the publishable ones, and the
+umbrella can always be packaged.
+
+**Revisit when.** Crates are versioned apart.
+
+## The pty crate answers terminal queries and stops children in stages
+
+**Decision.** `avandar-tui-pty` also owns four things the first crate map did
+not list: bounded answers to a child's cursor, device and color queries; an
+environment that inherits everything except named variables, beside the cleared
+one that stays the default; allowlist prefixes; and a shutdown that signals a
+process group in stages within a budget and can be retried.
+
+**Why.** Two of the source apps cannot move without them. Some agents wait at
+startup for an answer their terminal would have given, and a child that ignores
+the first signal otherwise leaves its descendants running.
+
+**Consequences.** Query answers come only from the pane's own screen and from
+colors the app supplied. A shutdown that could not finish says so. Windows ends
+the same processes by closing the pseudo-console.
+
+**Revisit when.** A child relies on a query the crate does not answer.
+
+## Children outside a pane use `process-wrap` 11
+
+**Decision.** `avandar-tui-tasks` uses `process-wrap` 11 behind its `process`
+feature, instead of version 10. `avandar-tui-pty` uses `nix` 0.28.
+
+**Why.** Version 11.1 is the current one, and its minimum Rust version is the
+workspace's own 1.88. `portable-pty` 0.9 already brings `nix` 0.28.
+
+**Consequences.** An app with both features compiles two versions of `nix`,
+which never meet, because neither crate shows its types.
+
+**Revisit when.** `portable-pty` moves to a newer `nix`.
+
+## The portable form covers families, combining marks and control characters
+
+**Decision.** `text_to_portable` also cuts an emoji family to its first
+character, replaces a letter and its combining mark by the one-character form
+where there is one, and turns a control character into one space.
+
+**Why.** The rule for families was written from the first measurements, where
+three terminals agreed on 2 cells. The full set does not: standalone xterm.js
+draws a family 6 cells wide and the Windows console 8. The console also gives a
+decomposed accent 2 cells, and file names that come from a Mac are full of
+them. ratatui leaves control characters out, so a tab would join two words.
+
+**Consequences.** A family is drawn as one person. Scripts that use the same
+joiner to shape letters are left alone, because the rule applies to emoji only.
+Stored and copied text keeps its characters, as before.
+
+**Revisit when.** The configurations agree on a cluster's width.

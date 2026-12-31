@@ -11,6 +11,10 @@ each piece of it. It does not reopen a design. "M3" means Milestone 3. The
 mouse spec's own rules, also named M1 to M8, are always called "rule M1" and
 so on here.
 
+[`specs/roadmap.md`](specs/roadmap.md) cuts the milestones from M2 on into
+slices, pins the interfaces between them, and lists the steps that need a
+person.
+
 ## Summary
 
 | # | Milestone | Builds | Adopted by | Size | Depends on |
@@ -93,7 +97,8 @@ These apply to M1 and M3 to M12, and are not repeated in each.
    when to use the base crate instead. Published READMEs, `Cargo.toml`
    metadata and rustdoc never name personal or internal source apps (`brain`,
    `huckleberry-cli`, and similar private workflows).
-6. **A release, then an adoption.** The crate ships in a release (see
+6. **Landed, then adopted.** The finished crate lands on `main`. The app pins
+   that commit until a release has every part it uses (see
    [Releases](#releases)). The named app then follows "How an app adopts a
    crate" in the architecture spec: it replaces its module with the part,
    deletes its local copy and the tests the crate now owns, and its own tests
@@ -673,7 +678,7 @@ Adoptions:
 | App | Replaces | With |
 | --- | --- | --- |
 | huckleberry-cli | `src/tui/version_task.rs`, `src/tui/facts.rs` and `src/tui/data.rs`, the queue in `src/tui/job.rs` | `task` with `tokio`, `last_good`, `input_queue` |
-| dif | `src/git_watcher.rs`, `src/difit/poller.rs`, the slot in `src/tui/control.rs`, `src/tui/change_alert.rs` | `watch` and `debounce`, with the time passed in |
+| dif | `src/git_watcher.rs`, `src/difit/poller.rs`, the slot in `src/inject/mode.rs`, the settle timing in `src/tui/app/diff_settlement.rs` | `watch` and `debounce`, with the time passed in. The wording in `src/tui/change_alert.rs` stays. |
 
 ### Out of scope
 
@@ -1293,7 +1298,7 @@ is one release long.
 | --- | --- | --- |
 | M1 | Tag `v0.1.0` on `main`, covering every crate, with `CHANGELOG.md` kept by hand. dif depends on the tag. | A person, or an agent with their explicit say-so |
 | M2 | The first publish to crates.io, through release-plz. dif moves to the published version. | A person adds the registry token and merges the release pull request |
-| M3 to M13 | A release-plz release at the end of each milestone, before its adoption | A person merges the release pull request |
+| M3 to M13 | A release-plz release whenever a person merges its pull request, at the end of a milestone by preference. Adoptions do not wait for it: an app pins a landed commit, and one last change per app moves it to a published version. | A person merges the release pull request |
 
 The rules do not change: one version for every crate, a breaking change in
 any crate bumps the minor version of all of them before 1.0, a new ratatui or
