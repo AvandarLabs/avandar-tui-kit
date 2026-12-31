@@ -281,13 +281,18 @@ Expected: 14 files, one line each.
 
 - [ ] **Step 4: Check the result**
 
+The lockfile names `serde` 1.0.229, which was withdrawn from the registry, so the
+first command moves it on.
+
 ```sh
+cargo update -p serde
 cargo tree -p ratatui-mouse --edges normal --depth 1 --prefix none --all-features
 cargo check -p ratatui-mouse --no-default-features
 cargo test -p ratatui-mouse --all-features
 ```
 
-Expected: the tree lists `ratatui-core`, `crossterm`, `unicode-segmentation` and
+Expected: `serde` and its two companions are at 1.0.230 or later, or already
+were. The tree lists `ratatui-core`, `crossterm`, `unicode-segmentation` and
 `vt100` and not `ratatui`. The check builds the crate with nothing else turned
 on. Every test passes unchanged.
 
