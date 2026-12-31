@@ -410,6 +410,9 @@ Engineering, which needs nobody:
 
 After a person authorizes publishing:
 
+- One reviewed change before the first version commit. Every publishable
+  package carries the workspace license (ATK-18), all release actions name
+  commits (ATK-19), and only a verified squash can publish (ATK-21).
 - The first release, in dependency order.
 - Each app's switch from a pinned commit to one published version, as its last
   change.
@@ -441,6 +444,11 @@ Engineering:
   `ratatui-mouse` on the workspace version, and `testing.md`'s release steps
   name release-plz.
 
+Before the version commit, CI must discover and check each publishable
+crate's license. Both release jobs must still install stable Rust. Tests
+must refuse a two-parent merge even with identical trees and accept a
+squash after `main` has advanced.
+
 After the release:
 
 - Every publishable crate is on crates.io at the workspace's one version, and
@@ -457,7 +465,7 @@ After the release:
 | Mouse question 5: depend on `ratatui-core` | Here. If a type the crate uses is not in `ratatui-core`, the crate keeps `ratatui` for it and its spec says why. |
 | Architecture question 3: does `ratatui-mouse` keep the workspace version on crates.io | Here: yes, until it has users outside the toolkit. Recorded in `decisions.md`. |
 | A crate name is taken on crates.io | Checked before anything else. A rename is the maintainer's decision, recorded in `decisions.md`. |
-| A published version is permanent | Publish only the merge commit of the release pull request, and only if CI passed on it |
+| A published version is permanent | Package, publish and tag only the single-parent squash commit that passed CI on `main` |
 | The first published version, given the existing `v0.1.0` tag | Set by hand once, because release-plz stops when a crate is not in the registry and the tag for its version exists. 0.1.1 is the candidate if nothing breaking landed. The release pull request decides. |
 
 **Size: small.** Configuration, metadata and one dependency swap, with no new
@@ -1336,7 +1344,7 @@ until then.
 | --- | --- | --- |
 | M1 | Tag `v0.1.0` on `main`, covering every crate, with `CHANGELOG.md` kept by hand. dif depends on the tag. | A person, or an agent with their explicit say-so |
 | M2, engineering | None. Packaging is checked in CI and release-plz is inactive. | Nobody has to act |
-| The first release | crates.io, through release-plz, from the merge commit of its release pull request | A person authorizes publishing, adds the registry credential, turns the job on and merges the release pull request |
+| The first release | crates.io through release-plz from the verified squash commit | A person authorizes publishing, waits for the release checks and version commit to land, then adds the credential, enables the workflow and squash-merges the reviewed release pull request |
 | Later ones | A release whenever a person merges the next release pull request, at the end of a milestone by preference. Adoptions do not wait for it: an app pins a landed commit, and one last change per app moves it to a published version. | A person does the release checklist and merges the release pull request |
 
 The rules do not change: one version for every crate, a breaking change in

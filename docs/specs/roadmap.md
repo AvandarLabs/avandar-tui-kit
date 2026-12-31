@@ -170,10 +170,14 @@ avandar-tui-kit = { git = "https://github.com/AvandarLabs/avandar-tui-kit", rev 
 
 ### Release flow
 
-`m2-publish-ready` builds all of this and leaves it inactive. Three things turn
-it on, and each is a person's act: the decision to publish, the registry
-credential as a repository secret, and the repository variable
-`RELEASES_ENABLED` set to `true`.
+`m2-publish-ready` left the workflow inactive. After the maintainer
+authorizes publishing, `m2-first-release` lands one reviewed change for
+package licenses (ATK-18), release action revisions (ATK-19) and the
+single-parent release rule (ATK-21). CI checks the license text in each
+publishable package. Every action in the release workflow names a full
+commit and both Rust installs request stable. Only after these checks and
+the separate version commit land does the maintainer store the registry
+credential and set `RELEASES_ENABLED` to `true`.
 
 1. A push to `main` runs CI. It packages every publishable crate together with
    the workspace crates it depends on
@@ -182,24 +186,23 @@ credential as a repository secret, and the repository variable
 2. With releases enabled and CI successful on that commit, release-plz opens or
    updates one release pull request with the next version and the changelog.
    `release_always` is `false`.
-3. A person does the release checklist in [`../testing.md`](../testing.md),
-   reviews the version against the diff, and squash-merges: after a merge
-   commit release-plz would publish the branch's last commit and not the one CI
-   ran on. After the first release, a manual version bump, if one is needed, is
-   made inside this pull request and nowhere else.
-4. CI runs on the merge commit. Only after it succeeds does the publishing job
-   ask GitHub for the merged pull request behind the commit, and go on if its
-   branch, base and author are the release pull request's and its merge commit
-   is the exact commit CI ran on. It checks that commit out, packages it and
-   publishes from it in dependency order, with one tag and one GitHub release
-   for the workspace.
+3. A person reviews the version and changelog, approves the workflow runs
+   in the merge box, completes the [checklist](../testing.md#releasing)
+   and selects **Squash and merge**. After the first release, any manual
+   version bump belongs in that pull request.
+4. CI must pass on the resulting `main` commit. The decision checks that
+   exactly one merged release pull request matches its SHA, repository,
+   branch, base and author. The commit must have exactly one parent and
+   its version must have no tag. The job packages, publishes and tags that
+   same commit, with one GitHub release for the workspace. Keep `main`
+   still until CI and Release finish and check for cancelled runs.
 
 The decision in step 4 is one script that takes the facts as arguments and
 prints whether to publish. Its tests cover the automation being off, an ordinary
-push, a failed CI run, a commit that is not the merge commit, a merge commit
-whose files differ from the branch's, a version that has a tag already, a first
-release and a later one. Dry runs show the order for the last two. None of them
-publishes.
+push, failed CI, a different SHA, any parent count other than one, and an
+existing tag. A two-parent merge is refused with identical or different
+trees. A squash still qualifies when `main` advanced before the merge.
+Dry runs show the dependency order for first and later releases.
 
 The first version is set by hand. release-plz takes a crate's last version from
 the registry, and it stops with an error when a crate is not there while the
@@ -746,8 +749,9 @@ Every crate spec lists its own errors. These cross crates or repositories:
 | An adoption needs something the toolkit lacks | A toolkit slice first, then the pin moves |
 | A toolkit change breaks an app that pins an older commit | Nothing breaks until that app moves its pin, and its slice deals with it |
 | A required behavior fails its proof on a platform | The slice fixes it and proves it again. If it cannot, that one requirement is held and this spec is changed openly first. A written fallback is not a pass. |
-| A release job runs on a commit that is not the merge commit of a merged release pull request, or on one CI did not pass | It stops and publishes nothing |
-| Part of a release publishes and the rest fails | A published version is permanent, so the job is rerun on the same commit and continues with what is missing. Nothing is yanked automatically. |
+| The release commit lacks a successful CI run on its own SHA, a matching merged release pull request or exactly one parent | The job publishes and tags nothing, even if a merge commit has the release branch's tree |
+| Some crates have been published and others are outstanding | Rerun the failed job on the same commit for the outstanding crates. Nothing is yanked automatically. |
+| The umbrella is on crates.io but the tag or GitHub release is missing | Follow the final Publish check's recovery instructions and verify the tag points to the published commit. |
 
 ## Verification
 
@@ -841,7 +845,9 @@ recorded run:
    before its adoption, except for the changes listed under
    [Behavior that changes on purpose](#behavior-that-changes-on-purpose).
 9. After authorization, one release holds every API the three apps use, and a
-   locked build of each app from crates.io passes its tests.
+   locked build of each app from crates.io passes its tests. Every package
+   includes the workspace license. The release tag resolves to the squash
+   commit that passed CI and supplied the published packages.
 
 `roadmap-acceptance` checks items 1 to 8, which need no release. Item 9 waits
 for the maintainer, and `roadmap-closeout` checks it.
@@ -968,9 +974,9 @@ outcome and interfaces stay the same.
 
   | Shared content | Edited by, in this order |
   | --- | --- |
-  | `.github/workflows/ci.yml` and `docs/testing.md` | `m2-publish-ready`, `m3-lab-files`, `m3-term-labs`, `m8-agent-control` |
-  | The harness scripts under `rig/` | `m3-lab-files`, then `m3-term-labs`. Later slices only add files. |
-  | `docs/terminals.md` | `m4-style`, `m3-term-guard`, `m3-term-input`, `m3-term-labs`, `m7-pty-pane`, `m7-pty-render`, `m10-keys`, `m8-agent-control`, `m10-widget-lab`, `m12-form`, `m9b-document-editing` |
+  | `.github/workflows/ci.yml` and `docs/testing.md` | `m2-publish-ready`, `m3-lab-files`, `m3-term-labs`, `m8-agent-control`. The release checklist also changes in `m2-first-release`. |
+  | The harness scripts under `rig/` | `m3-lab-files` updates the report normalizer's hints and moves the checks, `m4-style` changes the normalizer's width table, then `m3-term-labs` moves the probe. |
+  | `docs/terminals.md` | `m3-lab-files` (shim citation), `m4-style`, `m3-term-guard`, `m3-term-input`, `m3-term-labs`, `m7-pty-pane`, `m7-pty-render`, `m10-keys`, `m8-agent-control`, `m10-widget-lab`, `m12-form`, `m9b-document-editing` |
   | The probe and its expected answers | `m4-style`, then `m3-term-labs`, which moves it |
   | The widgets crate's manifest and root module | `m4-style`, `m10-layout`, `m10-keys`, `m10-command`, `m10-widget-lab`, `m11-pick`, `m11-fuzzy-tree`, `m12-fields`, `m12-form` |
   | `widget_lab` | `m10-keys`, `m10-widget-lab`, `m12-form`. M9.b has its own lab, `document_lab`. |
@@ -985,9 +991,9 @@ outcome and interfaces stay the same.
   own descriptor. `docs/milestones.md` changes when a milestone ends, in
   `roadmap-acceptance` and `roadmap-closeout`.
 - **Each slice passes alone** on the base it started from.
-- **The second one to land** rebases onto the first, keeps both sets of rows,
-  regenerates the lockfile and reads its diff, and runs every check again on
-  the result.
+- **The second one to land** integrates the latest reviewed base, keeps both
+  sets of rows, regenerates the lockfile without unrelated upgrades, reads
+  its diff and runs every check again on the result.
 - **A slice that waits for a person gives up its place.** If the answer has not
   come when the slice is next in its repository, the ones after it go ahead from
   the same base.
@@ -1024,7 +1030,7 @@ The release itself is under [Releases](#releases), after the engineering.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m4-style` | `avandar-tui-widgets` with the whole `style` family, the mapping from cells to source, the isolation test, and the umbrella's `widgets`. Every glyph the later crates draw, and the first person of a family, is measured in all thirteen configurations. | No other module family. `style` alone is a complete capability. | `m2-publish-ready` |
+| `m4-style` | `avandar-tui-widgets` with the whole `style` family, the mapping from cells to source, the isolation test, and the umbrella's `widgets`. Every glyph the later crates draw, and the first person of a family, is measured in all thirteen configurations. | No other module family. `style` alone is a complete capability. | `m3-lab-files` |
 | `m4-dif-theme` | dif draws through roles, asks for the background and honors `NO_COLOR` | Color and width only | `m4-style`, `m3-dif-term` |
 | `m4-huckleberry-width` | Column fitting, wrapping, truncation and every character count use `style` | No color change | `m4-style`, `m3-huckleberry-term` |
 | `m4-huckleberry-theme` | The eleven generic roles come from the toolkit, with this app's own selected and warning styles in the dark palette. Its eleven own roles have a value in all four palettes. `NO_COLOR` covers the full-screen interface. | A dark terminal looks the same. Detection stays off. | `m4-huckleberry-width` |
@@ -1161,7 +1167,7 @@ umbrella's `mouse` glue they share.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `roadmap-acceptance` | Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
-| `m2-first-release` | The workspace is on crates.io, and the docs say how to depend on it | Starts only when the maintainer has authorized publishing, added the credential and turned it on. May run earlier, between two waves. | `roadmap-acceptance` |
+| `m2-first-release` | ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. An early release runs between waves. | `roadmap-acceptance` |
 | `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
 | `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |
 | `brain-published-crates` | brain builds from one published version | The same. If `m13-brain-mouse` has started, this waits for it and builds on it. | `m2-first-release`, `m13-brain-cleanup` |
@@ -1182,32 +1188,33 @@ version of this table, and this one only shows the shape.
 | Wave | Slices |
 | --- | --- |
 | 1 | `m2-publish-ready`, `brain-ratatui-030` |
-| 2 | `m3-lab-files`, `m4-style`, `m6-tasks-core` |
-| 3 | `m3-term-guard`, `m5-charts-series`, `m6-tasks-process`, `m7-pty-encoding`, `m9a-document-view`, `m10-layout` |
-| 4 | `m3-term-input`, `m5-charts-tables`, `m9a-document-open` |
-| 5 | `m3-term-labs` |
-| 6 | `m3-dif-term`, `m3-huckleberry-term`, `m7-pty-pane` |
-| 7 | `m4-dif-theme`, `m4-huckleberry-width`, `m7-pty-render` |
-| 8 | `m4-huckleberry-theme`, `m6-dif-watchers`, `m8-agent-core`, `m10-keys`, `m13-brain-guard` |
-| 9 | `m5-huckleberry-text-charts`, `m7-dif-panes`, `m8-agent-control`, `m10-command`, `m13-brain-pane` |
-| 10 | `m5-huckleberry-plots`, `m8-dif-agent`, `m10-widget-lab`, `m13-brain-agent-input` |
-| 11 | `m5-huckleberry-data-table`, `m9a-dif-documents`, `m11-pick`, `m13-brain-agent-control` |
-| 12 | `m6-huckleberry-tasks`, `m10-dif-commands`, `m11-fuzzy-tree`, `m13-brain-style` |
-| 13 | `m9a-huckleberry-pager`, `m10-dif-layout`, `m12-fields`, `m13-brain-layout` |
-| 14 | `m10-huckleberry-keys`, `m12-form`, `m12-dif-confirm`, `m13-brain-commands` |
-| 15 | `m9b-document-editing`, `m10-huckleberry-frame`, `m13-brain-pickers` |
-| 16 | `m11-huckleberry-menus`, `m13-brain-tree` |
-| 17 | `m11-huckleberry-select`, `m13-brain-inputs` |
-| 18 | `m11-huckleberry-listing`, `m13-brain-documents` |
-| 19 | `m12-huckleberry-fields`, `m13-brain-background` |
-| 20 | `m12-huckleberry-dials`, `m13-brain-cleanup` |
-| 21 | `m12-huckleberry-forms`, `m13-brain-mouse` |
-| 22 | `m12-huckleberry-prepared` |
-| 23 | `m4-huckleberry-background` |
-| 24 | `roadmap-acceptance` |
-| 25 | `m2-first-release` |
-| 26 | `dif-published-crates`, `huckleberry-published-crates`, `brain-published-crates` |
-| 27 | `roadmap-closeout` |
+| 2 | `m3-lab-files`, `m6-tasks-core` |
+| 3 | `m4-style`, `m6-tasks-process` |
+| 4 | `m3-term-guard`, `m5-charts-series`, `m7-pty-encoding`, `m9a-document-view`, `m10-layout` |
+| 5 | `m3-term-input`, `m5-charts-tables`, `m9a-document-open` |
+| 6 | `m3-term-labs` |
+| 7 | `m3-dif-term`, `m3-huckleberry-term`, `m7-pty-pane` |
+| 8 | `m4-dif-theme`, `m4-huckleberry-width`, `m7-pty-render` |
+| 9 | `m4-huckleberry-theme`, `m6-dif-watchers`, `m8-agent-core`, `m10-keys`, `m13-brain-guard` |
+| 10 | `m5-huckleberry-text-charts`, `m7-dif-panes`, `m8-agent-control`, `m10-command`, `m13-brain-pane` |
+| 11 | `m5-huckleberry-plots`, `m8-dif-agent`, `m10-widget-lab`, `m13-brain-agent-input` |
+| 12 | `m5-huckleberry-data-table`, `m9a-dif-documents`, `m11-pick`, `m13-brain-agent-control` |
+| 13 | `m6-huckleberry-tasks`, `m10-dif-commands`, `m11-fuzzy-tree`, `m13-brain-style` |
+| 14 | `m9a-huckleberry-pager`, `m10-dif-layout`, `m12-fields`, `m13-brain-layout` |
+| 15 | `m10-huckleberry-keys`, `m12-form`, `m12-dif-confirm`, `m13-brain-commands` |
+| 16 | `m9b-document-editing`, `m10-huckleberry-frame`, `m13-brain-pickers` |
+| 17 | `m11-huckleberry-menus`, `m13-brain-tree` |
+| 18 | `m11-huckleberry-select`, `m13-brain-inputs` |
+| 19 | `m11-huckleberry-listing`, `m13-brain-documents` |
+| 20 | `m12-huckleberry-fields`, `m13-brain-background` |
+| 21 | `m12-huckleberry-dials`, `m13-brain-cleanup` |
+| 22 | `m12-huckleberry-forms`, `m13-brain-mouse` |
+| 23 | `m12-huckleberry-prepared` |
+| 24 | `m4-huckleberry-background` |
+| 25 | `roadmap-acceptance` |
+| 26 | `m2-first-release` |
+| 27 | `dif-published-crates`, `huckleberry-published-crates`, `brain-published-crates` |
+| 28 | `roadmap-closeout` |
 
 ## Steps that need a person
 
@@ -1318,6 +1325,11 @@ answer: the step it stands for is not done before they decide.
 
 ## Pending proofs
 
+The [first version decision](../decisions.md#the-first-published-version-is-set-by-hand-once)
+records the result of the `m2-publish-ready` trial with the existing
+`v0.1.0` tag. The `m2-first-release` slice repeats
+the dry run with the crates that are ready at publication time.
+
 Designs that a measurement can still change. Each is the first task of its
 slice, so a surprise arrives before the code that depends on it. A proof has a
 criterion. If the first design misses it, the slice changes the design and
@@ -1327,7 +1339,6 @@ behavior works.
 
 | Proof | Slice | It has passed when |
 | --- | --- | --- |
-| release-plz proposes the right crates in the right order when some were never published and the tag `v0.1.0` exists | `m2-publish-ready` | A dry run lists every publishable crate in dependency order, for a first release and for a later one |
 | Every glyph the later crates draw, and the first person of a family | `m4-style` | Each of the 25 glyphs is one cell and the person is two, in all thirteen configurations. A glyph that is not is replaced in the spec that draws it. |
 | crossterm's raw mode holds, and text outside ASCII is whole, while drawing goes to `CONOUT$` | `m3-term-guard` | The lab's scenario passes on the Windows runner |
 | Text another thread prints during a frame leaves nothing behind | `m3-term-guard` | The screen is clean after the next repaint, in every configuration |

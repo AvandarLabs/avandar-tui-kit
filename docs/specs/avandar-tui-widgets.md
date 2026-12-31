@@ -889,7 +889,9 @@ direct dependencies.
 
 ## Slice `m4-style`
 
-Needs `m2-publish-ready`. It creates the crate with the whole `style` family,
+Needs `m3-lab-files`. The probe measurements use its lab descriptor and
+the report normalizer after the tests have moved to `rig/checks`.
+This slice creates the crate with the whole `style` family,
 `WidgetsError` with no family using it yet, the probe's new samples with their
 run, the widths in `docs/terminals.md`, the umbrella's `widgets` feature,
 `docs/widgets.md`, the crate README and the `clippy.toml` entries for the crates

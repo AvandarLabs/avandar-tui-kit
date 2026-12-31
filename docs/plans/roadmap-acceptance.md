@@ -28,11 +28,11 @@ items 1 to 8, and
 ## Before you start
 
 This slice needs `m9b-document-editing`, `m12-dif-confirm`,
-`m4-huckleberry-background` and `m13-brain-cleanup`. The two commands show that
-the toolkit's part and the apps' parts have landed:
+`m4-huckleberry-background` and `m13-brain-cleanup`. Run the
+[toolkit checks](README.md#toolkit-checks) on the prepared branch, then
+check which plans remain:
 
 ```sh
-git switch main && git pull --ff-only
 ls docs/plans
 ```
 
@@ -101,11 +101,11 @@ for word as Task 5 writes them:
 - [ ] **Step 1: Take the commit**
 
 ```sh
-git switch main && git pull --ff-only
+git fetch origin main
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || exit 1
 export KIT="$(git rev-parse HEAD)"
 export EVIDENCE="$(mktemp -d)"
-git switch -c docs/roadmap-acceptance
-run="$(gh run list --commit "$KIT" --event push --branch main --limit 1 --json databaseId --jq '.[0].databaseId')"
+run="$(gh run list --workflow ci.yml --commit "$KIT" --event push --branch main --limit 1 --json databaseId --jq '.[0].databaseId')"
 gh run view "$run" --json conclusion,jobs --jq '.conclusion, (.jobs[] | "\(.name): \(.conclusion)")'
 ```
 

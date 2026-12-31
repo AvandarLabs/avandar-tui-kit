@@ -3,11 +3,11 @@
     "m2-publish-ready",
     "brain-ratatui-030",
     "m3-lab-files",
-    "m4-style",
     "m6-tasks-core",
+    "m4-style",
+    "m6-tasks-process",
     "m3-term-guard",
     "m5-charts-series",
-    "m6-tasks-process",
     "m7-pty-encoding",
     "m9a-document-view",
     "m10-layout",
@@ -94,17 +94,24 @@
       ]
     },
     {
-      "id": "m4-style",
-      "path": "m4-style.md",
+      "id": "m6-tasks-core",
+      "path": "m6-tasks-core.md",
       "needs": [
         "m2-publish-ready"
       ]
     },
     {
-      "id": "m6-tasks-core",
-      "path": "m6-tasks-core.md",
+      "id": "m4-style",
+      "path": "m4-style.md",
       "needs": [
-        "m2-publish-ready"
+        "m3-lab-files"
+      ]
+    },
+    {
+      "id": "m6-tasks-process",
+      "path": "m6-tasks-process.md",
+      "needs": [
+        "m6-tasks-core"
       ]
     },
     {
@@ -120,13 +127,6 @@
       "path": "m5-charts-series.md",
       "needs": [
         "m4-style"
-      ]
-    },
-    {
-      "id": "m6-tasks-process",
-      "path": "m6-tasks-process.md",
-      "needs": [
-        "m6-tasks-core"
       ]
     },
     {
@@ -638,13 +638,15 @@
     ],
     [
       "m3-lab-files",
-      "m4-style",
       "m6-tasks-core"
+    ],
+    [
+      "m4-style",
+      "m6-tasks-process"
     ],
     [
       "m3-term-guard",
       "m5-charts-series",
-      "m6-tasks-process",
       "m7-pty-encoding",
       "m9a-document-view",
       "m10-layout"

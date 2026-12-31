@@ -26,10 +26,10 @@ item 9.
 ## Before you start
 
 This slice needs `dif-published-crates`, `huckleberry-published-crates` and
-`brain-published-crates`. Each has landed when its plan is gone:
+`brain-published-crates`. Run the [toolkit checks](README.md#toolkit-checks)
+on the prepared branch. Each switch has landed when its plan is gone:
 
 ```sh
-git switch main && git pull --ff-only
 ls docs/plans
 ```
 
@@ -139,13 +139,18 @@ Then remove the clones: `rm -rf "$APPS"`.
 **Files:**
 - Change: `docs/milestones.md`, `docs/architecture.md`
 
-- [ ] **Step 1: Start a branch**
+- [ ] **Step 1: Confirm the prepared branch still has its reviewed base**
 
-Run: `git switch -c docs/roadmap-closeout`
+Repeat the clean branch and tip check in [toolkit checks](README.md#toolkit-checks).
+If the base moved, recheck the evidence against it before recording the result.
 
 - [ ] **Step 2: Record item 9**
 
-Three values come from Task 1: the version, and each app's commit.
+For the release used in Task 1, verify the tag against the published SHA
+in its successful CI and Release runs. Check the license test results for
+all publishable packages at that SHA. Record the version, SHA and all
+three app commits. Stop on a missing package, mismatched commit or
+missing evidence.
 
 In `docs/milestones.md`, replace:
 
@@ -156,10 +161,13 @@ In `docs/milestones.md`, replace:
 with:
 
 ```markdown
-| 9 | One release holds every API the three apps use, and each builds from it with a locked build that passes its tests | `cargo metadata --locked` and `cargo test --locked` in fresh clones, at version 0.1.1: dif `<commit>`, huckleberry-cli `<commit>`, brain `<commit>` | Holds |
+| 9 | One release holds every API the three apps use, and each builds from it with a locked build that passes its tests | License checks passed at squash `<SHA>`, tagged `v<version>`. Locked metadata and tests passed for dif `<commit>`, huckleberry-cli `<commit>`, brain `<commit>`. | Holds |
 ```
 
 - [ ] **Step 3: Record that M2 is done**
+
+For an early release, acceptance may already have changed the final cell
+to `Done`. In that case update the description in the existing row too.
 
 In `docs/milestones.md`, replace:
 
@@ -225,7 +233,10 @@ add:
   therefore never carries half a capability.
 - An app takes every toolkit crate from the same version. Two versions compile
   two copies, and their types do not pass between each other.
-- How a release is made is in [`testing.md`](testing.md#releasing).
+- Each publishable package includes the workspace license. The release
+  workflow pins actions by commit. It publishes and tags the single-parent
+  squash commit that passed CI on `main`. See the
+  [release checklist](testing.md#releasing).
 
 ```
 

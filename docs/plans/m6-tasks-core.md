@@ -33,19 +33,25 @@ spec: [rules for every part](../specs/avandar-tui-tasks.md#rules-for-every-part)
 
 ## Before you start
 
-This slice needs `m2-publish-ready`. Both commands show that it has landed:
+Use the [toolkit checks](README.md#toolkit-checks) in the prepared worktree.
+Confirm that `m2-publish-ready` has landed and the crate directory is absent:
 
 ```sh
-ls docs/plans/m2-publish-ready.md                           # No such file or directory
-grep -c 'package.metadata.docs.rs' crates/ratatui-mouse/Cargo.toml   # 1
+test ! -e docs/plans/m2-publish-ready.md
+test ! -e crates/avandar-tui-tasks
+grep -Fc '[package.metadata.docs.rs]' crates/ratatui-mouse/Cargo.toml
+cargo test --workspace --all-features
 ```
+
+Expected: both path checks succeed, the count is 1 and every existing test
+passes. The first build of the new crate belongs to Task 1.
 
 ### Assumptions about earlier slices
 
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
 | Every crate has `[package.metadata.docs.rs]` with `all-features` and `--cfg docsrs`, and its `lib.rs` has `#![cfg_attr(docsrs, feature(doc_cfg))]` | `grep -A2 docs.rs crates/ratatui-mouse/Cargo.toml; grep docsrs crates/ratatui-mouse/src/lib.rs` | Copy what `ratatui-mouse` has now into the manifest and `lib.rs` of Task 1 |
-| `./scripts/ci/check-features.sh` also checks a crate with `publish = false` | `./scripts/ci/check-features.sh` prints `avandar-tui-tasks` after Task 1 | Run `cargo check -p avandar-tui-tasks --no-default-features --all-targets` in Finish as well |
+| The feature matrix includes a crate with `publish = false` | `cargo test --workspace --test windows_runner_cli check_features_covers_every_crate_under_crates_published_or_not` passes on macOS before and after the test move. The Finish log includes both the no-default and all-feature rows for `avandar-tui-tasks`. | Stop if the matrix misses the crate. A manual check alone would leave CI without coverage. |
 | `docs/architecture.md` lists the crates and the docs pages in one tree, and has the heading "Public READMEs and crate docs" | `grep -n 'the umbrella crate: re-exports\|terminals.md  \|^## Public READMEs' docs/architecture.md` prints three lines | Put the rows and the section of Finish in the same places by hand |
 
 ## Interfaces
@@ -391,7 +397,8 @@ Paths are under `crates/avandar-tui-tasks/` unless they start with `docs/`.
 | `docs/tasks.md` | Create | Which part for what, and the rules they share |
 | `docs/architecture.md` | Change | Two rows in the tree and a section |
 
-The root manifest does not change: `crates/*` are members already.
+The root manifest already includes `crates/*`. The first build adds this
+crate's entry to the workspace `Cargo.lock`.
 
 ## Rules for this slice
 

@@ -16,27 +16,32 @@
 
 ## Before you start
 
-`m2-publish-ready` has landed:
+Start on the prepared branch at the reviewed `main` commit. Follow the
+[toolkit checks](README.md#toolkit-checks), including the lab setup.
+Confirm that `m2-publish-ready` has landed:
 
 ```sh
+test ! -e docs/plans/m2-publish-ready.md
 ls release-plz.toml .github/workflows/release.yml scripts/ci/test
 ```
 
-Expected: both files, and `decide_release.test.mjs` and `release_decision.test.mjs`.
+Expected: both files and the tests for `check_released`, `decide_release`
+and `release_decision`.
 
 The harness can run here:
 
 ```sh
-npm --prefix rig/xterm ci && npm --prefix rig/xterm test
+cargo test -p rig-probe
+npm --prefix rig/xterm test
 ```
 
-Expected: no failing test. A first run also needs Chromium once: `npx --prefix rig/xterm playwright install chromium`.
+Expected: no failing test. Record the Rust counts for the move in Task 1.
 
 ### Assumptions about earlier slices
 
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
-| The `labs` directory does not exist, and scenarios are in `rig/xterm/src/scenarios/scenarios.mjs` | `ls rig/xterm/src/labs rig/xterm/src/scenarios` | Someone started this slice. Compare each task with what is there first. |
+| The `labs` directory does not exist, and scenarios are in `rig/xterm/src/scenarios/scenarios.mjs` | `test ! -e rig/xterm/src/labs && test -f rig/xterm/src/scenarios/scenarios.mjs` | Someone started this slice. Compare each task with what is there first. |
 | `m2-publish-ready` changed `ci.yml` only outside the steps that run the harness | `grep -c "expected_compare.mjs" .github/workflows/ci.yml` prints 7 | Replace what those steps run now with the three `run_labs.mjs` commands of Task 9 |
 | `rig/probe/tests` has seven test targets | `ls rig/probe/tests` lists four files and three directories, or five files and two directories | Move the additional ones in Task 1 too, with the same edit |
 
@@ -121,6 +126,12 @@ Commands: `node rig/xterm/src/describe_lab.mjs <program> [--cargo-args]` and `no
 
 - Nothing a lab checks may change. The recorded answers in `rig/expected` and the assertions of X1 to X14 stay as they are: an assertion that fails is a mistake in the move.
 - Three things a person can see do change. A program with no Orca lab file is refused there unless `--interactive` is given. `--interactive` prints every record of the program's log, also for the probe, where some were filtered. `./rig/iterm2/run.sh --help` needs `python3`.
+- Keep the release tests, the macOS package dry run and the Windows feature
+  checks for unpublished crates. Move the release script and workflow checks
+  with `windows_runner_cli.rs`. Only the harness steps and the package that
+  owns the shim test change in CI.
+- Finish the normalizer hints and the shim citation before `m4-style` changes
+  the width measurements in the same files.
 - The rest is in [`CLAUDE.md`](../../CLAUDE.md) and [`docs/rules/`](../rules).
 
 ## Tasks
@@ -137,11 +148,9 @@ A move, so the proof is that as many tests pass after it as before.
 
 - [ ] **Step 1: Count the tests**
 
-The Orca tests need a `target` directory in the repository, so create it if `CARGO_TARGET_DIR` points elsewhere.
+Use the recorded baseline or run `cargo test -p rig-probe` in the same shell.
 
-Run: `mkdir -p target && cargo test -p rig-probe 2>&1 | grep '^test result'`
-
-Expected: nine lines, all `ok`, with 118 passed tests together: 68, 4, 7, 7, 8, 10, 7, 7 and 0.
+Expected on macOS: nine `test result` lines, all `ok`, with 118 passed tests together: 68, 4, 7, 7, 8, 10, 7, 7 and 0.
 
 - [ ] **Step 2: Move the files**
 
@@ -411,7 +420,7 @@ Expected: `git diff --stat docs/terminals.md` shows one changed line.
 
 - [ ] **Step 5: Run them again**
 
-Run: `cargo test -p rig-checks -p rig-probe 2>&1 | grep '^test result'`
+Run: `cargo test -p rig-checks -p rig-probe`
 
 Expected: PASS. Again 118 passed tests together. `cargo` added the `rig-checks` entry to `Cargo.lock` and nothing else: read that diff.
 
@@ -6184,6 +6193,7 @@ cargo test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 just lint-targets
 ./scripts/ci/check-features.sh
+node --test scripts/ci/test/*.test.mjs
 npm --prefix rig/xterm test
 ```
 

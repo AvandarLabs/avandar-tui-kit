@@ -774,9 +774,11 @@ publish (milestone 2) does not start it.
 
 Tagging and pushing are done by a person or with their explicit say-so. Once
 publishing is authorized, enabled and has its credential, `release-plz` takes
-over steps 3 and 4 and publishes in dependency order. It publishes only the
-merge commit of its own release pull request, after CI succeeded on that same
-commit (see [`roadmap.md`](roadmap.md#release-flow)).
+over steps 3 and 4 and publishes in dependency order. The first release
+adds a package license check, pins release actions by commit and requires
+a single-parent squash of the release pull request. The tag, published
+packages and successful CI run must all refer to that same commit
+(see [`roadmap.md`](roadmap.md#release-flow)).
 
 A crate has `publish = false`, and the umbrella does not depend on it, until
 its first complete capability passes every check. The change that gets there

@@ -35,15 +35,20 @@ and [this slice](../specs/avandar-tui-widgets.md#slice-m4-style).
 
 ## Before you start
 
-This slice needs `m2-publish-ready`. These show that it has landed:
+Use the [toolkit checks](README.md#toolkit-checks), including lab setup,
+on a reviewed base with `m3-lab-files`. Its tests and drivers must agree on the
+probe that will measure the new samples.
 
 ```sh
-ls release-plz.toml scripts/ci/test
+test ! -e docs/plans/m3-lab-files.md
+ls release-plz.toml scripts/ci/test rig/xterm/src/labs/capability_probe.mjs
 grep -n '^ratatui-core' Cargo.toml
+cargo test -p rig-probe --lib widths
+cargo test -p rig-checks --test expected_baselines
 ```
 
-Expected: `release-plz.toml` and at least two `.test.mjs` files are listed, and
-`Cargo.toml` has a `ratatui-core` row.
+Expected: the release configuration, script tests, probe descriptor and
+`ratatui-core` row are present. Five width tests and four baseline tests pass.
 
 ### Assumptions about earlier slices
 
@@ -52,7 +57,7 @@ Expected: `release-plz.toml` and at least two `.test.mjs` files are listed, and
 | A crate's manifest has `[package.metadata.docs.rs]` with `all-features` and `--cfg docsrs`, and its `lib.rs` has `#![cfg_attr(docsrs, feature(doc_cfg))]` | `grep -rn docsrs crates/ratatui-mouse/Cargo.toml crates/ratatui-mouse/src/lib.rs` | Use the form that crate has |
 | `README.md` has a crate table with a `ratatui-mouse` row | `grep -n '^. ..ratatui-mouse' README.md` | Put the row of Task 9 where the crates are listed |
 | `./scripts/ci/check-features.sh` covers every crate under `crates/`, and CI runs `node --test scripts/ci/test/*.test.mjs` | `grep -n 'ci/test' .github/workflows/ci.yml` | Finish runs the new test by hand. Add it to the step of `ci.yml` that tests scripts |
-| `m3-lab-files` may have landed or not. It moves the tests of the rig from `rig/probe/tests` to `rig/checks/tests` and changes how the harness finds a program | No check is needed: the commands below work before and after it | Nothing |
+| The harness discovers the probe and CI runs its comparison through the lab registry | `node rig/xterm/src/describe_lab.mjs capability_probe --cargo-args` names `rig-probe`. `grep -c run_labs.mjs .github/workflows/ci.yml` prints 7. | Check the landed descriptor and the seven hosted configurations before measuring. |
 
 ## Interfaces
 
@@ -207,8 +212,9 @@ Files other slices read or copy:
 - Several slices wait for the `style` module and share its signatures. If one
   has to change, stop and report it.
 - No number of glyphs is written in code or in a test. The list is the count.
-- `docs/terminals.md` and the probe's expected answers are edited by one slice
-  at a time. Rebase before Task 1.
+- `m3-lab-files` owns the normalizer's hints and the shim citation in
+  `docs/terminals.md`. Keep both when changing the normalizer and width
+  evidence. Reserve the shared terminal fixtures before measuring.
 - `crossterm` is declared here and used from `m10-keys` on. `Cargo.toml` and
   the check of the dependencies are then right from the first version, and
   recent versions of Cargo print a warning about it that fails nothing.
@@ -520,8 +526,6 @@ git commit -m "test(rig): measure every glyph the toolkit will draw"
 Run:
 
 ```sh
-npm --prefix rig/xterm ci
-npx --prefix rig/xterm playwright install chromium
 mkdir -p target/width-run
 compare() { node rig/xterm/src/expected_compare.mjs "target/width-run/$1" "rig/expected/$1"; }
 
@@ -593,16 +597,26 @@ Expected: four lines that start with `✅ Baseline matched`.
 
 - [ ] **Step 13: Measure on Windows**
 
-CI compares `rig/expected/xterm-windows.json` in the Windows job's step
-`xterm.js harness`. Push the branch and read that job:
+In the Windows job's `xterm.js harness` step, `run_labs.mjs` runs the probe
+descriptor and compares its output with `rig/expected/xterm-windows.json`.
+Wait for CI on the measurement commit before reading the Windows job.
 
 ```sh
-git push -u origin HEAD
-./rig/windows/run.sh --wait
+git push -u origin HEAD || exit 1
+width_commit="$(git rev-parse HEAD)"
+while true; do
+  width_run="$(gh run list --workflow ci.yml --event push \
+    --branch "$(git branch --show-current)" --commit "$width_commit" \
+    --limit 1 --json databaseId --jq '.[0].databaseId // empty')" || exit 1
+  test -n "$width_run" && break
+  sleep 2
+done
+./rig/windows/run.sh --run-id "$width_run" --wait
 ```
 
-Expected: the Windows job succeeds. The measurement is then complete in all
-thirteen configurations. The other tasks do not wait for it.
+Expected: the Windows job succeeds and `head_sha` equals `width_commit`.
+The measurement is then complete in all thirteen configurations. The
+other tasks do not wait for it.
 
 ### Task 2: The crate and its error type
 
@@ -4947,8 +4961,8 @@ Fix what they report, then run all of them again.
 - [ ] **Step 3: Run the terminal layers**
 
 Steps 9 to 13 of Task 1 are layers 3 to 7 of this slice, because nothing else
-here writes to a terminal. Run them again only if a rebase since then changed a
-file under `rig/`.
+here writes to a terminal. Repeat them if integrating a newer base changes
+the rig or any input to the measurements.
 
 Expected: all thirteen comparisons have passed on the files that are committed.
 
