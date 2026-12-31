@@ -25,6 +25,12 @@ const REPOSITORY_ROOT = path.resolve(MODULE_DIRECTORY, '..', '..', '..');
 const RULE_5_ERROR_MESSAGE =
   'Rule 5 violation: cannot spawn child process before browser terminal is listening';
 
+// The session the attached client shows, whose only pane runs the program.
+const PANE_TARGET = 'probe:';
+const PANE_FLAG_NAMES = Object.freeze([
+  'alternate_on', 'cursor_flag', 'mouse_any_flag', 'mouse_button_flag', 'mouse_standard_flag', 'mouse_sgr_flag',
+]);
+
 const ACTIVE_TMUX_SERVERS = new Map();
 let sessionSequenceCounter = 0;
 let hasRegisteredExitCleanup = false;
@@ -174,6 +180,32 @@ function readTmuxPasteBuffer(socketName, sanitizedEnv) {
   );
 }
 
+function runPaneQuery(socketName, sanitizedEnv, commandArgs) {
+  const queryOutcome = spawnSync('tmux', ['-L', socketName, ...commandArgs], {
+    env: sanitizedEnv,
+    encoding: 'utf8',
+  });
+  if (queryOutcome.status !== 0) {
+    throw new Error(
+      `tmux ${commandArgs[0]} failed on '${socketName}': ${(queryOutcome.stderr ?? '').trim()}`,
+    );
+  }
+  return queryOutcome.stdout;
+}
+
+function captureScreenRows(socketName, sanitizedEnv) {
+  const screenText = runPaneQuery(socketName, sanitizedEnv, ['capture-pane', '-p', '-t', PANE_TARGET]);
+  return screenText.replace(/\n$/, '').split('\n');
+}
+
+function readPaneFlags(socketName, sanitizedEnv) {
+  const flagsText = runPaneQuery(socketName, sanitizedEnv, [
+    'display-message', '-p', '-t', PANE_TARGET, PANE_FLAG_NAMES.map((flag) => `#{${flag}}`).join(','),
+  ]);
+  const flagValues = flagsText.trim().split(',');
+  return Object.fromEntries(PANE_FLAG_NAMES.map((flag, index) => [flag, flagValues[index] === '1']));
+}
+
 function queryTmuxServerInfo(socketName, sanitizedEnv) {
   const versionOutcome = spawnSync('tmux', ['-V'], { env: sanitizedEnv, encoding: 'utf8' });
   const versionText = (versionOutcome.stdout ?? '').trim() || 'tmux';
@@ -205,6 +237,14 @@ function createTmuxSessionHandle({
     },
     readTmuxBuffer() {
       return readTmuxPasteBuffer(socketName, sanitizedEnv);
+    },
+    /** Returns the text of each row of the program's pane, as tmux holds it. */
+    captureScreenRows() {
+      return captureScreenRows(socketName, sanitizedEnv);
+    },
+    /** Returns which modes the pane has on, for a tmux that answers no mode query. */
+    readPaneFlags() {
+      return readPaneFlags(socketName, sanitizedEnv);
     },
     dispose() {
       if (hasDisposed) {

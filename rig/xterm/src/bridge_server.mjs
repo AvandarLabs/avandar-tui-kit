@@ -273,6 +273,14 @@ function createBridgeController(bridgeState, httpServer, socketServer, port, col
       await flushPendingTerminalWrites(bridgeState, timeoutMs);
       return bridgeState.page.evaluate(() => window.__getTerminalState());
     },
+    /** Returns the text of each visible row, top to bottom, without trailing blanks. */
+    async getScreenRows(timeoutMs = 5000) {
+      await flushPendingTerminalWrites(bridgeState, timeoutMs);
+      return bridgeState.page.evaluate(() => window.__getScreenRows());
+    },
+    /** Delays every later answer to the background color query; 0 answers at once again. */
+    holdBackgroundReply: (milliseconds) =>
+      bridgeState.page.evaluate((value) => window.__holdBackgroundReply(value), milliseconds),
     /** Waits until one screen row contains `expectedText`; `timeoutMs` 0 never times out. */
     async waitForScreenText(expectedText, timeoutMs = 5000) {
       await bridgeState.page.waitForFunction(

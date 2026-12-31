@@ -128,6 +128,9 @@
             sendFocusMode: terminal.modes.sendFocusMode,
             synchronizedOutputMode: terminal.modes.synchronizedOutputMode,
             applicationCursorKeysMode: terminal.modes.applicationCursorKeysMode,
+            activeBuffer: terminal.buffer.active.type,
+            // Also only in the internals of the pinned xterm.js.
+            isCursorHidden: terminal._core.coreService.isCursorHidden,
             unicodeVersion: terminal.unicode.activeVersion,
             osc52Payloads: [...window.__osc52Payloads],
           };
@@ -136,11 +139,17 @@
         window.__getNativeSelection = () => terminal.getSelection();
         window.__getActiveBufferLine = (rowIndex) =>
           terminal.buffer.active.getLine(rowIndex)?.translateToString(true) ?? '';
-        window.__hasScreenText = (expectedText) => {
+        window.__getScreenRows = () => {
           const activeBuffer = terminal.buffer.active;
           return Array.from({ length: terminal.rows }, (_, rowIndex) =>
             activeBuffer.getLine(activeBuffer.baseY + rowIndex)?.translateToString(true) ?? '',
-          ).some((rowText) => rowText.includes(expectedText));
+          );
+        };
+        window.__hasScreenText = (expectedText) =>
+          window.__getScreenRows().some((rowText) => rowText.includes(expectedText));
+        window.__backgroundReplyDelayMs = 0;
+        window.__holdBackgroundReply = (milliseconds) => {
+          window.__backgroundReplyDelayMs = milliseconds;
         };
         window.__clearOsc52Payloads = () => {
           window.__osc52Payloads.length = 0;
@@ -158,7 +167,14 @@
 
       function connectBridgeSocket(terminal) {
         const socket = new WebSocket(`ws://${window.location.host}/bridge`);
-        terminal.onData((data) => sendSocketJson(socket, { type: 'term_input', data }));
+        terminal.onData((data) => {
+          const sendInput = () => sendSocketJson(socket, { type: 'term_input', data });
+          if (window.__backgroundReplyDelayMs > 0 && data.startsWith('\x1b]11;')) {
+            window.setTimeout(sendInput, window.__backgroundReplyDelayMs);
+          } else {
+            sendInput();
+          }
+        });
         terminal.onBinary((binaryLatin1) =>
           sendSocketJson(socket, { type: 'term_binary', binaryLatin1 }),
         );
