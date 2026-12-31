@@ -7,8 +7,6 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
-import { WebSocketServer } from 'ws';
 import { createLifecycleDiagnostics } from './log_archive.mjs';
 
 const MODULE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
@@ -206,7 +204,9 @@ function sendChunkOverBridge(bridgeState, chunk) {
   return sequenceNumber;
 }
 
+// The packages are imported where a session starts, so a lab can be described without them.
 async function launchChromiumPage(bridgeState, bridgeUrl, { headless, timeoutMs, executablePath }) {
+  const { chromium } = await import('playwright');
   const readyPromise = waitForTerminalReadySignal(bridgeState, timeoutMs);
   readyPromise.catch(() => {});
   try {
@@ -303,6 +303,7 @@ function createBridgeController(bridgeState, httpServer, socketServer, port, col
  * launching Chromium, returning a bridge controller for tests and `startBrowserBridge`.
  */
 export async function createBridgeServer({ cols = 100, rows = 30, diagnostics = createLifecycleDiagnostics({ env: {} }) } = {}) {
+  const { WebSocketServer } = await import('ws');
   const httpServer = http.createServer(serveStaticAsset);
   const socketServer = new WebSocketServer({ server: httpServer, path: '/bridge' });
   const bridgeState = {

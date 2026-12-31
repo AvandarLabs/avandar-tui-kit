@@ -12,11 +12,11 @@ async function runBatch(runtime) {
 }
 
 export default Object.freeze({
-  summary: 'What the terminal answers',
+  summary: 'What the terminal answers. Options: --osc52 <token>, --osc52-form <auto|plain|tmux|both>, --push-kitty',
   defaultScenario: 'batch',
   scenarios: {
     batch: {
-      summary: 'Every section that needs no input, and the summary',
+      summary: "Every section that needs no input. Example: '--osc52 tuikit-orca-osc52-probe'",
       isInAll: true,
       tmux: ['none', 'stock', 'full'],
       run: runBatch,

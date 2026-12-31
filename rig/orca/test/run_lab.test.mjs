@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { cpSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { formatLabList, selectScenario } from '../run_lab.mjs';
 
 const SCRIPT_PATH = fileURLToPath(new URL('../run_lab.mjs', import.meta.url));
+
+const RIG_DIRECTORY = fileURLToPath(new URL('../../', import.meta.url));
 
 function runCli(...cliArgs) {
   return spawnSync(process.execPath, [SCRIPT_PATH, ...cliArgs], { encoding: 'utf8' });
@@ -57,4 +62,31 @@ test('help wins over other arguments, and missing arguments fail without work', 
     assert.equal(refused.stdout, '');
     assert.match(refused.stderr, /just orca --help/);
   }
+});
+
+test('the help list names the options each program takes', async () => {
+  const labList = await formatLabList();
+  for (const option of ['--osc52 <token>', '--osc52-form <auto|plain|tmux|both>', '--push-kitty',
+    '--query-modes', '--settings <json>', '--osc52 tuikit-orca-osc52-probe']) {
+    assert.ok(labList.includes(option), `missing ${option} in:\n${labList}`);
+  }
+});
+
+test('labs are listed and described with no package of the xterm.js harness installed', (t) => {
+  // A copy outside the repository, so no node_modules directory can be found from it.
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'tuikit-no-packages-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const directory of ['orca', path.join('xterm', 'src')]) {
+    cpSync(path.join(RIG_DIRECTORY, directory), path.join(root, 'rig', directory), { recursive: true });
+  }
+  const runCopy = (script, ...cliArgs) => {
+    const result = spawnSync(process.execPath, [path.join(root, 'rig', script), ...cliArgs], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const describeScript = path.join('xterm', 'src', 'describe_lab.mjs');
+  assert.match(runCopy(describeScript, 'mouse_lab', '--cargo-args'), /^build\n/);
+  assert.equal(JSON.parse(runCopy(describeScript, 'capability_probe')).package, 'rig-probe');
+  assert.equal(JSON.parse(runCopy(describeScript, 'custom_example')).defaultScenario, 'passthrough');
+  assert.match(runCopy(path.join('orca', 'run_lab.mjs'), 'list'), /mouse_lab: /);
 });

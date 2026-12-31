@@ -3,7 +3,7 @@
 import { runKeyboardScenario } from './mouse_lab/keyboard.mjs';
 
 export default Object.freeze({
-  summary: 'Setup, cleanup and keyboard Copy',
+  summary: 'Setup, cleanup and keyboard Copy. Options: --settings <json>',
   defaultScenario: 'keyboard',
   scenarios: {
     keyboard: {

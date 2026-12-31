@@ -4,13 +4,14 @@
  */
 
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pty from 'node-pty';
 
 import { startBrowserBridge } from './bridge_server.mjs';
 import { createLifecycleDiagnostics } from './log_archive.mjs';
 
+const require = createRequire(import.meta.url);
 const MODULE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const NODE_PTY_ROOT = path.resolve(MODULE_DIRECTORY, '..', 'node_modules', 'node-pty');
 
@@ -54,6 +55,11 @@ function ensureMacOsSpawnHelperExecutable(platform) {
       }
     }
   });
+}
+
+// Loaded at the first spawn, so a lab can be described without the package.
+function spawnWithNodePty(command, args, spawnOptions) {
+  return require('node-pty').spawn(command, args, spawnOptions);
 }
 
 /**
@@ -180,7 +186,7 @@ function normalizeSessionOptions(options) {
     timeoutMs: options?.timeoutMs ?? 15000,
     bridge: options?.bridge,
     platform: options?.platform ?? process.platform,
-    ptySpawner: options?.ptySpawner ?? pty.spawn,
+    ptySpawner: options?.ptySpawner ?? spawnWithNodePty,
   };
 }
 
