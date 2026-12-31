@@ -458,7 +458,7 @@ After the release:
 | Architecture question 3: does `ratatui-mouse` keep the workspace version on crates.io | Here: yes, until it has users outside the toolkit. Recorded in `decisions.md`. |
 | A crate name is taken on crates.io | Checked before anything else. A rename is the maintainer's decision, recorded in `decisions.md`. |
 | A published version is permanent | Publish only the merge commit of the release pull request, and only if CI passed on it |
-| The first published version, given the existing `v0.1.0` tag | release-plz proposes one from the commits since that tag, by the semver rules. 0.1.1 is the candidate if nothing breaking landed. The release pull request decides. |
+| The first published version, given the existing `v0.1.0` tag | Set by hand once, because release-plz stops when a crate is not in the registry and the tag for its version exists. 0.1.1 is the candidate if nothing breaking landed. The release pull request decides. |
 
 **Size: small.** Configuration, metadata and one dependency swap, with no new
 behavior.

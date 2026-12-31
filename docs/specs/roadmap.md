@@ -183,8 +183,10 @@ credential as a repository secret, and the repository variable
    updates one release pull request with the next version and the changelog.
    `release_always` is `false`.
 3. A person does the release checklist in [`../testing.md`](../testing.md),
-   reviews the version against the diff, and merges. A manual version bump, if
-   one is needed, is made inside this pull request and nowhere else.
+   reviews the version against the diff, and squash-merges: after a merge
+   commit release-plz would publish the branch's last commit and not the one CI
+   ran on. After the first release, a manual version bump, if one is needed, is
+   made inside this pull request and nowhere else.
 4. CI runs on the merge commit. Only after it succeeds does the publishing job
    ask GitHub for the merged pull request behind the commit, and go on if its
    branch, base and author are the release pull request's and its merge commit
@@ -194,13 +196,19 @@ credential as a repository secret, and the repository variable
 
 The decision in step 4 is one script that takes the facts as arguments and
 prints whether to publish. Its tests cover the automation being off, an ordinary
-push, a failed CI run, a commit that is not the merge commit, a first release
-and a later one. Dry runs show the order for the last two. None of them
+push, a failed CI run, a commit that is not the merge commit, a merge commit
+whose files differ from the branch's, a version that has a tag already, a first
+release and a later one. Dry runs show the order for the last two. None of them
 publishes.
 
-The first version is a candidate, not a promise: tag `v0.1.0` exists, so a
-first release without a breaking change would be 0.1.1. The release pull
-request's own diff decides.
+The first version is set by hand. release-plz takes a crate's last version from
+the registry, and it stops with an error when a crate is not there while the
+tag of its version exists, as `v0.1.0` does (measured with 0.5.1). So
+`m2-first-release` moves the workspace to the first version in an ordinary
+commit, which publishes nothing, and then turns releases on. The candidate is
+0.1.1, or 0.2.0 if a public API broke since the tag. The release pull request's
+own diff decides, and every later version is proposed inside such a pull
+request.
 
 A late release delays nothing but the switches. `m2-first-release` comes after
 the last toolkit slice in the plan, and if it is authorized sooner it runs
@@ -893,7 +901,7 @@ outcome and interfaces stay the same.
   | Glue rows of the umbrella's `mouse` feature | `m3-term-labs`, `m7-pty-render`, `m10-widget-lab` |
   | The umbrella's `full` feature | `m12-form` adds it once, with a test that it lists every feature, then `m9b-document-editing` if it adds one |
   | `docs/decisions.md` | `m2-publish-ready`, `m9a-document-view`, `m12-form`, `m9b-document-editing`, `m2-first-release`, `roadmap-closeout` |
-  | Versions in the root manifest | `m2-first-release` only, inside the release pull request |
+  | Versions in the root manifest | `m2-first-release` only: the first version in a commit of its own, the later ones inside a release pull request |
 
 - **Everything else is its own file.** A crate's prose is in
   `docs/<short name>.md`, its umbrella test in its own file, and its lab in its
