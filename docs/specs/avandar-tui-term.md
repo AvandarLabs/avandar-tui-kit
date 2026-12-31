@@ -68,13 +68,13 @@ In the umbrella, `term` turns the crate on as `avandar_tui_kit::term`, and
 | --- | --- | --- |
 | `error` | `TermError`, `StepFailure` | `error.rs` |
 | `environment` | What the environment says about the terminal | `environment.rs`, `environment/tests.rs` |
-| `screen` | Which output to draw on, and a writer for it | `screen.rs`, `screen/{unix,windows,tests}.rs` |
+| `screen` | Which output to draw on, and a writer for it | `screen.rs`, `screen/{unix,windows,whole_text,tests}.rs`. `whole_text.rs` keeps a character split across writes whole. |
 | `keyboard` | Keyboard flags, paste and focus reporting | `keyboard.rs`, `keyboard/{platform,tests}.rs` |
-| `guard` | Settings, steps, the guard | `guard.rs`, `guard/{settings,plan,session,operations,active,tests}.rs` |
+| `guard` | Settings, steps, the guard | `guard.rs`, `guard/{settings,plan,session,operations,active,recording}.rs`, `guard/tests/`. `recording.rs` is for tests only. |
 | `panic` | The hook and background panics | `panic.rs`, `panic/{response,records,tests}.rs` |
 | `input` | The reader, paste bursts, draining | `input.rs`, `input/{source,reader,burst,tests}.rs` |
 | `colors` | The background query and its reply | `colors.rs`, `colors/{reply,listener,tests}.rs` |
-| `clipboard` | Routes, OSC 52, the runner | `clipboard.rs`, `clipboard/{routes,osc52,runner,tmux,tests}.rs` |
+| `clipboard` | Routes, OSC 52, reports and errors, the system's tools, tmux | `clipboard.rs`, `clipboard/{routes,osc52,report,tools,tmux,tests}.rs` |
 
 Every file stays under 400 lines and every function under 45. Items are public
 through their module only: the crate root re-exports nothing, so each has one
@@ -396,7 +396,7 @@ impl TerminalGuard {
     ) -> Result<Self, TermError>;
 
     /// A guard that holds nothing and never will, for an app's own tests.
-    pub fn inactive() -> Self;
+    pub const fn inactive() -> Self;
 
     /// Undoes every step in reverse. Every step is tried. Calling it again
     /// tries only what failed, and does nothing when nothing did.
@@ -719,7 +719,7 @@ impl<S: EventSource> InputReader<S> {
     ) -> Result<Option<BackgroundColor>, TermError>;
 
     /// The color a late answer brought, once.
-    pub fn take_late_background(&mut self) -> Option<BackgroundColor>;
+    pub const fn take_late_background(&mut self) -> Option<BackgroundColor>;
 }
 ```
 
@@ -734,7 +734,7 @@ Every method that returns a `Result` fails with `TermError::Read`, and
 | I4 | A burst is a run of presses of characters, Enter or Tab, ignoring the releases between them. Shift is allowed. Ctrl and Alt together are allowed, because that is AltGr. Ctrl or Alt alone, or any other event, ends it and is kept for the next call. |
 | I5 | A run becomes a paste at `min_characters`, unless every key in it is the same one, which is a held key. Only then does the reader wait up to `max_gap` for more. |
 | I6 | A shorter run comes back key by key, unchanged and with its releases. |
-| I7 | Inside a paste, a character that arrives only as a release counts, because the Windows console delivers characters missing from the keyboard layout that way. Ctrl+J counts as a line break. |
+| I7 | Inside a paste, a character that arrives only as a release counts, because the Windows console delivers characters missing from the keyboard layout that way. Ctrl+J and Ctrl+Enter count as a line break: the console turns a line feed into either. |
 | I8 | `\r\n` and `\r` become `\n` in every paste, on every platform. |
 
 An app that has its own loop calls `next_event` where it called crossterm's
@@ -799,7 +799,7 @@ impl BackgroundListener {
     pub fn is_listening(&self, now: Instant) -> bool;
 
     /// The color that arrived, once.
-    pub fn take_color(&mut self) -> Option<BackgroundColor>;
+    pub const fn take_color(&mut self) -> Option<BackgroundColor>;
 }
 ```
 
@@ -813,7 +813,7 @@ Ctrl+G, or Alt+`\`, or Esc and `\`.
 | B2 | Once it is complete it is an answer. It is swallowed whole, and a part that never finishes is dropped when the window ends. A malformed one is dropped and is no color. |
 | B3 | Mouse, resize and focus events pass through at once and do not break a match. Releases of held keys are held with them. |
 | B4 | Hex digits count in either case, with or without Shift. A channel scales to 8 bits by its own width. |
-| B5 | After an answer or the window, everything passes. A new query needs a new listener, and `request_background` makes one. |
+| B5 | After an answer or the window, everything passes. A new query needs a new listener. `request_background` makes one, or goes on with the one it has while an earlier answer is still due, so that both are caught. |
 
 - An app asks once, after `enter` and before its first frame, and only when
   color is not disabled. `None` is its unknown palette. It may ask again, for
@@ -1099,9 +1099,13 @@ In `m3-term-labs`:
 | Reply parser, burst joining, OSC 52, sequences, session guard | Replaced by this crate's own parts |
 
 The probe's options, exit key and panic key stay, and its output still matches
-all 13 files in `rig/expected`. Its lab file changes one line, the package.
-`rig/checks` reads the width samples from their new path. The slice updates the
-sentences in `docs/testing.md` and `docs/terminals.md` that name `rig/probe`.
+all 13 files in `rig/expected`. Two things that nothing read are gone:
+`channels` in the record of the background color, and the records of what the
+guard wrote. Its lab file changes two lines, the package and the features.
+`rig/checks` reads the width samples from their new path and has their tests,
+because a published crate has no `rig/` beside it. The slice updates the
+sentences in `docs/architecture.md`, `docs/terminals.md`, `docs/testing.md` and
+`docs/widgets.md` that name `rig/probe`.
 
 ## `term_lab`
 
@@ -1120,7 +1124,11 @@ crossterm's events itself. `m3-term-input` puts `InputReader` in that place.
 | `--fail-after <step>` | Its writer fails after that step | guard |
 | `--ui-thread same\|other\|other-claimed` | Runs the interface on the thread that has the guard, on another, or on another that claims it | guard |
 | `--supervise` | Runs itself with the other options as a child in the same terminal, waits for it, then asks the terminal for every mode, reads its line settings (echo and line mode), and logs both | guard |
+| `--log-output`, `--redirect-stdout` | Logs every byte it writes. With `--supervise`, sends the child's standard output to a file and logs that. | guard |
 | `--ask-background` | Asks before the first frame | input |
+| `--background-wait <ms>`, `--paste-gap <ms>`, `--drain-after <n>` | How long it waits for the color, the longest gap inside a paste, and how many keys `d` waits for | input |
+| `--clipboard-text lines\|accent\|letter` | What `c` copies | input |
+| `--environment <name>=<value>`, `--stub-tools` | With `--supervise`: a variable for the child, and stubs in place of the system's clipboard tools | input |
 | `--clipboard-preference <name>` | Which preference `c` uses | input |
 
 `--supervise` is how a scenario learns what was left on after a panic, in Orca
@@ -1139,7 +1147,7 @@ sending both after the exit: they arrive with no markers.
 | `s` | Restores, runs a child that prints a line, resumes | guard |
 | `p` | Turns whole pastes on, and off again | guard |
 | `F2` | Writes a numbered fence to the log | guard |
-| `d` | Waits for the harness's marker file, then discards what was typed. Ctrl+Q in it quits. | input |
+| `d` | Waits until `--drain-after` keys were typed, then discards them. Ctrl+Q in it quits. | input |
 | `b` | Asks for the background again | input |
 | `c` | Copies a known text by the chosen routes. `C` copies one that is over the limit. | input |
 
