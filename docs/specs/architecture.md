@@ -92,8 +92,7 @@ one-line reason, in the change that creates the first crate that uses it.
 | `crossterm` 0.29 | every crate except tasks, charts and agent | always | Backend and event types |
 | `crossterm_winapi` 0.9 (Windows only) | term | always | Writes text outside ASCII to the console output without `unsafe`. Already in crossterm's tree. |
 | `unicode-segmentation` 1 | widgets, document, pty, mouse | always | Grapheme clusters, for the one width function, for a document's cursor, for characters over several pane cells and for columns in app-held text. Already in ratatui's own tree. |
-| `vt100` 0.16 | mouse, pty | `vt100` in mouse; always in pty | The terminal emulator. Held at the version `tui-term` builds against. |
-| `tui-term` 0.3 | pty | always | Draws a `vt100` screen into a ratatui buffer |
+| `vt100` 0.16 | mouse, pty | `vt100` in mouse; always in pty | The terminal emulator. One version in the workspace, because its types are in `ratatui-mouse`'s API. |
 | `portable-pty` 0.9 | pty | always | Pseudo-terminals on Unix, ConPTY on Windows |
 | `nucleo-matcher` 0.3 | widgets | `fuzzy` | The one fuzzy matcher |
 | `tui-tree-widget` 0.24 | widgets | `tree` | The tree widget |

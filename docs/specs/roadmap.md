@@ -698,7 +698,7 @@ pub struct LaunchSpec {
 
 | Shared version | Held at | Because |
 | --- | --- | --- |
-| `vt100` | 0.16 | `tui-term` 0.3 and `ratatui-mouse` share its types |
+| `vt100` | 0.16 | `ratatui-mouse` has its types in its API |
 | `jiff`, `clap` | 1, 4 | An app shares their types with the feature that needs them |
 | `ratatui` | 0.30, no default features | Only `ratatui-mouse` moves to `ratatui-core` |
 | `rustix` | 1, with `process`, on Unix | The labs use it already. The pty and tasks crates see an exit with it before the child is collected, and signal groups with it. |
@@ -706,7 +706,7 @@ pub struct LaunchSpec {
 `nix` is no direct dependency of any crate. `portable-pty` brings 0.28.
 
 These types stay private: `portable-pty`, `rustix`, `process-wrap`, `win32job`,
-`tui-term`, `nucleo-matcher`, `tui-tree-widget`, `walkdir`, `pulldown-cmark` and `open`.
+`nucleo-matcher`, `tui-tree-widget`, `walkdir`, `pulldown-cmark` and `open`.
 
 Each crate depends on what this table and its own spec name and nothing else.
 The graph between the crates:
@@ -719,7 +719,7 @@ The graph between the crates:
 | `avandar-tui-charts` | `ratatui`, `avandar-tui-widgets` with no features | |
 | `avandar-tui-document` | `ratatui`, `crossterm`, `unicode-segmentation`, `open`, `avandar-tui-widgets` with no features | `markdown`: `pulldown-cmark`. `mouse`: `ratatui-mouse`. |
 | `avandar-tui-tasks` | the standard library | `process`: `rustix` on Unix, `process-wrap` on Windows. `tokio`: `tokio`. |
-| `avandar-tui-pty` | `ratatui`, `crossterm`, `unicode-segmentation`, `portable-pty`, `vt100`, `tui-term`, `rustix` on Unix, `win32job` on Windows, `avandar-tui-widgets` with no features | `mouse`: `ratatui-mouse` with `vt100` |
+| `avandar-tui-pty` | `ratatui`, `crossterm`, `unicode-segmentation`, `portable-pty`, `vt100`, `rustix` on Unix, `win32job` on Windows, `avandar-tui-widgets` with no features | `mouse`: `ratatui-mouse` with `vt100` |
 | `avandar-tui-agent` | the standard library | `pty`: `avandar-tui-pty`. `resume-evidence`: `serde_json`. `uuid`: `uuid`. |
 
 ## Error cases

@@ -48,7 +48,7 @@ the `pty` feature of [`avandar-tui-agent.md`](avandar-tui-agent.md).
 | --- | --- | --- |
 | `portable-pty` | Opens a pseudo-terminal and starts a child on every platform | No screen, no pacing, no cleanup beyond the child, and a missing directory silently becomes the home directory |
 | `vt100` | Turns output into a screen | No process, no answers to queries, and it panics on some zero sizes |
-| `tui-term` | Draws a `vt100` screen in ratatui | Drawing only |
+| `tui-term` | Draws a `vt100` screen in ratatui | Drawing only, and each cell as it is: joined characters would need a second pass over all of them |
 | `ratatui-mouse` | Selection and mouse forwarding | Needs a surface to work on |
 
 The README says this plainly: an app that only runs a command and shows its
@@ -65,19 +65,18 @@ output needs `avandar-tui-tasks`, not this crate.
 | `portable-pty` 0.9 | always, private, from `m7-pty-pane` | Pseudo-terminals and ConPTY |
 | `rustix` 1 with `process` | Unix, private, from `m7-pty-pane` | Every direct system call: seeing an exit without collecting it, a process's session, testing and signalling a group |
 | `win32job` 2.1 | Windows, private, from `m7-pty-pane` | A job object, with no `unsafe` in this repository |
-| `tui-term` 0.3 | always, private, from `m7-pty-render` | Draws the screen |
 | `ratatui-mouse` with `vt100` | `mouse` | The surface |
 
 - `nix` is no direct dependency. Version 0.28, which `portable-pty` brings,
   cannot see an exit without collecting it on macOS.
 - `win32job` is under MIT or Apache-2.0 and names no minimum Rust version. The
-  `windows` crate below it, 0.62, names 1.82. `rustix` names 1.65 and `tui-term`
-  1.86. CI builds the crate at the workspace's 1.88 with every feature.
+  `windows` crate below it, 0.62, names 1.82. `rustix` names 1.65. CI builds the
+  crate at the workspace's 1.88 with every feature.
 - The labs also use `avandar-tui-term` for the outer terminal, and on Windows
   `crossterm_winapi`, which crossterm already brings.
 
 One feature, `mouse`, and no default. No public signature names a type of
-`vt100`, `portable-pty`, `rustix`, `win32job` or `tui-term`.
+`vt100`, `portable-pty`, `rustix` or `win32job`.
 
 The crate has `publish = false` and is not in the umbrella until
 `m7-pty-render` has passed the full matrix. That slice then adds
@@ -137,7 +136,9 @@ crates/avandar-tui-pty/
 │   ├── shutdown/unix/process_list.rs  with ps.rs and proc_files.rs  pane
 │   ├── shutdown/windows.rs    the jobs and the console              pane
 │   ├── render.rs          PaneView                                  render
-│   └── surface.rs         PaneSurface, behind `mouse`               render
+│   ├── render/cells.rs    the screen's cells in a buffer            render
+│   ├── surface.rs         PaneSurface, behind `mouse`               render
+│   └── surface/rows.rs    copies of the rows around a point         render
 ├── examples/
 │   ├── echo_input/        the child of the tests and the lab        pane
 │   └── pane_lab/          main, args, app, draw, log, session       pane, render
@@ -1181,7 +1182,7 @@ impl<'a> PaneView<'a> {
     pub const fn new(pane: &'a Pane) -> Self;
 
     /// Whether the pane has the keyboard. Default: `false`. Only a focused
-    /// pane with a running child gets a cursor.
+    /// pane whose child may still run gets a cursor.
     #[must_use]
     pub const fn focused(self, is_focused: bool) -> Self;
 
@@ -1213,13 +1214,16 @@ impl PaneViewState {
 
 - One lock covers the cells and the cursor, so they belong together. Only the
   part of the screen that fits the area is drawn.
-- `tui-term` draws with its own cursor turned off, and nothing paints another.
-  Both apps draw that block in every pane today, also below the real cursor. The
-  terminal's own cursor alone shows where typing goes, so a pane without the
-  focus has none.
+- The view draws the cells itself and paints no cursor. Both apps paint a block
+  in every pane today, also below the real cursor. The terminal's own cursor
+  alone shows where typing goes, so a pane without the focus has none.
 - **Every cell stays where the child put it.** A character in one cell is
   drawn as `text_to_portable` makes it. If that is narrower than the cell, a
-  space fills up. If it is wider, spaces replace it.
+  space fills up. If it is wider, spaces replace it. The voiced mark of
+  half-width katakana (U+FF9E, U+FF9F) is part of the character before it, so
+  its cell is blank and a copy has it.
+- Each cell is reset before it is drawn, so a default color is the terminal's.
+  An area of one row shows the row with the cursor.
 - **A joined family is drawn as its first person**, in that person's cells.
   The cells of the others are blank, in their own background color, also on the
   next row after a wrap. The same holds for every
@@ -1257,14 +1261,17 @@ impl PaneSurface<'_> {
     /// The same surface for a pane whose child never gets the mouse, whatever
     /// it asks for.
     #[must_use]
-    pub fn selection_only(self) -> Self;
+    pub const fn selection_only(self) -> Self;
 }
 
 impl SelectableSurface for PaneSurface<'_> { /* over Vt100Surface */ }
 ```
 
-- `pane_request` is `None` while no child runs, so an ended pane can still be
-  selected in, and `None` for `selection_only`.
+- `pane_request` is `None` when no child may run, so an ended pane can still be
+  selected in, and `None` for `selection_only`. A child in the state `Unknown`
+  may run.
+- The surface counts rows from the top of the screen. A pane drawn in an area of
+  one row may show another row there.
 - `MouseOutcome::Forward { bytes, .. }` goes to the child with
   `pane.write(&[PaneWrite::new(bytes)])`. It does not move the view.
 - After `spawn`, an app calls `MouseController::forget_target` for the pane: a
@@ -1450,7 +1457,8 @@ A child that records what reaches it, for the tests and the lab.
 
 ### `pane_lab`
 
-One pane and a status line, with `echo_input` beside the lab's own file as the
+A status line and one pane below it, so that rows of the screen and rows of the
+pane differ, with `echo_input` beside the lab's own file as the
 default child. It uses the terminal crate for the outer terminal, so a paste
 arrives as one there on every platform.
 
@@ -1479,6 +1487,8 @@ both.
 | Ctrl+] | Send Ctrl+] itself | pane |
 | `m` | Switch between the full surface and `selection_only` | render |
 | `c` | Copy all visible rows into the log | render |
+| `f` | Take the focus from the pane, or give it back | render |
+| `p` | Ask the terminal where the cursor and each drawn mark are, and log that beside where the pane has them | render |
 | PageUp, PageDown, Home, End | Scroll | render |
 
 It logs each outer event, the bytes made from it, every queued sequence with
@@ -1570,7 +1580,7 @@ the Windows and Linux targets. CI checks no features, `mouse`, and all.
 | P11 | pane | The child exits, its grandchild stays. `s`, then `k`. | `StillRunning`, then a report, and the grandchild's connection ends | X W |
 | P12 | pane | `d`, with a grandchild | Both connections end, and the lab goes on | X W |
 | P13 | pane | Both shims of [proof 4](#windows-proofs), with every argument of the table | `echo_input` logs exactly those arguments | W |
-| P14 | render | `--print` of families, wide text, flags and skin tones between marks | Every mark is in the column the emulator gives it, and a family shows as its first person | X T O I W |
+| P14 | render | `--print` of families, wide text, flags and skin tones between marks. On Windows without flags: the console counts one as four cells. | Every mark is in the column the emulator gives it, and a family shows as its first person | X T O I W |
 | P15 | render | Focus on and off, a hidden cursor, scrolled back | The real cursor is where the child's is, or off | X T O I W |
 | P16 | render | Clicks, a drag and the wheel with `mouse` | The child logs forwarded bytes at the pane's own coordinates | X T I W |
 | P17 | render | A drag without `mouse`, and with the lab's `m` | A selection, and nothing in the child's log | X T I W |
@@ -1603,8 +1613,8 @@ stops there, this spec is changed openly, and nothing claims the behavior.
 | 3, paste | A child that asks for bracketed paste makes `modes` say so, and gets a paste of two lines as one start marker, both lines and one end marker. A child that never asks gets the lines typed after the wait. | The markers are sent as the key records the console asks for |
 | 4, `.cmd` | Every row of the [table](#a-cmd-or-bat-on-windows) comes out as it says, through a one-line shim and through one that npm itself wrote, each found by its bare name and by its path, in a directory with a space in its name. After a shutdown neither `cmd.exe` nor the program below it is alive. | One variable per argument in the line |
 | 5, variables | The default names are enough to start a `.cmd` that runs a program from `PATH` | The missing name joins the list here and in `architecture.md` |
-| 6, modes | A child that asked for the mouse gets clicks, a drag and the wheel at its own coordinates. Arrow keys arrive as arrows with and without application cursor mode. | Mouse events are sent as the console's own records |
-| 7, copying | C1, C4 and C6 come back exactly from what the console sends for a joined family | Rows the console broke by itself are joined when a joiner stands at the break |
+| 6, modes | A child that asked for the mouse gets clicks, a drag and the wheel at its own coordinates. Arrow keys arrive as arrows with and without application cursor mode. | None is known: the console's own form for injected input has fields for a key and none for a pointer. Handing the mouse on is then held on Windows. `pane_request` is `None` there, so a drag selects and the wheel scrolls, and the docs say so. |
+| 7, copying | C1, C4 and C6 come back exactly from what the console sends for a joined family | Rows the console broke at a joiner are joined from the start. If C6 comes back with a space, a single space in the last column before a wide character that wraps becomes a filler on Windows. A copy then loses one a child printed there itself. |
 
 What is known before the runner: the console's published source passes on a
 request for bracketed paste, and hands sequences it does not know to a program
