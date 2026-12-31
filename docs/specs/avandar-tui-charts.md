@@ -873,10 +873,10 @@ the window, and has a width of 3 or 2:
 | Neither | two spaces | two spaces |
 
 - Up to three header rows: groups, subgroups, leaf headings. A level whose
-  headings are all empty has no row. Neighbors with the same text at a level, inside one group,
-  become one heading centered over their columns and gaps, cut to that width with
-  an ellipsis.
-  With `Natural` a longer heading is not cut: the last column under it grows.
+  headings are all empty has no row. Neighbors with the same text at a level,
+  inside one group, become one heading centered over their columns and gaps, cut
+  to that width with an ellipsis. With `Natural` a longer heading is not cut: the
+  last column under it grows.
 - Headings and cells are aligned right, labels left. A missing cell, or one the
   row does not have, is `MISSING`. Extra cells are ignored. On a screen a cell
   wider than its column is cut, and with `Natural` the column grows. The label
