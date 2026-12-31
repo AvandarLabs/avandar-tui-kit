@@ -104,6 +104,7 @@ pub(crate) fn lift_highlighted_text(f: &mut Frame, theme: &Theme, area: Rect);
 | `src/tui/search_view.rs`, `src/tui/tree_view.rs`, `src/tui/app_actions/`, `src/tui/app_state/construct.rs`, `src/tui/runtime/builder.rs`, `src/tui/event_loop/run.rs` | change | Who reads the disk, and when |
 | `src/tui/state/shell.rs`, `src/tui/state/shell/tree.rs` | change | The kept reading, and what each view shows of it |
 | `src/tree/mod.rs`, `input.rs`, `root.rs`, `kind.rs`, `view.rs` | change | brain's entries, keys, colors and places around the toolkit's tree |
+| `src/tasks/shortcuts/directory.rs` | change | What the help says about three keys of the tree |
 | `src/tree/build.rs`, `src/tree/siblings.rs` | delete | Replaced by `TreeState` |
 | `src/picker/mod.rs`, `src/render/mod.rs`, `src/render/theme.rs`, `src/tui/draw/tasks_panel.rs` | change | One way to lift the highlighted row |
 | `src/tree/tests.rs`, `src/tree/input/tests.rs`, `src/tree/view/tests.rs` | create | The parts of the tree |
@@ -1721,8 +1722,8 @@ git commit -m "fix: list what is beside a closed directory (v$(sed -n 's/^versio
 `src/tui/search_view.rs`, `src/tui/tree_view.rs`,
 `src/tui/app_actions/targets.rs`, `src/tui/app_state/construct.rs`,
 `src/tui/runtime/builder.rs`, `src/tui/event_loop/run.rs`,
-`src/tui/draw/tasks_panel.rs`, `src/picker/mod.rs`, `src/render/`, 5 test files,
-one guard, 8 files in `docs/`.
+`src/tui/draw/tasks_panel.rs`, `src/tasks/shortcuts/directory.rs`,
+`src/picker/mod.rs`, `src/render/`, 5 test files, one guard, 8 files in `docs/`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -3904,6 +3905,46 @@ pub(crate) fn handle_tree_input(tree: &mut BrainTree, key: &KeyEvent) -> BrainDi
 }
 ```
 
+The help says what a second press does.
+
+In `src/tasks/shortcuts/directory.rs`, replace:
+
+```rust
+        "expand",
+        "Expand the highlighted directory",
+```
+
+with:
+
+```rust
+        "expand",
+        "Expand the highlighted directory, or go to the first entry of an expanded one",
+```
+
+In `src/tasks/shortcuts/directory.rs`, replace:
+
+```rust
+        "First row of the same directory",
+```
+
+with:
+
+```rust
+        "First entry of the same directory. Home goes to the first row, ../ among them",
+```
+
+In `src/tasks/shortcuts/directory.rs`, replace:
+
+```rust
+        "Last row of the same directory",
+```
+
+with:
+
+```rust
+        "Last entry of the same directory",
+```
+
 Create `src/tree/input/tests.rs`:
 
 ```rust
@@ -3913,7 +3954,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::handle_tree_input;
 use crate::tree::BrainTree;
-use crate::tree::tests::{entries, open_on};
+use crate::tree::tests::{entries, entry, open_on};
 use crate::tui::state::BrainDirEffect;
 
 const PLAN: &str = "/brain/projects/atlas/plan.md";
@@ -3988,6 +4029,19 @@ fn right_goes_into_an_open_directory() {
 }
 
 #[test]
+fn right_stays_on_a_file_and_on_an_empty_directory() {
+    let mut entries = entries();
+    entries.push(entry("empty/"));
+    for path in ["/brain/projects/empty", "/brain/projects/loose.md"] {
+        let mut tree = open_on(&entries, path);
+        for code in [KeyCode::Right, KeyCode::Char('l'), KeyCode::Right] {
+            plain(&mut tree, code);
+            assert_eq!(tree.selected_path(), Some(PathBuf::from(path)), "{code:?}");
+        }
+    }
+}
+
+#[test]
 fn capital_h_goes_to_the_first_entry_and_home_to_the_way_up() {
     let mut tree = open_on(&entries(), "/brain/projects/loose.md");
     plain(&mut tree, KeyCode::Char('H'));
@@ -4056,6 +4110,7 @@ fn a_dot_shows_hidden_files_and_a_chord_with_it_does_nothing() {
     let dot = KeyCode::Char('.');
     assert_eq!(plain(&mut tree, dot), BrainDirEffect::ToggleHiddenFiles);
     assert_eq!(with_alt(&mut tree, dot), BrainDirEffect::None);
+    assert_eq!(with_ctrl(&mut tree, dot), BrainDirEffect::None);
 }
 
 #[test]
@@ -4547,7 +4602,7 @@ use ratatui::buffer::{Buffer, Cell};
 use ratatui::style::{Color, Modifier};
 
 use super::{draw_into, header_text};
-use crate::render::theme::create_dark_theme;
+use crate::render::theme::{create_dark_theme, create_theme};
 use crate::tree::BrainTree;
 use crate::tree::tests::{entries, entry, open_on};
 
@@ -4662,6 +4717,25 @@ fn the_highlighted_row_has_a_band_and_a_brighter_tone_of_its_own_color() {
 
         let with_band = |y| buffer[(47, y)].bg == band;
         assert_eq!((0..HEIGHT).filter(|y| with_band(*y)).count(), 1, "{name}");
+    }
+}
+
+#[test]
+fn without_a_known_background_or_color_the_highlighted_row_is_reversed() {
+    for is_color_disabled in [false, true] {
+        let mut tree = open_on(&entries(), "/brain/projects/loose.md");
+        tree.set_theme(&entries(), create_theme(None, is_color_disabled));
+        let buffer = drawn(&mut tree);
+        let is_reversed = |name| {
+            let cell = cell_of(&buffer, name);
+            cell.modifier.contains(Modifier::REVERSED)
+        };
+        assert!(is_reversed("loose.md"), "{is_color_disabled}");
+        assert!(!is_reversed("atlas/"), "{is_color_disabled}");
+        if is_color_disabled {
+            let has_color = |cell: &Cell| cell.fg != Color::Reset || cell.bg != Color::Reset;
+            assert!(!buffer.content().iter().any(has_color));
+        }
     }
 }
 ```

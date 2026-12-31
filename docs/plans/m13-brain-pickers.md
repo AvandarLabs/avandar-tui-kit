@@ -5043,6 +5043,23 @@ fn only_enter_and_a_digit_open_a_link_and_only_esc_and_ctrl_c_close() {
 }
 
 #[test]
+fn a_link_that_is_cut_on_the_screen_opens_whole() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut app = app(&temporary);
+    let long = format!("https://example.com/{}", "long/".repeat(30));
+    let mut task = crate::tasks::task::test_task("T1", "in_progress");
+    task.notes = format!("{long} {}", link(2));
+    app.tasks.replace_rows(vec![task], Vec::new());
+    press(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
+
+    let row = highlighted(&mut app);
+    assert!(row.starts_with("1. https://example.com/long/"), "{row}");
+    assert!(row.ends_with('…'), "{row}");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(opened(&app), Some(long.as_str()));
+}
+
+#[test]
 fn a_digit_applies_an_assignee_and_a_number_past_the_end_nothing() {
     let temporary = tempfile::tempdir().unwrap();
     let mut app = app(&temporary);
@@ -5109,20 +5126,21 @@ fn a_digit_closes_and_renames_no_session() {
     ));
 }
 
-/// The app with three files of this run on the screen.
-fn app_with_log_files(temporary: &tempfile::TempDir) -> App {
+/// The app with these files of this run on the screen. The first is current.
+fn app_with_log_files(temporary: &tempfile::TempDir, names: &[&str]) -> App {
     let mut app = app(temporary);
     let started_at = chrono::Local::now();
-    let files = ["one.log", "two.log", "three.log"]
+    let files = names
+        .iter()
         .map(|name| SessionLogFile {
             path: PathBuf::from("/logs").join(name),
             role: ProcessRole::Tui,
             workspace: "brain".to_owned(),
             started_at,
             ended_at: None,
-            is_current: name == "one.log",
+            is_current: *name == names[0],
         })
-        .to_vec();
+        .collect();
     let status = LogCopyStatus::Copied {
         detail: "a test".to_owned(),
     };
@@ -5134,7 +5152,7 @@ fn app_with_log_files(temporary: &tempfile::TempDir) -> App {
 #[test]
 fn a_digit_only_highlights_a_log_file_and_both_its_rows_have_the_band() {
     let temporary = tempfile::tempdir().unwrap();
-    let mut app = app_with_log_files(&temporary);
+    let mut app = app_with_log_files(&temporary, &["one.log", "two.log", "three.log"]);
     type_keys(&mut app, "3 d9");
     assert!(is_open(&app));
     assert!(highlighted(&mut app).starts_with("3. "));
@@ -5150,6 +5168,21 @@ fn a_digit_only_highlights_a_log_file_and_both_its_rows_have_the_band() {
     assert!(highlighted(&mut app).starts_with("1. "));
     type_keys(&mut app, "q");
     assert!(!is_open(&app));
+}
+
+#[test]
+fn a_single_log_file_is_a_highlighted_row_and_none_leave_an_empty_list() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut app = app_with_log_files(&temporary, &["one.log"]);
+    app.set_theme(create_dark_theme());
+    assert!(highlighted(&mut app).starts_with("1. "));
+    let band = app.shell.theme().style(Role::Selected).bg.unwrap();
+    assert_eq!(cell_of(&frame(&mut app), "/logs/one.log").bg, band);
+
+    let mut empty = app_with_log_files(&tempfile::tempdir().unwrap(), &[]);
+    assert_eq!(highlighted(&mut empty), "");
+    type_keys(&mut empty, "cov1");
+    assert!(is_open(&empty), "there is nothing to act on");
 }
 ```
 
@@ -5304,7 +5337,7 @@ mod short_lists;
 cargo test --profile fast-test --lib -- tests::short_lists tests::log_search
 ```
 
-Expected: FAIL, all 8.
+Expected: FAIL, all 10.
 
 - [ ] **Step 3: Say which keys work in a short list**
 
