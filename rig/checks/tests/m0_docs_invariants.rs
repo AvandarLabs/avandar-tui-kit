@@ -5,6 +5,8 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use rig_checks::repository_root;
+
 const EXPECTED_BASELINE_FILES: &[&str] = &[
     "iterm2-tmux-cc.json",
     "iterm2-tmux-full.json",
@@ -27,7 +29,7 @@ const TOUCHED_FILES_WITHOUT_EM_DASH: &[&str] = &[
     "docs/architecture.md",
     "docs/decisions.md",
     "README.md",
-    "rig/probe/tests/m0_docs_invariants.rs",
+    "rig/checks/tests/m0_docs_invariants.rs",
 ];
 
 const RIG_SLEEP_SCAN_TARGETS: &str = "rig/iterm2 rig/linux rig/orca rig/probe/examples \
@@ -35,14 +37,6 @@ const RIG_SLEEP_SCAN_TARGETS: &str = "rig/iterm2 rig/linux rig/orca rig/probe/ex
     rig/xterm/run-tmux.sh";
 
 const SKIPPED_FILE_EXTENSIONS: &[&str] = &["pyc", "pyo", "png", "swp"];
-
-fn repository_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("workspace root")
-        .to_path_buf()
-}
 
 fn read_repo_file(relative_path: &str) -> String {
     let full_path = repository_root().join(relative_path);

@@ -8,15 +8,9 @@ mod fixture;
 mod mock_runs;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-fn repository_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("rig/probe must sit two levels below workspace root")
-        .to_path_buf()
-}
+use rig_checks::repository_root;
 
 fn runner_script_path() -> PathBuf {
     repository_root().join("rig/orca/run.sh")

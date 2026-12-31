@@ -1,15 +1,8 @@
 //! Integration tests for the shell scripts in `rig/windows` and `scripts/ci`, and for the workflows.
 
 use std::fs;
-use std::path::{Path, PathBuf};
 
-fn repository_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("rig/probe must sit two levels below workspace root")
-        .to_path_buf()
-}
+use rig_checks::repository_root;
 
 #[test]
 fn ci_and_windows_files_exist_without_sleep_or_em_dash() {

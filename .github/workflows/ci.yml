@@ -264,7 +264,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +stable test --workspace --all-features
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo +stable test -p rig-probe cmd_shim -- --nocapture | Tee-Object -FilePath target/ci-event-logs/windows/cmd-shim-test.log
+          cargo +stable test -p rig-checks cmd_shim -- --nocapture | Tee-Object -FilePath target/ci-event-logs/windows/cmd-shim-test.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo +stable doc --workspace --all-features --no-deps
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

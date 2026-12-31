@@ -5,7 +5,6 @@
 //! live TTY I/O.
 
 pub mod armed_color;
-pub mod cmd_shim;
 pub mod color_reply;
 pub mod environment;
 pub mod event_json;

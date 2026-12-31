@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
 
+use rig_checks::repository_root;
 use rig_probe::widths::WIDTH_SAMPLES;
 
 const EXPECTED_BASELINE_FILES: &[&str] = &[
@@ -225,14 +225,6 @@ fn parse_json_document(raw_text: &str) -> JsonValue {
     parser.skip_whitespace();
     assert_eq!(parser.cursor, parser.bytes.len());
     parsed
-}
-
-fn repository_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("workspace root")
-        .to_path_buf()
 }
 
 fn load_baseline_object(file_name: &str) -> BTreeMap<String, JsonValue> {
