@@ -1503,6 +1503,14 @@ What a dif user sees change, each with a test in dif:
   lines and without the indent the view adds. dif copies the drawn borders and
   indent today.
 - `file.rs:12:5` opens line 12 in an editor that takes a line.
+- A word or an address wider than the pane goes on in the next row, and opens
+  whole from any of its rows. Code still scrolls sideways.
+- Nested lists start on their own row, punctuation stays with its word where it
+  fits, no empty row is added at the end, an image's text is muted, inline code
+  shows its backticks when color is off, and a table with no room for a cell per
+  column becomes `Header: value` rows.
+- A triple click selects the logical line: the whole paragraph, or one table
+  row, list item or line of code. An empty guide has no cursor.
 
 dif gets openers that also work elsewhere. The systems dif supports stay what
 they are.

@@ -4028,9 +4028,13 @@ the app.
 - `with_option_glyphs` stays off. dif does not read Option glyphs today, and
   with it on, a character someone types in the focused agent pane could run a
   command instead. Turning it on is a change for dif to choose later.
-- **Changes on purpose**, each with a test in the app that names it: the
-  palette filters by words, not by substring. Enter with no row left keeps it
-  open. Left and Right in the dialog follow the buttons.
+- **Changes on purpose** are the rows of M10 and M12 for dif in the
+  [roadmap](roadmap.md#behavior-that-changes-on-purpose), each with a test in
+  the app that names it. What must not change: a click on a tab, the order of
+  the dialog's buttons and every documented key.
+- `find_parity_problems` presses every key of dif's shortcut rows. It skips the
+  rows written as free text, such as `gg/G` and the mouse gestures, so those
+  have tests of their own through the app's key handling.
 - The palette's two commands without a shortcut stay without one.
 
 ### huckleberry-cli
