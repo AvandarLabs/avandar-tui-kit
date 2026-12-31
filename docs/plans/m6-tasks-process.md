@@ -315,9 +315,13 @@ the readers would each need to know `Process`.
 - **A test's name goes behind `--`.** Cargo builds the example that the tests
   start only when no name stands before it. A test that does not find it says
   how to build it.
-- **No test sleeps.** A child is gone when its connection closes. `LONG` is a
-  minute and only ever means that a test has failed. Where the system may answer
-  "not conclusive", a test asks again, because a busy machine can be slow.
+- **No test sleeps.** A child is gone when its connection closes.
+- **No test fails because a machine is slow.** On a starved one `ps`, or the
+  start of a child, takes minutes. So every test that needs a result from a real
+  child sets `stream_grace` and `cleanup_budget` to `LONG`, which only ever means
+  that a test has failed. The defaults are for an app, and only tests with a fake
+  child or a made-up clock use them. Where the system may answer "not
+  conclusive", a test asks again.
 - The compiler warns of unused code between Tasks 3 and 5. The two states that
   are pushed before the end, after Tasks 1 and 6, have no warnings.
 - Other slices may add rows to the root manifest, the crate table and
@@ -577,8 +581,9 @@ use std::{
     time::Duration,
 };
 
-/// Running into this only ever means that a test has failed.
-pub const LONG: Duration = Duration::from_secs(60);
+/// Running into this only ever means that a test has failed. A machine that is
+/// busy enough takes minutes to start a process.
+pub const LONG: Duration = Duration::from_secs(600);
 
 /// The program in `examples/process_fixture.rs`, with these arguments.
 ///
@@ -905,7 +910,7 @@ Create `crates/avandar-tui-tasks/src/process/group/tests.rs`:
 //!
 //! Everything the crate claims about an ended run rests on these answers. A
 //! wait here is a loop that asks again until the system says so, and gives up
-//! after a minute.
+//! after `LONG`.
 
 use std::{
     io::{Read, Write},
@@ -940,8 +945,8 @@ fn wait_for_end(group: &mut dyn Group) -> ExitStatus {
     })
 }
 
-/// Asks who is left until the answer is conclusive. On a busy machine the
-/// list of processes can take too long.
+/// Asks who is left until the answer is conclusive. Right after a signal it may
+/// not be, because what was signaled can still be ending.
 fn find_left(group: &mut dyn Group) -> Left {
     wait_for("a conclusive answer", || match group.who_is_left() {
         Left::Unclear => None,
@@ -1417,17 +1422,14 @@ fn to_exit_status(status: &WaitIdStatus) -> Option<ExitStatus> {
 }
 
 /// Every process of every user, or `None` when the system would not say.
+///
+/// The list counts however long `ps` took, which is seconds on a busy machine.
+/// Only members of a group start new ones, so a group that was empty once stays
+/// empty. The app does not wait for this, only the keeper does.
 #[cfg(target_os = "macos")]
 fn list_processes() -> Option<Vec<table::Entry>> {
-    use std::{
-        process::Stdio,
-        time::{Duration, Instant},
-    };
+    use std::process::Stdio;
 
-    /// A list that took longer is too old to say anything about now.
-    const LIMIT: Duration = Duration::from_millis(100);
-
-    let started = Instant::now();
     let ps = spawn_alone(
         Command::new("/bin/ps")
             .args(["-A", "-o", "pid=,pgid=,stat="])
@@ -1438,7 +1440,7 @@ fn list_processes() -> Option<Vec<table::Entry>> {
     )
     .ok()?;
     let output = ps.wait_with_output().ok()?;
-    if !output.status.success() || started.elapsed() > LIMIT {
+    if !output.status.success() {
         return None;
     }
     table::read_ps(std::str::from_utf8(&output.stdout).ok()?)
@@ -3193,6 +3195,7 @@ mod tests {
 
     use super::*;
     use crate::process::{
+        common::LONG,
         decision::Cleanup,
         fake::FakeGroup,
         settings::{ProcessSettings, StreamMode},
@@ -3277,7 +3280,7 @@ mod tests {
 
         let started = Instant::now();
         while board.known().child != ended() {
-            assert!(started.elapsed() < Duration::from_secs(60));
+            assert!(started.elapsed() < LONG);
             board.wait_for_news(board.num_news(), WATCH_PAUSE);
         }
         assert_eq!(fake.calls(), ["look"]);
@@ -3368,6 +3371,7 @@ use std::{
 };
 
 use super::{
+    common::LONG,
     decision::ChildState,
     group::{Group, Left, Look, Started},
 };
@@ -3382,6 +3386,8 @@ struct Script {
     looks: VecDeque<ChildState>,
     left: VecDeque<Left>,
     calls: Vec<&'static str>,
+    /// Nobody is told who is left before this is open.
+    gate: Option<Arc<Flag>>,
     is_ours: bool,
     num_looks_needed: u32,
 }
@@ -3401,6 +3407,7 @@ impl FakeGroup {
             looks: looks.iter().copied().collect(),
             left: left.iter().copied().collect(),
             calls: Vec::new(),
+            gate: None,
             is_ours: true,
             num_looks_needed: 2,
         })))
@@ -3411,6 +3418,11 @@ impl FakeGroup {
         let mut script = self.0.lock().unwrap();
         script.looks = [look].into();
         script.left = [left].into();
+    }
+
+    /// Takes its time to say who is left: until `gate` is open.
+    pub fn answer_late(&self, gate: &Arc<Flag>) {
+        self.0.lock().unwrap().gate = Some(Arc::clone(gate));
     }
 
     /// Something else collects the child before the keeper does.
@@ -3460,7 +3472,12 @@ impl Group for FakeGroup {
     fn who_is_left(&mut self) -> Left {
         let mut script = self.0.lock().unwrap();
         script.calls.push("ask");
-        play(&mut script.left)
+        let gate = script.gate.clone();
+        drop(script);
+        if let Some(gate) = gate {
+            assert!(gate.wait_timeout(LONG), "nobody opened the gate");
+        }
+        play(&mut self.0.lock().unwrap().left)
     }
 
     fn num_looks_needed(&self) -> u32 {
@@ -4142,6 +4159,27 @@ fn a_drop_gives_up_and_the_reaper_goes_on() {
     fake.answer(ended(), Left::Nobody);
     board.wait_for_cleanup(LONG);
     assert_eq!(board.known().cleanup, Cleanup::Gone);
+}
+
+#[test]
+fn an_answer_counts_however_late_it_comes() {
+    let fake = FakeGroup::new(&[ended()], &[Left::Nobody]);
+    let gate = Arc::new(Flag::default());
+    fake.answer_late(&gate);
+    let mut process = start_fake(&fake, Instant::now());
+    process.cleanup_budget = Duration::from_millis(1);
+    let board = Arc::clone(&process.board);
+
+    // Returns while the first answer is still to come.
+    drop(process);
+
+    assert_ne!(board.known().cleanup, Cleanup::Gone);
+    gate.set();
+    board.wait_for_cleanup(LONG);
+    assert_eq!(board.known().cleanup, Cleanup::Gone);
+    // That answer was the first of the two clean looks: nothing began again.
+    let calls = ["look", "end", "ask", "look", "ask", "collect"];
+    assert_eq!(fake.calls(), calls);
 }
 
 #[test]
@@ -5015,7 +5053,7 @@ fn to_stdio(mode: StreamMode) -> Stdio {
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 121 tests in the crate, 6 in `private_text`, 17 in
+Expected: PASS, 122 tests in the crate, 6 in `private_text`, 17 in
 `process_children`, 4 in `send_sync`, 4 in `settings`, 10 in the docs.
 
 - [ ] **Step 5: Commit**
@@ -5133,6 +5171,10 @@ In `crates/avandar-tui-tasks/tests/private_text.rs`, replace:
     use avandar_tui_tasks::{ProcessInput, ProcessLine, ProcessSettings, ProcessStream};
 
     use super::{MARKER, assert_silent};
+
+    /// Settings that hold the marker as the child's input.
+    fn create_settings() -> ProcessSettings {
+        let mut settings = ProcessSettings::default();
 ```
 
 with:
@@ -5145,7 +5187,17 @@ with:
         ProcessStream, ProcessesLeft, StreamMode, run_process,
     };
 
-    use super::{MARKER, assert_silent, common::fixture};
+    use super::{
+        MARKER, assert_silent,
+        common::{LONG, fixture},
+    };
+
+    /// Settings that hold the marker as the child's input. A test only runs
+    /// into their waits when it has failed.
+    fn create_settings() -> ProcessSettings {
+        let mut settings = ProcessSettings::default();
+        settings.stream_grace = LONG;
+        settings.cleanup_budget = LONG;
 ```
 
 In `crates/avandar-tui-tasks/tests/private_text.rs`, after:
@@ -5346,7 +5398,7 @@ pub fn drive(
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 121 tests in the crate, 9 in `private_text`, 21 in
+Expected: PASS, 122 tests in the crate, 9 in `private_text`, 21 in
 `process_children`, 4 in `send_sync`, 4 in `settings`, 11 in the docs.
 
 - [ ] **Step 5: Look for races**
@@ -5367,6 +5419,21 @@ ps -A | grep '[p]rocess_fixture'
 
 Expected: no output at all. The last command finds no child that was left
 behind.
+
+On macOS run them once more as the least important work of the machine, beside a
+build. There `ps` takes seconds or minutes, which is what a loaded CI machine
+does on a bad day:
+
+```sh
+cargo build --workspace --all-features --target-dir target/beside &
+taskpolicy -b nice -n 20 cargo test -p avandar-tui-tasks --all-features
+wait
+cargo clean --target-dir target/beside
+```
+
+Expected: PASS. It may take several minutes. A `CleanupIncomplete` here means
+that a test waits with the default budget, or that an answer was refused because
+it came late.
 
 - [ ] **Step 6: Run them on Linux**
 
@@ -5552,7 +5619,7 @@ pub fn on_both_runtimes<Test: Future<Output = ()>>(test: impl Fn() -> Test) {
 pub async fn wait_until(is_true: impl Fn() -> bool) {
     let started = Instant::now();
     while !is_true() {
-        assert!(started.elapsed() < Duration::from_secs(60), "gave up");
+        assert!(started.elapsed() < Duration::from_secs(600), "gave up");
         yield_now().await;
     }
 }
@@ -6250,7 +6317,7 @@ impl<T> fmt::Debug for AsyncWatch<T> {
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 132 tests in the crate, 10 in `private_text`, 21 in
+Expected: PASS, 133 tests in the crate, 10 in `private_text`, 21 in
 `process_children`, 5 in `send_sync`, 4 in `settings`, 12 in the docs.
 
 - [ ] **Step 5: Commit**
@@ -6785,7 +6852,7 @@ add:
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 132 tests in the crate, 7 in `async_process`, 11 in
+Expected: PASS, 133 tests in the crate, 7 in `async_process`, 11 in
 `private_text`, 21 in `process_children`, 5 in `send_sync`, 4 in `settings`, 12
 in the docs.
 
@@ -7151,6 +7218,8 @@ add:
 //! command.arg("--version");
 //! let mut settings = ProcessSettings::default();
 //! settings.stderr = StreamMode::Lines;
+//! # // This example is also a test, which has to pass on a machine that is busy.
+//! # settings.cleanup_budget = std::time::Duration::from_secs(600);
 //!
 //! let mut process = Process::spawn(command, settings, Instant::now())?;
 //! // In an app this is one pass of its loop.
@@ -7337,7 +7406,9 @@ one survivor belongs to another user. macOS says "not permitted" in both cases.
 So on Unix the system's list of processes is read, with `ps` on macOS and from
 `/proc` on Linux, and has to show nobody twice, because a list is not read in
 one instant. A job object counts its processes itself, so on Windows one look
-is enough.
+is enough. A late list counts like any other. On a busy machine `ps` takes
+seconds, but only members of a group start new ones, so a group that was empty
+once stays empty.
 
 **A budget that runs out is an error**, `CleanupIncomplete`, never a finished
 run. It says what is left and carries what the run came to. The keeper goes on,
@@ -7450,7 +7521,7 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-tasks` has 132 tests in the crate, 48 from
+Expected: all succeed. `avandar-tui-tasks` has 133 tests in the crate, 48 from
 outside it and 14 in its docs. `check-features.sh` checks it with no feature,
 with `process`, with `tokio` and with both, and the umbrella with `tasks`,
 `process` and `tokio`. If one fails, fix what it reports, then run all of them
