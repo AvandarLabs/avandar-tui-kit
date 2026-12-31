@@ -1213,8 +1213,10 @@ impl PaneViewState {
 
 - One lock covers the cells and the cursor, so they belong together. Only the
   part of the screen that fits the area is drawn.
-- `tui-term` draws with its own cursor turned off. Both apps draw that block
-  and the real cursor today, on top of each other.
+- `tui-term` draws with its own cursor turned off, and nothing paints another.
+  Both apps draw that block in every pane today, also below the real cursor. The
+  terminal's own cursor alone shows where typing goes, so a pane without the
+  focus has none.
 - **Every cell stays where the child put it.** A character in one cell is
   drawn as `text_to_portable` makes it. If that is narrower than the cell, a
   space fills up. If it is wider, spaces replace it.
@@ -1639,7 +1641,9 @@ It also turns on the terminal guard's paste step and forwards pastes with
 What changes for a user of dif: a pasted text of several lines no longer
 submits at each one, function keys and modified arrows work, an emoji family
 no longer moves what follows it, copying one returns it whole, and closing dif
-ends programs that ignored a hang-up, also those in a group of their own.
+ends programs that ignored a hang-up, also those in a group of their own. The
+[roadmap's list](roadmap.md#behavior-that-changes-on-purpose) has the rest: more
+keys, where a paste goes, the one cursor, and where a failed start is reported.
 
 ### `m13-brain-pane`
 
@@ -1657,7 +1661,8 @@ because only now something can take a paste.
 brain's agent controller, its grants and its checks around a start keep their
 shape. What changes: a multi-line paste arrives as one, a started session whose
 state is `Unknown` no longer closes its pane, dropping a pane ends everything
-in its session, and failed reads and writes are reported.
+in its session, failed reads and writes are reported, and the painted cursor
+block is gone.
 
 ### The agent crate's `pty` feature
 
@@ -1719,6 +1724,7 @@ in its session, and failed reads and writes are reported.
 | [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
 | [PX23](roadmap.md#made-for-the-user-not-by-them) | `win32job` 2.1 holds a pane's child on Windows, private to the crate, because `portable-pty` starts it. The child is contained before it can run, and a closed console alone proves no cleanup. |
 | [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. Its Windows proofs stay pending. |
+| [PX27](roadmap.md#made-for-the-user-not-by-them) | A pane paints no cursor block. The terminal's own cursor is in the focused pane, and `m7-dif-panes` and `m13-brain-pane` name the difference in a test. |
 
 ## Open questions
 

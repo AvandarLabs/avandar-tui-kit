@@ -4023,8 +4023,10 @@ the app.
 - **Three hosts, one part.** Full screen and hosted use `to_lines(size)` or
   the widget. Inline prompts print `to_lines` and place the cursor from
   `cursor_position`, after `record_size` with the size they have. A pipe gets
-  `Listing::to_lines` with `Natural`, compared byte for byte with today's
-  output in the app's tests, with joined emoji among the entries.
+  `Listing::to_lines` with `Natural`, compared byte for byte in the app's tests
+  with the output after `m4-huckleberry-width`, with joined emoji among the
+  entries. That slice is the one that changes the spaces between columns, and
+  its tests show that every text in them keeps its bytes.
 - **Numbers on screen, none in a pipe**, and a last column without padding, are
   the crate's defaults.
 - **The message without a terminal** and exit codes stay as they are.
@@ -4145,6 +4147,8 @@ Test data is invented. No text of an app is copied into the crate.
 | [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
 | [PX21](roadmap.md#made-for-the-user-not-by-them) | The glue that `m10-widget-lab` adds between `mouse` and `document` copies through the document's own surface, so a selection gives table cells with tabs between them and never a border. |
 | [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. `m12-form` also waits for `m6-tasks-process`, so the umbrella's `full` is checked with every feature. |
+| [PX30](roadmap.md#made-for-the-user-not-by-them) | Columns are aligned by `cell_width` in a pipe too. In huckleberry-cli that changes spaces between columns and no text. |
+| [PX31](roadmap.md#made-for-the-user-not-by-them) | huckleberry-cli wraps panel text at spaces and shortens one-line labels with an ellipsis, and an empty `NO_COLOR` counts as none. |
 
 ## Open questions
 

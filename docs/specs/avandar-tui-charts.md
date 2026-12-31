@@ -1017,8 +1017,8 @@ terminal text and the machine payload.
 ### What a reader will notice
 
 Five things change on purpose, each with a test in the slice that makes the
-change. Everything else looks as it did. Piped output keeps its bytes too, but
-for one case of the last change, under
+change. Everything else looks as it did. Piped output keeps the bytes it has
+after `m4-huckleberry-width` too, but for one case of the last change, under
 [`m5-huckleberry-plots`](#m5-huckleberry-plots).
 
 | Change | Slice | Test |

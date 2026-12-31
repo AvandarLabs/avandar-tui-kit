@@ -1799,16 +1799,18 @@ Paths are relative to `apps/difit-wrapper/` in `AvandarLabs/avandar`.
 | `Plan`, `shell_quote`, `build_llm_command`, `project_dir_name` in `src/session.rs` | `ClaudeCodeAdapter` and `CodexAdapter`, `SessionPlan`, `LaunchRequest` with `UserShell { is_login: false, is_interactive: true }`. The file goes. `AgentKind` moves to a file of its own: it holds dif's short names and the sign it puts before a skill. |
 | `src/tui/startup/llm_command.rs` | `find_resume_evidence`, `plan_session` and `launch`. dif saves `spec.session_id` when there is one, which keeps Codex ids out of storage as today. |
 | The LLM pane and its respawn in `src/tui/app/` | `AgentController<PaneTransport>`: Ctrl+N is `shutdown`, then `launch` with the orientation prompt |
-| `src/inject/dispatcher.rs` | `PromptQueue`. `held.json` stays and stores `held_ids`. An uncertain comment is shown in the status line, and "send now" puts it back. |
+| `src/inject/dispatcher.rs` | `PromptQueue`. `held.json` stays and stores `held_ids`. The status line and the log say how many comments the agent may have in part. Their ids stay apart from the held ones. After Ctrl+N started another session, a "Send all" asked for after that warning, in bulk mode, calls `put_back` with those still open. |
 | `src/inject/reply_watcher.rs` | `ReplyWatcher`, over the replies dif picks from its snapshot |
 | `src/inject/{dispatch,mode,prompt}.rs` | Stay: which comments are open, the browser's switches, the words |
 
 What a dif user sees: the submit comes 400 ms after the text instead of
 200 ms. A prompt that arrives while another waits for its submit no longer
 lands inside it. A comment stays in the queue if the agent dies before any of
-it was written, and is reported if the agent may have half of it. A comment
-sent right after a start waits for the composer, 5 seconds at most. A saved
-Claude Code session without a single turn starts fresh.
+it was written, and is counted in a warning if the agent may have half of it.
+After Ctrl+N such a comment waits for the next "Send all". A comment sent right
+after a start waits until the agent asks for pastes, 5 seconds after the launch
+at most, and is typed then. A saved Claude Code session without a single turn
+starts fresh, and so does a saved Codex id without its session file.
 
 A person may also check, with their own signed-in agent, whether a pasted
 command name runs as a command. It is optional, needs separate authorization
@@ -1858,6 +1860,8 @@ reads them again.
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate is `publish = false` and out of the umbrella until `m8-agent-control` has passed every layer and both Windows proofs. |
 | [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
 | [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. Its pending proofs stay pending. |
+| [PX28](roadmap.md#made-for-the-user-not-by-them) | What dif's prompts do differently is wanted: one paste, no prompt inside another, one wait from the launch, held and uncertain comments apart, and fresh starts without evidence. |
+| [PX29](roadmap.md#made-for-the-user-not-by-them) | In dif only a "Send all" asked for after the warning puts an uncertain comment back, once another session runs. |
 
 ### Made in this spec
 
