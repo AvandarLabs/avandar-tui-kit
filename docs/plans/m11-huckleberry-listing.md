@@ -3459,13 +3459,14 @@ mod escapes {
 
     /// A command whose list is drawn through the host.
     fn start_command() -> Job {
+        let channel = host::install();
         let choose = || {
             let listing = Listing::new("Foods", "entries", COLUMNS).rows(foods());
             Outcome::Finished(settle(listing.choose(THEME).map(|_| false), THEME))
         };
         let handle = tokio::task::spawn_blocking(choose);
         let path = CommandPath(vec!["foods".into()]);
-        Job::create_job("Foods".into(), path, THEME, host::install(), Some(handle))
+        Job::create_job("Foods".into(), path, THEME, channel, Some(handle))
     }
 
     /// A form with one list.
