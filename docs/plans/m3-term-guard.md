@@ -719,6 +719,7 @@ crossterm_winapi = "0.9"
 In `crates/avandar-tui-term/Cargo.toml`, replace:
 
 ```toml
+rustdoc-args = ["--cfg", "docsrs"]
 
 [lints]
 ```
@@ -726,6 +727,7 @@ In `crates/avandar-tui-term/Cargo.toml`, replace:
 with:
 
 ```toml
+rustdoc-args = ["--cfg", "docsrs"]
 
 [target.'cfg(windows)'.dependencies]
 crossterm_winapi.workspace = true
@@ -1466,6 +1468,7 @@ fn a_mode_the_console_lacks_is_unsupported_and_writes_nothing() {
 In `crates/avandar-tui-term/src/error.rs`, replace:
 
 ```rust
+                Some("no device"),
             ),
         ];
 ```
@@ -1473,6 +1476,7 @@ In `crates/avandar-tui-term/src/error.rs`, replace:
 with:
 
 ```rust
+                Some("no device"),
             ),
             (
                 TermError::Read {
@@ -1509,12 +1513,15 @@ Expected: FAIL with ``file not found for module `keyboard` `` and ``no variant n
 In `crates/avandar-tui-term/src/error.rs`, replace:
 
 ```rust
+        source: Option<io::Error>,
     },
+}
 ```
 
 with:
 
 ```rust
+        source: Option<io::Error>,
     },
     /// Reading an event failed.
     Read {
@@ -1531,35 +1538,44 @@ with:
         /// What was asked for, as a phrase.
         what: &'static str,
     },
+}
 ```
 
 In `crates/avandar-tui-term/src/error.rs`, replace:
 
 ```rust
+                ScreenChoice::ControllingTerminal => "There is no controlling terminal",
             }),
+        }
 ```
 
 with:
 
 ```rust
+                ScreenChoice::ControllingTerminal => "There is no controlling terminal",
             }),
             Self::Read { .. } => formatter.write_str("Could not read from the terminal"),
             Self::Write { .. } => formatter.write_str("Could not write to the terminal"),
             Self::Unsupported { what } => write!(formatter, "This platform has no {what}"),
+        }
 ```
 
 In `crates/avandar-tui-term/src/error.rs`, replace:
 
 ```rust
+                source.as_ref().map(|error| error as &(dyn Error + 'static))
             }
+        }
 ```
 
 with:
 
 ```rust
+                source.as_ref().map(|error| error as &(dyn Error + 'static))
             }
             Self::Read { source } | Self::Write { source } => Some(source),
             Self::Unsupported { .. } => None,
+        }
 ```
 
 Create `crates/avandar-tui-term/src/keyboard.rs`:
@@ -2866,6 +2882,7 @@ fn an_inline_prompt_writes_no_screen_and_asks_nothing() {
 In `crates/avandar-tui-term/src/error.rs`, replace:
 
 ```rust
+    use super::*;
 
     #[test]
 ```
@@ -2873,6 +2890,7 @@ In `crates/avandar-tui-term/src/error.rs`, replace:
 with:
 
 ```rust
+    use super::*;
 
     fn create_failure(step: TerminalStep, message: &str) -> StepFailure {
         StepFailure {
@@ -3008,6 +3026,7 @@ In `crates/avandar-tui-term/src/error.rs`, replace:
 
 ```rust
             }),
+            Self::Read { .. } => formatter.write_str("Could not read from the terminal"),
 ```
 
 with:
@@ -3035,6 +3054,7 @@ with:
             Self::Restore { failures } => {
                 write!(formatter, "Could not undo {}", build_step_list(failures))
             }
+            Self::Read { .. } => formatter.write_str("Could not read from the terminal"),
 ```
 
 In `crates/avandar-tui-term/src/error.rs`, replace:
@@ -3933,6 +3953,7 @@ In `crates/avandar-tui-term/src/guard/operations.rs`, replace:
 
 ```rust
             }
+            TerminalStep::App => settings.app_step.map_or(Ok(()), |app| (app.enter)(writer)),
 ```
 
 with:
@@ -3943,6 +3964,7 @@ with:
             TerminalStep::Mouse => {
                 ratatui_mouse::enable_mouse_reporting(writer).map_err(into_mouse_cause)
             }
+            TerminalStep::App => settings.app_step.map_or(Ok(()), |app| (app.enter)(writer)),
 ```
 
 In `crates/avandar-tui-term/src/guard/operations.rs`, replace:

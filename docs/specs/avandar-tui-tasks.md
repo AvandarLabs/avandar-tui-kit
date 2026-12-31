@@ -1175,8 +1175,10 @@ does.
 needs a shell. Its first argument picks what it does: write given bytes, write
 a number of bytes to each stream, echo its input, exit with a code, hold until
 killed, or start itself as a grandchild. "Hold" connects to a socket the test
-listens on. The fixture is found beside the test binary, and a missing one
-fails with the command that builds it.
+listens on. The fixture is found by going up from the test program until a
+directory has `examples/process_fixture`, because cargo versions put test
+programs in different places. A missing one fails with the command that builds
+it.
 
 **The child and a grandchild are checked one by one.** Each holds a connection
 of its own, and a process is gone when its connection closes. That needs no

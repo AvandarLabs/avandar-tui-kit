@@ -2462,12 +2462,14 @@ with:
 In `rig/xterm/src/harness.mjs`, replace:
 
 ```js
+      diagnostics,
     }));
 ```
 
 with:
 
 ```js
+      diagnostics,
     }, lab));
 ```
 
@@ -5382,10 +5384,6 @@ def _install_lab_signal_handlers(program):
     if program != "mouse_lab":
         return previous_handlers
     def interrupt_lab(signal_number, _frame):
-        raise SystemExit(128 + signal_number)
-    for signal_number in (signal.SIGINT, signal.SIGTERM):
-        previous_handlers[signal_number] = signal.getsignal(signal_number)
-        signal.signal(signal_number, interrupt_lab)
 ```
 
 with:
@@ -5395,9 +5393,17 @@ def _install_interrupt_handlers():
     """Makes an interrupt unwind the scenario, so guest defaults come back before Tart stops the VM."""
     previous_handlers = {}
     def interrupt_scenario(signal_number, _frame):
-        raise SystemExit(128 + signal_number)
-    for signal_number in (signal.SIGINT, signal.SIGTERM):
-        previous_handlers[signal_number] = signal.getsignal(signal_number)
+```
+
+In `rig/iterm2/driver/main.py`, replace:
+
+```python
+        signal.signal(signal_number, interrupt_lab)
+```
+
+with:
+
+```python
         signal.signal(signal_number, interrupt_scenario)
 ```
 
@@ -5416,22 +5422,25 @@ with:
 In `rig/iterm2/driver/main.py`, replace:
 
 ```python
+            is_defaults_restored = True
+
     try:
-        log_progress(
-            theme, f"Running Layer 6 scenario '{parsed.scenario}' (tmux={parsed.tmux_mode or 'none'})..."
-        )
-        if parsed.scenario == "matrix":
-            return run_iterm2_matrix(context, restore_callback=_restore_defaults_once)
 ```
 
 with:
 
 ```python
+            is_defaults_restored = True
+
     context.restore_guest_defaults = _restore_defaults_once
     try:
-        log_progress(
-            theme, f"Running Layer 6 scenario '{parsed.scenario}' (tmux={parsed.tmux_mode or 'none'})..."
-        )
+```
+
+In `rig/iterm2/driver/main.py`, delete:
+
+```python
+        if parsed.scenario == "matrix":
+            return run_iterm2_matrix(context, restore_callback=_restore_defaults_once)
 ```
 
 - [ ] **Step 5: Let the driver write the help text**
@@ -6148,6 +6157,7 @@ In `docs/architecture.md`, replace:
 
 ```markdown
 rig/
+├── expected/           normalized capability baselines for all 13 configurations
 ```
 
 with:
@@ -6155,6 +6165,7 @@ with:
 ```markdown
 rig/
 ├── checks/             tests of the rig itself: its runners, its docs, its recorded answers
+├── expected/           normalized capability baselines for all 13 configurations
 ```
 
 Commit them:
