@@ -1,6 +1,6 @@
 //! Plain gestures retain their original press through clamped drags.
 
-use ratatui::layout::Position;
+use ratatui_core::layout::Position;
 
 use crate::{MouseOutcome, PointerPress};
 

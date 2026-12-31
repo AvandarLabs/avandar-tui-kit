@@ -2,7 +2,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use ratatui::layout::Rect;
+use ratatui_core::layout::Rect;
 
 use crate::{ContentPoint, SelectableSurface, WordCharacters};
 

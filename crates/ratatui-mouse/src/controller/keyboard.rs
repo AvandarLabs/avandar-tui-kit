@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use crossterm::event::{KeyEvent, KeyEventKind};
-use ratatui::layout::Rect;
+use ratatui_core::layout::Rect;
 
 use super::{MouseController, create_mouse_report};
 use crate::{

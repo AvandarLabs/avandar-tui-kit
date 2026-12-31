@@ -1,6 +1,6 @@
 //! Cell-aware lookup over original grapheme clusters.
 
-use ratatui::buffer::CellWidth;
+use ratatui_core::buffer::CellWidth;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::WordCharacters;

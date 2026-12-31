@@ -1,6 +1,6 @@
 //! Selection gestures keep complete characters and their original anchor.
 
-use ratatui::layout::{Position, Rect};
+use ratatui_core::layout::{Position, Rect};
 
 use super::{Gesture, MouseController};
 use crate::{

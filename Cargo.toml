@@ -26,6 +26,9 @@ authors = ["Avandar Labs, Inc."]
 ratatui-mouse = { path = "crates/ratatui-mouse", version = "0.1.0" }
 # The rendering library every crate here builds on.
 ratatui = { version = "0.30", default-features = false }
+# What a library that draws no widget needs from ratatui: buffers, layout and
+# styles. The types are the same ones, so apps on ratatui 0.30 pass theirs in.
+ratatui-core = { version = "0.1.2", default-features = false }
 # The only terminal backend the toolkit supports for now: every source app
 # reads crossterm's event types. Pinned to the version ratatui 0.30 builds
 # against, so a `KeyEvent` from one is a `KeyEvent` to the other.

@@ -1,6 +1,6 @@
 //! Frame-local hit areas and pointer clamping.
 
-use ratatui::layout::{Position, Rect};
+use ratatui_core::layout::{Position, Rect};
 
 /// Interactive areas of a frame. Later pushes are on top.
 pub struct HitAreas<T> {

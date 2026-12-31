@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use ratatui::layout::Position;
+use ratatui_core::layout::Position;
 
 use crate::MouseSettings;
 

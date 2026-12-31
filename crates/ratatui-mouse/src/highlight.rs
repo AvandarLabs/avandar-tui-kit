@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use crate::{ContentPoint, ContentRange};
-use ratatui::{
+use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
     style::{Modifier, Style},

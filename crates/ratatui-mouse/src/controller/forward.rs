@@ -1,7 +1,7 @@
 //! Forwarding uses the owner's current area and press-time pane request.
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use ratatui::layout::{Position, Rect};
+use ratatui_core::layout::{Position, Rect};
 
 use super::{Gesture, MouseController};
 use crate::{

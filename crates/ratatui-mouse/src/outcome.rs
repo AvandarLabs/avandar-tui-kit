@@ -1,7 +1,7 @@
 //! Reports for the app to act on after mouse interaction.
 
 use crossterm::event::{KeyModifiers, MouseButton};
-use ratatui::layout::Position;
+use ratatui_core::layout::Position;
 
 use crate::ContentPoint;
 

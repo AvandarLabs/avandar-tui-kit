@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use crossterm::event::{Event, KeyCode, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
-use ratatui::layout::{Position, Rect};
+use ratatui_core::layout::{Position, Rect};
 
 use crate::{
     ClickCounter, ContentPoint, HitAreas, MouseOutcome, MouseReport, MouseSettings, PointerPress,

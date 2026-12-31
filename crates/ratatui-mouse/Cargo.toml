@@ -17,7 +17,7 @@ default = []
 vt100 = ["dep:vt100"]
 
 [dependencies]
-ratatui.workspace = true
+ratatui-core.workspace = true
 crossterm.workspace = true
 unicode-segmentation.workspace = true
 vt100 = { workspace = true, optional = true }

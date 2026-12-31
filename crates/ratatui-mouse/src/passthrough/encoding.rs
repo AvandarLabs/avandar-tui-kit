@@ -1,7 +1,7 @@
 //! Pure encoders for a pane's mouse and cursor-key protocols.
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use ratatui::layout::{Position, Rect};
+use ratatui_core::layout::{Position, Rect};
 
 use super::{MouseEncoding, MouseTracking, PaneMouseRequest};
 

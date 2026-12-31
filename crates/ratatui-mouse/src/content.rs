@@ -1,6 +1,6 @@
 //! Content coordinates independent of viewport scrolling.
 
-use ratatui::layout::{Position, Rect};
+use ratatui_core::layout::{Position, Rect};
 
 /// A cell in a surface's content, stable while the surface scrolls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
