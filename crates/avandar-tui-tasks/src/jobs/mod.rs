@@ -2,11 +2,13 @@
 //! started it, and shown as done before it is.
 
 mod lane;
+mod pending;
 mod request;
 
 use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use lane::{Job, Lane, WorkFunction};
+pub use pending::PendingChanges;
 pub use request::{JobId, JobMode, JobRequest, JobSettings, JobSettlement, JobStart};
 
 use crate::worker::wait_for_all;

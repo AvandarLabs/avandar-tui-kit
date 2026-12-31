@@ -17,7 +17,9 @@ pub use cancel::CancelToken;
 pub use debounce::{DebounceOutcome, Debouncer, ValueDebounceSettings, ValueDebouncer};
 pub use error::TaskError;
 pub use input_queue::InputQueue;
-pub use jobs::{JobId, JobLanes, JobMode, JobRequest, JobSettings, JobSettlement, JobStart};
+pub use jobs::{
+    JobId, JobLanes, JobMode, JobRequest, JobSettings, JobSettlement, JobStart, PendingChanges,
+};
 pub use last_good::LastGood;
 pub use task::{Task, TaskStart, TaskStatus};
 pub use watch::{LatestValue, TakeOnce, Watch, WatchSettings, WatchStatus};
