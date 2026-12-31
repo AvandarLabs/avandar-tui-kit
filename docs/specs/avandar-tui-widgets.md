@@ -128,8 +128,8 @@ below it. `style` imports from none.
 | `pick` | `mod.rs`, `core.rs`, `view.rs`, `menu.rs`, `menu/{set,view}.rs`, `clap_menu.rs`, `select.rs`, `select/view.rs`, `listing.rs`, `listing/{words,body,table,title,state,view}.rs`, `list.rs`, `filter.rs`, `quick.rs`, `checklist.rs` | `m11-pick` |
 | `pick` (fuzzy) | `fuzzy.rs`, `fuzzy/body.rs`, `fuzzy/matcher.rs`, `fuzzy/state.rs`, `fuzzy/view.rs` | `m11-fuzzy-tree` |
 | `tree` | `mod.rs`, `build.rs`, `settings.rs`, `state.rs`, `state/motion.rs`, `kind.rs`, `view.rs`, `walk.rs` | `m11-fuzzy-tree` |
-| `input` (the rest) | `text.rs`, `compose.rs`, `confirm.rs`, `choice.rs`, `question.rs`, `dial.rs`, `dial/wheel.rs`, `dial/view.rs`, `amount_dial.rs`, `time_dial.rs` | `m12-fields` |
-| `input::form` | `form.rs`, `form/control.rs`, `form/controls.rs`, `form/state.rs`, `form/prepared.rs`, `form/session.rs`, `form/hold.rs` | `m12-form` |
+| `input` (the rest) | `view.rs` (private), `text.rs`, `compose.rs`, `compose/rows.rs`, `confirm.rs`, `confirm/{buttons,view}.rs`, `choice.rs`, `choice/view.rs`, `question.rs`, `question/words.rs`, `dial.rs`, `dial/{wheel,view}.rs`, `amount_dial.rs`, `time_dial.rs`, `time_dial/{settings,clock,wheels}.rs` | `m12-fields` |
+| `input::form` | `form.rs`, `form/control.rs`, `form/controls.rs`, `form/controls/{typed,picked,dials,time}.rs`, `form/settings.rs`, `form/state.rs`, `form/view.rs` (private), `form/prepared.rs`, `form/session.rs`, `form/hold.rs` | `m12-form` |
 
 - No file passes 400 lines and no function 45. The palette table, the match
   tables and the precompose table are data, in files of their own.
@@ -2900,6 +2900,7 @@ impl TextFieldState {
 - `Submitted` closes nothing. The app checks the text, and either takes it or
   calls `set_error`, so a dialog closes on success only.
 - A text wider than the field scrolls by cells and keeps the cursor in view.
+  In an area with too few rows the label and the help give way before the field.
 - A masked field draws only mask characters. No field, masked or not, writes
   its text in `Debug`. A field does not wipe its memory, and the docs say so.
 
@@ -2970,7 +2971,8 @@ impl ComposeState {
   iTerm2 sends a plain Enter for Alt+Enter by default, and Ctrl+J can be told
   from Enter everywhere, so there is always a key for a new line.
 - Up and Down move by drawn rows and keep the column. The other editing keys
-  are the line editor's, within the line.
+  are the line editor's. A step by a character or a word goes on in the next or
+  the previous line at the edge of one.
 - A paste keeps its line breaks, made into `\n`, and drops other control
   characters but tabs.
 - Rows are those of `wrap_line_to_rows` at one cell less than the width, so a
@@ -3088,7 +3090,8 @@ impl<A: Clone> ChoiceState<A> {
   and in `Selected`.
 - **The arrows match the buttons as drawn.** Right always goes to the next
   button to the right and Left to the next one to the left, whatever order the
-  answers have in the app. Past the last one the focus wraps.
+  answers have in the app. Past the last one the focus wraps. Buttons that do
+  not fit beside each other go on in further rows.
 - The target is text taken when the dialog opens, so an answer cannot apply to
   something that was selected later.
 - **Choice keys**: Up, Down, Left, Right, Tab and BackTab move between choices
@@ -3193,8 +3196,10 @@ impl QuestionWords {
 
 `to_select` lists: skip (skippable, no default), keep the current value (a
 default that is not a choice), the choices, enter text (no choices), clear
-(skippable with a default). Reading a stream and deciding whether there is a
-terminal are the app's.
+(skippable with a default). The text field shows the default as its
+placeholder. A reply that is one choice's value and also another's number means
+the value. Reading a stream and deciding whether there is a terminal are the
+app's.
 
 ## Dials
 
@@ -3286,7 +3291,8 @@ impl DialState {
 - **Settling is the app's.** `Turned` names the column, and the app turns or
   replaces the other wheels before the next draw: a month changes how many
   days there are.
-- Five rows show: the value and two at each side. The value is in `Value` and
+- Five rows show: the value and two at each side. In a smaller area the label
+  gives way first, then the rows above the values. The value is in `Value` and
   bold, neighbors in `Muted` and `Faint`. A `─` rule under the column marks
   the focus without color. Labels are right-aligned to the widest of a wheel.
 - A dial turns at once. There is no animation, and the crate has no loop that
@@ -3430,7 +3436,10 @@ impl TimeDialState {
 
 - The time zone is that of `now`. A clock time is the latest one that is not
   after now, so 11 pm chosen in the morning is yesterday's. With `not_before`
-  it is the first one after that moment.
+  it is the first one after that moment. A time outside those limits goes to
+  the nearer one.
+- The dial stands on now when the two times agree to the minute. With a clock of
+  12 hours, turning the hours past noon or midnight turns am and pm with them.
 - A clock time skipped by a change to summer time becomes the time an hour
   later. One that happens twice is the later of the two that is not after now.
 - Minutes leap by 5 in both modes.
@@ -3500,8 +3509,8 @@ pub trait Control<C, V> {
     /// when the view shows again, before every key, and by
     /// [`FormState::refresh`]. Keeps an unfinished answer.
     fn refresh(&mut self, _context: &C) {}
-    /// Records what a draw in `size` shows. Called by [`FormState::fit`] and
-    /// by the form's widget.
+    /// Records what a draw in `size` shows. Called by
+    /// [`FormState::record_size`] and by the form's widget.
     fn record_size(&mut self, _size: Size) {}
     /// Called after the model took the value, to keep it as the answer the
     /// view goes back to.
@@ -3558,7 +3567,7 @@ pub enum FormMotion { Back, Home, Cancel }
 #[derive(Debug, Clone)]
 pub struct FormSettings {
     /// Default: Left and BackTab go back, Esc goes home, Ctrl+C and Ctrl+D
-    /// cancel.
+    /// cancel. A held key does each of them once.
     pub keys: MotionTable<FormMotion>,
     /// The last row, muted. Default: none.
     pub hint: Option<String>,
@@ -3617,7 +3626,14 @@ the key, and a key the control answers `Ignored` to is `Ignored` by the form.
   controls and are not asked.
 - **Going back** follows the views that were shown, not the route, so it
   always returns where one came from.
-- **An error** shows under the control, in `Error`, until the next key.
+- **Going on to a view that is on the way there**, as a hub does after each of
+  its fields, ends the way at that view. Its control is made again, so it shows
+  the answers given since, and Back leaves the hub.
+- **A step that answers `Failed`** loses its control, so it starts over when the
+  form comes to it again. The first view has none before it, so the reason shows
+  there.
+- **An error** shows under the control, in `Error`, until the next key or paste
+  the form uses.
 - **The context** is the app's: it is passed on every call and never kept, and
   no clock is read here. Every handler refreshes the view first. An app whose
   context changes without a key calls `refresh` before it draws, and drawing
@@ -3826,6 +3842,9 @@ impl<K: PartialEq, C, W> FormSession<K, C, W> {
   writing.
 - **Work is taken once.** After `take_work` the answers are gone, so nothing
   in the crate can run a write twice.
+- In `Ready` the Home key finishes the session, and other keys are `Consumed`.
+- `finish` does nothing outside `Working`, and `AskAgain` after Home finishes the
+  session. So does `resume` in any phase but `Suspended`.
 
 ### Holding a result
 
@@ -3929,7 +3948,9 @@ numbers, whether `style` becomes `avandar-tui-style`:
 2. A scratch app outside the workspace, with `avandar-tui-charts` as its only
    dependency, is built clean three times in release and in debug. The same is
    done with a copy of the workspace where the other families are removed from
-   this crate. The machine, both medians and the difference are recorded.
+   this crate. Its dependencies stay, because every app that draws on a terminal
+   builds `crossterm` anyway. The machine, on which nothing else runs, both
+   medians and the difference are recorded.
 3. No crate outside charts, document and pty needs a role or a width.
 
 It splits when 1 or 3 fails, or when the difference in 2 is more than two
