@@ -5,13 +5,13 @@ mod lane;
 mod pending;
 mod request;
 
-use std::{collections::BTreeMap, fmt, sync::Arc};
+use std::{collections::BTreeMap, fmt, mem, sync::Arc};
 
 use lane::{Job, Lane, WorkFunction};
 pub use pending::PendingChanges;
 pub use request::{JobId, JobMode, JobRequest, JobSettings, JobSettlement, JobStart};
 
-use crate::worker::{discard, wait_for_all};
+use crate::worker::{discard, run_caught, wait_for_all};
 
 /// Queues that each run one job at a time, side by side.
 ///
@@ -79,6 +79,7 @@ where
     /// Queues a job, and starts it when its lane is free.
     pub fn start(&mut self, request: JobRequest<L, K, R>) -> JobStart {
         if let Some(id) = self.id_working_on(request.target.as_ref()) {
+            request.discard();
             return JobStart::DuplicateTarget(id);
         }
         self.num_accepted += 1;
@@ -89,10 +90,7 @@ where
             work: request.work,
             is_holding_quit: request.is_holding_quit,
         };
-        self.lanes
-            .entry(request.lane)
-            .or_insert_with(Lane::new)
-            .push(job, &self.work_function);
+        self.queue(request.lane, job);
         JobStart::Accepted(id)
     }
 
@@ -104,12 +102,13 @@ where
     pub fn collect(&mut self) -> Option<JobSettlement<S>> {
         let (name, settlement) = self.lanes.iter_mut().find_map(|(name, lane)| {
             let settlement = lane.collect(&self.work_function)?;
-            Some((lane.is_empty().then(|| name.clone()), settlement))
+            // A name that cannot be copied leaves its empty lane behind,
+            // which the next job for it uses.
+            let emptied = lane.is_empty().then(|| run_caught(|| name.clone()));
+            Some((emptied.and_then(Result::ok), settlement))
         })?;
         if let Some(name) = name {
-            // Both names are the app's, and dropping them may panic.
-            discard(self.lanes.remove_entry(&name));
-            discard(name);
+            self.remove_lane(name);
         }
         Some(settlement)
     }
@@ -124,6 +123,30 @@ where
     #[must_use]
     pub fn num_holding_quit(&self) -> usize {
         self.count_holding_quit()
+    }
+
+    /// Puts `job` in the lane called `name`.
+    fn queue(&mut self, name: L, job: Job<K, R>) {
+        if let Some(lane) = self.lanes.get_mut(&name) {
+            lane.push(job, &self.work_function);
+            // The map has its own name. This one goes after the job is safe.
+            discard(name);
+        } else {
+            self.lanes
+                .entry(name)
+                .or_insert_with(Lane::new)
+                .push(job, &self.work_function);
+        }
+    }
+
+    /// Takes an empty lane out. The settlement is already on its way to the
+    /// app, so a panic in the app's `Ord` or `Drop` stops here. A comparison
+    /// that panics leaves the map as it was.
+    fn remove_lane(&mut self, name: L) {
+        if let Ok(removed) = run_caught(|| self.lanes.remove_entry(&name)) {
+            discard(removed);
+        }
+        discard(name);
     }
 
     fn id_working_on(&self, target: Option<&K>) -> Option<JobId> {
@@ -147,7 +170,11 @@ impl<L, K, R, S> JobLanes<L, K, R, S> {
 
 impl<L, K, R, S> Drop for JobLanes<L, K, R, S> {
     fn drop(&mut self) {
-        let workers: Vec<_> = self.lanes.values_mut().filter_map(Lane::let_go).collect();
+        let mut workers = Vec::new();
+        for (name, mut lane) in mem::take(&mut self.lanes) {
+            workers.extend(lane.let_go());
+            discard(name);
+        }
         wait_for_all(&workers, self.settings.drop_wait);
     }
 }
@@ -162,5 +189,7 @@ impl<L, K, R, S> fmt::Debug for JobLanes<L, K, R, S> {
     }
 }
 
+#[cfg(test)]
+mod panic_tests;
 #[cfg(test)]
 mod tests;

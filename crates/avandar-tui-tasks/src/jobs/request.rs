@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::error::TaskError;
+use crate::{error::TaskError, worker::discard};
 
 /// Names a job. Later jobs have greater ids, across all lanes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -56,6 +56,15 @@ impl<L, K, R> JobRequest<L, K, R> {
     pub const fn holding_quit(mut self) -> Self {
         self.is_holding_quit = true;
         self
+    }
+}
+
+impl<L, K, R> JobRequest<L, K, R> {
+    /// Drops a request that was refused, one of the app's values at a time.
+    pub(super) fn discard(self) {
+        discard(self.lane);
+        discard(self.target);
+        discard(self.work);
     }
 }
 

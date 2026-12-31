@@ -3,7 +3,7 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use super::request::{JobId, JobMode, JobSettlement};
-use crate::worker::{Run, Worker, discard};
+use crate::worker::{Run, Worker, discard, run_caught};
 
 /// The app's function, called on the thread of each job.
 pub type WorkFunction<R, S> = Arc<dyn Fn(R, JobMode) -> S + Send + Sync>;
@@ -14,6 +14,15 @@ pub struct Job<K, R> {
     pub target: Option<K>,
     pub work: R,
     pub is_holding_quit: bool,
+}
+
+impl<K, R> Job<K, R> {
+    /// Drops the job. Each of the app's values goes by itself: two that panic
+    /// in one drop would end the process.
+    fn discard(self) {
+        discard(self.target);
+        discard(self.work);
+    }
 }
 
 /// The job whose turn it is.
@@ -53,10 +62,10 @@ impl<K, R, S> Lane<K, R, S> {
     /// quitting. Jobs that wait are dropped without having started.
     pub fn let_go(&mut self) -> Option<Worker> {
         // One at a time: a request's destructor is the app's and may panic.
-        self.waiting.drain(..).for_each(discard);
+        self.waiting.drain(..).for_each(Job::discard);
         let running = self.running.take()?;
         let is_holding_quit = running.job.is_holding_quit;
-        discard(running.job);
+        running.job.discard();
         running.run.let_go().filter(|_| is_holding_quit)
     }
 }
@@ -90,7 +99,7 @@ impl<K, R: Clone + Send + 'static, S: Send + 'static> Lane<K, R, S> {
         };
         self.start_waiting(work_function);
         // Last, with the lane in order again: dropping the request may panic.
-        discard(settled.job);
+        settled.job.discard();
         Some(settlement)
     }
 
@@ -110,8 +119,15 @@ where
     R: Clone + Send + 'static,
     S: Send + 'static,
 {
-    let (work, work_function) = (job.work.clone(), Arc::clone(work_function));
-    Run::start("tasks-job", move |_| work_function(work, mode))
+    // The copy is the app's code. If it panics, the run has died like any
+    // other, and the lane goes on.
+    match run_caught(|| job.work.clone()) {
+        Ok(work) => {
+            let work_function = Arc::clone(work_function);
+            Run::start("tasks-job", move |_| work_function(work, mode))
+        }
+        Err(error) => Run::failed(error),
+    }
 }
 
 #[cfg(test)]

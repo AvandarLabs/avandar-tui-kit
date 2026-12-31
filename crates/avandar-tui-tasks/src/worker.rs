@@ -128,7 +128,7 @@ pub fn wait_for_all<'worker>(workers: impl IntoIterator<Item = &'worker Worker>,
 /// A thread that gives one answer.
 pub struct Run<T> {
     answer: Arc<Slot<Result<T, TaskError>>>,
-    /// Missing when the thread would not start. The answer says so.
+    /// Missing when no thread started. The answer says why.
     worker: Option<Worker>,
 }
 
@@ -152,6 +152,14 @@ impl<T: Send + 'static> Run<T> {
 }
 
 impl<T> Run<T> {
+    /// A run that never got a thread: `error` is its answer.
+    pub fn failed(error: TaskError) -> Self {
+        Self {
+            answer: Arc::new(Slot::new(Some(Err(error)))),
+            worker: None,
+        }
+    }
+
     /// The answer, once.
     pub fn take_answer(&self) -> Option<Result<T, TaskError>> {
         self.answer.take()
