@@ -4109,6 +4109,16 @@ the app.
 - Fixed on the way: the help window's scroll limit, footer hints that name
   keys nothing binds (`WrongKeys`), characters counted as cells.
 - The task filter's second matcher stays in the app.
+- **Printed output** keeps the bright colors that brain's own docs ask for, and
+  never asks the terminal. An agent that asks brain's pane is told white on
+  black, as today.
+- **Its keys stay stricter than the shared ones.** In the task list `g` alone
+  goes to the first task. In short lists only Enter and brain's own digits
+  answer, so Space, Right, `l` and `d` are left out, and so are the shared keys
+  for going back. In the tree brain takes Enter on a directory before the part
+  does, and opens Finder.
+- **One walk** feeds the search and the tree, with what could not be read
+  beside what could.
 - **Ctrl+D does nothing** in its text dialogs, its message editor and its note
   wizard, as today. brain takes the key before the part sees it, because the
   shared parts leave on it.
@@ -4212,6 +4222,7 @@ Test data is invented. No text of an app is copied into the crate.
 | [PX31](roadmap.md#made-for-the-user-not-by-them) | huckleberry-cli wraps panel text at spaces and shortens one-line labels with an ellipsis, and an empty `NO_COLOR` counts as none. |
 | [PX41](roadmap.md#made-for-the-user-not-by-them) to [PX45](roadmap.md#made-for-the-user-not-by-them) | huckleberry-cli takes the shared listing, field, amount dial, form and result as they are. Two rules stay in the app: the filter that Esc clears first, and modified Left and Esc that do nothing. |
 | [PX46](roadmap.md#made-for-the-user-not-by-them) | huckleberry-cli's printed output makes its theme without a background. |
+| [PX47](roadmap.md#made-for-the-user-not-by-them) to [PX51](roadmap.md#made-for-the-user-not-by-them) | brain takes the shared theme, bands, tabs, help, pickers, checklist and tree. Its printed colors, its single `g`, its stricter short lists and Enter on a directory stay the app's. |
 
 ## Open questions
 
