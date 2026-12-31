@@ -1,7 +1,10 @@
 /**
  * Pure CLI argument parser for the headless xterm.js and tmux harness runners,
- * validating configuration profiles, scenarios, timeouts, and `--` passthrough.
+ * validating configuration profiles, scenarios, timeouts, and `--` passthrough
+ * against the labs the registry found.
  */
+
+import { canRunScenario, createConfiguration, findLab } from './lab_registry.mjs';
 
 /**
  * Allowed private tmux configuration names accepted by the tmux harness CLI
@@ -10,26 +13,8 @@
 export const VALID_TMUX_CONFIGS = Object.freeze(['stock', 'full']);
 
 /**
- * Mouse-lab scenario names accepted only for the mouse_lab example.
- */
-export const MOUSE_SCENARIOS = Object.freeze([
-  'mouse', ...Array.from({ length: 14 }, (_, index) => `x${index + 1}`),
-]);
-
-/** Scenario names accepted by the harness parser, including probe and lab checks. */
-export const VALID_SCENARIOS = Object.freeze([
-  ...MOUSE_SCENARIOS,
-  'all',
-  'batch',
-  'osc52',
-  'interactive',
-  'panic',
-  'passthrough',
-]);
-
-/**
- * Default bounded per-condition timeout in milliseconds returned by
- * `parseHarnessArgs` when `--timeout-ms` is omitted on the command line.
+ * Bounded per-condition timeout in milliseconds for a program with no lab file.
+ * A lab names its own, and `--timeout-ms` overrides both.
  */
 export const DEFAULT_TIMEOUT_MS = 20000;
 
@@ -74,7 +59,7 @@ function splitTokensAndOptions(argv) {
   const extraArgs = doubleDashIndex === -1 ? [] : argv.slice(doubleDashIndex + 1);
   const initialState = {
     positionalArgs: [],
-    timeoutMs: DEFAULT_TIMEOUT_MS,
+    timeoutMs: null,
     shouldSkipNext: false,
   };
   const finalState = preDashArgs.reduce((state, token, argIndex) => {
@@ -132,7 +117,34 @@ function consumeTmuxConfigArg(positionalArgs, shouldRequireTmuxConfig) {
   return { tmuxConfig, nextIndex: 1 };
 }
 
-function validatePositionals(positionalArgs, shouldRequireTmuxConfig) {
+function selectScenario(lab, program, explicitScenario, configuration) {
+  const scenario = explicitScenario ?? lab?.defaultScenario ?? 'passthrough';
+  if (scenario === 'passthrough') {
+    return scenario;
+  }
+  if (lab === null) {
+    throw new CliUsageError(
+      `Scenario '${scenario}' needs a lab, and '${program}' has no lab file.`,
+      `Omit the scenario to run '${program}' as it is, or add 'rig/xterm/src/labs/${program}.mjs'.`,
+    );
+  }
+  const scenarioNames = ['all', ...Object.keys(lab.scenarios), 'passthrough'];
+  if (!scenarioNames.includes(scenario)) {
+    throw new CliUsageError(
+      `Invalid scenario '${scenario}' for '${program}'.`,
+      `Expected one of: ${scenarioNames.join(', ')}.`,
+    );
+  }
+  if (!canRunScenario(lab, scenario, configuration)) {
+    throw new CliUsageError(
+      `Scenario '${scenario}' of '${program}' does not apply to ${configuration.platform} with tmux '${configuration.tmux}'.`,
+      "Run with '--help' to see where each scenario applies.",
+    );
+  }
+  return scenario;
+}
+
+function validatePositionals(positionalArgs, labs, shouldRequireTmuxConfig) {
   const { tmuxConfig, nextIndex } = consumeTmuxConfigArg(positionalArgs, shouldRequireTmuxConfig);
   const program = positionalArgs[nextIndex] ?? '';
   if (program.length === 0) {
@@ -144,19 +156,9 @@ function validatePositionals(positionalArgs, shouldRequireTmuxConfig) {
     );
   }
 
+  const lab = findLab(labs, program);
   const explicitScenario = positionalArgs[nextIndex + 1] ?? null;
-  if (explicitScenario !== null && !VALID_SCENARIOS.includes(explicitScenario)) {
-    throw new CliUsageError(
-      `Invalid scenario '${explicitScenario}'.`,
-      `Expected one of: ${VALID_SCENARIOS.join(', ')}.`,
-    );
-  }
-  if (MOUSE_SCENARIOS.includes(explicitScenario) && program !== 'mouse_lab') {
-    throw new CliUsageError(
-      `Scenario '${explicitScenario}' requires mouse_lab.`,
-      `Run: just xterm mouse_lab ${explicitScenario}`,
-    );
-  }
+  const scenario = selectScenario(lab, program, explicitScenario, createConfiguration(tmuxConfig));
   const trailingIndex = explicitScenario === null ? nextIndex + 1 : nextIndex + 2;
   if (trailingIndex < positionalArgs.length) {
     throw new CliUsageError(
@@ -165,18 +167,16 @@ function validatePositionals(positionalArgs, shouldRequireTmuxConfig) {
     );
   }
 
-  const defaultScenario = program === 'mouse_lab' ? 'mouse' : program === 'capability_probe' ? 'all' : 'passthrough';
-  const scenario = explicitScenario ?? defaultScenario;
-  return { tmuxConfig, program, scenario };
+  return { tmuxConfig, program, scenario, labTimeoutMs: lab?.timeoutMs ?? DEFAULT_TIMEOUT_MS };
 }
 
 /**
  * Parses CLI tokens for the direct xterm.js runner (`requireTmuxConfig: false`)
  * or tmux runner (`requireTmuxConfig: true`), returning normalized `{ isHelp,
  * tmuxConfig, program, scenario, timeoutMs, extraArgs }` or throwing
- * `CliUsageError`.
+ * `CliUsageError`. Scenario names and defaults come from `labs`.
  */
-export function parseHarnessArgs(argv, { requireTmuxConfig = false } = {}) {
+export function parseHarnessArgs(argv, labs, { requireTmuxConfig = false } = {}) {
   if (!Array.isArray(argv)) {
     throw new CliUsageError(
       'Expected an array of CLI argument strings.',
@@ -194,9 +194,12 @@ export function parseHarnessArgs(argv, { requireTmuxConfig = false } = {}) {
     };
   }
   const { positionalArgs, extraArgs, timeoutMs } = splitTokensAndOptions(argv);
-  const { tmuxConfig, program, scenario } = validatePositionals(
+  const { tmuxConfig, program, scenario, labTimeoutMs } = validatePositionals(
     positionalArgs,
+    labs,
     Boolean(requireTmuxConfig),
   );
-  return { isHelp: false, tmuxConfig, program, scenario, timeoutMs, extraArgs };
+  return {
+    isHelp: false, tmuxConfig, program, scenario, timeoutMs: timeoutMs ?? labTimeoutMs, extraArgs,
+  };
 }
