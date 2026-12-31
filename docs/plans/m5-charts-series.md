@@ -3585,12 +3585,9 @@ add:
 ```markdown
 ## avandar-tui-charts
 
-The [chart building block](charts.md) lays numbers and tables out as rows of
-ratatui `Line`s, and each part's widget draws those rows. It is pure: no
-terminal, no clock, no keys, and so no example program. The one state it has is
-where a reader is in a table, which the app keeps and moves.
-
-The umbrella has the crate as `charts`.
+The [chart building block](charts.md) lays numbers out as rows of ratatui
+`Line`s, and each part's widget draws those rows. It is pure: no terminal, no
+clock, no keys, and so no example program.
 
 | Dependency | Charts crate use |
 | --- | --- |
