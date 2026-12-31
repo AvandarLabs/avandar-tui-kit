@@ -88,15 +88,18 @@ slices are under [First adoption](#first-adoption-huckleberry-cli).
 | `fit.rs` | `ChartFit` | `m5-charts-series` |
 | `widget.rs` | `ChartWidget` | `m5-charts-series` |
 | `glyph.rs` | Every glyph constant the crate draws, private | both |
+| `cells.rs` | Fractions to whole cells; what counts as missing or zero. Private. | `m5-charts-series` |
+| `row.rs` | Styled pieces to one line. Private. | both |
 | `format.rs` | Missing values, padding, number text | `m5-charts-series` |
 | `bar.rs` | `build_bar`, `BarChart` | `m5-charts-series` |
 | `sparkline.rs` | `build_sparkline` | `m5-charts-series` |
-| `stripes/mod.rs`, `stripes/raster.rs` | `StripeChart`; `rasterize_stripe` | `m5-charts-series` |
+| `stripes/mod.rs`, `stripes/raster.rs`, `stripes/ruler.rs` | `StripeChart`; `rasterize_stripe`; the labels above the strips | `m5-charts-series` |
 | `columns/mod.rs`, `columns/grid.rs` | `ColumnChart`; bar cells, slots, average row | `m5-charts-series` |
 | `plot/mod.rs` | `LinePlot`, its series, markers and ticks | `m5-charts-tables` |
 | `plot/{grid,axis,scale,smooth}.rs` | Rasterizing; tick rows; the value axis; `smooth_curve` | `m5-charts-tables` |
 | `table/mod.rs`, `table/record.rs` | Re-exports; `RecordTable` | `m5-charts-tables` |
 | `table/data.rs`, `table/header.rs`, `table/window.rs` | `DataTable` and its rows; grouped headers; the column window | `m5-charts-tables` |
+| `table/sheet.rs` | One drawn row of a data table. Private. | `m5-charts-tables` |
 | `table/state.rs`, `table/split.rs` | `DataTableState` and its motions; the shared-height split | `m5-charts-tables` |
 | `recipes.rs`, `docs/recipes.md` | A documentation-only module that includes the recipes, so their code is tested | `m5-charts-tables` |
 
@@ -412,12 +415,13 @@ Layout:
 - Without a row paint, the label is `Accent`, each mark its own paint, the
   borders and empty cells `Muted`, the figure `Value`.
 - With `Cells(width)`: use `num_cells` when the whole row fits. Otherwise the
-  strip is the largest multiple of `cell_multiple` that fits. When that is
-  zero the figures go, then the lines are cut.
+  strip is the largest multiple of `cell_multiple` that fits. When not even one
+  fits, the figures go. When it still does not fit, the strip is one
+  `cell_multiple` and the line is cut.
 - Figures are aligned right in their column, so hours and minutes line up from
   row to row.
-- On a screen, a symbol that is not one cell wide is drawn as `?`, so the strip
-  keeps its length.
+- On a screen, a symbol or a border that is not one cell wide is drawn as `?`,
+  so the strip keeps its length.
 
 The legend is the app's line, since it names the app's marks.
 
@@ -489,9 +493,11 @@ With `n` values, a plot `w` cells wide and `h` rows high:
   the solid bar, plus the number on the scale.
 - **Labels.** Each is centered in its slot. The full form is used when it
   leaves at least one cell free, then the short form when it fits, then
-  nothing.
+  nothing. They are `Muted`, and blank cells have no style. A negative average
+  keeps its own number on the last row.
 - **Scale column.** The wider of the setting and the widest number, then
-  U+2502.
+  U+2502. It grows with its numbers and the bars get narrower. The app pushes its
+  axis out instead, from 100,000.0 up.
 
 ## Line plot
 
@@ -612,7 +618,8 @@ the plot. That takes more than 20,000 grid rows.
 
 The test draws plots with a largest value of 0, 0.1, just under and at each
 maximum above, and 1e300, with and without an end label, and with 0, 2, 5 and
-25 ticks, at every width from 0 to 120 and every height from 0 to 60. For each
+25 ticks, at sizes up to 120 by 60, and at every one of them for a maximum of
+5,000. For each
 one that fits, every grid row has its `|` in one column and exactly
 `plot_width(width)` cells after it. A second test takes every row count a `u16`
 allows and checks that no middle value is wider than its column up to 20,000
@@ -629,6 +636,8 @@ rows.
 - A series' first point is drawn as `-`, so a single point shows.
 - `Dashed` leaves out cells where `(column + row) % 4 == 3`.
 - A point that is not finite breaks the line. The next finite one starts again.
+- A marker that is not one cell wide is drawn as `?`. A tick with an empty label
+  is skipped. The point where a line is cut counts for the maximum.
 - Lines are drawn series by series, then markers series by series, so a marker
   is never under a line.
 
@@ -778,6 +787,7 @@ impl DataTableState {
     pub fn visible_columns(&self) -> Range<usize>;
     /// The first body line shown, and the largest it can be.
     pub fn scroll_position(&self) -> (usize, usize);
+    /// Returns the rows it moved.
     pub fn scroll_by(&mut self, rows: i32) -> i32;
     pub fn scroll_to_start(&mut self);
     pub fn scroll_to_end(&mut self);
@@ -862,12 +872,14 @@ the window, and has a width of 3 or 2:
 | Only its subgroup differs | space, U+2502 | two spaces |
 | Neither | two spaces | two spaces |
 
-- Up to three header rows: groups, subgroups, leaf headings. A level nobody
-  uses has no row. Neighbors with the same text at a level, inside one group,
+- Up to three header rows: groups, subgroups, leaf headings. A level whose
+  headings are all empty has no row. Neighbors with the same text at a level, inside one group,
   become one heading centered over their columns and gaps, cut to that width.
   With `Natural` a longer heading is not cut: the last column under it grows.
 - Headings and cells are aligned right, labels left. A missing cell, or one the
-  row does not have, is `MISSING`. Extra cells are ignored.
+  row does not have, is `MISSING`. Extra cells are ignored. On a screen a cell
+  wider than its column is cut, and with `Natural` the column grows. The label
+  column also counts its heading.
 - Header rows are `Heading`, and the selected leaf heading is `Prompt`.
 - Separators and gaps take the paint of their own row: a row's paint in a data
   row, `Heading` in the header. The selected paint covers the cell alone.
@@ -895,7 +907,8 @@ pub fn split_table_and_chart(
 ) -> TableChartSplit;
 ```
 
-The gap is 1 from a panel height of 10 up, and 0 below. Of the rows left, the
+The gap is 1 from a panel height of 10 up, and 0 below, and never more than the
+free rows. Of the rows left, the
 chart keeps `clamp(panel_height / 3, 4, 9)` or all but one, whichever is less.
 The table takes what it needs of the rest, and the chart gets whatever the
 table does not use. A nine-row panel still shows one data row and a chart.

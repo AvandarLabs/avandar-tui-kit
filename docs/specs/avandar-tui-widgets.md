@@ -1169,7 +1169,8 @@ pub fn split_drawer(area: Rect, wanted_rows: u16, min_main_rows: u16) -> DrawerA
 pub fn split_columns(area: Rect, min_width: u16, gutter: u16) -> (Rect, Option<Rect>);
 
 /// A panel's border: heavy and `Accent` with the focus, light and `Muted`
-/// without, so the difference does not depend on color.
+/// without, so the difference does not depend on color. The title is
+/// `Heading` and the hint `Muted`, each between two spaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Panel { /* private */ }
 impl Panel {
