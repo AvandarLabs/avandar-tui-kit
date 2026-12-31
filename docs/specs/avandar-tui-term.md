@@ -841,14 +841,30 @@ pub enum ClipboardRoute { Pbcopy, WlCopy, Xclip, Xsel, ClipExe, Osc52(Osc52Form)
 
 /// What tmux does with a clipboard sequence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TmuxClipboard {
     /// `allow-passthrough` is `on` or `all`.
     pub is_passthrough_allowed: bool,
     /// `set-clipboard` is `on`. With `external` tmux ignores what an app inside sends.
     pub is_set_clipboard_on: bool,
+    /// A client in control mode is attached, which is how iTerm2 shows tmux
+    /// windows as its own. It gets every byte an app writes, whatever the two
+    /// options say.
+    pub has_control_client: bool,
 }
 
-/// Asks tmux for both options. `None` when it does not answer in `timeout`.
+impl TmuxClipboard {
+    /// Neither option is on and no client is in control mode.
+    pub const fn new() -> Self;
+    pub const fn with_passthrough_allowed(self, is_allowed: bool) -> Self;
+    pub const fn with_set_clipboard_on(self, is_on: bool) -> Self;
+    pub const fn with_control_client(self, has_control_client: bool) -> Self;
+}
+
+impl Default for TmuxClipboard { /* the same as `new` */ }
+
+/// Asks tmux for both options and for its clients. `None` when it does not
+/// answer in `timeout`, which is not the same as a block.
 pub fn probe_tmux_clipboard(timeout: Duration) -> Option<TmuxClipboard>;
 
 /// What comes first in a local session.
@@ -951,7 +967,9 @@ pub enum ClipboardError {
 pub enum NoRouteReason {
     /// `TERM=dumb` and no local tool.
     DumbTerminal,
-    /// tmux passes neither form on, and no local tool may be used.
+    /// tmux answered that it passes neither form on, no client is in control
+    /// mode, and no local tool may be used. An app can name `set-clipboard on`
+    /// as a way to allow it. The toolkit changes no setting.
     BlockedByTmux,
 }
 ```
@@ -967,14 +985,16 @@ pub enum NoRouteReason {
 
 | OSC 52 form | When |
 | --- | --- |
-| `Plain` | Not in tmux, or only `set-clipboard` is on |
+| `Plain` | Not in tmux, or only `set-clipboard` is on, or tmux allows neither and a client is in control mode |
 | `TmuxPassthrough` | Only passthrough is allowed |
 | `PlainAndPassthrough` | Both, or tmux did not say |
-| No OSC 52 route | tmux allows neither, or `TERM=dumb` |
+| No OSC 52 route | tmux allows neither and no client is in control mode, or `TERM=dumb` |
 
 - **By default a local tool comes first inside tmux too**: stock tmux drops
   OSC 52. `TmuxRoute` is for an app that would rather follow whoever is
   attached. An app with another policy passes its own list of routes.
+- **Unknown is not blocked.** Only an answer from tmux makes a route blocked. No
+  answer means both forms are sent, and nothing is claimed.
 - **Refused means nothing was written.** With no route that can work,
   `choose_clipboard_routes` fails. With text over the limit and only OSC 52
   left, `copy_to_clipboard` fails with `TooLarge`. Neither writes one byte.
@@ -1290,9 +1310,12 @@ because the hook belongs to the whole process:
   user decides so (U1 in the roadmap). Until then its mouse behaves as today.
 - Its clipboard moves in `m13-brain-documents`, with
   `ClipboardPreference::TmuxRoute`: inside tmux it goes on using OSC 52 and no
-  local tool, in both forms where tmux allows both. One case differs. With `allow-passthrough` off and
-  `set-clipboard external`, tmux's defaults, it reports a copy today that tmux
-  was measured to drop. The toolkit refuses there and says why.
+  local tool, in both forms where tmux allows both. One case differs. With
+  `allow-passthrough` off and `set-clipboard external`, tmux's defaults, it
+  reports a copy today that tmux was measured to drop. Now nothing is sent, and
+  brain says that tmux blocked the copy and names `set-clipboard on`. A client in
+  control mode and a tmux that did not answer are not a block, and what is sent
+  is reported as sent and not confirmed.
 
 Windows behavior in this spec is the toolkit's. No adoption here adds a system
 to the ones an app supports today.
@@ -1352,7 +1375,9 @@ changed for it. A note in the docs never stands in for a proof.
 | [PX14](roadmap.md#made-for-the-user-not-by-them) | This crate's borders and its Rust floor of 1.88 are the basis for writing this spec, and its platform proofs stay pending. |
 | [PX17](roadmap.md#made-for-the-user-not-by-them) | Over detected SSH a copy uses OSC 52 only, is reported as sent and not confirmed, and is refused before the first byte with no usable route or more than 74,000 bytes. |
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate has `publish = false` and stays out of the umbrella until `m3-term-labs` has passed the full matrix. |
-| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
+| [PX22](roadmap.md#made-for-the-user-not-by-them) | A tmux that allows neither form and has no client in control mode is a known block: `choose_clipboard_routes` fails with `BlockedByTmux` before a byte is written, and an app can name `set-clipboard on`. A tmux that did not answer is not a block, and an OSC 52 copy is always `SentUnconfirmed`. |
+| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. Its platform proofs stay pending. |
 
 ## Open questions
 

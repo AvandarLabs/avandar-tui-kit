@@ -1687,7 +1687,9 @@ in its session, and failed reads and writes are reported.
 | [PX16](roadmap.md#made-for-the-user-not-by-them) | A joined family is drawn as its first person with the other cells blank, no cell moves, and copying returns the whole original, also across soft wraps. |
 | [PX17](roadmap.md#made-for-the-user-not-by-them) | The 400 ms between a prompt and its submission are a settle time the caller passes, a paste of several lines arrives as one, and a pane whose child is `Unknown` stays open. |
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate has `publish = false` and stays out of the umbrella until `m7-pty-render` has passed the full matrix. |
-| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
+| [PX23](roadmap.md#made-for-the-user-not-by-them) | `win32job` 2.1 holds a pane's child on Windows, private to the crate, because `portable-pty` starts it. The child is contained before it can run, and a closed console alone proves no cleanup. |
+| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. Its Windows proofs stay pending. |
 
 ## Open questions
 

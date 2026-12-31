@@ -1458,9 +1458,10 @@ What a dif user sees change, each with a test in dif:
 - A table that is too wide gives narrow columns their space first.
 - Moving past a short row keeps the column. The cursor passes over borders.
 - A wrapped paragraph copies as one line, with its own spaces and emoji.
-- A table copies as its cells with tabs between them, and code without the
-  indent the view adds. dif copies the drawn borders and indent today. See
-  [open question 2](#open-questions).
+- A table copies as its cells with tabs between them and one line per row, also
+  where the view cuts a cell. Code copies with its own indentation and blank
+  lines and without the indent the view adds. dif copies the drawn borders and
+  indent today.
 - `file.rs:12:5` opens line 12 in an editor that takes a line.
 
 dif gets openers that also work elsewhere. The systems dif supports stay what
@@ -1516,7 +1517,9 @@ Editing extends what is then released and changes none of it.
 | [PX16](roadmap.md#made-for-the-user-not-by-them) | A joined emoji family is drawn as its first person, while the source, a copy and an edit keep the whole cluster, across soft wraps and span boundaries. |
 | [PX17](roadmap.md#made-for-the-user-not-by-them) | In dif, blank code lines stay, a wrapped paragraph copies as one line, quotes get a bar, wide tables share the width, the cursor keeps its column, `file.rs:12:5` opens line 12 in a line-aware editor, and openers for three platforms widen no app's supported systems. |
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate stays `publish = false` and out of the umbrella until `m9a-document-open` completes reading and opening, and editing later leaves those APIs usable as they are. |
-| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
+| [PX21](roadmap.md#made-for-the-user-not-by-them) | In dif a copied table is its cells with tabs between them and one line per row, whole where the view cuts them. Copied code has its own indentation and blank lines without the added indent. A border alone copies nothing, and the cursor passes over borders. |
+| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. The editor survey stays the first task of `m9a-document-view` and may change this spec openly. |
 
 ### Made in this spec
 
@@ -1547,7 +1550,6 @@ Editing extends what is then released and changes none of it.
 | # | Question | Recommendation |
 | --- | --- | --- |
 | 1 | Wrap an upstream editor, or own the buffer? | The survey decides. Plan on our own: a small buffer is what keeps source bytes, cells and shared motions together. |
-| 2 | May a table copy out of dif as cells with tabs, and code without the added indent? Both follow from copying the text and not the drawing, and neither is in the list PX17 settles. | Yes. Both paste better than what dif copies today. If not, those cells get text of their own and dif keeps its result. |
-| 3 | Should raw HTML in markdown be shown? | No for now, and the docs say so. Show it in `Faint` if an app's documents lose text that matters. |
-| 4 | Can the hosted Windows runner show that Explorer selected the revealed file? | Try it first in `m9a-document-open`. If it cannot, revealing on Windows is held until this spec is changed, and does not count as done. |
-| 5 | Should a long log lay out only what is in view? | Not until 10,000 lines are measured to be slow. |
+| 2 | Should raw HTML in markdown be shown? | No for now, and the docs say so. Show it in `Faint` if an app's documents lose text that matters. |
+| 3 | Can the hosted Windows runner show that Explorer selected the revealed file? | Try it first in `m9a-document-open`. If it cannot, revealing on Windows is held until this spec is changed, and does not count as done. |
+| 4 | Should a long log lay out only what is in view? | Not until 10,000 lines are measured to be slow. |

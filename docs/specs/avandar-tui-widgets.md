@@ -3852,11 +3852,11 @@ Its other keys are the ones named in the outcomes, and anything else is
 | Slice | Needs | Adds | Testing layers |
 | --- | --- | --- | --- |
 | `m12-fields` | `m11-fuzzy-tree` | `text`, `compose`, `confirm`, `choice`, `question`, `dial`, `amount_dial`, `time_dial`, the `jiff` feature here and in the umbrella | 1 and 2 |
-| `m12-form` | `m12-fields`, `m5-charts-tables`, `m9a-document-open` | `form` and its files, the crate's `docs/forms.md`, the umbrella's `full` feature, the check below, and a form with a listing and a fuzzy picker in `widget_lab` | The full matrix, 1 to 7, for the whole crate |
+| `m12-form` | `m12-fields`, `m5-charts-tables`, `m6-tasks-process`, `m9a-document-open` | `form` and its files, the crate's `docs/forms.md`, the umbrella's `full` feature, the check below, and a form with a listing and a fuzzy picker in `widget_lab` | The full matrix, 1 to 7, for the whole crate |
 
 `m12-form` completes the crate, and this spec moves to `docs/archive/` with it.
-It waits for the last charts and document slices because `full` names their
-features. `m9b-document-editing` comes after it, and brings key fixtures of its
+It waits for the last charts, tasks and document slices because `full` names
+their features. `m9b-document-editing` comes after it, and brings key fixtures of its
 own.
 
 ### What must happen in order
@@ -4111,7 +4111,9 @@ Test data is invented. No text of an app is copied into the crate.
 | [PX17](roadmap.md#made-for-the-user-not-by-them) | The palette filters by words, Enter leaves an empty palette open, and the arrows of a confirmation follow its buttons as drawn, each held by a test here and in the app that adopts it. |
 | [PX18](roadmap.md#made-for-the-user-not-by-them) | `Theme::with_role` lets huckleberry-cli keep a bold bright white selection and bold bright yellow warnings in its dark palette, set again by the function that rebuilds its theme after a late answer, and tested as widgets and as lines in all four palettes. |
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate can be published and is in the umbrella from `m4-style` on, because `style` alone is a complete capability, and no later slice adds a part that is not finished. |
-| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
+| [PX21](roadmap.md#made-for-the-user-not-by-them) | The glue that `m10-widget-lab` adds between `mouse` and `document` copies through the document's own surface, so a selection gives table cells with tabs between them and never a border. |
+| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. `m12-form` also waits for `m6-tasks-process`, so the umbrella's `full` is checked with every feature. |
 
 ## Open questions
 

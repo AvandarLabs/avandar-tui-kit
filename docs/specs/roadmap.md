@@ -846,12 +846,14 @@ person using an app.
 | dif | A prompt is submitted by a separate key press 400 ms after its text, instead of 200 ms | M8 |
 | dif | `file.rs:12:5` opens line 12 in an editor that takes a line. The opener itself works on every platform the toolkit supports. dif's own list of supported systems does not grow. | M9.a |
 | dif | Markdown: quotes get a bar, blank lines in code blocks stay, wide tables share the width, a copied paragraph is one line, and moving up or down keeps the column | M9.a |
+| dif | A copied table is its cells with tabs between them and one line per row, whole where the view shortens them. Copied code keeps its own indentation and blank lines, without the indent the view adds. The cursor passes over borders, and a border alone copies nothing. | M9.a |
 | dif | The palette filters by words, not by substring, and Enter with no row left keeps it open | M10 |
 | dif | Arrow keys in the start-review dialog follow the order of the buttons | M12 |
 | huckleberry-cli | Colors follow the terminal's background, and `NO_COLOR` also covers the full-screen interface. On a dark terminal a selected row stays bold bright white and a warning bold bright yellow. | M4 |
 | huckleberry-cli | Hours beside dashboard stripes align right, summary notes wrap at spaces, separators take their row's color, and one misaligned plot axis row is fixed. For that, a plot with a maximum of 5,000 is one column narrower, also in a pipe: the only piped bytes that change. | M5 |
 | brain | A crash restores the terminal before its message prints | M13 |
 | brain | A paste reaches the agent as one bracketed paste | M13 |
+| brain | Where tmux is known to drop a copy, brain sends nothing, says that tmux blocked it and names `set-clipboard on` as a way to allow it. Any other copy through OSC 52 is reported as sent and not confirmed. | M13 |
 | brain | A pane whose child's state the system cannot tell stays open, where it closes today | M13 |
 | brain | Colors that a shared role covers follow the terminal's background. Its priority, due and status colors stay its own. | M13 |
 | brain | Dragging is reported to brain, so the wheel works in iTerm2. Only if the maintainer agrees (U1). | M13 |
@@ -1041,7 +1043,7 @@ umbrella's `mouse` glue they share.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m12-fields` | `input::{text, compose, confirm, choice, question, dial}` and the time dial behind `jiff` | No form engine | `m11-fuzzy-tree` |
-| `m12-form` | `input::form` with open controls and result hold, the hub and gate patterns in the docs, the ninth-crate check, the umbrella's `full`, and the crate's full matrix in layers 1 to 7 | Completes the widgets crate | `m12-fields`, `m5-charts-tables`, `m9a-document-open` |
+| `m12-form` | `input::form` with open controls and result hold, the hub and gate patterns in the docs, the ninth-crate check, the umbrella's `full`, and the crate's full matrix in layers 1 to 7 | Completes the widgets crate | `m12-fields`, `m5-charts-tables`, `m6-tasks-process`, `m9a-document-open` |
 | `m12-dif-confirm` | The start-review dialog. Ends dif's engineering: leftovers and its inventory are checked. | Its three answers and their keys stay | `m12-fields`, `m10-dif-layout` |
 | `m12-huckleberry-fields` | Text, secret and question prompts, and typed cancel and home outcomes | Error markers stay at the command boundary, for scripts that read exit codes | `m12-fields`, `m11-huckleberry-listing` |
 | `m12-huckleberry-dials` | The dial core and the amount dial. Dead loops go, and docs that describe them are corrected. | Hosted and inline forms still turn at once. The time dial, typed time flags and local calendar rules stay. | `m12-huckleberry-fields` |
@@ -1076,11 +1078,14 @@ umbrella's `mouse` glue they share.
 | `m2-first-release` | The workspace is on crates.io, and the docs say how to depend on it | Starts only when the maintainer has authorized publishing, added the credential and turned it on. May run earlier, between two waves. | `roadmap-acceptance` |
 | `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
 | `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |
-| `brain-published-crates` | brain builds from one published version | The same | `m2-first-release`, `m13-brain-mouse` |
+| `brain-published-crates` | brain builds from one published version | The same. If `m13-brain-mouse` has started, this waits for it and builds on it. | `m2-first-release`, `m13-brain-cleanup` |
 | `roadmap-closeout` | Acceptance item 9 is checked and recorded, and this spec and the architecture spec move to `docs/archive/` | Documentation only, in this repository. The maintainer decides that the work is closed. Moving the files is the technical part. | `dif-published-crates`, `huckleberry-published-crates`, `brain-published-crates` |
 
 Each switch needs a release that holds every API the app uses. If the first
 release was early, that is a later one.
+
+brain's switch needs `m13-brain-cleanup` and not `m13-brain-mouse`, because the
+mouse slice may never run: it waits for U1 and holds only itself.
 
 ### Tentative waves
 
@@ -1150,8 +1155,8 @@ and nothing in the last column is done.
 ### Made for the user, not by them
 
 These were settled on the user's behalf during planning. The user has not
-confirmed them one by one and may reverse any of them. None of them approves
-this spec.
+confirmed them one by one and may reverse any of them. PX24 is the approval the
+plans rest on. It was given for the user, not by them.
 
 | ID and scope | Question and options | Recommended and why | Chosen for the user | Rejected alternatives | Followed recommendation? | Rationale and impact |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1174,7 +1179,11 @@ this spec.
 | PX17, visible changes | Adopt the listed changes, or keep each app's old behavior | Adopt | All changes in [Behavior that changes on purpose](#behavior-that-changes-on-purpose), each with a test. Over SSH dif sends only OSC 52 and says it is unconfirmed. | Keeping the old behavior behind settings | Yes, narrowed | No app gains a supported system through it. Drag reporting in brain is not part of it and stays open (U1). |
 | PX18, huckleberry-cli's dark styles | Its own selected and warning styles, or the shared ones | Its own, through `Theme::with_role` | Bold bright white selection and bold bright yellow warnings in the dark palette, applied again when a late answer rebuilds the theme | The shared defaults | Yes | Complements PX7. Tested on the widget and the line path, in all four palettes. |
 | PX19, unfinished crates | Publishable at the first complete capability, or only when the crate is finished | The first complete capability | `publish = false` and out of the umbrella until then. Feature checks cover every crate, packaging every publishable one with what it depends on. Style alone and read-only documents alone stay usable as features are added. | Publishing partial crates | Yes | Complements PX3 and PX4. Publishing still needs its own authorization. |
-| PX20, the written specs | Approve the first version, or change it | Approve | Not approved. Ten required changes, made in this version. | Approving the first version | No | Dependencies, release boundaries, terminal evidence, process life, prompts and text contracts were corrected. The new version needs its own approval. |
+| PX20, the written specs | Approve the first version, or change it | Approve | Not approved. Ten required changes, all made in the version PX24 is about. | Approving the first version | No | Dependencies, release boundaries, terminal evidence, process life, prompts and text contracts were corrected. |
+| PX21, copying from documents in dif | Copy cells and code as text, or keep the drawn result | As text: it follows from PX16 | Tabs between table cells and a line break between rows, shortened cells whole, code with its own indentation and blank lines. No borders, padding or added indent. A border alone copies nothing, and the cursor passes over borders. | Copying the drawing | Yes, extended | Extends PX16 and PX17. A copy is the same at any width. Tests cover narrow and partial selections, code and the cursor. |
+| PX22, brain's copies inside tmux | Refuse a copy tmux is known to drop, or keep reporting it as copied | Refuse: tmux was measured to drop it | Refuse before the first byte, say that tmux blocked it, name `set-clipboard on`, and change no setting. OSC 52 stays the route inside tmux and over SSH. | Keeping today's message | Yes, extended | Extends PX17. A tmux that did not answer, and a client in control mode, which passes everything on, are not a block. An OSC 52 copy is always reported as sent and not confirmed. |
+| PX23, process libraries | `win32job` for panes and `process-wrap` for tasks on Windows only, or another route | Those two: `portable-pty` starts a pane's child itself, and Unix needs neither | `win32job` 2.1 on Windows in the pane, private. `process-wrap` 11.1 on Windows only, for tasks with `process`. `rustix` 1 on Unix in both, and no direct `nix`. | One library for both; `process-wrap` on Unix | Yes | Amends PX10 and PX15. Rust 1.88 is checked. Containment is proved before the child can run, then the end of the child and its descendants and an empty job, with a held stream, a kill, a drop and a retry. A timeout or a closed console alone proves nothing. |
+| PX24, the revised specs | Approve this version as the basis for the plans, or send it back | Approve | Approved for the user: this roadmap, the seven crate specs, and the changes to the architecture spec, the decisions and the milestones. | Sending it back | Yes | Follows PX14 and settles what PX20 left. `m6-tasks-process` comes before `m12-form`, so `full` is checked with `tasks`, `process` and `tokio` even if they are late. `m13-brain-mouse` holds only itself. The pending proofs and the editor survey stay with their slices, and every open question below stays the user's. |
 
 ### Open, with the default the plans use
 
@@ -1187,17 +1196,6 @@ answer: the step it stands for is not done before they decide.
 | B8 | Whether huckleberry-cli may publish one release per slice | Its slices land on `feat/toolkit`, and its `main` does not move | Its `main` moves as often as the answer allows, after the palettes were judged if that push carries detection |
 | U1 | Whether brain may see drags, which reverses its recorded choice to leave dragging to the terminal | brain keeps the mouse setup it has, as a guard step of its own, and the iTerm2 wheel stays as it is | `m13-brain-mouse` starts, or is dropped |
 | U2 | Who opens the signed-in brain app after a launch change | A person, if they want to. It holds nothing. | An agent does it only if the user says so, and sends no prompt |
-
-### Proposed, waiting for an answer
-
-Visible changes that planning found after PX17 was settled. Each is written into
-its crate's spec and is not adopted until it is answered. The slice named can
-start either way.
-
-| ID and slice | Today | Proposed and why | If declined |
-| --- | --- | --- | --- |
-| V1, `m9a-dif-documents` | Copying a table in dif copies its drawn borders, copying code copies the indent the view adds, and the cursor stops on borders | Cells with tabs between them, code without the added indent, and a cursor that passes over borders. All three follow from copying the text and not the drawing (PX16). | Those rows get text of their own that keeps today's result |
-| V2, `m13-brain-documents` | Inside tmux with its default settings brain says it copied, and tmux was measured to drop the copy | Refuse, and say which setting to turn on. A false success is worse. | brain passes its own list of routes and keeps today's message |
 
 ## Pending proofs
 

@@ -1843,7 +1843,8 @@ source.
 | [PX14](roadmap.md#made-for-the-user-not-by-them) | The design was approved for drafting only: the core depends on nothing, `pty` is the one edge to another toolkit crate, and the Windows proofs stay pending. |
 | [PX17](roadmap.md#made-for-the-user-not-by-them) | The key that submits comes 400 ms after the text, for every agent and in both paste modes, which in dif replaces 200 ms. |
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate is `publish = false` and out of the umbrella until `m8-agent-control` has passed every layer and both Windows proofs. |
-| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
+| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. Its pending proofs stay pending. |
 
 ### Made in this spec
 

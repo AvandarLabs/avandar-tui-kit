@@ -1130,7 +1130,8 @@ Golden text in the crate's tests uses invented data, never an app's.
 | [PX16](roadmap.md#made-for-the-user-not-by-them) | On a screen a joined emoji family in a label or cell is drawn as its first person, while `label` and `cell` return the original. |
 | [PX17](roadmap.md#made-for-the-user-not-by-them) | In huckleberry-cli, hours beside stripes align right, notes wrap at spaces, separators take their row's color and the plot's axis stays in one column, each protected by a test. |
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate keeps `publish = false` and stays out of the umbrella until `m5-charts-tables` completes it. |
-| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
+| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. |
 
 ## Open questions
 

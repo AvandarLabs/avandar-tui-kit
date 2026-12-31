@@ -1320,7 +1320,9 @@ is left, and answers the probe or the share from the `run` in the error.
 | [PX14](roadmap.md#made-for-the-user-not-by-them) | The design was approved for drafting only: this crate and the other toolkit crates do not depend on each other, and its platform proofs stay pending. |
 | [PX15](roadmap.md#made-for-the-user-not-by-them) | On Unix, `rustix` 1 with `process` sees an exit without collecting the child and signals its group, and its types stay private. |
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate is `publish = false` and out of the umbrella until `m6-tasks-process` has passed everything, and no app adopts it before that. |
-| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
+| [PX23](roadmap.md#made-for-the-user-not-by-them) | `process-wrap` 11.1 is a dependency on Windows only, behind `process`, and Unix uses `rustix` 1 alone. A limit that ran out or a closed stream is never taken as proof of a cleanup: the end of the child and an empty job are. |
+| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. Its platform proofs stay pending. |
 
 ## Pending proofs
 
