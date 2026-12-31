@@ -1324,7 +1324,29 @@ crate draws none.
   as single keys, it arrives as typing.
 - **One undo step** is a run of typing or of deleting with no motion between,
   or one command. There is no clock in it.
+  `mark_saved` ends the step. `o` and `O` answer `Edited`, and the typing after
+  them is the same step. Consecutive Ctrl+K cuts are put back together, and each
+  is a step of its own.
 - **Laying out after an edit** touches the edited logical line only.
+- **An editable view** is laid out one cell narrower than it is, when it is wider
+  than two cells, so the cursor has a cell after the last character. White space
+  that a wrap dropped is reached at the end of the row before.
+- **While typing, the cursor may stand after the last character.** End and
+  Ctrl+End go there, and Left and Right go over line ends. A text that is empty
+  or ends with a line ending has one empty line more while it is editable, in
+  `document()` too, so the cursor can stand there.
+- `is_editable` includes a cursor, whatever `has_cursor` says.
+- `replace_document` starts over: saved, no undo steps, normal mode in vim style.
+- A command of the table with nothing to do is `Consumed`. `undo()` and `redo()`
+  called by the app are `Ignored` then.
+- A byte order mark stays the first thing in the text. No edit goes before it.
+- A letter after `d` or `g` that makes no command with it is dropped, not run by
+  itself. `dd` on the last line takes the line ending before it. Counts work for
+  motions, `x` and `dd`.
+- Holding the key for Save or Leave asks once.
+- In tmux, a key within its escape time after an Esc arrives as Alt with that
+  key. On Windows a paste shorter than eight characters arrives as single keys,
+  which are commands in normal mode.
 
 ### Keys
 
@@ -1335,7 +1357,7 @@ first-class terminal.
 | Action | Nano | Vim, normal mode |
 | --- | --- | --- |
 | Characters, rows | Arrows | `h` `j` `k` `l`, arrows |
-| Words | Ctrl+Left, Ctrl+Right | `w` `b` `e` |
+| Words | Alt+Left, Alt+Right | `w` `b` `e` |
 | Ends of the row | Home, End, Ctrl+A, Ctrl+E | `0` `^` `$` |
 | Half a page | | Ctrl+D, Ctrl+U |
 | A page | PageUp, PageDown, Ctrl+Y, Ctrl+V | PageUp, PageDown |
@@ -1344,13 +1366,15 @@ first-class terminal.
 | Stop typing | | Esc |
 | Delete | Backspace, Delete, Ctrl+D | `x`, `dd` |
 | Cut a line, put it back | Ctrl+K, Ctrl+U | |
-| Undo, redo | Alt+U, Alt+E | `u`, Ctrl+R |
+| Undo, redo | Ctrl+Z, Ctrl+R | `u`, Ctrl+R |
 | Save | Ctrl+O, Ctrl+S | Ctrl+S |
 | Leave | Ctrl+X | Esc with nothing pending |
 
 `document_lab` presses every key of this table in each configuration. A key
 that one of them does not deliver leaves the table through a change to this
-spec, and is never kept with a note.
+spec, and is never kept with a note. nano's own Alt+U and Alt+E left it that
+way: Option with a letter does not arrive as Alt on macOS. Ctrl with an arrow
+switches desktops there.
 
 Insert mode in vim style takes arrows, Home, End, Backspace, Delete, Enter and
 Tab. A key that is in no table is `Ignored`, in normal mode too, so an app's
@@ -1367,6 +1391,8 @@ decided that it is not the start of a longer key.
 | `document/edit/nano.rs` | The nano table |
 | `document/edit/vim.rs` | Pending counts and operators, and the vim table |
 | `document/edit/hints.rs` | `editor_hints` |
+| `document/motion/editing.rs` | Where a motion ends while typing. Private. |
+| `document/state/editing.rs`, `document/state/editing/commands.rs` | What an edit does to the text, the cursor and the rows. Private. |
 | `examples/document_lab.rs` | The lab. Its guard is `avandar-tui-term`, a development dependency. |
 
 ## Test plan
@@ -1443,8 +1469,10 @@ columns after edits among CJK and emoji.
 
 Layers 3 to 7, in every configuration, with `document_lab`: each key of the
 editing table pressed as a real key, in both styles; a paste of several lines
-as one edit where a paste arrives whole; the text after each script; and a
-terminal with no mode left on after a clean exit, an error and a panic.
+as one edit where a paste arrives whole; the text after each script; and a clean
+exit, an error and a panic, each with its exit code and with no mode left on. In
+Orca only the exit codes are checked: its command line cannot read the modes.
+`term_lab` proves them there with the same guard.
 
 The lab has a descriptor file, scenarios and key fixtures of its own.
 `widget_lab` and its fixtures are not touched.
