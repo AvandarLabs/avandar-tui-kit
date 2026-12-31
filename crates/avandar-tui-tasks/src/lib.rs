@@ -3,6 +3,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod cancel;
+pub mod debounce;
 pub mod error;
 pub mod input_queue;
 pub mod last_good;
@@ -12,6 +13,7 @@ pub mod watch;
 mod worker;
 
 pub use cancel::CancelToken;
+pub use debounce::{DebounceOutcome, Debouncer, ValueDebounceSettings, ValueDebouncer};
 pub use error::TaskError;
 pub use input_queue::InputQueue;
 pub use last_good::LastGood;
