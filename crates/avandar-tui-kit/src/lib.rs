@@ -9,6 +9,13 @@
 //! The toolkit is a set of parts an app calls, not a framework: it never owns
 //! the event loop, the state, or the terminal for longer than a call.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
+/// Compiles the README's example with the feature it uses.
+#[cfg(all(doctest, feature = "mouse"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;
+
 /// Mouse reporting, selection, and pane routing.
 #[cfg(feature = "mouse")]
 pub use ratatui_mouse as mouse;

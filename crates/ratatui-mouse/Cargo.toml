@@ -12,6 +12,10 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
 [features]
 default = []
 vt100 = ["dep:vt100"]

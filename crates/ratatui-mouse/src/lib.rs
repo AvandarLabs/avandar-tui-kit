@@ -32,6 +32,8 @@
 //! is used as received, including macOS natural-scrolling inversion. The crate
 //! README documents the full terminal limits and the `mouse_lab` example.
 
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
 pub mod clicks;
 pub mod content;
 pub mod controller;

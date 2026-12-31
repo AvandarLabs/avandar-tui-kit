@@ -10,9 +10,11 @@ There are no default features. Enable `vt100` for borrowed emulator-backed
 surfaces. The `avandar-tui-kit` umbrella exposes this crate as
 `avandar_tui_kit::mouse` when its `mouse` feature is enabled.
 The umbrella feature does not enable `vt100`: enable `ratatui-mouse/vt100`
-separately when using the adapter. Rust 1.88 or newer, ratatui 0.30, and
-crossterm 0.29 are required. Ratatui, crossterm, and unicode-segmentation are
-the base dependencies; vt100 0.16 is optional.
+separately when using the adapter. Rust 1.88 or newer is required, and the crate
+works with ratatui 0.30 and crossterm 0.29. ratatui-core, crossterm, and
+unicode-segmentation are the base dependencies; vt100 0.16 is optional.
+ratatui-core holds the buffers, rectangles, and styles that ratatui re-exports,
+so an app passes its own ratatui types in.
 
 ```rust
 use ratatui_mouse::{HitAreas, MouseController, MouseSettings};
