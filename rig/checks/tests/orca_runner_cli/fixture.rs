@@ -131,20 +131,25 @@ impl MockOrcaFixture {
     }
 }
 
-/// Fills `bin_directory` with symlinks to only `env`, `bash` and `uname`, for a
-/// `PATH` that hides `orca` and everything else.
-pub fn create_hermetic_shell_bin(bin_directory: &Path) {
-    fs::create_dir_all(bin_directory).expect("hermetic bin dir must be creatable");
+/// Returns where the host has `tool_name`.
+pub fn find_host_tool(tool_name: &str) -> PathBuf {
     let mut search_dirs: Vec<PathBuf> =
         env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
     search_dirs.extend([PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
-    for tool_name in ["env", "bash", "uname"] {
-        let source_path = search_dirs
-            .iter()
-            .map(|directory| directory.join(tool_name))
-            .find(|candidate| candidate.is_file())
-            .unwrap_or_else(|| panic!("required system tool {tool_name} not found"));
-        symlink(source_path, bin_directory.join(tool_name)).expect("symlink must succeed");
+    search_dirs
+        .iter()
+        .map(|directory| directory.join(tool_name))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| panic!("required host tool {tool_name} not found"))
+}
+
+/// Fills `bin_directory` with symlinks to only the named `tools`, for a `PATH`
+/// that hides `orca` and everything else.
+pub fn create_hermetic_bin(bin_directory: &Path, tools: &[&str]) {
+    fs::create_dir_all(bin_directory).expect("hermetic bin dir must be creatable");
+    for tool_name in tools {
+        symlink(find_host_tool(tool_name), bin_directory.join(tool_name))
+            .expect("symlink must succeed");
     }
 }
 

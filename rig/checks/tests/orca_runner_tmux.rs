@@ -191,7 +191,7 @@ done
         let mut search_dirs: Vec<PathBuf> =
             env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
         search_dirs.extend([PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
-        for tool_name in ["env", "bash", "uname"] {
+        for tool_name in ["env", "bash", "uname", "node"] {
             let source = search_dirs
                 .iter()
                 .map(|dir| dir.join(tool_name))

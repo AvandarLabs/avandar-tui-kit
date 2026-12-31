@@ -2,6 +2,7 @@
 
 use crate::fixture::{
     MockOrcaFixture, assert_jsonl_stdout_records, assert_orca_call_sequence, assert_run_succeeded,
+    find_host_tool,
 };
 use crate::repository_root;
 use std::fs;
@@ -76,13 +77,14 @@ fn mock_orca_supports_interactive_mode_custom_timeout_and_relative_target_dir() 
 }
 
 #[test]
-fn mouse_lab_builds_with_feature_and_delegates_keyboard_driver() {
+fn mouse_lab_builds_from_its_lab_file_and_runs_its_default_scenario() {
     let fixture = MockOrcaFixture::create("mouse-lab");
     let node_path = fixture.temp_dir.path.join("bin/node");
     fs::write(
         &node_path,
         r#"#!/usr/bin/env bash
 set -euo pipefail
+if [ "${2-}" != "run" ]; then exec "$MOCK_REAL_NODE" "$@"; fi
 { printf 'NODE'; for item in "$@"; do printf '\t%s' "$item"; done; printf '\n'; } >> "$MOCK_ORCA_CALLS_FILE"
 printf '{"kind":"report","outcome":{"kind":"Copy","text":"file.rs:12"}}\n'
 "#,
@@ -91,11 +93,18 @@ printf '{"kind":"report","outcome":{"kind":"Copy","text":"file.rs:12"}}\n'
     let mut permissions = fs::metadata(&node_path).expect("metadata").permissions();
     permissions.set_mode(0o755);
     fs::set_permissions(&node_path, permissions).expect("node executable");
-    let output = fixture.run(&["mouse_lab", "--", "--query-modes"], &[]);
+    let real_node = find_host_tool("node");
+    let output = fixture.run(
+        &["mouse_lab", "--", "--query-modes"],
+        &[("MOCK_REAL_NODE", real_node.to_str().expect("UTF-8"))],
+    );
     assert_run_succeeded(&output);
     let calls = fixture.read_calls();
-    assert!(calls.contains("mouse_lab.mjs"), "{calls}");
-    assert!(calls.contains("--query-modes") && !calls.contains("--batch"));
+    assert!(
+        calls.contains("run_lab.mjs\trun\tmouse_lab\t\tnone\t20000\t"),
+        "{calls}"
+    );
+    assert!(calls.contains("debug/examples/mouse_lab\t--query-modes\n"));
     assert!(String::from_utf8_lossy(&output.stdout).contains("file.rs:12"));
 }
 

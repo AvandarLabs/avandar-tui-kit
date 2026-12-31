@@ -6,6 +6,8 @@ mod arguments;
 mod fixture;
 #[cfg(unix)]
 mod mock_runs;
+#[cfg(unix)]
+mod node_suite;
 
 use std::fs;
 use std::path::PathBuf;
