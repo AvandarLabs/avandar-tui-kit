@@ -321,7 +321,8 @@ pub struct RevealOpener;
 
 /// Opens a file in an editor in a new tmux window. An address is unsupported.
 ///
-/// For use inside tmux. The app checks that before it chooses this opener.
+/// The window starts in the app's own directory. For use inside tmux: the app
+/// checks that before it chooses this opener.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TmuxWindowOpener { /* private */ }
 
@@ -360,7 +361,7 @@ impl CommandLine {
         arguments: impl IntoIterator<Item = A>,
     ) -> Self;
 
-    /// An editor in a new tmux window, started in the file's directory.
+    /// An editor in a new tmux window, started in the app's own directory.
     pub fn from_tmux_window(editor: &EditorCommand, path: &Path, line: Option<u32>) -> Self;
 
     /// Runs it with no input or output, and waits for it to end.
@@ -3412,26 +3413,14 @@ fn the_editor_of_the_environment_is_the_first_that_is_not_blank() {
 }
 
 #[test]
-fn a_tmux_window_starts_in_the_directory_of_the_file() {
+fn a_tmux_window_is_given_no_directory() {
     let editor = EditorCommand::new("nvim");
-    let command = |path: &str| CommandLine::from_tmux_window(&editor, Path::new(path), Some(3));
-    assert_eq!(
-        command("/work/my notes/it's.md"),
-        tmux(&[
-            "new-window",
-            "-c",
-            "/work/my notes",
-            "--",
-            "nvim",
-            "+3",
-            "/work/my notes/it's.md",
-        ])
-    );
-    // No directory is known, so tmux uses its own.
-    assert_eq!(
-        command("a.md"),
-        tmux(&["new-window", "--", "nvim", "+3", "a.md"])
-    );
+    for path in ["/work/my notes/it's.md", "a.md"] {
+        assert_eq!(
+            CommandLine::from_tmux_window(&editor, Path::new(path), Some(3)),
+            tmux(&["new-window", "--", "nvim", "+3", path])
+        );
+    }
 }
 
 #[test]
@@ -3440,15 +3429,7 @@ fn what_tmux_would_read_itself_is_escaped() {
     let command = CommandLine::from_tmux_window(&editor, Path::new("/c#/d;/e#f;"), None);
     assert_eq!(
         command,
-        tmux(&[
-            "new-window",
-            "-c",
-            "/c##/d\\;",
-            "--",
-            "vim",
-            "a;b\\;",
-            "/c#/d;/e#f\\;",
-        ])
+        tmux(&["new-window", "--", "vim", "a;b\\;", "/c#/d;/e#f\\;"])
     );
 }
 
@@ -3559,7 +3540,8 @@ fn a_program_that_does_not_exist_does_not_start() {
 Create `crates/avandar-tui-document/tests/tmux_window.rs`:
 
 ```rust
-//! tmux hands an editor its arguments unchanged. In a private tmux server.
+//! tmux hands an editor its arguments unchanged, and starts it in the directory
+//! of the app. In a private tmux server.
 #![cfg(unix)]
 
 use std::ffi::OsString;
@@ -3588,14 +3570,16 @@ impl TmuxServer {
         fs::create_dir_all(&directory).unwrap();
         let directory = directory.canonicalize().unwrap();
         let server = Self { directory };
-        let output =
-            server.run(["-f", "/dev/null", "new-session", "-d", "cat"].map(OsString::from));
+        let new_session = ["-f", "/dev/null", "new-session", "-d", "cat"].map(OsString::from);
+        let output = server.run_in(&server.directory, new_session);
         assert!(output.status.success(), "{output:?}");
         server
     }
 
-    fn run(&self, arguments: impl IntoIterator<Item = OsString>) -> Output {
+    /// Runs tmux as an app whose own directory is `directory`.
+    fn run_in(&self, directory: &Path, arguments: impl IntoIterator<Item = OsString>) -> Output {
         Command::new("tmux")
+            .current_dir(directory)
             .arg("-S")
             .arg(self.directory.join("socket"))
             .args(arguments)
@@ -3607,7 +3591,7 @@ impl TmuxServer {
 
 impl Drop for TmuxServer {
     fn drop(&mut self) {
-        self.run([OsString::from("kill-server")]);
+        self.run_in(&self.directory, [OsString::from("kill-server")]);
         let _ = fs::remove_dir_all(&self.directory);
     }
 }
@@ -3639,6 +3623,9 @@ fn an_editor_in_a_tmux_window_gets_its_arguments_unchanged() {
     fs::write(&program, EDITOR).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     let editor = EditorCommand::new(program).with_argument("a fixed;");
+    // Neither the directory of the session nor that of a file.
+    let app_directory = server.directory.join("app");
+    fs::create_dir_all(&app_directory).unwrap();
     for name in [
         "with space/it's.md",
         "pane #{pane_id} #S/#{pane_id}.md",
@@ -3651,11 +3638,11 @@ fn an_editor_in_a_tmux_window_gets_its_arguments_unchanged() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let command = CommandLine::from_tmux_window(&editor, &path, Some(12));
         assert_eq!(command.program, "tmux");
-        let output = server.run(command.arguments);
+        let output = server.run_in(&app_directory, command.arguments);
         assert!(output.status.success(), "{output:?}");
         let done = server.directory.join("arguments.done");
         let expected = [
-            path.parent().unwrap().to_str().unwrap(),
+            app_directory.to_str().unwrap(),
             "a fixed;",
             "+12",
             path.to_str().unwrap(),
@@ -3778,9 +3765,9 @@ Expected: FAIL, does not compile: "unresolved imports
 
 - [ ] **Step 3: Write the command lines**
 
-tmux reads two things itself: `#` in the start directory, which it expands, and a
-`;` at the end of an argument, which starts another command. Everything else
-reaches the editor as it is. A path that starts with `-`, or with `+` for an
+tmux gets no start directory, so the window starts where the app runs. It reads one
+thing itself: a `;` at the end of an argument, which starts another command.
+Everything else reaches the editor as it is. A path that starts with `-`, or with `+` for an
 editor, gets `./` in front: `vim +!command` would run the command.
 
 Create `crates/avandar-tui-document/src/open/command_line.rs`:
@@ -3788,7 +3775,7 @@ Create `crates/avandar-tui-document/src/open/command_line.rs`:
 ```rust
 //! A command as a value, and running one.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fmt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -3818,10 +3805,10 @@ impl CommandLine {
         }
     }
 
-    /// An editor in a new tmux window, started in the file's directory.
+    /// An editor in a new tmux window, started in the app's own directory.
     ///
-    /// `path` is absolute: the editor would look for a relative one in that
-    /// directory. tmux starts the editor itself, so no shell reads the path.
+    /// The editor looks for a relative `path` in that directory too. tmux
+    /// starts the editor itself, so no shell reads the path.
     ///
     /// ```
     /// use std::path::Path;
@@ -3830,22 +3817,13 @@ impl CommandLine {
     ///
     /// let editor = EditorCommand::new("nvim");
     /// let command = CommandLine::from_tmux_window(&editor, Path::new("/work/a.rs"), Some(12));
-    /// let expected = ["new-window", "-c", "/work", "--", "nvim", "+12", "/work/a.rs"];
+    /// let expected = ["new-window", "--", "nvim", "+12", "/work/a.rs"];
     /// assert_eq!(command, CommandLine::new("tmux", expected));
     /// ```
     #[must_use]
     pub fn from_tmux_window(editor: &EditorCommand, path: &Path, line: Option<u32>) -> Self {
-        let mut arguments = vec![OsString::from("new-window")];
-        let directory = path
-            .parent()
-            .filter(|directory| !directory.as_os_str().is_empty());
-        if let Some(directory) = directory {
-            arguments.push("-c".into());
-            arguments.push(double_number_signs(directory.as_os_str()));
-        }
-        arguments.push("--".into());
         let editor = editor.to_command_line(path, line);
-        arguments.push(editor.program);
+        let mut arguments = vec!["new-window".into(), "--".into(), editor.program];
         arguments.extend(editor.arguments);
         Self::new("tmux", arguments.into_iter().map(escape_final_semicolon))
     }
@@ -3897,15 +3875,6 @@ pub fn path_to_argument(path: &Path, option_starts: &[u8]) -> OsString {
     } else {
         path.as_os_str().to_owned()
     }
-}
-
-/// The start directory as tmux expands it: `##` stands for `#`. A path that is
-/// not UTF-8 stays as it is.
-fn double_number_signs(directory: &OsStr) -> OsString {
-    directory.to_str().map_or_else(
-        || directory.to_owned(),
-        |directory| directory.replace('#', "##").into(),
-    )
 }
 
 /// An argument as tmux reads it: a `;` at its end would start another tmux
@@ -4573,7 +4542,8 @@ with:
 
 /// Opens a file in an editor in a new tmux window. An address is unsupported.
 ///
-/// For use inside tmux. The app checks that before it chooses this opener.
+/// The window starts in the app's own directory. For use inside tmux: the app
+/// checks that before it chooses this opener.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TmuxWindowOpener {
     editor: EditorCommand,
@@ -5237,14 +5207,14 @@ is a `CommandLine`, a value that is the same on every platform the tests run on.
 | --- | --- |
 | `SystemOpener` | What the `open` crate chooses for this system |
 | `RevealOpener` | `open -R` on macOS and `explorer.exe /select,` on Windows. On Linux the system handler on the file's directory. |
-| `TmuxWindowOpener` | An `EditorCommand` in a new tmux window, at the line |
+| `TmuxWindowOpener` | An `EditorCommand` in a new tmux window, at the line. The window starts in the app's own directory. |
 | `CommandOpener` | What the app builds |
 
 A path comes from text on screen, so it is never more than data:
 
 - No command goes through a shell. tmux gets the editor and each argument
-  separately, with the two things it would read itself escaped: `#` in the start
-  directory and a `;` that ends an argument.
+  separately, with the one thing it would read itself escaped: a `;` that ends an
+  argument.
 - A path that starts with `-` gets `./` in front, and for an editor one that
   starts with `+` too, because `+` starts a command there.
 - An error names a program and never a target. The `open` crate writes the whole
