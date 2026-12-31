@@ -12,6 +12,24 @@ changelog_path = "./CHANGELOG.md"
 git_tag_enable = false
 git_release_enable = false
 pr_labels = ["release"]
+# Neither this body nor git_release_body below prints release-plz's changelog
+# variables. They hold the first section whose heading starts with a version,
+# and ours start with a crate name, so they would repeat the 0.1.0 notes.
+pr_body = """
+## New release
+{% for release in releases %}
+* `{{ release.package }}`: {% if release.previous_version != release.next_version %}{{ release.previous_version }} -> {% endif %}{{ release.next_version }}{% if release.semver_check == "incompatible" %} (breaking API changes){% elif release.semver_check == "compatible" %} (compatible API changes){% endif %}
+{%- endfor %}
+{%- for release in releases %}{% if release.breaking_changes %}
+
+### `{{ release.package }}` breaking changes
+
+```text
+{{ release.breaking_changes }}
+```{% endif %}{% endfor %}
+
+The notes for each crate are in this pull request's changes to `CHANGELOG.md`.
+"""
 
 [[package]]
 name = "avandar-tui-kit"
@@ -20,8 +38,6 @@ git_tag_name = "v{{ version }}"
 git_release_enable = true
 git_release_name = "v{{ version }}"
 git_release_body = """
-{{ changelog }}
-
 [Changes in every crate](https://github.com/AvandarLabs/avandar-tui-kit/blob/v{{ version }}/CHANGELOG.md)
 """
 
