@@ -186,9 +186,9 @@ function runPaneQuery(socketName, sanitizedEnv, commandArgs) {
     encoding: 'utf8',
   });
   if (queryOutcome.status !== 0) {
-    throw new Error(
-      `tmux ${commandArgs[0]} failed on '${socketName}': ${(queryOutcome.stderr ?? '').trim()}`,
-    );
+    // A tmux that never started printed nothing: the spawn error says why.
+    const failureReason = (queryOutcome.stderr ?? '').trim() || (queryOutcome.error?.message ?? '');
+    throw new Error(`tmux ${commandArgs[0]} failed on '${socketName}': ${failureReason}`);
   }
   return queryOutcome.stdout;
 }
@@ -203,6 +203,14 @@ function readPaneFlags(socketName, sanitizedEnv) {
     'display-message', '-p', '-t', PANE_TARGET, PANE_FLAG_NAMES.map((flag) => `#{${flag}}`).join(','),
   ]);
   const flagValues = flagsText.trim().split(',');
+  // tmux exits 0 and prints empty values when the target pane is gone.
+  const hasEveryFlag = flagValues.length === PANE_FLAG_NAMES.length
+    && flagValues.every((value) => value === '0' || value === '1');
+  if (!hasEveryFlag) {
+    throw new Error(
+      `tmux display-message found no pane on '${socketName}': ${JSON.stringify(flagsText.trim())}`,
+    );
+  }
   return Object.fromEntries(PANE_FLAG_NAMES.map((flag, index) => [flag, flagValues[index] === '1']));
 }
 

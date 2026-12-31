@@ -276,7 +276,9 @@ function createBridgeController(bridgeState, httpServer, socketServer, port, col
     /** Returns the text of each visible row, top to bottom, without trailing blanks. */
     async getScreenRows(timeoutMs = 5000) {
       await flushPendingTerminalWrites(bridgeState, timeoutMs);
-      return bridgeState.page.evaluate(() => window.__getScreenRows());
+      const rowTexts = await bridgeState.page.evaluate(() => window.__getScreenRows());
+      // Blanks a program wrote are kept by xterm.js and dropped by tmux's capture-pane.
+      return rowTexts.map((rowText) => rowText.replace(/ +$/, ''));
     },
     /** Delays every later answer to the background color query; 0 answers at once again. */
     holdBackgroundReply: (milliseconds) =>

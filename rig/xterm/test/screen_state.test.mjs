@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import { startBrowserBridge } from '../src/bridge_server.mjs';
@@ -37,6 +41,8 @@ test('the bridge reports the rows, the active buffer and the cursor a program le
   try {
     await bridge.writeAndFlush('one\r\ntwo\r\nthree\r\nfour 界');
     assert.deepEqual(await bridge.getScreenRows(), ['two', 'three', 'four 界']);
+    await bridge.writeAndFlush('\x1b[2;1H\x1b[2Kab  ');
+    assert.equal((await bridge.getScreenRows())[1], 'ab', 'as tmux captures a row with written blanks');
     const normalState = await bridge.getTerminalState();
     assert.deepEqual([normalState.activeBuffer, normalState.isCursorHidden], ['normal', false]);
 
@@ -87,5 +93,61 @@ test('a tmux session reports the rows and the modes of its pane',
     } finally {
       session?.dispose();
       await bridge.close();
+    }
+  });
+
+test('a pane query fails once the program and its pane are gone',
+  { skip: process.platform === 'win32' }, async () => {
+    const bridge = await startBrowserBridge({ cols: 40, rows: 5 });
+    let session = null;
+    try {
+      session = await createTmuxSession({
+        programPath: process.execPath,
+        programArgs: ['-e', FULL_SCREEN_SCRIPT],
+        tmuxMode: 'full', bridge, cols: 40, rows: 5,
+      });
+      await bridge.waitForScreenText('pane row');
+      await bridge.pasteText('q');
+      await session.waitForExit();
+      assert.throws(() => session.readPaneFlags(), /found no pane/);
+    } finally {
+      session?.dispose();
+      await bridge.close();
+    }
+  });
+
+/** A directory holding links to the only programs a tmux pane needs from `PATH`. */
+function createToolDirectory() {
+  const toolDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tuikit-tools-'));
+  for (const toolName of ['tmux', 'mv']) {
+    const toolPath = execFileSync('/bin/sh', ['-c', `command -v ${toolName}`], { encoding: 'utf8' }).trim();
+    fs.symlinkSync(toolPath, path.join(toolDirectory, toolName));
+  }
+  return toolDirectory;
+}
+
+test('a pane query says why tmux could not start',
+  { skip: process.platform === 'win32' }, async () => {
+    const toolDirectory = createToolDirectory();
+    const tmuxLink = path.join(toolDirectory, 'tmux');
+    const tmuxPath = fs.readlinkSync(tmuxLink);
+    const bridge = await startBrowserBridge({ cols: 40, rows: 5 });
+    let session = null;
+    try {
+      session = await createTmuxSession({
+        programPath: process.execPath,
+        programArgs: ['-e', FULL_SCREEN_SCRIPT],
+        env: { ...process.env, PATH: toolDirectory },
+        tmuxMode: 'full', bridge, cols: 40, rows: 5,
+      });
+      await bridge.waitForScreenText('pane row');
+      fs.rmSync(tmuxLink);
+      assert.throws(() => session.captureScreenRows(), /ENOENT/);
+    } finally {
+      // Disposing needs tmux again to end its private server.
+      if (!fs.existsSync(tmuxLink)) fs.symlinkSync(tmuxPath, tmuxLink);
+      session?.dispose();
+      await bridge.close();
+      fs.rmSync(toolDirectory, { recursive: true, force: true });
     }
   });
