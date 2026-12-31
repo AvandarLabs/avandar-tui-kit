@@ -38,7 +38,7 @@ when it is merged.
 | --- | --- | --- |
 | `m12-fields` | `git clone --quiet https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && grep -rn 'pub struct ConfirmState' "$TOOLKIT/crates/avandar-tui-widgets/src/input"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | One line |
 | `m10-dif-layout` | `ls apps/difit-wrapper/src/tui/panes.rs && grep -n 'fn draw_status' apps/difit-wrapper/src/tui/draw.rs` | One line each |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 613 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 634 tests |
 
 Tests that run a program in a pane start `$SHELL -ic` and wait up to 10 seconds.
 A slow shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives
@@ -944,7 +944,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 616 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 637 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with `-- --test-threads=1`: its tests
 pick free ports, and two of them can pick the same one.
 

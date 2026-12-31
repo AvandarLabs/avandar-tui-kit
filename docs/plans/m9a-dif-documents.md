@@ -39,7 +39,7 @@ rebase when it is merged.
 | A tmux window that starts in the app's own directory | `grep -c '"-c"' "$TOOLKIT/crates/avandar-tui-document/src/open/command_line.rs"` | `0` |
 | `m10-widget-lab`, on the toolkit's `main` | `grep -n 'avandar-tui-document?/mouse' "$TOOLKIT/crates/avandar-tui-kit/Cargo.toml"` | One line |
 | `m8-dif-agent` | `grep -rn 'type LlmSession' apps/difit-wrapper/src/agent.rs` | One line |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 629 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 650 tests |
 
 Tests that run a program in a pane start `$SHELL -ic` and wait up to 10 seconds.
 A slow shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives
@@ -2154,7 +2154,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 625 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 646 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with `-- --test-threads=1`: its tests
 pick free ports, and two of them can pick the same one.
 

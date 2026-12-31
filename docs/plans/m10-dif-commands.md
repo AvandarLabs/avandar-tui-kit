@@ -41,7 +41,7 @@ rebase when it is merged.
 | --- | --- | --- |
 | `m10-command`, in the toolkit commit dif has | `git clone --quiet https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && git -C "$TOOLKIT" checkout --quiet "$(grep -m 1 -oE '[0-9a-f]{40}' apps/difit-wrapper/Cargo.toml)" && grep -rn 'pub struct HelpState' "$TOOLKIT/crates/avandar-tui-widgets/src/command"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | One line |
 | `m9a-dif-documents` | `grep -rn 'fn apply_guide_motion' apps/difit-wrapper/src/tui/app/scroll.rs` | One line |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 625 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 646 tests |
 
 Tests that run a program in a pane start `$SHELL -ic` and wait up to 10 seconds.
 A slow shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives
@@ -3263,7 +3263,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 612 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 633 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with `-- --test-threads=1`: its tests
 pick free ports, and two of them can pick the same one.
 
