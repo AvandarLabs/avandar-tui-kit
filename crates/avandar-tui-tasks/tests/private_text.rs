@@ -3,8 +3,8 @@
 use std::{error::Error, fmt::Debug};
 
 use avandar_tui_tasks::{
-    InputQueue, LastGood, LatestValue, TakeOnce, Task, TaskError, TaskStart, TaskStatus,
-    WatchStatus,
+    InputQueue, JobLanes, JobRequest, JobSettings, JobStart, LastGood, LatestValue, TakeOnce, Task,
+    TaskError, TaskStart, TaskStatus, WatchStatus,
 };
 
 const MARKER: &str = "private words";
@@ -59,4 +59,21 @@ fn shared_slots_and_watchers_do_not_show_what_they_hold() {
     assert_silent(&WatchStatus::Panicked {
         message: Some(MARKER.to_owned()),
     });
+}
+
+#[test]
+fn lanes_and_settlements_do_not_show_requests_or_panics() {
+    let mut lanes = JobLanes::new(JobSettings::default(), |_: &str, _| panic!("{MARKER}"));
+    let request = JobRequest::<_, &str, _>::new(0, MARKER).with_target(MARKER);
+    assert!(matches!(lanes.start(request), JobStart::Accepted(_)));
+    assert_silent(&lanes);
+
+    let settlement = loop {
+        match lanes.collect() {
+            Some(settlement) => break settlement,
+            None => std::thread::yield_now(),
+        }
+    };
+    let () = settlement.result.as_ref().copied().unwrap_or_default();
+    assert_silent(&settlement);
 }

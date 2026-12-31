@@ -1,0 +1,159 @@
+//! Work that changes something, queued so that it outlives the dialog that
+//! started it, and shown as done before it is.
+
+mod lane;
+mod request;
+
+use std::{collections::BTreeMap, fmt, sync::Arc};
+
+use lane::{Job, Lane, WorkFunction};
+pub use request::{JobId, JobMode, JobRequest, JobSettings, JobSettlement, JobStart};
+
+use crate::worker::wait_for_all;
+
+/// Queues that each run one job at a time, side by side.
+///
+/// A lane is any value of the app's own type and exists once a job names it.
+/// Jobs in one lane start and settle in the order they were queued. Between
+/// lanes there is no order in time.
+///
+/// Dropping the lanes never starts what is queued. It waits up to
+/// [`JobSettings::drop_wait`] for running jobs that hold quitting. Ask
+/// [`Self::num_holding_quit`] first and let the person decide.
+///
+/// ```
+/// use avandar_tui_tasks::{JobLanes, JobMode, JobRequest, JobSettings, JobStart};
+///
+/// let mut lanes = JobLanes::new(JobSettings::default(), |file: String, mode| match mode {
+///     JobMode::Run => format!("saved {file}"),
+///     JobMode::Reconcile => format!("looked at {file}"),
+/// });
+/// let request = JobRequest::new("changes", "a.txt".to_owned())
+///     .with_target("a.txt")
+///     .holding_quit();
+/// let JobStart::Accepted(id) = lanes.start(request) else {
+///     panic!("nothing else works on this file");
+/// };
+///
+/// // In an app this is one pass of its loop, which never waits here.
+/// let settlement = loop {
+///     match lanes.collect() {
+///         Some(settlement) => break settlement,
+///         None => std::thread::yield_now(),
+///     }
+/// };
+/// assert_eq!(settlement.id, id);
+/// assert_eq!(settlement.result.unwrap(), "saved a.txt");
+/// ```
+pub struct JobLanes<L, K, R, S> {
+    settings: JobSettings,
+    work_function: WorkFunction<R, S>,
+    lanes: BTreeMap<L, Lane<K, R, S>>,
+    num_accepted: u64,
+}
+
+impl<L, K, R, S> JobLanes<L, K, R, S>
+where
+    L: Ord + Clone,
+    K: PartialEq,
+    R: Clone + Send + 'static,
+    S: Send + 'static,
+{
+    /// `worker` runs on a thread per job and may be called from two lanes at
+    /// once.
+    #[must_use]
+    pub fn new(
+        settings: JobSettings,
+        worker: impl Fn(R, JobMode) -> S + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            settings,
+            work_function: Arc::new(worker),
+            lanes: BTreeMap::new(),
+            num_accepted: 0,
+        }
+    }
+
+    /// Queues a job, and starts it when its lane is free.
+    pub fn start(&mut self, request: JobRequest<L, K, R>) -> JobStart {
+        if let Some(id) = self.id_working_on(request.target.as_ref()) {
+            return JobStart::DuplicateTarget(id);
+        }
+        self.num_accepted += 1;
+        let id = JobId(self.num_accepted);
+        let job = Job {
+            id,
+            target: request.target,
+            work: request.work,
+            is_holding_quit: request.is_holding_quit,
+        };
+        self.lanes
+            .entry(request.lane)
+            .or_insert_with(Lane::new)
+            .push(job, &self.work_function);
+        JobStart::Accepted(id)
+    }
+
+    /// One settled job, if there is one, and starts what was waiting behind
+    /// it. Never waits. Call it until it returns `None`.
+    pub fn collect(&mut self) -> Option<JobSettlement<S>> {
+        let (name, settlement) = self.lanes.iter_mut().find_map(|(name, lane)| {
+            let settlement = lane.collect(&self.work_function)?;
+            Some((lane.is_empty().then(|| name.clone()), settlement))
+        })?;
+        if let Some(name) = name {
+            self.lanes.remove(&name);
+        }
+        Some(settlement)
+    }
+
+    /// Jobs running or waiting.
+    #[must_use]
+    pub fn num_unsettled(&self) -> usize {
+        self.jobs().count()
+    }
+
+    /// Of those, the ones that should finish before the app quits.
+    #[must_use]
+    pub fn num_holding_quit(&self) -> usize {
+        self.count_holding_quit()
+    }
+
+    fn id_working_on(&self, target: Option<&K>) -> Option<JobId> {
+        let target = target?;
+        self.jobs()
+            .find(|job| job.target.as_ref() == Some(target))
+            .map(|job| job.id)
+    }
+}
+
+impl<L, K, R, S> JobLanes<L, K, R, S> {
+    /// Every job that has not settled.
+    fn jobs(&self) -> impl Iterator<Item = &Job<K, R>> {
+        self.lanes.values().flat_map(Lane::jobs)
+    }
+
+    fn count_holding_quit(&self) -> usize {
+        self.jobs().filter(|job| job.is_holding_quit).count()
+    }
+}
+
+impl<L, K, R, S> Drop for JobLanes<L, K, R, S> {
+    fn drop(&mut self) {
+        let workers: Vec<_> = self.lanes.values_mut().filter_map(Lane::let_go).collect();
+        wait_for_all(&workers, self.settings.drop_wait);
+    }
+}
+
+impl<L, K, R, S> fmt::Debug for JobLanes<L, K, R, S> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("JobLanes")
+            .field("num_unsettled", &self.jobs().count())
+            .field("num_holding_quit", &self.count_holding_quit())
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use avandar_tui_tasks::{ValueDebounceSettings, WatchSettings};
+use avandar_tui_tasks::{JobSettings, ValueDebounceSettings, WatchSettings};
 
 const SHORT: Duration = Duration::from_millis(50);
 
@@ -26,4 +26,14 @@ fn a_value_settles_after_three_seconds_unless_told_otherwise() {
     settings.window = SHORT;
 
     assert_ne!(settings, ValueDebounceSettings::default());
+}
+
+#[test]
+fn a_drop_waits_two_seconds_for_changes_unless_told_otherwise() {
+    let mut settings = JobSettings::default();
+    assert_eq!(settings.drop_wait, Duration::from_secs(2));
+
+    settings.drop_wait = SHORT;
+
+    assert_ne!(settings, JobSettings::default());
 }
