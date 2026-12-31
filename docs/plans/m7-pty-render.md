@@ -1051,7 +1051,7 @@ with:
 
 Run: `cargo test -p avandar-tui-pty --all-features`
 
-Expected: PASS, 209 tests: 181 in the crate, 8, 10, 2 and 3 in `tests/`, and 5
+Expected: PASS, 210 tests: 182 in the crate, 8, 10, 2 and 3 in `tests/`, and 5
 doc tests. Windows and Linux count differently, because `tests/unix.rs` and some
 tests of `shutdown` are for one platform.
 
@@ -2331,7 +2331,7 @@ whole exchange.
 
 Run: `cargo test -p avandar-tui-pty --all-features`
 
-Expected: PASS, 231 tests: 194 in the crate, 4, 8, 10, 2, 4 and 3 in `tests/`,
+Expected: PASS, 232 tests: 195 in the crate, 4, 8, 10, 2, 4 and 3 in `tests/`,
 and 6 doc tests.
 
 - [ ] **Step 5: Commit**
@@ -4890,7 +4890,7 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-pty` has the 231 tests of Task 3, and
+Expected: all succeed. `avandar-tui-pty` has the 232 tests of Task 3, and
 `check-features.sh` lists the crate alone, with `mouse` and in the umbrella. If
 one fails, fix what it reports, then run all of them again.
 

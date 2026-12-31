@@ -92,7 +92,8 @@ impl Pane {
 and `PaneCommand::{new, with_arguments, with_directory, with_environment}`,
 `PaneEnvironment::{cleared, with_allowed_names, with_allowed_prefixes,
 with_variable}`, `PaneWrite`, `PaneStatus`, `PaneExit`, `PaneSettings`,
-`WriteId`, `WriteOutcome`, `WriteResult`, `PtyError`. For the lab: the program
+`WriteId`, `WriteOutcome`, `WriteResult`, `PtyError`. For the tests:
+`PaneSettings::shutdown` and `PtyError::Contain`. For the lab: the program
 `pane_lab` and its files under `rig/`.
 
 ### Produces
@@ -2732,7 +2733,9 @@ Create `crates/avandar-tui-agent/tests/pane/support.rs`:
 //! A stub agent in a pane, its log, and waits on what it reports.
 
 use std::{
-    env, fs,
+    env,
+    error::Error as _,
+    fs,
     path::{Path, PathBuf},
     process,
     sync::{
@@ -2744,15 +2747,19 @@ use std::{
 };
 
 use avandar_tui_agent::{
-    AgentAdapter, AgentController, AgentStatus, LaunchCommand, LaunchMethod, LaunchRequest,
-    LaunchSpec, PaneTransport, SendResult, SessionId, SessionPlan, quote_for_sh, quote_for_windows,
-    reference_adapters,
+    AgentAdapter, AgentController, AgentError, AgentStatus, LaunchCommand, LaunchMethod,
+    LaunchRequest, LaunchSpec, PaneTransport, SendResult, SessionId, SessionPlan, quote_for_sh,
+    quote_for_windows, reference_adapters,
 };
-use avandar_tui_pty::{Pane, PaneEnvironment, PaneSettings};
+use avandar_tui_pty::{Pane, PaneEnvironment, PaneSettings, PtyError};
 use serde_json::Value;
 
-/// Only ever reached by a failure.
-const TIME_LIMIT: Duration = Duration::from_secs(30);
+/// No machine needs as long, however busy it is: only a failure reaches it.
+pub const TIME_LIMIT: Duration = Duration::from_secs(120);
+
+/// Longer than every wait of a test together, so the key behind it is never
+/// written.
+pub const ENDLESS_SETTLE: Duration = Duration::from_secs(3_600);
 
 pub type Controller = AgentController<PaneTransport>;
 
@@ -2936,22 +2943,40 @@ fn quote_program(program: &Path) -> String {
     }
 }
 
-/// A controller with nothing started, over a pane of the usual size.
+/// A controller with nothing started, over a pane of the usual size. A shutdown
+/// gets more time than any machine needs, and returns as soon as it is done.
 pub fn create_controller(adapter: Arc<dyn AgentAdapter>) -> Controller {
-    let pane = Pane::new(PaneSettings::default());
+    let mut settings = PaneSettings::default();
+    settings.shutdown.kill = TIME_LIMIT;
+    let pane = Pane::new(settings);
     AgentController::new(
         adapter,
         PaneTransport::new(pane, PaneEnvironment::cleared()),
     )
 }
 
+/// Starts `request`. A pane on Windows refuses a start that took it too long.
+/// That says something about the machine only, so it is tried again.
+pub fn launch(controller: &mut Controller, request: &LaunchRequest, now: Instant) -> LaunchSpec {
+    wait_for("a start in time", || {
+        match controller.launch(request, now) {
+            Ok(spec) => Some(spec),
+            Err(error) if was_too_slow(&error) => None,
+            Err(error) => panic!("the agent does not start: {error:?}"),
+        }
+    })
+}
+
+fn was_too_slow(error: &AgentError) -> bool {
+    let source = error.source().and_then(|source| source.downcast_ref());
+    matches!(source, Some(PtyError::Contain { source: None }))
+}
+
 /// Starts `request`, waits until the stub is ready, and returns when it was
 /// started.
 pub fn start(controller: &mut Controller, run: &StubRun, request: &LaunchRequest) -> Instant {
     let started_at = Instant::now();
-    controller
-        .launch(request, started_at)
-        .expect("the stub starts");
+    launch(controller, request, started_at);
     run.wait_until_ready();
     started_at
 }
@@ -3040,7 +3065,7 @@ Create `crates/avandar-tui-agent/tests/pane/input.rs`:
 ```rust
 //! What reaches the agent, and what the app learns about it.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use avandar_tui_agent::{
     AgentError, AgentTransport as _, ClaudeCodeAdapter, CodexAdapter, DEFAULT_PASTE_WAIT,
@@ -3048,11 +3073,9 @@ use avandar_tui_agent::{
 };
 
 use crate::support::{
-    StubRun, TestDirectory, create_controller, start, start_asking, wait_for_results,
+    ENDLESS_SETTLE, StubRun, TestDirectory, create_controller, start, start_asking,
+    wait_for_results,
 };
-
-/// So long that the key behind it is never written.
-const ENDLESS_SETTLE: Duration = Duration::from_secs(60);
 
 fn patient_adapter() -> Arc<ClaudeCodeAdapter> {
     Arc::new(ClaudeCodeAdapter::new().with_submit_settle(ENDLESS_SETTLE))
@@ -3218,8 +3241,8 @@ use avandar_tui_agent::{
 };
 
 use crate::support::{
-    StubRun, TestDirectory, agents_and_sessions, create_controller, direct_arguments, start,
-    start_asking, wait_for, wait_for_end, with_hard_arguments,
+    StubRun, TIME_LIMIT, TestDirectory, agents_and_sessions, create_controller, direct_arguments,
+    launch, start, start_asking, wait_for, wait_for_end, with_hard_arguments,
 };
 
 #[test]
@@ -3231,7 +3254,7 @@ fn every_agent_gets_each_of_its_arguments() {
             with_hard_arguments(run.create_stub_request(&directory), adapter.key(), session);
         let mut controller = create_controller(Arc::clone(&adapter));
 
-        let spec = controller.launch(&request, Instant::now()).unwrap();
+        let spec = launch(&mut controller, &request, Instant::now());
 
         assert_eq!(
             run.arguments(),
@@ -3289,7 +3312,7 @@ fn a_real_refusal_is_recognized() {
     };
     let mut controller = create_controller(Arc::new(ClaudeCodeAdapter::new()));
 
-    controller.launch(&request, Instant::now()).unwrap();
+    launch(&mut controller, &request, Instant::now());
     let status = wait_for_end(&controller);
 
     // The last output may reach the screen a moment after the end is known.
@@ -3326,9 +3349,7 @@ fn accept_connection(listener: &TcpListener) -> (String, TcpStream) {
     listener.set_nonblocking(true).unwrap();
     let (connection, _) = wait_for("a process to connect", || listener.accept().ok());
     connection.set_nonblocking(false).unwrap();
-    connection
-        .set_read_timeout(Some(Duration::from_secs(30)))
-        .unwrap();
+    connection.set_read_timeout(Some(TIME_LIMIT)).unwrap();
     let mut introduction = String::new();
     BufReader::new(&connection)
         .read_line(&mut introduction)
@@ -3903,8 +3924,8 @@ use avandar_tui_agent::{
 };
 
 use crate::support::{
-    StubRun, TestDirectory, agents_and_sessions, create_controller, direct_arguments, start_asking,
-    stub_program, with_hard_arguments,
+    StubRun, TestDirectory, agents_and_sessions, create_controller, direct_arguments, launch,
+    start_asking, stub_program, wait_for, with_hard_arguments,
 };
 
 const SHIM_NAME: &str = "stub-agent";
@@ -3989,7 +4010,7 @@ fn assert_every_argument_arrives(directory: &TestDirectory, shim: &Path) {
             let request = with_hard_arguments(request, adapter.key(), session.clone());
             let mut controller = create_controller(Arc::clone(&adapter));
 
-            let spec = controller.launch(&request, Instant::now()).unwrap();
+            let spec = launch(&mut controller, &request, Instant::now());
 
             let arguments = run.arguments();
             assert_eq!(arguments, direct_arguments(&spec), "{}", adapter.key());
@@ -4072,7 +4093,10 @@ fn a_shutdown_ends_the_shell_of_a_shim_and_the_agent_below_it() {
 
         controller.shutdown().unwrap();
 
-        assert_eq!(process_ids.map(is_alive), [false, false]);
+        // The list may still have a process that has just ended.
+        wait_for("both to be gone", || {
+            (process_ids.map(is_alive) == [false, false]).then_some(())
+        });
     }
 }
 ```
@@ -4656,17 +4680,14 @@ Create `crates/avandar-tui-agent/tests/pane/delivery.rs`:
 ```rust
 //! An app's items on their way to a real agent, through the queue.
 
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Instant};
 
 use avandar_tui_agent::{
     ClaudeCodeAdapter, CodexAdapter, DeliveryMode, PromptOutcome, PromptQueue,
 };
 
 use crate::support::{
-    Controller, StubRun, TestDirectory, create_controller, start_asking, wait_for,
+    Controller, ENDLESS_SETTLE, StubRun, TestDirectory, create_controller, start_asking, wait_for,
 };
 
 const EVERY_MODE: [DeliveryMode; 3] = [
@@ -4745,8 +4766,7 @@ fn the_next_agent_gets_what_never_left_and_nothing_that_may_have() {
     let directory = TestDirectory::new();
     let first_run = StubRun::new(&directory, "first", "exit-on-text");
     let second_run = StubRun::new(&directory, "second", "");
-    let settle = Duration::from_secs(60);
-    let adapter = ClaudeCodeAdapter::new().with_submit_settle(settle);
+    let adapter = ClaudeCodeAdapter::new().with_submit_settle(ENDLESS_SETTLE);
     let mut controller = create_controller(Arc::new(adapter));
     let request = first_run.create_stub_request(&directory);
     let now = start_asking(&mut controller, &first_run, &request);
