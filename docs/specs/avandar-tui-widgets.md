@@ -4097,6 +4097,11 @@ the app.
 - Fixed on the way: the help window's scroll limit, footer hints that name
   keys nothing binds (`WrongKeys`), characters counted as cells.
 - The task filter's second matcher stays in the app.
+- **Ctrl+D does nothing** in its text dialogs, its message editor and its note
+  wizard, as today. brain takes the key before the part sees it, because the
+  shared parts leave on it.
+- **The deletion dialog** goes back to its first safe choice when its choices
+  change. A choice that is cut has its whole meaning in the wrapped preview.
 
 ## Test plan
 
