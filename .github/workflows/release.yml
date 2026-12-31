@@ -29,6 +29,7 @@ jobs:
       pull-requests: read
     outputs:
       should_publish: ${{ steps.decision.outputs.should_publish }}
+      is_enabled: ${{ steps.decision.outputs.is_enabled }}
     steps:
       - name: Checkout the commit CI ran on
         uses: actions/checkout@v4
@@ -83,6 +84,7 @@ jobs:
     if: >-
       !cancelled()
       && needs.decide.result == 'success'
+      && needs.decide.outputs.is_enabled == 'true'
       && needs.publish.result != 'failure'
     runs-on: ubuntu-latest
     permissions:

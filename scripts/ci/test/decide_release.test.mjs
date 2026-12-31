@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('../decide-release.sh', import.meta.url));
+const WORKFLOW = fileURLToPath(new URL('../../../.github/workflows/release.yml', import.meta.url));
 const REPOSITORY = 'AvandarLabs/avandar-tui-kit';
 const FAKE_GH = `#!/usr/bin/env bash
 case "$2" in
@@ -112,18 +113,47 @@ function createReleasePull() {
 test('the merge of the release pull request is published', () => {
   const { decision, output } = decide({ pulls: [createReleasePull()] });
   assert.deepEqual(decision, { shouldPublish: true, reason: 'release pull request #7 was merged' });
-  assert.equal(output, 'should_publish=true\n');
+  assert.equal(output, 'should_publish=true\nis_enabled=true\n');
 });
 
 test('an ordinary push is not', () => {
   const { decision, output } = decide({ pulls: [] });
   assert.match(decision.reason, /no release pull request/);
-  assert.equal(output, 'should_publish=false\n');
+  assert.equal(output, 'should_publish=false\nis_enabled=true\n');
 });
 
-test('an unset variable publishes nothing', () => {
-  const { output } = decide({ pulls: [createReleasePull()], enabled: '' });
-  assert.equal(output, 'should_publish=false\n');
+for (const enabled of ['', 'false', 'TRUE', 'True', ' true']) {
+  test(`releases are off when the variable is '${enabled}'`, () => {
+    const { output } = decide({ pulls: [createReleasePull()], enabled });
+    assert.equal(output, 'should_publish=false\nis_enabled=false\n');
+  });
+}
+
+// GitHub compares text without regard to case, so a job that asked the variable
+// itself would take TRUE for true.
+for (const [job, output] of [['publish', 'should_publish'], ['pull-request', 'is_enabled']]) {
+  test(`the ${job} job needs ${output} from the script`, () => {
+    const workflow = readFileSync(WORKFLOW, 'utf8');
+    const [, jobText] = workflow.split(`\n  ${job}:\n`);
+    const condition = jobText.slice(0, jobText.indexOf('runs-on:'));
+    assert.ok(workflow.includes(`${output}: \${{ steps.decision.outputs.${output} }}`));
+    assert.ok(condition.includes(`needs.decide.outputs.${output} == 'true'`), condition);
+  });
+}
+
+test('a later release that was squashed is published', () => {
+  git('tag', 'v0.1.0', 'main~1');
+  git('checkout', '-q', '-b', 'squashed', 'main~1');
+  commitFile('landed-before');
+  git('merge', '-q', '--squash', 'release-plz-1');
+  git('commit', '-q', '-m', 'release');
+  const commit = git('rev-parse', 'HEAD');
+  const pull = { ...createReleasePull(), merge_commit_sha: commit };
+  const { decision, output } = decide({ commit, pulls: [pull] });
+  git('checkout', '-q', 'main');
+  git('tag', '-d', 'v0.1.0');
+  assert.deepEqual(decision, { shouldPublish: true, reason: 'release pull request #7 was merged' });
+  assert.equal(output, 'should_publish=true\nis_enabled=true\n');
 });
 
 test('a merge that added other changes is not published', () => {
@@ -135,7 +165,7 @@ test('a merge that added other changes is not published', () => {
   const { decision, output } = decide({ commit, pulls: [pull] });
   git('checkout', '-q', 'main');
   assert.match(decision.reason, /different files/);
-  assert.equal(output, 'should_publish=false\n');
+  assert.equal(output, 'should_publish=false\nis_enabled=true\n');
 });
 
 test('a version with a tag is not published again', () => {

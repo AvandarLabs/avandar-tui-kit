@@ -73,8 +73,9 @@ export function decideRelease(facts) {
   );
   if (releasePulls.length === 0) return refuse('no release pull request is behind this commit');
 
-  // release-plz publishes from the first pull request with its branch prefix,
-  // which with two of them may not be the one checked here.
+  // Any second pull request is refused, not only a second release. release-plz
+  // picks one by its branch prefix, decide-release.sh takes the branch's tree
+  // from one, and with two neither has to be the one checked here.
   if (facts.pulls.length > 1) return refuse('more than one pull request is behind this commit');
 
   const mergedPull = releasePulls.find(

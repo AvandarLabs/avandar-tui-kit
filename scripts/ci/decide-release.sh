@@ -40,5 +40,12 @@ decision="$(printf '%s' "$pulls" | node "$script_directory/release_decision.mjs"
   --is-tagged "$is_tagged" \
   --pulls -)"
 
+# Jobs ask this and not the variable: GitHub would take TRUE for true.
+is_enabled="false"
+if [ "$RELEASES_ENABLED" = "true" ]; then is_enabled="true"; fi
+
 printf '%s\n' "$decision"
-printf 'should_publish=%s\n' "$(printf '%s' "$decision" | jq -r .shouldPublish)" >> "$GITHUB_OUTPUT"
+{
+  printf 'should_publish=%s\n' "$(printf '%s' "$decision" | jq -r .shouldPublish)"
+  printf 'is_enabled=%s\n' "$is_enabled"
+} >> "$GITHUB_OUTPUT"
