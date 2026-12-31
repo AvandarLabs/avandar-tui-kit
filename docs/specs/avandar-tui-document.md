@@ -1021,7 +1021,8 @@ pub struct RevealOpener;
 
 /// Opens a file in an editor in a new tmux window. An address is unsupported.
 ///
-/// For use inside tmux. The app checks that before it chooses this opener.
+/// The window starts in the app's own directory. For use inside tmux: the app
+/// checks that before it chooses this opener.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TmuxWindowOpener { /* private */ }
 
@@ -1060,8 +1061,8 @@ impl CommandLine {
         arguments: impl IntoIterator<Item = A>,
     ) -> Self;
 
-    /// An editor in a new tmux window, started in the app's own directory, with
-    /// an absolute path.
+    /// An editor in a new tmux window, started in the app's own directory. The
+    /// editor looks for a relative `path` in that directory too.
     pub fn from_tmux_window(editor: &EditorCommand, path: &Path, line: Option<u32>) -> Self;
 
     /// Runs it with no input or output, and waits for it to end.
@@ -1141,7 +1142,7 @@ The command lines, as pure functions a test on any platform can call:
 | System handler | Built by the `open` crate | The same | The same |
 | Reveal a file | `open`, `-R`, the path | The parent directory with the system handler | `explorer.exe`, `/select,`, the path with `\` as its only separator |
 | Reveal a directory with no parent | The directory with the system handler | The same | The same |
-| Editor in tmux | `tmux`, `new-window`, `-c`, the parent directory, `--`, the editor, its arguments, `+12`, the path | The same | None: use another opener |
+| Editor in tmux | `tmux`, `new-window`, `--`, the editor, its arguments, `+12`, the path | The same | None: use another opener |
 
 - `SystemOpener` hands an address or path to the `open` crate, which chooses
   its launcher and protects a path that looks like an option. On macOS that
@@ -1150,8 +1151,8 @@ The command lines, as pure functions a test on any platform can call:
   later. An app that cannot spare the pause calls it from a task. The rustdoc
   says all of this.
 - tmux gets the editor and each argument separately, so it starts the editor
-  directly and no shell reads the path. Two things tmux itself would read are
-  escaped: `#` in the start directory, and a `;` that ends an argument.
+  directly and no shell reads the path. One thing tmux itself would read is
+  escaped: a `;` that ends an argument.
 - A line reaches the file only through an editor that takes one, which is what
   `EditorCommand` builds. The system handler opens the file at its start.
 - `CommandLine::run` waits for the launcher, not for what it opened. Standard
@@ -1446,9 +1447,9 @@ before it lands.
 | Redaction | The marker test in [What `Debug` shows](#what-debug-shows). |
 
 One more test, in the Linux container and on macOS where tmux is installed:
-`from_tmux_window` runs in a private tmux server with a program that writes
-its arguments to a file, and they arrive unchanged for the paths in the opener
-row.
+`from_tmux_window` runs in a private tmux server with a program that writes its
+directory and its arguments to a file. The directory is the app's, not the
+file's, and the arguments arrive unchanged for the paths in the opener row.
 
 On the Windows runner, `RevealOpener` reveals a file in a folder whose name has
 a space, and the test asks the Windows shell which item its new window has
