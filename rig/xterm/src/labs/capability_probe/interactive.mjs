@@ -5,8 +5,10 @@
 
 import assert from 'node:assert/strict';
 
-import { clickCell, dragAcrossCells, movePointerAcrossCells, wheelAtCell } from './cell_coords.mjs';
-import { readCompleteJsonLines, readJsonLines, waitForLogRecords, waitForProbeReady } from './ready_waiter.mjs';
+import { clickCell, dragAcrossCells, movePointerAcrossCells, wheelAtCell } from '../../cell_coords.mjs';
+import { readCompleteJsonLines, readJsonLines, waitForLogRecords, waitForProbeReady } from '../../ready_waiter.mjs';
+import { isTmux33Version } from '../../tmux_version.mjs';
+import { withManagedSession } from '../support/managed_session.mjs';
 
 function isFenceKeyRecord(record) {
   return record?.kind === 'event' && record.event_type === 'key' && record.code === 'f2';
@@ -65,14 +67,6 @@ function hasMouseRecord(records, mouseKind, column, row) {
       (column === null || record.column === column) &&
       (row === null || record.row === row),
   );
-}
-
-/**
- * Checks whether `tmuxVersion` identifies a `tmux 3.3` server (`tmux 3.3`,
- * `tmux 3.3a`) so handshake and right-click assertions apply 3.3 rules.
- */
-export function isTmux33Version(tmuxVersion) {
-  return /^tmux 3\.3(?:[^0-9]|$)/.test(tmuxVersion ?? '');
 }
 
 /**
@@ -314,7 +308,7 @@ async function prepareInteractiveSubrun(stepContext, fenceLabel) {
   return terminalStateAtReady;
 }
 
-async function runPrimaryInteractiveSubrun(runtime, withManagedSession) {
+async function runPrimaryInteractiveSubrun(runtime) {
   return withManagedSession(runtime, [], async (stepContext) => {
     const terminalStateAtReady = await prepareInteractiveSubrun(stepContext, 'sync_ready');
     if (runtime.tmuxMode === null) {
@@ -343,7 +337,7 @@ async function runPrimaryInteractiveSubrun(runtime, withManagedSession) {
   });
 }
 
-async function runKittyEnterSubrun(runtime, withManagedSession) {
+async function runKittyEnterSubrun(runtime) {
   return withManagedSession(runtime, ['--push-kitty'], async (stepContext) => {
     await prepareInteractiveSubrun(stepContext, 'sync_kitty_ready');
     const page = stepContext.bridge.page;
@@ -365,8 +359,8 @@ async function runKittyEnterSubrun(runtime, withManagedSession) {
  * clean teardown) followed by the `--push-kitty` Enter-modifier pass, returning
  * the combined `{ scenario: 'interactive', ... }` payload.
  */
-export async function executeInteractiveScenario(runtime, withManagedSession) {
-  const primaryResult = await runPrimaryInteractiveSubrun(runtime, withManagedSession);
-  const kittyEnterSteps = await runKittyEnterSubrun(runtime, withManagedSession);
+export async function executeInteractiveScenario(runtime) {
+  const primaryResult = await runPrimaryInteractiveSubrun(runtime);
+  const kittyEnterSteps = await runKittyEnterSubrun(runtime);
   return { scenario: 'interactive', ...primaryResult, kittyEnterSteps };
 }

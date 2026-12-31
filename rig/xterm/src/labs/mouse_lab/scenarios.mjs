@@ -1,17 +1,16 @@
 /** Mouse laboratory scenarios using the shared managed terminal session. */
 import assert from 'node:assert/strict';
-import { movePointerAcrossCells } from './cell_coords.mjs';
-import { assertMouseGesture, assertMouseHover, assertMouseModeReplies, assertMouseSetup } from './mouse_assertions.mjs';
-import { readCompleteJsonLines, readJsonLines, waitForProbeReady } from './ready_waiter.mjs';
-import { runMouseFencedStep, runMouseGesture } from './mouse_fixtures.mjs';
-import { SETUP_SEQUENCE, TEARDOWN_SEQUENCE } from './mouse_sequences.mjs';
-import { MOUSE_SCENARIOS } from './args.mjs';
-import { withManagedSession } from './scenarios/managed_session.mjs';
+import { movePointerAcrossCells } from '../../cell_coords.mjs';
+import { assertMouseGesture, assertMouseHover, assertMouseModeReplies, assertMouseSetup } from './assertions.mjs';
+import { readCompleteJsonLines, readJsonLines, waitForProbeReady } from '../../ready_waiter.mjs';
+import { runMouseFencedStep, runMouseGesture } from './fixtures.mjs';
+import { SETUP_SEQUENCE, TEARDOWN_SEQUENCE } from './sequences.mjs';
+import { withManagedSession } from '../support/managed_session.mjs';
 
-export { runMouseFencedStep } from './mouse_fixtures.mjs';
+export { runMouseFencedStep } from './fixtures.mjs';
 
 // Every lab scenario name except the `mouse` aggregate that runs them all.
-const LAB_SCENARIOS = MOUSE_SCENARIOS.filter((scenarioName) => scenarioName !== 'mouse');
+const LAB_SCENARIOS = Array.from({ length: 14 }, (_, index) => `x${index + 1}`);
 
 async function waitForMouseReady(context) {
   await waitForProbeReady(context.logPath, context.timeoutMs, context.session.exitPromise);

@@ -1,7 +1,7 @@
 /** Real browser gestures over the mouse lab's logged content rectangles. */
 import assert from 'node:assert/strict';
-import { cellCenterToViewportPx, clickCell, dragAcrossCells, wheelAtCell } from './cell_coords.mjs';
-import { readCompleteJsonLines, waitForLogRecords } from './ready_waiter.mjs';
+import { cellCenterToViewportPx, clickCell, dragAcrossCells, wheelAtCell } from '../../cell_coords.mjs';
+import { readCompleteJsonLines, waitForLogRecords } from '../../ready_waiter.mjs';
 
 function records(context) {
   return readCompleteJsonLines(context.logPath);

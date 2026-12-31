@@ -108,3 +108,16 @@ test('createConfiguration names platforms and tmux with the words of the descrip
   assert.deepEqual(createConfiguration('full', 'linux'), { platform: 'linux', tmux: 'full' });
   assert.deepEqual(createConfiguration(null, 'win32'), { platform: 'windows', tmux: 'none' });
 });
+
+test('the labs of this repository load and keep every scenario they had', async () => {
+  const labs = await loadLabs();
+  const probe = findLab(labs, 'capability_probe');
+  assert.deepEqual(Object.keys(probe.scenarios), ['batch', 'osc52', 'interactive', 'panic']);
+  assert.equal(probe.defaultScenario, 'all');
+  assert.equal(probe.baselineFor({ platform: 'macos', tmux: 'none' }), 'rig/expected/xterm-macos.json');
+  assert.equal(probe.baselineFor({ platform: 'linux', tmux: 'full' }), 'rig/expected/xterm-tmux-full-linux.json');
+  const mouse = findLab(labs, 'mouse_lab');
+  assert.deepEqual(Object.keys(mouse.scenarios),
+    ['mouse', ...Array.from({ length: 14 }, (_, index) => `x${index + 1}`)]);
+  assert.deepEqual([mouse.defaultScenario, mouse.package, mouse.features], ['mouse', 'ratatui-mouse', ['vt100']]);
+});

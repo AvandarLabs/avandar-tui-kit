@@ -7,7 +7,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { readCompleteJsonLines } from '../xterm/src/ready_waiter.mjs';
-import { QUERY_MODES, SETUP_SEQUENCE, TEARDOWN_SEQUENCE } from '../xterm/src/mouse_sequences.mjs';
+import { QUERY_MODES, SETUP_SEQUENCE, TEARDOWN_SEQUENCE } from '../xterm/src/labs/mouse_lab/sequences.mjs';
 
 const execute = promisify(execFile);
 const HELP = `Verify mouse laboratory lifecycle and keyboard Copy through live Orca.

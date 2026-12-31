@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { isTmux33Version } from './interactive_scenario.mjs';
+import { isTmux33Version } from './tmux_version.mjs';
 
 const PANE_SETTLED_MARKER = 'RIG-PANE-SETTLED';
 const PANE_RELEASE_CHANNEL = '__rig_pane_release';

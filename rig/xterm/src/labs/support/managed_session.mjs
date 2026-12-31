@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { startBrowserBridge } from '../bridge_server.mjs';
-import { archiveSessionProbeLog, buildSessionArchiveLabel, createLifecycleDiagnostics } from '../log_archive.mjs';
+import { startBrowserBridge } from '../../bridge_server.mjs';
+import { archiveSessionProbeLog, buildSessionArchiveLabel, createLifecycleDiagnostics } from '../../log_archive.mjs';
 
 const DEFAULT_TERMINAL_COLS = 100;
 const DEFAULT_TERMINAL_ROWS = 30;
@@ -17,7 +17,7 @@ const BOOLEAN_PROBE_FLAGS = new Set(['--batch', '--push-kitty']);
 const VALUE_PROBE_FLAGS = new Set(['--log', '--osc52', '--osc52-form']);
 
 /**
- * Merges harness-managed `capability_probe` flags with forwarded `extraArgs`,
+ * Merges harness-managed probe flags with forwarded `extraArgs`,
  * giving `managedArgs` precedence on duplicate probe flags while preserving
  * unknown flags for custom `<program>` runs.
  */

@@ -69,7 +69,7 @@ test('invalid lab scenario use prints usage and recovery only to stderr', () => 
   assert.doesNotMatch(outcome.stderr, /\x1b\[/);
 });
 
-const mouseAssertions = await import('../src/mouse_assertions.mjs');
+const mouseAssertions = await import('../src/labs/mouse_lab/assertions.mjs');
 
 test('lifecycle assertions reject wrong Unix or Windows tracking and non-SGR encoding', () => {
   mouseAssertions.assertMouseSetup({ mouseTrackingMode: 'drag', mouseEncoding: 'SGR' }, 'darwin');

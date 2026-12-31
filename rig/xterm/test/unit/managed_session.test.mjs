@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { cleanupManagedSession, mergeProbeArgs } from '../../src/scenarios/managed_session.mjs';
+import { cleanupManagedSession, mergeProbeArgs } from '../../src/labs/support/managed_session.mjs';
 
 test('mergeProbeArgs deduplicates managed capability_probe flags while preserving custom flags', () => {
   assert.deepEqual(mergeProbeArgs(['--push-kitty'], ['--push-kitty']), ['--push-kitty']);

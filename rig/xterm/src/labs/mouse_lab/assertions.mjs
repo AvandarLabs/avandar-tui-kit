@@ -1,7 +1,7 @@
 /** Platform-aware assertions over the laboratory's native log schema. */
 import assert from 'node:assert/strict';
-import { isTmux33Version } from './interactive_scenario.mjs';
-import { QUERY_MODES } from './mouse_sequences.mjs';
+import { isTmux33Version } from '../../tmux_version.mjs';
+import { QUERY_MODES } from './sequences.mjs';
 
 /** Checks the direct outer tracking protocol and SGR encoding at readiness. */
 export function assertMouseSetup(state, platform = process.platform) {
