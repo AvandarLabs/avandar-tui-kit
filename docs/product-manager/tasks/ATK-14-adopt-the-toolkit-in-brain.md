@@ -1,7 +1,7 @@
 ---
 id: ATK-14
 title: Adopt the toolkit in brain
-status: todo
+status: in-progress
 priority: medium
 assignee: jpsyx
 labels: [adoption, enhancement]
@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: [ATK-3, ATK-7, ATK-8, ATK-9, ATK-11, ATK-12, ATK-13]
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2026-12-31
 ---
 
 # ATK-14: Adopt the toolkit in brain
