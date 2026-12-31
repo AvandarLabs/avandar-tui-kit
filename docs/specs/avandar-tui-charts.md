@@ -874,7 +874,8 @@ the window, and has a width of 3 or 2:
 
 - Up to three header rows: groups, subgroups, leaf headings. A level whose
   headings are all empty has no row. Neighbors with the same text at a level, inside one group,
-  become one heading centered over their columns and gaps, cut to that width.
+  become one heading centered over their columns and gaps, cut to that width with
+  an ellipsis.
   With `Natural` a longer heading is not cut: the last column under it grows.
 - Headings and cells are aligned right, labels left. A missing cell, or one the
   row does not have, is `MISSING`. Extra cells are ignored. On a screen a cell
@@ -1015,9 +1016,9 @@ terminal text and the machine payload.
 
 ### What a reader will notice
 
-Four things change on purpose, each with a test in the slice that makes the
+Five things change on purpose, each with a test in the slice that makes the
 change. Everything else looks as it did. Piped output keeps its bytes too, but
-for one case of the fourth change, under
+for one case of the last change, under
 [`m5-huckleberry-plots`](#m5-huckleberry-plots).
 
 | Change | Slice | Test |
@@ -1025,6 +1026,7 @@ for one case of the fourth change, under
 | The hours beside the dashboard's stripes are aligned right | `m5-huckleberry-text-charts` | Figures of 1 to 5 characters end in one column |
 | Notes under the summary table wrap at spaces | `m5-huckleberry-data-table` | At 32, 60 and 80 columns no word that fits a row is split |
 | Separators in the summary table take their row's color | `m5-huckleberry-data-table` | Today's row and a past row, in all four palettes |
+| A group or subgroup heading that the window cuts ends in an ellipsis | `m5-huckleberry-data-table` | Both levels at 32, 60 and 80 columns, headings that fit exactly stay whole, and the piped summary has the same bytes |
 | The plot's axis stays in one column | `m5-huckleberry-plots` | A maximum of 5,000, whose middle number used to push its row out by a cell |
 
 ### `m5-huckleberry-text-charts`
@@ -1145,6 +1147,7 @@ Golden text in the crate's tests uses invented data, never an app's.
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate keeps `publish = false` and stays out of the umbrella until `m5-charts-tables` completes it. |
 | [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
 | [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. |
+| [PX26](roadmap.md#made-for-the-user-not-by-them) | A heading that the window cuts ends in an ellipsis, only where it does not fit, and piped output stays as it is. |
 
 ## Open questions
 
