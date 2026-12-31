@@ -5,7 +5,8 @@
 # Publishes only the merge of its own pull request. The workflow checks more
 # than that first: see scripts/ci/release_decision.mjs.
 release_always = false
-# One changelog for the whole workspace, with a section per crate.
+# One changelog for the whole workspace, with a section for each crate with
+# notable changes: feat, fix, perf, refactor or breaking.
 changelog_path = "./CHANGELOG.md"
 # One tag and one GitHub release for all crates, made with the umbrella crate,
 # which depends on all others and is therefore published last.
@@ -28,7 +29,7 @@ pr_body = """
 {{ release.breaking_changes }}
 ```{% endif %}{% endfor %}
 
-The notes for each crate are in this pull request's changes to `CHANGELOG.md`.
+Each crate with notable changes has a section in this pull request's changes to `CHANGELOG.md`.
 """
 
 [[package]]

@@ -4,9 +4,10 @@ Reusable building blocks for terminal apps built with
 [ratatui](https://ratatui.rs).
 
 This is the umbrella crate. It has no code of its own: each building block is
-its own crate, and this one re-exports them behind cargo features of the same
-name. Nothing is on by default, so an app compiles only the parts it turns on.
-If you need a single block, depend on its crate directly.
+its own crate, and this one re-exports each behind its own cargo feature, for
+example `mouse` for `ratatui-mouse`. Nothing is on by default, so an app
+compiles only the parts it turns on. If you need a single block, depend on its
+crate directly.
 
 The toolkit is a set of parts an app calls, not a framework. Your app keeps its
 own event loop and its own state.
