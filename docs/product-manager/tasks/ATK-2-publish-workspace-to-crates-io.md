@@ -1,7 +1,7 @@
 ---
 id: ATK-2
 title: Publish the workspace to crates.io
-status: todo
+status: in-progress
 priority: medium
 assignee: jpsyx
 labels: [release, chore, adoption]
@@ -11,9 +11,9 @@ milestone: MS-2
 cycle:
 parent:
 github:
-blocked_by: [ATK-1]
+blocked_by: []
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2026-12-31
 ---
 
 # ATK-2: Publish the workspace to crates.io
