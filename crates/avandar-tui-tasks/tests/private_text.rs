@@ -2,7 +2,7 @@
 
 use std::{error::Error, fmt::Debug};
 
-use avandar_tui_tasks::{Task, TaskError, TaskStart, TaskStatus};
+use avandar_tui_tasks::{LatestValue, TakeOnce, Task, TaskError, TaskStart, TaskStatus};
 
 const MARKER: &str = "private words";
 
@@ -33,4 +33,12 @@ fn tasks_do_not_show_results_or_panics() {
 
     assert_silent(&task);
     assert_silent(&TaskStatus::<()>::Failed(create_panic()));
+}
+
+#[test]
+fn shared_slots_and_watchers_do_not_show_what_they_hold() {
+    assert_silent(&LatestValue::new(Some(MARKER)));
+    let request = TakeOnce::new();
+    assert_eq!(request.put(MARKER), None);
+    assert_silent(&request);
 }

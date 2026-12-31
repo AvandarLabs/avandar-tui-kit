@@ -6,8 +6,10 @@ pub mod cancel;
 pub mod error;
 mod slot;
 pub mod task;
+pub mod watch;
 mod worker;
 
 pub use cancel::CancelToken;
 pub use error::TaskError;
 pub use task::{Task, TaskStart, TaskStatus};
+pub use watch::{LatestValue, TakeOnce};
