@@ -109,6 +109,7 @@ half of `command_probe/io.rs` are gone.
 | `src/tui/task_removal/{mod,state,worker,render_tests}.rs`, `src/tui/state/services/removal.rs`, `src/tui/state/tasks.rs`, `src/tui/state/tasks/mutation.rs` | change | The callers of the jobs |
 | `src/tui/share/worker.rs` | change | The share's child process |
 | `src/agent/command_probe.rs`, `src/agent/command_probe/{budget,io}.rs` | change | One-shot probes. The child brain talks to line by line stays. |
+| `src/tui/app_brain/receiver/launch/preparing.rs`, `src/tui/app_manual_session/pending.rs`, `src/tui/app_brain/tests/manual_session/reopen.rs` | change | How long a test waits for a whole launch |
 | `src/tui/app_brain/tests/native_task_removal.rs`, `native_task_removal_hotkey.rs`, `native_task_removal_worker.rs`, `task_mutation_settlement.rs`, `task_mutation_snapshots.rs` | change | The stand-ins for the worker |
 | `tests/tui_state_aggregates_architecture/support/constants.rs` | change | The guard knows the field by its new name |
 | `src/lib.rs`, `Cargo.toml`, `Cargo.lock` | change | The new module and the features |
@@ -2691,8 +2692,10 @@ git commit -m "refactor: share through the toolkit's child process (v$(sed -n 's
 ### Task 4: One-shot probes
 
 **Files:** Change `src/agent/command_probe.rs`,
-`src/agent/command_probe/budget.rs`, `src/agent/command_probe/io.rs` and
-`docs/architecture.md`.
+`src/agent/command_probe/budget.rs`, `src/agent/command_probe/io.rs`,
+`src/tui/app_brain/receiver/launch/preparing.rs`,
+`src/tui/app_manual_session/pending.rs`,
+`src/tui/app_brain/tests/manual_session/reopen.rs` and `docs/architecture.md`.
 
 - [ ] **Step 1: Run a probe with `run_process`**
 
@@ -3198,13 +3201,58 @@ with:
         let (guard, stdin, stdout, stderr) = spawn_group(executable, args, cwd, environment)?;
 ```
 
-- [ ] **Step 2: Run the tests**
+- [ ] **Step 2: Give a launch in a test more time**
 
-Run: `cargo test --profile fast-test --lib -- command_probe probe preflight`
+After a program ends, the toolkit reads the system's list of processes twice, to
+see that nothing is left of it. A probe waits for that now. It is less than 50 ms
+on macOS and can be seconds on a machine under heavy load, and it does not count
+against the probe's own time. Three waits in the tests stop following a launch
+after ten seconds, which such a machine can use up. The longer limit costs
+nothing: each wait ends as soon as the launch is over.
+
+In `src/tui/app_brain/receiver/launch/preparing.rs`, replace:
+
+```rust
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+```
+
+with:
+
+```rust
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+```
+
+In `src/tui/app_manual_session/pending.rs`, replace:
+
+```rust
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+```
+
+with:
+
+```rust
+        let deadline = Instant::now() + std::time::Duration::from_secs(60);
+```
+
+In `src/tui/app_brain/tests/manual_session/reopen.rs`, replace:
+
+```rust
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+```
+
+with:
+
+```rust
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+```
+
+- [ ] **Step 3: Run the tests**
+
+Run: `cargo test --profile fast-test --lib -- command_probe probe preflight manual_session receiver_durable`
 
 Expected: PASS.
 
-- [ ] **Step 3: Update the docs**
+- [ ] **Step 4: Update the docs**
 
 In `docs/architecture.md`, replace:
 
@@ -3230,7 +3278,7 @@ that something else still holds open after the program's end is no answer: the
 stage's time runs out, and everything the program started is ended. Each frontend's `probe.rs` retains only compatibility policy. `agent/preflight.rs`
 ```
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```sh
 perl -0pi -e 's/^(version = "\d+\.\d+\.)(\d+)/$1 . ($2 + 1)/me' Cargo.toml
