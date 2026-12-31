@@ -1001,7 +1001,7 @@ is given up after one more second, and `has_stream_left_open` says so.
 | --- | --- | --- | --- |
 | Who is asked | `/bin/ps -A`, for the id, group and state of every process | `/proc/<id>/stat` of every process | The job, for the number of processes in it |
 | Nobody is left | The list has the ended child and no living member of its group, twice in a row at least 15 ms apart | The same | The child's end was seen, and the job is empty |
-| No conclusive answer | `ps` did not run, failed, took over 100 ms, or left out the ended child. Or the signal still reached somebody. | `/proc` is missing, hides the processes of other users, or has an entry that cannot be read | The query failed |
+| No conclusive answer | `ps` did not run, failed, or left out the ended child. Or the signal still reached somebody. | `/proc` is missing, hides the processes of other users, or has an entry that cannot be read | The query failed |
 
 The answer to a signal is not evidence. Linux reports success for as long as
 the ended child is uncollected, also when the one living member belongs to
@@ -1013,7 +1013,9 @@ process can start another behind the reader's back and end.
 
 Reading it once takes about 10 ms on macOS, so both looks and the pause add
 less than 50 ms to a run. They happen on the keeper's thread, and only after a
-child ended.
+child ended. On a busy machine `ps` can take seconds. Its list counts all the
+same: only members of a group start new ones, so a group that was empty once
+stays empty, and only the keeper waits for the list.
 
 On Windows the child starts suspended, is put into the job, and only then runs,
 so nothing it starts can miss the job. The child's own end is asked below the
@@ -1169,7 +1171,8 @@ Layers 1, 2 and 7. Nothing here reads or writes a terminal, so there is no lab
 program. Every test runs on macOS, Linux and Windows unless its row says
 otherwise. No test sleeps: threads meet through channels, time is an `Instant`
 the test makes up, and a wait on a real child waits for something the child
-does.
+does. No test fails because a machine is slow: one that needs a result from a
+real child sets `stream_grace` and `cleanup_budget` to ten minutes.
 
 `examples/process_fixture.rs` is the child on every platform, so no test
 needs a shell. Its first argument picks what it does: write given bytes, write
@@ -1206,7 +1209,7 @@ opens it, which makes an incomplete cleanup of real processes repeatable.
 | 1 | Settings | From outside the crate, each settings type is made from its default and changed |
 | 1 | `process::decision`, `capture` | Every pair of what is known about the child and its streams against timeout, grace, budget and kill, as a table; limits at, below and above a chunk border; long lines; a line split inside a character; no final line ending; `\r\n` |
 | 1 | `process::group::table` | Recorded output of `ps` and of `/proc`: only the ended child; a living member; a member that ended too; the ended child missing; hidden processes; a name with spaces and brackets; text that cannot be read |
-| 1 | The keeper with a fake | Signal, two looks, collection, in that order; one clean look is not enough; nothing after the collection; unknown, then ended; unknown for a whole budget; lost before and after a signal, with no signal afterwards; a survivor and an answer that is not conclusive are errors that keep the child; a second `kill` succeeds; a drop at its bound, and a reaper that finishes later |
+| 1 | The keeper with a fake | Signal, two looks, collection, in that order; one clean look is not enough; nothing after the collection; unknown, then ended; unknown for a whole budget; lost before and after a signal, with no signal afterwards; a survivor and an answer that is not conclusive are errors that keep the child; a second `kill` succeeds; a drop at its bound, and a reaper that finishes later; an answer that comes after a drop has given up still counts |
 | 1, 7 | `Process` with the fixture | Status and output; a failing status; a program that does not exist; both streams far past the limit at once; both overflow modes; input larger than a pipe; a child that ignores its input; lines from both streams; dropped lines are counted; a timeout, by passing a later `now` |
 | 1, 7 | Cleanup with the fixture | For a normal end, a timeout, `kill` and a drop: the child's connection closes, and so does the grandchild's. A normal end with a stream held by a grandchild: `Running` until a later `now` passes the grace, then `Finished` with the whole output. |
 | 1, 7 | Incomplete cleanup with the gate | `CleanupIncomplete` with the run's output, then `CleanupPending`; `kill` again with the gate open, then `Settled`; the same with a drop, where the reaper closes both connections |
