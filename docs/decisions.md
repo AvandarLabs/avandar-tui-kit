@@ -881,3 +881,24 @@ returns, for each row, where its cells come from, and copying takes a slice of
 the source. An embedded pane keeps the positions its emulator chose.
 
 **Revisit when.** The configurations agree on a cluster's width.
+
+## The first published version is set by hand, once
+
+**Decision.** `release-plz` proposes every version but the first. Before
+releases are turned on for the first time, one ordinary commit moves the
+workspace from 0.1.0 to the version that is to be published. The candidate is
+0.1.1, or 0.2.0 if a public API broke since the tag `v0.1.0`.
+
+**Why.** `release-plz` asks the registry for the last version of each crate. The
+umbrella was never published, and the tag `v0.1.0` exists from the time when a
+release was only a tag, so it stops with an error instead of proposing
+anything. Measured with version 0.5.1: at 0.1.1 it lists `ratatui-mouse` and
+then `avandar-tui-kit`, and after that it raises both to 0.1.2 for a feature and
+to 0.2.0 for a breaking change.
+
+**Consequences.** That commit publishes nothing, because only the merge of the
+release pull request does. The rule that refuses a version whose tag exists
+guards the same case: `release-plz` would skip the umbrella and publish the
+rest.
+
+**Revisit when.** Never for this repository: the first release is one event.

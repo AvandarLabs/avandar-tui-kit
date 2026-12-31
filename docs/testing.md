@@ -79,8 +79,9 @@ Chromium, and `tmux 3.3a`), which checks the Rust 1.88 and `tmux 3.3` floors
 locally (`just linux`) and in CI using the same image.
 
 CI retains stable and Rust 1.88 build/test checks on all three platforms.
-Feature rows cover every publishable crate: empty, each declared feature alone,
-and all features, with `--all-targets`. For the current mouse crate these are
+Feature rows cover every crate under `crates/`, also one that cannot be
+published yet: empty, each declared feature alone, and all features, with
+`--all-targets`. For the current mouse crate these are
 empty/`vt100`/all; for the umbrella they are empty/`mouse`/all. Unix uses the
 existing metadata-driven `scripts/ci/check-features.sh`; Windows derives the
 same rows from Cargo metadata in Node, called from PowerShell with explicit
@@ -562,6 +563,94 @@ Record the person's name, actual review date, accept/change decision, and any
 new default in the table when performed. Reverify each changed default's unit
 tests and affected terminal scenarios before release. Until every row is
 reviewed and required runtime layers pass, the branch is not release-ready.
+
+Later crates add judgments of their own. Each is made before the first release
+that carries the crate, and gets a row in the table above when it is:
+
+| Judgment | Comes with |
+| --- | --- |
+| The light, the dark and the unknown palette read well, each on the background it is for | `avandar-tui-widgets`, from its `style` module on |
+| Scrolling a pane feels right with a wheel and with a trackpad | `avandar-tui-pty` |
+| Scrolling a list, a tree and a document feels right with a wheel and with a trackpad | `avandar-tui-widgets` and `avandar-tui-document` |
+
+## Releasing
+
+Everything for a release is in place and turned off. A published version cannot
+be taken back, so publishing starts only when a person does all of this:
+
+1. Decide that the workspace is published.
+2. Store a crates.io token that may publish new crates and new versions as the
+   repository secret `CARGO_REGISTRY_TOKEN`.
+3. Set the repository variable `RELEASES_ENABLED` to `true`. Any other value,
+   or none, keeps releases off.
+
+From then on `.github/workflows/release.yml` follows each CI run on `main` that
+succeeded:
+
+| Commit | What happens |
+| --- | --- |
+| Any push to `main` | `release-plz` opens or updates one pull request with the next version and the changelog. Nothing is published. |
+| The merge of that pull request | The commit CI ran on is packaged and published, in dependency order, with one tag and one GitHub release. |
+
+`scripts/ci/release_decision.mjs` tells the two apart. It publishes only when
+releases are on, CI succeeded for a push to `main`, and that same commit is the
+merge commit of the pull request `release-plz` opened, with a version that has
+no tag yet. A commit with more than one pull request behind it is
+refused. `scripts/ci/test/` has a test for every case that publishes
+nothing, and CI runs them.
+
+The GitHub release holds a link to `CHANGELOG.md`, not the notes. The body of
+the release pull request lists the versions and any breaking changes, and
+points to `CHANGELOG.md` for the rest. Only a crate with notable changes (a
+feature, a fix, a performance change, a refactor or a breaking change) gets a
+section there.
+
+The publishing job ends with `scripts/ci/check-released.sh`, which checks that
+the version has its tag and its GitHub release. If it fails although the
+umbrella crate is on crates.io, running the job again does not create them:
+follow the command it prints.
+
+A person reviews each release pull request:
+
+- [ ] Every layer the changes can affect has passed, the local ones included
+      (layers 5 and 6).
+- [ ] Every judgment above is made for what this release carries.
+- [ ] The version fits the difference since the last release. Before 1.0 a
+      breaking change in any crate raises the minor version of all of them, and
+      everything else the patch version.
+- [ ] The changelog says what a user of the crates needs to know.
+- [ ] CI passed. GitHub starts no run for a pull request a workflow opened:
+      close it and open it again to start one.
+- [ ] It is merged with **Squash and merge**. After a merge commit the release
+      is refused if `main` moved on in between, because `release-plz` would
+      publish other files than CI tested.
+
+A change to the version or to the changelog text is made on the pull request's
+branch right before the merge. The next push to `main` replaces that branch.
+
+GitHub keeps only one waiting run in a concurrency group and drops the older
+one, in both the CI workflow and the Release workflow. If the CI run or the
+Release run of the release merge was cancelled, nothing was refused: run it
+again with `gh run rerun <run>`, the CI run first if it was CI. Push nothing to
+`main` between the merge and the end of its Release run.
+
+If a release was refused, `main` holds a version that is not published. Revert
+the merge, and `release-plz` opens a new pull request on the next push.
+
+Try the version and the order without publishing anything, with the version of
+`release-plz` the workflow uses:
+
+```sh
+cargo install release-plz@0.5.1 --locked
+release-plz update          # changes files only: look at them, then git restore .
+cargo publish --workspace --dry-run
+```
+
+`release-plz` finds the last version of a crate in the registry. A crate that is
+not there yet keeps the version it has. It stops with an error if the umbrella
+crate is not there while the tag for its version exists, which is the case for
+0.1.0: the first published version is therefore set by hand, before releases are
+turned on (see [`decisions.md`](decisions.md)).
 
 ## Status
 

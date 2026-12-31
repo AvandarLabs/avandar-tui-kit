@@ -8,11 +8,9 @@ panes), command palettes, hotkey tables, menus, fuzzy search, and frontends
 for coding agents. It wraps ratatui. It is not a new TUI framework: every part
 is something your app calls, and your app keeps its own event loop and state.
 
-> **Status: early, unreleased.** Mouse interaction and its laboratory are
-> implemented and verified on every supported terminal and platform, and the
-> human release judgments are recorded. Branch review, release, and adoption
-> remain. See
-> [`docs/testing.md`](docs/testing.md) for the gates.
+> **Status: early, unreleased.** Nothing is on crates.io yet. Until it is, an
+> app depends on a commit of this repository. What is planned, and in which
+> order, is in [`docs/milestones.md`](docs/milestones.md).
 
 ## How it is organized
 
@@ -22,7 +20,11 @@ behind cargo features. An app turns on only what it uses, so a menu-driven app
 never compiles the terminal-emulation or agent crates. See
 [`docs/architecture.md`](docs/architecture.md).
 
-The implemented [`ratatui-mouse`](crates/ratatui-mouse/README.md) crate supplies
+| Crate | Feature of `avandar-tui-kit` | What it has |
+| --- | --- | --- |
+| [`ratatui-mouse`](crates/ratatui-mouse/README.md) | `mouse` | Mouse reporting, hit areas, text selection, and mouse input for embedded panes |
+
+The [`ratatui-mouse`](crates/ratatui-mouse/README.md) crate supplies
 hit areas, text selection over app-held rows and optional vt100 history, timed
 edge scrolling, keyboard select mode, and pane input routing. Enable the
 umbrella's `mouse` feature for `avandar_tui_kit::mouse`; no feature is on by

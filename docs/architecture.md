@@ -8,9 +8,12 @@ not to be replaced.
 
 ```
 .github/
-└── workflows/          CI across Linux, macOS, and Windows (ci.yml)
+└── workflows/          CI across Linux, macOS, and Windows (ci.yml), and the
+                        release that follows it (release.yml, turned off)
 Cargo.toml              the workspace: members, shared package settings,
                         shared dependency versions, shared lints
+release-plz.toml        how a release is versioned, tagged and described
+CHANGELOG.md            one changelog for the whole workspace
 justfile                one-command entry points for every check and test layer
 crates/
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
@@ -39,7 +42,7 @@ rig/
 ├── windows/            Layer 7 CI Windows log and artifact fetcher
 └── xterm/              Layers 3 and 4 Playwright + xterm.js + node-pty harness
 scripts/
-├── ci/                 workspace feature-matrix checks
+├── ci/                 feature-matrix checks and the release rules, with tests
 └── skills/             agent skill installation and update helpers
 ```
 
@@ -127,6 +130,7 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | Crate | Why it is here |
 | --- | --- |
 | `ratatui` | The rendering library every part builds on. Declared without default features so each crate turns on only what it uses. |
+| `ratatui-core` | Buffers, layout and styles for `ratatui-mouse`, which draws no widget. Its types are the ones ratatui re-exports. |
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
 | `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text; shared with ratatui's dependency tree. |
 | `vt100` | Optional emulator-backed mouse surfaces, enabled only by the mouse crate's `vt100` feature. |
@@ -156,7 +160,7 @@ subjective release judgments are recorded in [testing](testing.md).
 
 | Dependency | Mouse crate use |
 | --- | --- |
-| `ratatui` | Shared rectangles, positions, buffers, styles, and cell width, with default features disabled. |
+| `ratatui-core` | Shared rectangles, positions, buffers, styles, and cell width, with default features disabled. `mouse_lab` and the tests use `ratatui`. |
 | `crossterm` | Windows mouse console setup and restoration, and shared event types. |
 | `unicode-segmentation` | Grapheme boundaries for app-held-text selection. |
 | `vt100` | Borrowed emulator-backed surfaces behind feature `vt100`; no default feature. |
