@@ -1060,7 +1060,7 @@ impl CommandLine {
         arguments: impl IntoIterator<Item = A>,
     ) -> Self;
 
-    /// An editor in a new tmux window, started in the file's directory, with
+    /// An editor in a new tmux window, started in the app's own directory, with
     /// an absolute path.
     pub fn from_tmux_window(editor: &EditorCommand, path: &Path, line: Option<u32>) -> Self;
 
@@ -1490,7 +1490,7 @@ The lab has a descriptor file, scenarios and key fixtures of its own.
 | `src/tui/app/select/surfaces.rs`, `MarkdownSurface` | `DocumentSurface`. Deleted. |
 | The selection column passed to the draw | `follow_column` |
 | `src/tui/open_target.rs`: token and line reference | `target_under_cursor(PathStyle::native())` and `resolved_against` the repository |
-| `src/tui/open_target.rs`: openers | `SystemOpener`, `TmuxWindowOpener`, `is_text_file`. The new iTerm2 tab stays as dif's own `Opener`, for macOS outside tmux. |
+| `src/tui/open_target.rs`: openers | `SystemOpener`, `CommandLine::from_tmux_window` inside dif's own `Opener`, because dif opens a file without a line at line 1, `is_text_file`. The new iTerm2 tab stays as dif's own `Opener`, for macOS outside tmux. |
 
 What a dif user sees change, each with a test in dif:
 
