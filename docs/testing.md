@@ -646,7 +646,9 @@ rest.
 
 If a release was refused (`Decide` succeeded, its log gives the reason, and
 `Publish` was skipped), `main` holds a version that is not published. Revert the
-merge, and `release-plz` opens a new pull request on the next push.
+merge, and `release-plz` opens a new pull request on the next push. The refused run may already have opened a new pull request.
+Do not merge it before the revert: it repeats the changelog section and does
+not list every crate.
 
 Try the version and the order without publishing anything, with the version of
 `release-plz` the workflow uses:
