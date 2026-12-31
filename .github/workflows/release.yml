@@ -1,0 +1,106 @@
+name: Release
+
+# Does nothing until a person sets the repository variable RELEASES_ENABLED to
+# "true" and stores the registry credential as CARGO_REGISTRY_TOKEN. See
+# docs/testing.md, "Releasing".
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    name: Decide
+    if: >-
+      vars.RELEASES_ENABLED == 'true'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      should_publish: ${{ steps.decision.outputs.should_publish }}
+    steps:
+      - name: Checkout the commit CI ran on
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether this commit is published
+        id: decision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASES_ENABLED: ${{ vars.RELEASES_ENABLED }}
+          CI_EVENT: ${{ github.event.workflow_run.event }}
+          CI_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          CI_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          CI_COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: ./scripts/ci/decide-release.sh
+
+  publish:
+    name: Publish
+    needs: decide
+    if: needs.decide.outputs.should_publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Checkout the commit CI ran on
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Package every crate from this commit
+        run: cargo publish --workspace --dry-run
+
+      - name: Publish, tag and write the GitHub release
+        uses: release-plz/action@657f8e1af14ddd2a742c9aa156dcf4074329f273 # v0.5.150
+        with:
+          command: release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  pull-request:
+    name: Release pull request
+    needs: [decide, publish]
+    if: >-
+      !cancelled()
+      && needs.decide.result == 'success'
+      && needs.publish.result != 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Open or update the release pull request
+        uses: release-plz/action@657f8e1af14ddd2a742c9aa156dcf4074329f273 # v0.5.150
+        with:
+          command: release-pr
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

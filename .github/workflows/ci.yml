@@ -19,6 +19,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Release rule tests
+        run: node --test scripts/ci/test/*.test.mjs
+
       - name: Compute Linux floor image tag and stage build context
         id: linux-image
         run: |
@@ -171,6 +174,9 @@ jobs:
 
       - name: Feature checks
         run: ./scripts/ci/check-features.sh
+
+      - name: Package every publishable crate together
+        run: cargo +stable publish --workspace --dry-run
 
       - name: xterm.js harness
         run: |

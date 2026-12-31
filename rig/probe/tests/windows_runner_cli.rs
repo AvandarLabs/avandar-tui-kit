@@ -1,4 +1,4 @@
-//! Integration tests for `rig/windows/run.sh`, `scripts/ci/check-features.sh`, and `.github/workflows/ci.yml`.
+//! Integration tests for the shell scripts in `rig/windows` and `scripts/ci`, and for the workflows.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,7 +17,9 @@ fn ci_and_windows_files_exist_without_sleep_or_em_dash() {
     for (relative_path, is_shell_script) in [
         ("rig/windows/run.sh", true),
         ("scripts/ci/check-features.sh", true),
+        ("scripts/ci/decide-release.sh", true),
         (".github/workflows/ci.yml", false),
+        (".github/workflows/release.yml", false),
     ] {
         let full_path = root.join(relative_path);
         let contents = fs::read_to_string(&full_path)
