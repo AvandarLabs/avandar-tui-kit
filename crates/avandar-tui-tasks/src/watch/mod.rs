@@ -128,7 +128,15 @@ impl<T: Send + Sync + 'static> Watch<T> {
             }
             discard(compute);
         })
-        .map_err(|source| TaskError::Start { source })?;
+        .map_err(|source| TaskError::Start { source });
+        let worker = match worker {
+            Ok(worker) => worker,
+            Err(error) => {
+                // Holds `initial`, whose destructor may panic.
+                discard(latest);
+                return Err(error);
+            }
+        };
         Ok(Self {
             latest,
             panic,
@@ -382,6 +390,31 @@ mod tests {
         assert_ne!(watch.status(), WatchStatus::Stopped);
         drop(watch);
         assert_eq!(reader.latest().as_deref(), Some(&1));
+    }
+
+    #[test]
+    fn a_thread_that_would_not_start_is_an_error_when_nothing_can_be_dropped() {
+        struct Bomb;
+        impl Drop for Bomb {
+            fn drop(&mut self) {
+                panic!("dropped");
+            }
+        }
+
+        refusal::script(&[true]);
+        let bomb = Bomb;
+        let work = move |_: &CancelToken| {
+            let _ = &bomb;
+            None::<()>
+        };
+        assert!(matches!(
+            Watch::start(eager(), None, work),
+            Err(TaskError::Start { .. })
+        ));
+
+        refusal::script(&[true]);
+        let result = Watch::start(eager(), Some(Bomb), |_| None);
+        assert!(matches!(result, Err(TaskError::Start { .. })));
     }
 
     #[test]

@@ -103,7 +103,9 @@ impl<T: Send + 'static> Task<T> {
         let Some(answer) = run.take_answer() else {
             return TaskStatus::Pending;
         };
-        self.let_go();
+        // The work is over, so it is not cancelled: a clone of its token may
+        // still be in use.
+        self.keep_for_drop(Run::finish);
         match answer {
             Ok(result) => TaskStatus::Finished(result),
             Err(error) => TaskStatus::Failed(error),
@@ -126,9 +128,13 @@ impl<T: Send + 'static> Task<T> {
 impl<T> Task<T> {
     /// Lets go of the pending work and keeps its thread for the drop.
     fn let_go(&mut self) {
+        self.keep_for_drop(Run::let_go);
+    }
+
+    /// Ends the pending run with `end` and keeps the thread it hands back.
+    fn keep_for_drop(&mut self, end: fn(Run<T>) -> Option<Worker>) {
         self.earlier.retain(|worker| !worker.has_ended());
-        self.earlier
-            .extend(self.pending.take().and_then(Run::let_go));
+        self.earlier.extend(self.pending.take().and_then(end));
     }
 }
 
@@ -139,8 +145,9 @@ impl<T: Send + 'static> Default for Task<T> {
 }
 
 impl<T> Drop for Task<T> {
-    /// Cancels, then waits within the drop wait for every thread this task
-    /// started. What is left finishes unwatched.
+    /// Cancels pending work, then waits within the drop wait for every thread
+    /// this task started. What is left finishes unwatched. Work whose result
+    /// was collected is not cancelled.
     fn drop(&mut self) {
         self.let_go();
         wait_for_all(&self.earlier, self.drop_wait);
@@ -268,6 +275,41 @@ mod tests {
             TaskStatus::Failed(TaskError::Start { .. })
         ));
         assert!(matches!(task.collect(), TaskStatus::Idle));
+    }
+
+    #[test]
+    fn a_thread_that_would_not_start_is_reported_when_the_work_cannot_be_dropped() {
+        struct Bomb;
+        impl Drop for Bomb {
+            fn drop(&mut self) {
+                panic!("dropped");
+            }
+        }
+        refusal::script(&[true]);
+        let mut task = Task::new();
+        let bomb = Bomb;
+
+        let work = move |_: &CancelToken| drop(bomb);
+        assert_eq!(task.start(work), TaskStart::Started);
+
+        assert!(matches!(
+            task.collect(),
+            TaskStatus::Failed(TaskError::Start { .. })
+        ));
+    }
+
+    #[test]
+    fn collecting_a_result_does_not_cancel_the_work_that_made_it() {
+        let mut task = Task::new();
+        assert_eq!(task.start(CancelToken::clone), TaskStart::Started);
+        wait_for_answer(&task);
+
+        let TaskStatus::Finished(token) = task.collect() else {
+            panic!("the work finished");
+        };
+        drop(task);
+
+        assert!(!token.is_cancelled());
     }
 
     #[test]

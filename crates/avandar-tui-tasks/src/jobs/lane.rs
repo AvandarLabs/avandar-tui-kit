@@ -3,7 +3,7 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use super::request::{JobId, JobMode, JobSettlement};
-use crate::worker::{Run, Worker};
+use crate::worker::{Run, Worker, discard};
 
 /// The app's function, called on the thread of each job.
 pub type WorkFunction<R, S> = Arc<dyn Fn(R, JobMode) -> S + Send + Sync>;
@@ -52,8 +52,11 @@ impl<K, R, S> Lane<K, R, S> {
     /// Lets go of the running job. Returns its thread when the job holds
     /// quitting. Jobs that wait are dropped without having started.
     pub fn let_go(&mut self) -> Option<Worker> {
+        // One at a time: a request's destructor is the app's and may panic.
+        self.waiting.drain(..).for_each(discard);
         let running = self.running.take()?;
         let is_holding_quit = running.job.is_holding_quit;
+        discard(running.job);
         running.run.let_go().filter(|_| is_holding_quit)
     }
 }
@@ -79,13 +82,15 @@ impl<K, R: Clone + Send + 'static, S: Send + 'static> Lane<K, R, S> {
             running.run = start_run(&running.job, JobMode::Reconcile, work_function);
             return None;
         }
+        let settled = self.running.take()?;
         let settlement = JobSettlement {
-            id: running.job.id,
+            id: settled.job.id,
             result,
-            is_reconciled: running.mode == JobMode::Reconcile,
+            is_reconciled: settled.mode == JobMode::Reconcile,
         };
-        self.running = None;
         self.start_waiting(work_function);
+        // Last, with the lane in order again: dropping the request may panic.
+        discard(settled.job);
         Some(settlement)
     }
 

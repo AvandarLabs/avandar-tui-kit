@@ -67,6 +67,22 @@ pub struct Worker {
 impl Worker {
     /// Starts a thread called `name` that runs `work`.
     pub fn start(name: &str, work: impl FnOnce(&CancelToken) + Send + 'static) -> io::Result<Self> {
+        // Shared with the thread, so that `work` is still here when no thread
+        // starts. Its captures are the app's, and dropping them may panic.
+        let handed = Arc::new(Slot::new(Some(work)));
+        let thread_handed = Arc::clone(&handed);
+        let started = Self::spawn(name, move |token| {
+            if let Some(work) = thread_handed.take() {
+                work(token);
+            }
+        });
+        if started.is_err() {
+            discard(handed.take());
+        }
+        started
+    }
+
+    fn spawn(name: &str, work: impl FnOnce(&CancelToken) + Send + 'static) -> io::Result<Self> {
         #[cfg(test)]
         refusal::next_start()?;
         let token = CancelToken::new();
@@ -139,6 +155,12 @@ impl<T> Run<T> {
     /// The answer, once.
     pub fn take_answer(&self) -> Option<Result<T, TaskError>> {
         self.answer.take()
+    }
+
+    /// Hands back the thread of a run whose answer was taken. Its token is
+    /// left alone.
+    pub fn finish(self) -> Option<Worker> {
+        self.worker
     }
 
     /// Asks the work to stop, gives up its answer, and hands back the thread
