@@ -3,6 +3,7 @@
 //! its limit, a lower bound that correct code cannot fail.
 
 use std::{
+    cmp::Ordering,
     sync::{
         Mutex,
         mpsc::{self, TryRecvError},
@@ -453,4 +454,76 @@ fn a_copy_that_cannot_be_dropped_keeps_the_error_of_a_refused_start() {
     let settlement = settle_fragile(&mut lanes);
 
     assert!(matches!(settlement.result, Err(TaskError::Start { .. })));
+}
+
+/// A lane name that panics when it is dropped, either itself or its copies.
+/// All of them name the same lane.
+struct FragileName {
+    is_armed: bool,
+    is_copy_armed: bool,
+}
+
+impl Ord for FragileName {
+    fn cmp(&self, _: &Self) -> Ordering {
+        Ordering::Equal
+    }
+}
+
+impl PartialOrd for FragileName {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for FragileName {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for FragileName {}
+
+impl Clone for FragileName {
+    fn clone(&self) -> Self {
+        Self {
+            is_armed: self.is_copy_armed,
+            is_copy_armed: false,
+        }
+    }
+}
+
+impl Drop for FragileName {
+    fn drop(&mut self) {
+        assert!(!self.is_armed, "dropped");
+    }
+}
+
+/// Settles the only job of a lane, which empties it.
+fn assert_an_emptied_lane_settles(name: FragileName) {
+    let mut lanes: JobLanes<FragileName, (), (), ()> =
+        JobLanes::new(JobSettings::default(), |(), _| {});
+    let started = lanes.start(JobRequest::new(name, ()));
+    assert!(matches!(started, JobStart::Accepted(_)));
+    for lane in lanes.lanes.values() {
+        lane.wait_for_answer(LONG);
+    }
+
+    assert!(lanes.collect().is_some());
+    assert!(lanes.lanes.is_empty());
+}
+
+#[test]
+fn an_emptied_lane_whose_name_cannot_be_dropped_still_settles() {
+    assert_an_emptied_lane_settles(FragileName {
+        is_armed: true,
+        is_copy_armed: false,
+    });
+}
+
+#[test]
+fn an_emptied_lane_whose_copied_name_cannot_be_dropped_still_settles() {
+    assert_an_emptied_lane_settles(FragileName {
+        is_armed: false,
+        is_copy_armed: true,
+    });
 }

@@ -11,7 +11,7 @@ use lane::{Job, Lane, WorkFunction};
 pub use pending::PendingChanges;
 pub use request::{JobId, JobMode, JobRequest, JobSettings, JobSettlement, JobStart};
 
-use crate::worker::wait_for_all;
+use crate::worker::{discard, wait_for_all};
 
 /// Queues that each run one job at a time, side by side.
 ///
@@ -107,7 +107,9 @@ where
             Some((lane.is_empty().then(|| name.clone()), settlement))
         })?;
         if let Some(name) = name {
-            self.lanes.remove(&name);
+            // Both names are the app's, and dropping them may panic.
+            discard(self.lanes.remove_entry(&name));
+            discard(name);
         }
         Some(settlement)
     }
