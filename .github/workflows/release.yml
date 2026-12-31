@@ -49,10 +49,14 @@ jobs:
           CI_COMMIT: ${{ github.event.workflow_run.head_sha }}
         run: ./scripts/ci/decide-release.sh
 
+  # The two jobs below ask the variable again, because GitHub keeps the answer of
+  # `decide` when only a failed job is run again.
   publish:
     name: Publish
     needs: decide
-    if: needs.decide.outputs.should_publish == 'true'
+    if: >-
+      vars.RELEASES_ENABLED == 'true'
+      && needs.decide.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -78,11 +82,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
+      - name: Check that the tag and the GitHub release exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: ./scripts/ci/check-released.sh
+
   pull-request:
     name: Release pull request
     needs: [decide, publish]
     if: >-
       !cancelled()
+      && vars.RELEASES_ENABLED == 'true'
       && needs.decide.result == 'success'
       && needs.decide.outputs.is_enabled == 'true'
       && needs.publish.result != 'failure'

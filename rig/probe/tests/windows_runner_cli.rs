@@ -17,6 +17,7 @@ fn ci_and_windows_files_exist_without_sleep_or_em_dash() {
     for (relative_path, is_shell_script) in [
         ("rig/windows/run.sh", true),
         ("scripts/ci/check-features.sh", true),
+        ("scripts/ci/check-released.sh", true),
         ("scripts/ci/decide-release.sh", true),
         (".github/workflows/ci.yml", false),
         (".github/workflows/release.yml", false),

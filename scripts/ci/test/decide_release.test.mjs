@@ -148,17 +148,30 @@ for (const enabled of ['', 'false', 'TRUE', 'True', ' true']) {
   });
 }
 
-// GitHub compares text without regard to case, so a job that asked the variable
-// itself would take TRUE for true.
+function readJob(name) {
+  const [, rest] = readFileSync(WORKFLOW, 'utf8').split(`\n  ${name}:\n`);
+  return rest.split(/\n  \S+:\n/)[0];
+}
+
+// A job needs both. The script's answer is exact, while GitHub would take TRUE
+// for true. The variable is read again when a failed job is run again, while the
+// script's answer stays the one from before.
 for (const [job, output] of [['publish', 'should_publish'], ['pull-request', 'is_enabled']]) {
-  test(`the ${job} job needs ${output} from the script`, () => {
-    const workflow = readFileSync(WORKFLOW, 'utf8');
-    const [, jobText] = workflow.split(`\n  ${job}:\n`);
+  test(`the ${job} job needs ${output} from the script and the variable`, () => {
+    const jobText = readJob(job);
     const condition = jobText.slice(0, jobText.indexOf('runs-on:'));
-    assert.ok(workflow.includes(`${output}: \${{ steps.decision.outputs.${output} }}`));
+    assert.ok(readJob('decide').includes(`${output}: \${{ steps.decision.outputs.${output} }}`));
     assert.ok(condition.includes(`needs.decide.outputs.${output} == 'true'`), condition);
+    assert.ok(condition.includes("vars.RELEASES_ENABLED == 'true'"), condition);
+    assert.ok(!condition.includes('||'), condition);
   });
 }
+
+test('the publish job ends with the check that the release is there', () => {
+  const lastStep = readJob('publish').split('\n      - name: ').at(-1);
+  assert.match(lastStep, /\n        run: \.\/scripts\/ci\/check-released\.sh\n/);
+  assert.doesNotMatch(lastStep, /\n        (if|continue-on-error):/);
+});
 
 test('a later release that was squashed is published', (t) => {
   git('tag', 'v0.1.0', 'main~1');

@@ -48,7 +48,7 @@ decision="$(printf '%s' "$pulls" | node "$script_directory/release_decision.mjs"
 should_publish="$(printf '%s' "$decision" \
   | jq -rn 'input | .shouldPublish | if type == "boolean" then . else error("no decision") end')"
 
-# Jobs ask this and not the variable: GitHub would take TRUE for true.
+# Jobs ask this besides the variable, because GitHub would take TRUE for true.
 is_enabled="false"
 if [ "$RELEASES_ENABLED" = "true" ]; then is_enabled="true"; fi
 
