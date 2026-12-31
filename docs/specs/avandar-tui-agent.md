@@ -1825,11 +1825,11 @@ for anyone else, and blocks nothing: `run_command` types the name either way.
 | Today | Then | Slice |
 | --- | --- | --- |
 | `src/agent/input.rs` | `InputSequence`. brain's adapters return the toolkit's. | input |
-| `shell_quote` in `src/agent/frontend.rs` and the private copy in `open_target.rs` | `quote_for_sh`, which quotes the same way, so stored command texts do not change | input |
+| `shell_quote` in `src/agent/frontend.rs` and the private copy in `open_target.rs` | `quote_for_sh`, which quotes the same way, so stored command texts do not change. `open_target.rs` uses `quote_for_user_shell`: its line is typed into the shell a person has open, which may be fish. | input |
 | The command builders in `src/agent/{claude,codex,opencode,pi}.rs` | The reference adapters' arguments. brain's own flags (tool servers, skills, extensions, `--agent`, `--mini`, trust) go in `extra_arguments`, and its default command keeps its own permission flag. | input |
 | `LaunchSpec` in `src/agent/frontend.rs` | brain's type wraps the toolkit's and keeps its hook and capability records. Its own controller starts `PaneLaunch::from_spec` until the next slice. | input |
 | `is_direct_invocation` in `src/agent/direct_command.rs` | `inspect_command`. The wrapper grammars stay. | input |
-| `src/agent/claude/{session_registry,transcript}.rs`, `codex/sessions.rs`, `opencode/session.rs`, `pi/sessions.rs` | `find_resume_evidence`. brain supplies its process check and its bounded command runner. | input |
+| `src/agent/claude/{session_registry,transcript}.rs`, `codex/sessions.rs`, `opencode/session.rs`, `pi/sessions.rs` | `find_resume_evidence`. brain supplies its process check and its bounded command runner. `opencode/session.rs` stays as that runner: inside a launch's time, one list at a time, with an error for an answer that is no list. | input |
 | `AgentTransport` and the inner part of `AgentController` in `src/agent/controller/mod.rs` | brain's `AgentController` keeps its name and methods and holds the toolkit's. `prepare`, its own checks and grant, `spawn`, its own check again. A prompt sent before the agent is ready waits in brain's tab until `paste_mode` answers. | control |
 | `static REGISTRATIONS` in `src/agent/registry.rs` | `AgentRegistry<T>` with brain's record as the payload. Stored keys stay the same. | control |
 
