@@ -119,12 +119,12 @@ below it. `style` imports from none.
 
 | Family | Files | Slice |
 | --- | --- | --- |
-| crate root | `lib.rs`, `error.rs`, `draw.rs` (private: puts lines in a buffer) | `m4-style`, then `m10-layout` |
+| crate root | `lib.rs`, `error.rs`, `draw.rs`, `draw/areas.rs` (both private: put lines in a buffer, remember where things were drawn) | `m4-style`, then `m10-layout`, then `m10-widget-lab` for the areas |
 | `style` | `mod.rs`, `theme.rs`, `palette.rs` (private values), `oklab.rs`, `width.rs`, `portable.rs` (private), `precompose.rs` (private table), `wrap.rs`, `fit.rs`, `elide.rs`, `glyph.rs` | `m4-style` |
-| `layout` | `mod.rs`, `rect.rs`, `scroll.rs`, `split.rs`, `tabs.rs`, `tabs/strip.rs`, `modal.rs`, `frame.rs`, `status.rs`, `banner.rs` | `m10-layout` |
+| `layout` | `mod.rs`, `rect.rs`, `scroll.rs`, `split.rs`, `tabs.rs`, `tabs/strip.rs`, `modal.rs`, `frame.rs`, `status.rs`, `banner.rs` | `m10-layout`. `tabs/target.rs` with `m10-widget-lab`. |
 | `input` (first file) | `mod.rs`, `line.rs`, `line/keys.rs`, `line/view.rs` | `m10-keys` |
-| `command` (keys) | `mod.rs`, `motion.rs`, `motion/tables.rs`, `motion/settings.rs`, `vim.rs`, `keys.rs`, `keys/option_glyph.rs`, `keys/layer.rs` | `m10-keys` |
-| `command` (the rest) | `catalog.rs`, `palette.rs`, `palette/view.rs`, `shortcuts.rs`, `shortcuts/parity.rs`, `shortcuts/help.rs` | `m10-command` |
+| `command` (keys) | `mod.rs`, `motion.rs`, `motion/chord.rs`, `motion/tables.rs`, `motion/settings.rs`, `vim.rs`, `keys.rs`, `keys/option_glyph.rs`, `keys/layer.rs` | `m10-keys` |
+| `command` (the rest) | `catalog.rs`, `palette.rs`, `palette/{layout,row,settings,view}.rs`, `shortcuts.rs`, `shortcuts/parity.rs`, `shortcuts/help.rs`, `shortcuts/help/entry.rs` | `m10-command`. `palette/target.rs` with `m10-widget-lab`. |
 | `pick` | `mod.rs`, `core.rs`, `view.rs`, `menu.rs`, `menu/{set,view}.rs`, `clap_menu.rs`, `select.rs`, `select/view.rs`, `listing.rs`, `listing/{words,body,table,title,state,view}.rs`, `list.rs`, `filter.rs`, `quick.rs`, `checklist.rs` | `m11-pick` |
 | `pick` (fuzzy) | `fuzzy.rs`, `fuzzy/matcher.rs`, `fuzzy/state.rs`, `fuzzy/view.rs` | `m11-fuzzy-tree` |
 | `tree` | `mod.rs`, `build.rs`, `state.rs`, `kind.rs`, `view.rs`, `walk.rs` | `m11-fuzzy-tree` |
@@ -1476,6 +1476,7 @@ How a chord matches, so tables hold in every terminal:
 | --- | --- |
 | A character without Ctrl or Alt | The character decides. The Shift bit is not looked at, because terminals differ in setting it. |
 | Ctrl and a letter | Either case: a terminal sends the same byte for both. A chord made with Shift as well needs the Shift bit, which only the kitty flags give. |
+| Ctrl+J from a Windows console | It arrives as Enter with Ctrl, and a chord for Ctrl+J answers it. |
 | Alt and a letter | The case counts. Alt and Meta are the same. |
 | `BackTab` | Equal to Shift+Tab |
 | Lock and keypad states | Not looked at |
@@ -1952,7 +1953,7 @@ event:
 | --- | --- | --- |
 | Each chord of the three built-in tables gives its motion | The harness presses the real key | `m10-keys` |
 | Option and a letter gives the same `AltKey.character` as Alt and that letter | iTerm2 with its default and with Escape. xterm.js on Linux and Windows. On macOS xterm.js and Orca, the lab asserts that nothing arrives by default. | `m10-keys` |
-| Ctrl+J is `Down(1)` in the `typing()` table and Enter is `Open` | They are different bytes in raw mode | `m10-keys` |
+| Ctrl+J is `Down(1)` in the `typing()` table and Enter is `Open` | They are different keys: on Unix two bytes, on Windows Enter with and without Ctrl | `m10-keys` |
 | Backspace and Ctrl+H | The line editor deletes on the first. Where a terminal sends one byte for both, the lab asserts what `docs/terminals.md` measured there. | `m10-keys` |
 | Alt+Enter and Ctrl+J | The key that arrives for each, as `docs/terminals.md` has it per configuration, for [compose](#compose) | `m10-keys` |
 | A two-line paste | One edit where bracketed paste reaches the program, and the measured key presses where it does not | `m10-keys` |
@@ -2948,8 +2949,8 @@ impl ComposeState {
 ```
 
 - **Enter submits. Alt+Enter and Ctrl+J add a line.** Without the kitty flags
-  iTerm2 sends a plain Enter for Alt+Enter by default, and Ctrl+J is its own
-  byte everywhere, so there is always a key for a new line.
+  iTerm2 sends a plain Enter for Alt+Enter by default, and Ctrl+J can be told
+  from Enter everywhere, so there is always a key for a new line.
 - Up and Down move by drawn rows and keep the column. The other editing keys
   are the line editor's, within the line.
 - A paste keeps its line breaks, made into `\n`, and drops other control
@@ -4158,8 +4159,8 @@ Test data is invented. No text of an app is copied into the crate.
    people chose to type, in the twelve configurations that are right. The docs
    name the limit.
 2. **Is Ctrl+J enough for a new line where Alt+Enter cannot be seen?**
-   *Recommendation: yes, and the compose hint names both.* It is the same byte
-   in every configuration.
+   *Recommendation: yes, and the compose hint names both.* It can be told
+   from Enter in every configuration.
 3. **Do the toolkit's own words need translation support?** *Recommendation:
    no.* Every one is a field an app can replace.
 4. **Who proves the time dial?** Its first app is still on `jiff` 0.2, whose
