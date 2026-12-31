@@ -1256,7 +1256,8 @@ features.
 
 Two browser requests that arrive together, or while the app takes the list,
 lose no message id and deliver none twice. Leaving dif waits at most two
-seconds for a pass that is running, where it waited without a limit before.
+seconds for each of its two watchers that is in the middle of a pass, where it
+waited without a limit before.
 
 ### huckleberry-cli, in `m6-huckleberry-tasks`
 

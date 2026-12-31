@@ -3973,11 +3973,16 @@ the app.
 
 | Slice | Replaces | With |
 | --- | --- | --- |
-| `m4-dif-theme` | Color constants and `Color::` in `src/tui/draw.rs`, `draw_palette.rs`, `draw_help.rs`, `start_review/draw.rs` and `markdown/`. Character counts in `draw_palette.rs` and `markdown/`. | `Theme::from_background`, roles, `cell_width`, `truncate_line`, `wrap_line` |
+| `m4-dif-theme` | Color constants and `Color::` in `src/tui/draw.rs`, `draw_palette.rs`, `draw_help.rs`, `start_review/draw.rs` and `markdown/`. Character counts in `draw_palette.rs` and `markdown/`. | `Theme::from_background`, roles, `cell_width`, `truncate_to_width` |
 | `m10-dif-commands` | `src/tui/palette.rs`, `draw_palette.rs`, `shortcuts.rs`, `draw_help.rs`, `vim.rs`, and the order of layers in `keymap.rs` | `Catalog`, `PaletteState`, `ShortcutTable`, `HelpState`, `VimGrammar` with `d` and `u` added, `find_key_layer`. `find_parity_problems` in one test. |
 | `m10-dif-layout` | `src/tui/modal_layout.rs`, the split, tab strip and status line in `draw.rs`, the notice in `app/mod.rs` | `centered_rect`, `SplitState`, `TabsState` over the view enum, `StatusLine` with the pinned hint, `HitAreas` for tabs |
 | `m12-dif-confirm` | `src/tui/start_review/modal.rs`, `keys.rs` and `draw.rs`. `control.rs` stays. | `ConfirmState` with three buttons on `p`, `c` and `n`, the first focused |
 
+- dif's Markdown keeps its own wrapping, measured in cells, until
+  `m9a-dif-documents`. `wrap_line` splits an address that is wider than the
+  pane, and dif's key that opens it would then open a part of it. A joined
+  emoji there is also drawn in its portable form from that slice on, because
+  until then a copy reads the drawn rows.
 - The layers from the top: start-review dialog, help, palette, Ctrl chords, Alt
   chords, the focused pane. The list is a table in the app and in its test.
 - `with_option_glyphs` stays off. dif does not read Option glyphs today, and

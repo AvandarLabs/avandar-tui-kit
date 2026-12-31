@@ -1796,7 +1796,7 @@ Paths are relative to `apps/difit-wrapper/` in `AvandarLabs/avandar`.
 | Today | Then |
 | --- | --- |
 | `send_prompt_to_pty` and its submit thread in `src/tui/keymap.rs` | `send_prompt`, or `run_command` for wording that starts with a skill. The app's comparison wording stays. |
-| `AgentKind`, `Plan`, `shell_quote`, `build_llm_command`, `project_dir_name` in `src/session.rs` | `ClaudeCodeAdapter` and `CodexAdapter`, `SessionPlan`, `LaunchRequest` with `UserShell { is_login: false, is_interactive: true }`. The file goes. |
+| `Plan`, `shell_quote`, `build_llm_command`, `project_dir_name` in `src/session.rs` | `ClaudeCodeAdapter` and `CodexAdapter`, `SessionPlan`, `LaunchRequest` with `UserShell { is_login: false, is_interactive: true }`. The file goes. `AgentKind` moves to a file of its own: it holds dif's short names and the sign it puts before a skill. |
 | `src/tui/startup/llm_command.rs` | `find_resume_evidence`, `plan_session` and `launch`. dif saves `spec.session_id` when there is one, which keeps Codex ids out of storage as today. |
 | The LLM pane and its respawn in `src/tui/app/` | `AgentController<PaneTransport>`: Ctrl+N is `shutdown`, then `launch` with the orientation prompt |
 | `src/inject/dispatcher.rs` | `PromptQueue`. `held.json` stays and stores `held_ids`. An uncertain comment is shown in the status line, and "send now" puts it back. |
