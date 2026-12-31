@@ -45,7 +45,8 @@ impl Default for WatchSettings {
 pub enum WatchStatus {
     /// The thread computes values, or waits to.
     Running,
-    /// Stopped by the app.
+    /// Stopped by the app, or the thread ended because its work cancelled
+    /// the token.
     Stopped,
     /// Its work panicked. The latest value stays readable.
     Panicked {
@@ -70,7 +71,8 @@ impl fmt::Debug for WatchStatus {
 /// A thread that keeps one value fresh.
 ///
 /// Runs never overlap: a slow run delays the next one. Stopping wakes a
-/// watcher that waits between runs at once.
+/// watcher that waits between runs at once. Dropping it stops it, and waits
+/// up to [`WatchSettings::stop_wait`] for a run in progress.
 ///
 /// ```
 /// use avandar_tui_tasks::{Watch, WatchSettings};
@@ -173,9 +175,12 @@ fn run_until_cancelled(interval: Duration, token: &CancelToken, mut step: impl F
 
 impl<T> Watch<T> {
     fn current_status(&self) -> WatchStatus {
+        // Read before the panic: the thread stores a panic before it ends, so
+        // a panic is never shown as stopped.
+        let has_ended = self.worker.has_ended();
         self.panic.get().map_or_else(
             || {
-                if self.is_stopped {
+                if self.is_stopped || has_ended {
                     WatchStatus::Stopped
                 } else {
                     WatchStatus::Running
@@ -312,6 +317,19 @@ mod tests {
 
         assert!(watch.stop());
         assert!(watch.stop());
+        assert_eq!(watch.status(), WatchStatus::Stopped);
+        assert_eq!(receive.try_iter().count(), 0);
+    }
+
+    #[test]
+    fn work_that_cancels_its_own_token_leaves_a_stopped_watcher() {
+        let watch = Watch::start(eager(), None::<()>, |token| {
+            token.cancel();
+            None
+        })
+        .unwrap();
+        assert!(watch.worker.wait(LONG));
+
         assert_eq!(watch.status(), WatchStatus::Stopped);
     }
 
