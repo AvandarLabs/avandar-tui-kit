@@ -3,7 +3,8 @@
 use std::{error::Error, fmt::Debug};
 
 use avandar_tui_tasks::{
-    LatestValue, TakeOnce, Task, TaskError, TaskStart, TaskStatus, WatchStatus,
+    InputQueue, LastGood, LatestValue, TakeOnce, Task, TaskError, TaskStart, TaskStatus,
+    WatchStatus,
 };
 
 const MARKER: &str = "private words";
@@ -35,6 +36,18 @@ fn tasks_do_not_show_results_or_panics() {
 
     assert_silent(&task);
     assert_silent(&TaskStatus::<()>::Failed(create_panic()));
+}
+
+#[test]
+fn readings_and_queues_do_not_show_notes_or_typed_text() {
+    let mut readings = LastGood::<i32>::new();
+    readings.record_failure(MARKER);
+    assert_silent(&readings);
+
+    let mut queue = InputQueue::new();
+    queue.push(MARKER);
+    queue.show(MARKER);
+    assert_silent(&queue);
 }
 
 #[test]

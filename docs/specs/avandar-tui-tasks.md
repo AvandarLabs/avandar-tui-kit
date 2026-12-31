@@ -333,7 +333,8 @@ impl Default for WatchSettings { /* the defaults above */ }
 #[derive(Clone, PartialEq, Eq)]
 pub enum WatchStatus {
     Running,
-    /// Stopped by the app.
+    /// Stopped by the app, or the thread ended because its work cancelled
+    /// the token.
     Stopped,
     /// Its work panicked. The latest value stays readable.
     Panicked { message: Option<String> },

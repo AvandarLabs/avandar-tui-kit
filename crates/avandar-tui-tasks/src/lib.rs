@@ -4,6 +4,8 @@
 
 pub mod cancel;
 pub mod error;
+pub mod input_queue;
+pub mod last_good;
 mod slot;
 pub mod task;
 pub mod watch;
@@ -11,5 +13,7 @@ mod worker;
 
 pub use cancel::CancelToken;
 pub use error::TaskError;
+pub use input_queue::InputQueue;
+pub use last_good::LastGood;
 pub use task::{Task, TaskStart, TaskStatus};
 pub use watch::{LatestValue, TakeOnce, Watch, WatchSettings, WatchStatus};
