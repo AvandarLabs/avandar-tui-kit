@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -124,14 +127,14 @@ test('every argument is required', () => {
   assert.throws(() => parseArguments(['--force', 'true']), /unknown argument '--force'/);
 });
 
-function run(input, commit = COMMIT) {
+function run(input, script = SCRIPT) {
   const facts = [
     '--enabled', 'true', '--ci-event', 'push', '--ci-branch', 'main',
-    '--ci-conclusion', 'success', '--commit', commit, '--repository', REPOSITORY,
+    '--ci-conclusion', 'success', '--commit', COMMIT, '--repository', REPOSITORY,
     '--parents', '2', '--commit-tree', TREE, '--branch-tree', TREE,
     '--is-tagged', 'false', '--pulls', '-',
   ];
-  return spawnSync(process.execPath, [SCRIPT, ...facts], { input, encoding: 'utf8' });
+  return spawnSync(process.execPath, [script, ...facts], { input, encoding: 'utf8' });
 }
 
 test('the command prints one line of JSON', () => {
@@ -141,6 +144,16 @@ test('the command prints one line of JSON', () => {
     shouldPublish: true,
     reason: 'release pull request #12 was merged',
   });
+});
+
+test('the command answers through a symbolic link too', (t) => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'tuikit-decision-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const link = path.join(directory, 'decide.mjs');
+  symlinkSync(SCRIPT, link);
+  const result = run('[]', link);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /"shouldPublish":false/);
 });
 
 test('an answer that is not a list is an error and publishes nothing', () => {

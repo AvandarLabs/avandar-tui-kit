@@ -19,8 +19,13 @@ esac
 const FAKE_CARGO = `#!/usr/bin/env bash
 cat "$FAKE_METADATA"
 `;
+// Stands in for the rule. It reads its input so that the script can write it.
+const FAKE_NODE = `#!/usr/bin/env bash
+cat >/dev/null
+printf '%s' "$FAKE_DECISION"
+`;
 const OTHER_CRATE = { name: 'other', version: '9.9.9' };
-const CRATES = [{ name: 'avandar-tui-kit', version: '0.2.0' }, OTHER_CRATE];
+const METADATA = { packages: [{ name: 'avandar-tui-kit', version: '0.2.0' }, OTHER_CRATE] };
 // Nothing in the settings of whoever runs the tests, such as signing, applies.
 const GIT_ENVIRONMENT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 
@@ -50,8 +55,13 @@ before(() => {
   repository = path.join(scratch, 'repository');
   mkdirSync(repository);
   mkdirSync(path.join(scratch, 'bin'));
-  for (const [name, body] of [['gh', FAKE_GH], ['cargo', FAKE_CARGO]]) {
-    const file = path.join(scratch, 'bin', name);
+  mkdirSync(path.join(scratch, 'fake-rule'));
+  for (const [name, body] of [
+    ['bin/gh', FAKE_GH],
+    ['bin/cargo', FAKE_CARGO],
+    ['fake-rule/node', FAKE_NODE],
+  ]) {
+    const file = path.join(scratch, name);
     writeFileSync(file, body);
     chmodSync(file, 0o755);
   }
@@ -66,19 +76,28 @@ before(() => {
 
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-function runScript({ commit = mergeCommit, pulls, enabled = 'true', packages = CRATES }) {
+/** Runs the script. `fakeDecision` replaces what the rule prints. */
+function runScript({
+  commit = mergeCommit,
+  pulls,
+  enabled = 'true',
+  metadata = JSON.stringify(METADATA),
+  fakeDecision,
+}) {
+  const directories = fakeDecision === undefined ? ['bin'] : ['fake-rule', 'bin'];
   const pullsFile = path.join(scratch, 'pulls.json');
   const metadataFile = path.join(scratch, 'metadata.json');
   const outputFile = path.join(scratch, 'output');
   writeFileSync(pullsFile, JSON.stringify(pulls));
-  writeFileSync(metadataFile, JSON.stringify({ packages }));
+  writeFileSync(metadataFile, metadata);
   writeFileSync(outputFile, '');
   const result = spawnSync(SCRIPT, [], {
     cwd: repository,
     encoding: 'utf8',
     env: {
       ...process.env,
-      PATH: `${path.join(scratch, 'bin')}:${process.env.PATH}`,
+      PATH: [...directories.map((name) => path.join(scratch, name)), process.env.PATH].join(':'),
+      FAKE_DECISION: fakeDecision ?? '',
       FAKE_PULLS: pullsFile,
       FAKE_METADATA: metadataFile,
       GITHUB_OUTPUT: outputFile,
@@ -141,43 +160,47 @@ for (const [job, output] of [['publish', 'should_publish'], ['pull-request', 'is
   });
 }
 
-test('a later release that was squashed is published', () => {
+test('a later release that was squashed is published', (t) => {
   git('tag', 'v0.1.0', 'main~1');
+  t.after(() => git('tag', '-d', 'v0.1.0'));
   git('checkout', '-q', '-b', 'squashed', 'main~1');
+  t.after(() => git('checkout', '-q', '--force', 'main'));
   commitFile('landed-before');
   git('merge', '-q', '--squash', 'release-plz-1');
   git('commit', '-q', '-m', 'release');
   const commit = git('rev-parse', 'HEAD');
   const pull = { ...createReleasePull(), merge_commit_sha: commit };
   const { decision, output } = decide({ commit, pulls: [pull] });
-  git('checkout', '-q', 'main');
-  git('tag', '-d', 'v0.1.0');
   assert.deepEqual(decision, { shouldPublish: true, reason: 'release pull request #7 was merged' });
   assert.equal(output, 'should_publish=true\nis_enabled=true\n');
 });
 
-test('a merge that added other changes is not published', () => {
+test('a merge that added other changes is not published', (t) => {
   git('checkout', '-q', '-b', 'moved', 'main~1');
+  t.after(() => git('checkout', '-q', '--force', 'main'));
   commitFile('other');
   git('merge', '-q', '--no-ff', '-m', 'merge', 'release-plz-1');
   const commit = git('rev-parse', 'HEAD');
   const pull = { ...createReleasePull(), merge_commit_sha: commit };
   const { decision, output } = decide({ commit, pulls: [pull] });
-  git('checkout', '-q', 'main');
   assert.match(decision.reason, /different files/);
   assert.equal(output, 'should_publish=false\nis_enabled=true\n');
 });
 
-test('a version with a tag is not published again', () => {
+test('a version with a tag is not published again', (t) => {
   git('tag', 'v0.2.0', releaseBranchCommit);
+  t.after(() => git('tag', '-d', 'v0.2.0'));
   const { decision } = decide({ pulls: [createReleasePull()] });
-  git('tag', '-d', 'v0.2.0');
   assert.match(decision.reason, /has a tag already/);
 });
 
 for (const [name, changes] of [
-  ['the version is unknown', { packages: [OTHER_CRATE] }],
+  ['the version is unknown', { metadata: JSON.stringify({ packages: [OTHER_CRATE] }) }],
+  ['cargo prints nothing', { metadata: '' }],
   ['GitHub answers with an error', { pulls: { message: 'Not Found' } }],
+  ['the commit is unknown', { commit: 'd'.repeat(40), pulls: [] }],
+  ['the rule prints nothing', { fakeDecision: '' }],
+  ['the rule prints no decision', { fakeDecision: '{"reason":"unknown"}' }],
 ]) {
   test(`the script fails and publishes nothing when ${name}`, () => {
     const { result, output } = runScript({ pulls: [createReleasePull()], ...changes });

@@ -5,7 +5,7 @@
 // Everything it needs arrives as arguments or on stdin, and it changes
 // nothing, so each case can be tested without a repository or a network.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const RELEASE_BRANCH_PREFIX = 'release-plz-';
@@ -132,6 +132,13 @@ function main(argv) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** Whether Node was started with this file, also through a symbolic link. */
+function isEntryPoint() {
+  const startedPath = process.argv[1];
+  if (!startedPath) return false;
+  return realpathSync(startedPath) === realpathSync(fileURLToPath(import.meta.url));
+}
+
+if (isEntryPoint()) {
   process.exitCode = main(process.argv.slice(2));
 }
