@@ -4043,14 +4043,14 @@ the app.
 | --- | --- | --- |
 | `m4-huckleberry-width` | `src/listing/layout.rs` (`widths`), and character counts and clipping in `src/listing/`, `src/prompt/select/draw.rs`, `src/prompt/text.rs`, `src/prompt/dial/`, `src/render/` and `src/tui/draw/` | `cell_width`, `allocate_column_widths`, `truncate_to_width`, `wrap_line_with_indent` |
 | `m4-huckleberry-theme` | The generic half of `src/theme.rs` | One function that makes the theme, as in [An app's own look](#an-apps-own-look-kept-when-the-theme-is-rebuilt), with a dark background passed in until detection is on. The other eleven roles become a map with a value per `Palette`, handed over as `Paint::Style`. |
-| `m4-huckleberry-background` | The dark background passed in | The terminal's answer, at start and again when it comes late |
+| `m4-huckleberry-background` | The dark background passed in | In views and questions, the terminal's answer, at start and again when it comes late. For what is only printed, no background, which gives the unknown palette. |
 | `m10-huckleberry-keys` | `src/tui/keys.rs`, and the precedence in `src/tui/input.rs` | A `MotionTable` over the app's own motion enum, `with_press_only`, `find_key_layer` |
 | `m10-huckleberry-frame` | Frame, drawer, modal rectangles and borders in `src/tui/draw/mod.rs`, `draw/version.rs` and `src/dashboard/draw/`. Dashboard tabs. | `split_frame`, also for the Now drawer, which is on top. `SplitState` for the two panels, which share two to three. `split_drawer` for a table over a chart. `Panel`, `centered_rect`, `inset_rect`, `TabsState::replace_tabs`. The two columns of `h now` stay, because they are printed too. |
 | `m11-huckleberry-menus` | The menu stack in `src/tui/state.rs`, `src/tui/draw/menu.rs`, the walk in `src/interactive/catalog.rs` | `MenuState`, `clap_subcommands`, `clap_leaf_paths` in the coverage test |
 | `m11-huckleberry-select` | `src/prompt/select/` but `terminal.rs` and `question.rs` | `Select`, `SelectState` |
 | `m11-huckleberry-listing` | `src/listing/model.rs`, `state.rs`, `layout.rs` and the drawing half of `mod.rs` | `Listing`, `ListingState` |
 | `m12-huckleberry-fields` | `src/prompt/text.rs`, `secret.rs`, `question.rs`, `select/question.rs` | `TextFieldState`, `with_mask('*')`, `Question` |
-| `m12-huckleberry-dials` | `src/prompt/dial/wheel.rs`, `model.rs`, `draw.rs`, `volume.rs`. `time.rs` stays, on `DialState`. | `Wheel`, `DialState`, `AmountDialState` |
+| `m12-huckleberry-dials` | `src/prompt/dial/wheel.rs`, `model.rs`, `draw.rs`, `volume.rs`. `time.rs` stays, on `DialState`. | `Wheel`, `DialState`, `AmountDialState`. The column of the units goes. |
 | `m12-huckleberry-forms` | `src/prompt/flow/model.rs`, `view.rs`, `fields.rs`, `listing.rs`, `volume.rs` | `FormModel`, `FormState`, the controls. `flow/time.rs` becomes the app's own `Control`. |
 | `m12-huckleberry-prepared` | `src/tui/forms.rs`, the prepared command, the hold in `src/interactive/operation.rs` | `PreparedForm`, `FormSession`, `ResultHold` |
 
@@ -4058,12 +4058,24 @@ the app.
   selection and bold bright yellow warnings in the dark palette, through
   `with_role` in the function that makes its theme, so they survive a late
   answer. Every list keeps its marker. Its tests check full-screen views and
-  printed lines in all four palettes, `NO_COLOR` included.
+  printed lines in all four palettes, `NO_COLOR` included. From
+  `m4-huckleberry-background` on that holds where the terminal said it is
+  dark. Output that is only printed never asks, because no reader is left for
+  the keys that arrive with the answer, so it has the unknown palette.
 - **The one-handed map** is `MotionTable::one_handed()` inside lists, and the
   app's own table around them. Ctrl+Q is a layer above every modal.
 - **The Back row** of a submenu stays a row of the app's, with its own action.
 - **Text without a cursor.** Its fields use `is_cursor_movable: false`, so Left
   keeps going back.
+- **Modified Left and Esc** do nothing in its forms. The app takes them before
+  the control sees them, because a dial reads Shift+Left as a step to the
+  column before.
+- **A form stays on one thread.** `FormState` is not `Send`, so the shell opens
+  it on the thread that draws, and what needs the network runs as an
+  `AsyncTask`. A control cannot see the model, so three questions that depend
+  on an answer of the same screen read it from a small cell of the app's.
+- **A filter that stays.** After an Enter that chooses nothing, the app ends
+  the typing and keeps the filter. Esc then clears it before it leaves.
 - **Three hosts, one part.** Full screen and hosted use `to_lines(size)` or
   the widget. Inline prompts print `to_lines` and place the cursor from
   `cursor_position`, after `record_size` with the size they have. A pipe gets
@@ -4083,7 +4095,7 @@ the app.
 | Slice | Replaces | With |
 | --- | --- | --- |
 | `m13-brain-style` | `src/render/oklab.rs`, colors in `src/render/mod.rs` and `src/theme.rs` that a role covers, character counts in `src/tui/` and `src/tasks/render/`, elision in `src/tui/palette/command/labels.rs`, `wrap_input` in `src/tui/draw_modals.rs` | `Theme`, `shift_lightness`, `style::width`, `elide_file_name`, `elide_directory`, `wrap_ranges` |
-| `m13-brain-layout` | `src/tui/draw/layout.rs`, `geometry.rs`, `error.rs`, the host in `src/tui/overlay/mod.rs`, the tab bookkeeping, `status_override_line` | `layout::*`. The app keeps one `ModalHost` field. |
+| `m13-brain-layout` | `src/tui/draw/layout.rs` and `error.rs`, the host in `src/tui/overlay/mod.rs`, the tab bookkeeping, `status_override_line` | `layout::*`. The app keeps one `ModalHost` field. |
 | `m13-brain-commands` | `src/tui/palette/model.rs`, `src/tui/draw_palette.rs`, `src/tasks/shortcuts.rs`, `src/tui/draw_help.rs`, the footer in `src/tasks/render/chrome.rs`, chord decoding in `src/tui/keymap.rs` | `PaletteState`, `Catalog`, `ShortcutTable`, `HelpState`, `VimGrammar`, `decode_alt_key`, `find_key_layer` |
 | `m13-brain-pickers` | `src/picker/`, the filter keys in `src/tui/handlers/tasks_view.rs`, the link, assignee, session and log pickers under `src/tui/draw_modals/`, `src/personalization/checklist/`, the row measuring for tasks | `FuzzyState`, `FilterState`, `QuickPickState`, `ChecklistState`, `BlockListState` |
 | `m13-brain-tree` | `src/tree/`, and `collect` in `src/entry.rs` | `TreeState`, `walk` |
@@ -4198,6 +4210,8 @@ Test data is invented. No text of an app is copied into the crate.
 | [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. `m12-form` also waits for `m6-tasks-process`, so the umbrella's `full` is checked with every feature. |
 | [PX30](roadmap.md#made-for-the-user-not-by-them) | Columns are aligned by `cell_width` in a pipe too. In huckleberry-cli that changes spaces between columns and no text. |
 | [PX31](roadmap.md#made-for-the-user-not-by-them) | huckleberry-cli wraps panel text at spaces and shortens one-line labels with an ellipsis, and an empty `NO_COLOR` counts as none. |
+| [PX41](roadmap.md#made-for-the-user-not-by-them) to [PX45](roadmap.md#made-for-the-user-not-by-them) | huckleberry-cli takes the shared listing, field, amount dial, form and result as they are. Two rules stay in the app: the filter that Esc clears first, and modified Left and Esc that do nothing. |
+| [PX46](roadmap.md#made-for-the-user-not-by-them) | huckleberry-cli's printed output makes its theme without a background. |
 
 ## Open questions
 
