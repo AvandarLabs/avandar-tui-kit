@@ -883,7 +883,7 @@ M7.
 | Agents change their flags | Each reference adapter follows the installed command's `--help`, and the spec says so |
 | Resume evidence breaks when an agent changes its storage format | Behind its feature. Missing evidence starts fresh. |
 | Codex cannot take a caller-chosen session id | The adapter reports that a fresh Codex session cannot resume |
-| The registry and the OpenCode and pi adapters have no adopter until brain | Their tests carry them until M13 |
+| The registry and the pi adapter first have a caller in M13 | Their tests cover them until then. The fourth adapter remains covered by the toolkit tests throughout this roadmap. |
 
 **Size: large.** Ten modules, three features, a Windows launch path, and an
 adoption that touches dif's startup.
@@ -1266,19 +1266,20 @@ the pane.
 
 ### Scope
 
-In brain's repository, in this order: the guard with brain's present mouse
-setup as a step of its own, the panic hook and drawing on the controlling
-terminal; the pane with its environment, keys, paste, renderer and
-supervision; the agent crate with all four reference adapters, the
-controller over the pane, the registry and resume evidence; the theme and
-Oklab; layout, the palette, the catalog, shortcuts, help, motions and key
-decoding; the fuzzy picker, filter, quick-pick, variable-height list and the
-tree; the input family and the captive wizard as a form; the log viewer,
-links and opener; and the debouncer, the job coordinator and the process
-worker. Then the leftovers are deleted. Letting brain see drags, which makes
-the wheel work and reverses a choice recorded there, is a change of its
-own that waits for the maintainer's answer. The switch to a published version
-is the last change.
+Start with the terminal guard, the panic hook and drawing on the controlling
+terminal. Keep brain's current mouse setup as a separate step. Move the pane,
+its environment, keys, paste, renderer and supervision next. Use the toolkit
+registry, controller and resume evidence for the three active frontends.
+
+Then move the theme and Oklab, layout, palette, catalog, shortcuts, help,
+motions and key decoding. Follow with the fuzzy picker, filter, quick-pick,
+variable-height list, tree, input family and captive wizard as a form. Finish
+with the log viewer, links, opener, debouncer, job coordinator and process
+worker. Delete the replaced code.
+
+Mouse drags require the maintainer's agreement to reverse the earlier
+choice. This separate change lets the wheel work in every terminal. The
+switch to a published version comes last.
 
 In this repository: only the changes brain's adoption shows are needed, each
 with its tests, in the crate that owns it.
@@ -1316,7 +1317,7 @@ brain's move to ratatui 0.30 (see
 
 | Item | Settled where |
 | --- | --- |
-| The parts built with no adopter (`jobs`, `process`, the registry, the OpenCode and pi adapters, the catalog, the modal host, the fuzzy picker, the tree, the captive wizard) meet their first app here | A breaking change they need is a minor bump for every crate, as the versioning rules say |
+| The parts built with no adopter (`jobs`, `process`, the registry, the pi adapter, the catalog, the modal host, the fuzzy picker, the tree, the captive wizard) meet their first app here | A breaking change they need is a minor bump for every crate, as the versioning rules say |
 | brain needs ratatui's `unstable-rendered-line-info` feature | brain keeps it. No toolkit crate requires it. |
 | brain draws on the controlling terminal | `term::screen`, proved on all three platforms in M3 |
 

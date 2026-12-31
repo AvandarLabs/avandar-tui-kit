@@ -35,10 +35,11 @@ agent takes text.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-agent-input` is on brain's `main`.
 
 ```sh
-git fetch origin && git switch -c feat/toolkit-agent-control origin/main
 ls src/agent/reference.rs src/agent/evidence.rs
 grep -c '"resume-evidence"' Cargo.toml
 grep -c 'fn input_for' src/agent/reference.rs
@@ -46,15 +47,11 @@ grep -c 'fn input_for' src/agent/reference.rs
 
 Expected: both files, `1` and `1`.
 
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
-
 ### Assumptions about earlier slices
 
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
-| brain has the four agents Claude Code, Codex, OpenCode and pi, and stores `claude`, `codex`, `opencode` and `pi` | `AgentKind::ALL` and `AgentKind::as_str` in `src/agent/session.rs` | An agent the toolkit has no adapter for gets a type that implements the toolkit's `AgentAdapter`. Add it to the adapters that `REGISTRY` starts from, and its key to the test of Task 1 |
+| brain registers three active frontends under their existing keys | `AgentKind::ALL` and `AgentKind::as_str` in `src/agent/session.rs` | An agent the toolkit has no adapter for gets a type that implements the toolkit's `AgentAdapter`. Add it to the adapters that `REGISTRY` starts from, and its key to the test of Task 1 |
 | `reference_adapters()` has an adapter under each of those keys | Task 1's test | Map brain's key to the toolkit's in `REGISTRY`. The key brain stores never changes |
 | `AgentController::spawn` cleans up after a start that failed, and `has_pending_cleanup` says whether that worked | Task 2's test `a_start_that_left_something_keeps_its_bundle_until_that_is_gone` | The fix is a slice in the toolkit |
 | brain asks every 50 ms whether queued prompts can go out | `tick_manual_sessions` in `src/tui/app_manual_session/` | Wake the loop at `next_deadline` of the toolkit's controller |
@@ -188,7 +185,8 @@ Expected: PASS: the new commit runs the same agents.
 
 - [ ] **Step 2: Write the failing test**
 
-These four words are in people's files and databases, so they never change.
+The three stored keys keep their spelling. Register only active frontends, even
+when the toolkit supplies more adapters. Leave retirement handling intact.
 
 In `src/agent/registry.rs`, replace:
 
@@ -209,7 +207,7 @@ with:
     fn every_agent_is_registered_under_the_key_brain_stores() {
         let keys: Vec<&str> = AgentKind::ALL.map(|kind| adapter(kind).key()).into();
 
-        assert_eq!(keys, ["claude", "codex", "opencode", "pi"]);
+        assert_eq!(keys, ["claude", "codex", "pi"]);
     }
 
     #[test]
@@ -248,13 +246,13 @@ use avandar_tui_kit::agent::{AgentAdapter, AgentEntry, AgentRegistry, reference_
 In `src/agent/registry.rs`, replace:
 
 ```rust
-static REGISTRATIONS: [FrontendRegistration; 4] = [
+static REGISTRATIONS: [FrontendRegistration; 3] = [
 ```
 
 with:
 
 ```rust
-const REGISTRATIONS: [FrontendRegistration; 4] = [
+const REGISTRATIONS: [FrontendRegistration; 3] = [
 ```
 
 In `src/agent/registry.rs`, replace:
@@ -262,7 +260,7 @@ In `src/agent/registry.rs`, replace:
 ```rust
 /// Every frontend registration in stable display order.
 #[must_use]
-pub(crate) const fn registrations() -> &'static [FrontendRegistration; 4] {
+pub(crate) const fn registrations() -> &'static [FrontendRegistration; 3] {
     &REGISTRATIONS
 ```
 
@@ -380,7 +378,7 @@ In `src/agent/reference.rs`, replace:
 
 ```rust
     AgentAdapter, AgentError as ToolkitError, AgentIntent, ClaudeCodeAdapter, CodexAdapter,
-    LaunchCommand, LaunchRequest, LaunchSpec, OpenCodeAdapter, PasteMode, PiAdapter, SessionId,
+    LaunchCommand, LaunchRequest, LaunchSpec, PasteMode, PiAdapter, SessionId,
     SessionPlan as ToolkitPlan, build_launch_spec, quote_for_sh,
 };
 
@@ -388,7 +386,6 @@ use super::{AgentAction, AgentError, AgentKind, AgentSession, InputSequence, Ses
 
 static CLAUDE: ClaudeCodeAdapter = ClaudeCodeAdapter::new();
 static CODEX: CodexAdapter = CodexAdapter::new();
-static OPENCODE: OpenCodeAdapter = OpenCodeAdapter::new();
 static PI: PiAdapter = PiAdapter::new();
 
 /// The toolkit's adapter for one of brain's agents.
@@ -396,7 +393,6 @@ pub(super) fn reference_adapter(kind: AgentKind) -> &'static dyn AgentAdapter {
     match kind {
         AgentKind::Claude => &CLAUDE,
         AgentKind::Codex => &CODEX,
-        AgentKind::OpenCode => &OPENCODE,
         AgentKind::Pi => &PI,
     }
 }
@@ -897,10 +893,9 @@ fn writes_of(
 #[test]
 fn every_agent_gets_its_own_keys() {
     const NOW: Duration = Duration::ZERO;
-    let agents: [(AgentKind, &[u8], &[u8]); 4] = [
+    let agents: [(AgentKind, &[u8], &[u8]); 3] = [
         (AgentKind::Claude, b"\r", b"/new\r"),
         (AgentKind::Codex, b"\t", b"/new\t"),
-        (AgentKind::OpenCode, b"\r", b"/new\r"),
         (AgentKind::Pi, b"\x1b[13;3u", b"/new\r"),
     ];
 
@@ -919,11 +914,7 @@ fn every_agent_gets_its_own_keys() {
             "{kind:?}"
         );
         let writes = writes_of(kind, AgentController::start_new_session);
-        // OpenCode's list of commands has to settle before Enter picks one.
-        assert_eq!(
-            writes.len(),
-            if kind == AgentKind::OpenCode { 2 } else { 1 }
-        );
+        assert_eq!(writes.len(), 1, "{kind:?}");
         let bytes: Vec<u8> = writes.into_iter().flat_map(|(_, bytes)| bytes).collect();
         assert_eq!(bytes, new_session, "{kind:?}");
     }
@@ -2441,15 +2432,14 @@ In `src/agent/adapter_tests/contract.rs`, replace:
 
 ```rust
         AgentObservationPhase, AgentObservationRequest, AgentObservationResult, AgentTransport,
-        LaunchSpec, OpenCodeFrontend, PiFrontend, SessionScope, SessionStore,
-        input_test_support::to_bytes,
+        LaunchSpec, PiFrontend, SessionScope, SessionStore, input_test_support::to_bytes,
 ```
 
 with:
 
 ```rust
         AgentObservationPhase, AgentObservationRequest, AgentObservationResult, LaunchSpec,
-        OpenCodeFrontend, PiFrontend, SessionScope, SessionStore,
+        PiFrontend, SessionScope, SessionStore,
         scripted_agent::{ScriptedAgent, ScriptedTransport},
 ```
 
@@ -2496,21 +2486,6 @@ In `src/agent/adapter_tests/contract.rs`, delete:
             new_session: b"/new\t",
 ```
 
-In `src/agent/adapter_tests/contract.rs`, replace:
-
-```rust
-            frontend: opencode_frontend,
-            submit: b"\r",
-            busy_turn_follow_up: b"\x1b[200~follow\x1b[201~\r",
-            new_session: b"/new\r",
-```
-
-with:
-
-```rust
-            frontend: opencode_frontend,
-```
-
 In `src/agent/adapter_tests/contract.rs`, delete:
 
 ```rust
@@ -2540,7 +2515,7 @@ In `src/agent/adapter_tests/contract.rs`, delete:
             case.label
         );
         // Only Claude was measured losing the submit when the key shares the
-        // paste's write; Codex and OpenCode submitted either way. Every
+        // paste's write; Codex submitted either way. Every
         // frontend is paced anyway: the pacing costs one injected follow-up
         // 400ms, and which frontends have the flaw is a fact about their
         // current builds, not something to re-derive after each upgrade.
@@ -2564,26 +2539,12 @@ In `src/agent/adapter_tests/contract.rs`, delete:
             "{} new session",
             case.label
         );
-        if case.kind == AgentKind::OpenCode {
-            assert_eq!(
-                new_session.writes().len(),
-                2,
-                "OpenCode must pace /new and submit in separate writes so autocomplete settles"
-            );
-            assert_eq!(new_session.writes()[0].bytes, b"/new");
-            assert_eq!(new_session.writes()[1].bytes, b"\r");
-            assert!(
-                new_session.writes()[1].settle > std::time::Duration::ZERO,
-                "OpenCode must settle between /new and Enter"
-            );
-        } else {
-            assert_eq!(
-                new_session,
-                InputSequence::from_keys(case.new_session),
-                "{} new session single write",
-                case.label
-            );
-        }
+        assert_eq!(
+            new_session,
+            InputSequence::from_keys(case.new_session),
+            "{} new session single write",
+            case.label
+        );
 ```
 
 In `src/agent/input_test_support.rs`, replace:
@@ -3189,7 +3150,7 @@ with:
 In `src/agent/controller/tests.rs`, replace:
 
 ```rust
-        AgentKind::OpenCode,
+        AgentKind::Pi,
         actor,
         ScriptedTransport::create(RecordingTransport {
             recording,
@@ -3202,7 +3163,7 @@ In `src/agent/controller/tests.rs`, replace:
 with:
 
 ```rust
-        AgentKind::OpenCode,
+        AgentKind::Pi,
         actor,
         ScriptedTransport::create(RecordingTransport {
             recording,
@@ -4340,13 +4301,13 @@ with:
 In `tests/m1_release_launch_wiring.rs`, replace:
 
 ```rust
-//!   and pi `--extension` pointing at the private bundle file.
+//! - pi `--extension` pointing at the private bundle file
 ```
 
 with:
 
 ```rust
-//!   and pi `--extension` pointing at the private bundle file.
+//! - pi `--extension` pointing at the private bundle file
 
 #[path = "support/scripted_agent.rs"]
 mod scripted_agent;
@@ -5221,7 +5182,7 @@ with:
 ```markdown
 its submit key would send what the person has already typed. An agent that has not
 asked for mode 2004 5 seconds after its start gets the text as typed keys instead,
-with `Ctrl+J` for a line break, which all four bind to a new line.
+with `Ctrl+J` for a line break, which all three bind to a new line.
 ```
 
 - [ ] **Step 6: Commit**

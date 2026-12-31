@@ -32,20 +32,17 @@ of the tasks. `nucleo-matcher` leaves the manifest.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-commands` is on brain's `main`, and `m11-fuzzy-tree` is on the
 toolkit's.
 
 ```sh
-git fetch origin && git switch -c refactor/toolkit-pickers origin/main
 ls src/picker/nav.rs src/picker/view.rs src/tui/draw_assignee.rs src/tui/keymap/tasks.rs
 grep -c 'VimGrammar' src/tui/state/tasks.rs
 ```
 
 Expected: the four files, and a number above `0`.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 

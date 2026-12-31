@@ -31,20 +31,17 @@ the checks around a start keep their shape.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-guard` is on brain's `main`, and `m7-pty-render` is on the toolkit's.
 
 ```sh
-git fetch origin && git switch -c feat/toolkit-panes origin/main
 ls src/full_screen.rs src/tui/app_brain/tests/panel_screen.rs
 grep -c 'without_step(TerminalStep::Paste)' src/tui/runtime/terminal.rs
 curl -s https://raw.githubusercontent.com/AvandarLabs/avandar-tui-kit/main/crates/avandar-tui-kit/Cargo.toml | grep -E '^(term|pty) = '
 ```
 
 Expected: both files, `1`, and one line each for `term` and `pty`.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 
@@ -187,7 +184,7 @@ is reported.
 In `src/agent/mod.rs`, after:
 
 ```rust
-mod opencode;
+mod observation;
 ```
 
 add:
@@ -485,20 +482,16 @@ with:
     }
 ```
 
-In `src/tui/app_brain/tests/lifecycle.rs`, replace:
+In `src/tui/app_brain/tests/lifecycle.rs`, after:
 
 ```rust
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_eq!(app.brain.interactive_agent_session_id(), Some(rotated));
 }
 ```
 
-with:
+add:
 
 ```rust
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
 
 #[test]
 fn text_that_did_not_reach_an_agent_is_said() {
@@ -2208,13 +2201,13 @@ for came with the toolkit's key encoder.
 In `docs/glossary.md`, replace:
 
 ```markdown
-| **brain panel** | The live agent chat session in a PTY. Claude is the default; `--codex` / `-cx` selects Codex, `--open-code` / `-oc` selects OpenCode, and `--pi` / `-pi` selects pi. App-level: the panel does **not** belong to a main view and stays open across a view switch. (Formerly called the *claude panel* in the `tasks` project.) | `src/agent/controller/` (`AgentController`); `src/pty_pane.rs` (`PtyPane` transport); controller ownership in `tui::state::BrainPanelState`; frontend configuration in `tui::state::AppContext` |
+| **brain panel** | The live agent chat session in a PTY. Claude is the default; `--codex` / `-cx` selects Codex, and `--pi` / `-pi` selects pi. App-level: the panel does **not** belong to a main view and stays open across a view switch. (Formerly called the *claude panel* in the `tasks` project.) | `src/agent/controller/` (`AgentController`); `src/pty_pane.rs` (`PtyPane` transport); controller ownership in `tui::state::BrainPanelState`; frontend configuration in `tui::state::AppContext` |
 ```
 
 with:
 
 ```markdown
-| **brain panel** | The live agent chat session in a PTY. Claude is the default; `--codex` / `-cx` selects Codex, `--open-code` / `-oc` selects OpenCode, and `--pi` / `-pi` selects pi. App-level: the panel does **not** belong to a main view and stays open across a view switch. (Formerly called the *claude panel* in the `tasks` project.) | `src/agent/controller/` (`AgentController`); `src/agent/pane.rs` (the transport that runs it in a toolkit pane); controller ownership in `tui::state::BrainPanelState`; frontend configuration in `tui::state::AppContext` |
+| **brain panel** | The live agent chat session in a PTY. Claude is the default; `--codex` / `-cx` selects Codex, and `--pi` / `-pi` selects pi. App-level: the panel does **not** belong to a main view and stays open across a view switch. (Formerly called the *claude panel* in the `tasks` project.) | `src/agent/controller/` (`AgentController`); `src/agent/pane.rs` (the transport that runs it in a toolkit pane); controller ownership in `tui::state::BrainPanelState`; frontend configuration in `tui::state::AppContext` |
 ```
 
 In `docs/integrations.md`, replace:
@@ -3590,77 +3583,32 @@ git commit -m "fix: keep a session open while its state is unknown (v$(sed -n 's
 
 - [ ] **Step 1: Write the failing tests**
 
-They replace the two tests about OpenCode's names and cover every agent.
+Extend the selector test to cover shared variables and non-text values.
+Keep its checks for the names that no frontend should receive.
 
 In `src/agent/frontend.rs`, replace:
 
 ```rust
     #[test]
-    fn opencode_preserves_its_documented_environment_namespace_only_for_opencode() {
-        let ambient = vec![
-            (
-                "OPENCODE_CONFIG".to_owned(),
-                "/tmp/opencode.json".to_owned(),
-            ),
-            ("OPENCODE_CONFIG_DIR".to_owned(), "/tmp/opencode".to_owned()),
-            ("OPENCODE_TUI_CONFIG".to_owned(), "/tmp/tui.json".to_owned()),
-            ("OPENCODE_DISABLE_AUTOUPDATE".to_owned(), "true".to_owned()),
-            ("UNRELATED_SECRET".to_owned(), "do-not-copy".to_owned()),
-        ];
+    fn each_frontend_receives_only_its_own_ambient_selector() {
+        let ambient = [
+            ("CLAUDE_CONFIG_DIR", "/tmp/claude"),
+            ("CODEX_HOME", "/tmp/codex"),
+            ("OPENCODE_CONFIG", "/tmp/opencode.json"),
+            ("NPM_CONFIG_REGISTRY", "http://127.0.0.1:4873"),
+            ("UNRELATED_SECRET", "do-not-copy"),
+        ]
+        .map(|(name, value)| (name.to_owned(), value.to_owned()));
+        let names = |kind| {
+            ambient_frontend_environment(kind, ambient.clone())
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>()
+        };
 
-        let opencode = ambient_frontend_environment(AgentKind::OpenCode, ambient.clone());
-        let claude = ambient_frontend_environment(AgentKind::Claude, ambient);
-
-        assert_eq!(
-            opencode,
-            vec![
-                (
-                    "OPENCODE_CONFIG".to_owned(),
-                    "/tmp/opencode.json".to_owned()
-                ),
-                ("OPENCODE_CONFIG_DIR".to_owned(), "/tmp/opencode".to_owned()),
-                ("OPENCODE_TUI_CONFIG".to_owned(), "/tmp/tui.json".to_owned()),
-                ("OPENCODE_DISABLE_AUTOUPDATE".to_owned(), "true".to_owned()),
-            ]
-        );
-        assert_eq!(claude.len(), 0);
-    }
-
-    #[test]
-    fn opencode_preserves_npm_registry_override_for_cold_plugin_startup_only() {
-        let ambient = vec![
-            (
-                "NPM_CONFIG_REGISTRY".to_owned(),
-                "http://127.0.0.1:4873".to_owned(),
-            ),
-            (
-                "npm_config_registry".to_owned(),
-                "http://127.0.0.1:4873".to_owned(),
-            ),
-            ("UNRELATED_SECRET".to_owned(), "do-not-copy".to_owned()),
-        ];
-
-        let opencode = ambient_frontend_environment(AgentKind::OpenCode, ambient.clone());
-        let claude = ambient_frontend_environment(AgentKind::Claude, ambient.clone());
-        let codex = ambient_frontend_environment(AgentKind::Codex, ambient.clone());
-        let pi = ambient_frontend_environment(AgentKind::Pi, ambient);
-
-        assert_eq!(
-            opencode,
-            vec![
-                (
-                    "NPM_CONFIG_REGISTRY".to_owned(),
-                    "http://127.0.0.1:4873".to_owned(),
-                ),
-                (
-                    "npm_config_registry".to_owned(),
-                    "http://127.0.0.1:4873".to_owned(),
-                ),
-            ]
-        );
-        assert!(claude.is_empty());
-        assert!(codex.is_empty());
-        assert!(pi.is_empty());
+        assert_eq!(names(AgentKind::Claude), ["CLAUDE_CONFIG_DIR"]);
+        assert_eq!(names(AgentKind::Codex), ["CODEX_HOME"]);
+        assert!(names(AgentKind::Pi).is_empty());
 ```
 
 with:
@@ -3675,21 +3623,18 @@ with:
         let own_names = [
             (AgentKind::Claude, vec!["CLAUDE_CONFIG_DIR"]),
             (AgentKind::Codex, vec!["CODEX_HOME"]),
-            (
-                AgentKind::OpenCode,
-                vec![
-                    "NPM_CONFIG_REGISTRY",
-                    "OPENCODE_CONFIG",
-                    "OPENCODE_DISABLE_AUTOUPDATE",
-                    "npm_config_registry",
-                ],
-            ),
             (AgentKind::Pi, vec![]),
         ];
         let everything: Vec<_> = COMMON
             .into_iter()
             .chain(own_names.iter().flat_map(|(_, names)| names.clone()))
-            .chain(["CLAUDE_CODE_SESSION_ID", "TERM", "UNRELATED_SECRET"])
+            .chain([
+                "CLAUDE_CODE_SESSION_ID",
+                "OPENCODE_CONFIG",
+                "NPM_CONFIG_REGISTRY",
+                "TERM",
+                "UNRELATED_SECRET",
+            ])
             .map(ambient)
             .collect();
 
@@ -3729,7 +3674,7 @@ the file does not import `OsString`.
 
 - [ ] **Step 3: Say the list with the toolkit's type**
 
-The names stay what they are. Only OpenCode has a prefix to pass. A `CLAUDE_` or
+Pass each selector by its exact name. A `CLAUDE_` or
 `CODEX_` prefix would hand on what an agent sets for a session that is already
 running.
 
@@ -3791,14 +3736,6 @@ fn ambient_frontend_environment(
     ambient: impl IntoIterator<Item = (String, String)>,
 ) -> Vec<(String, String)> {
     match kind {
-        AgentKind::OpenCode => ambient
-            .into_iter()
-            .filter(|(name, _)| {
-                name.starts_with("OPENCODE_")
-                    || name == "NPM_CONFIG_REGISTRY"
-                    || name == "npm_config_registry"
-            })
-            .collect(),
         AgentKind::Claude => ambient
             .into_iter()
             .filter(|(name, _)| name == "CLAUDE_CONFIG_DIR")
@@ -3816,8 +3753,7 @@ with:
 ```rust
 /// The variables of `ambient` an agent of this kind may see: what every program
 /// needs, brain's own additions, and the names that agent documents for its
-/// setup. Only `OpenCode` has a prefix of its own to pass. The others would hand
-/// on what they set for a running session.
+/// setup. A prefix would also pass settings for a running session.
 ///
 /// `TERM` is left out, because the pane sets it, and so is a value that is not
 /// text, because a launch holds text.
@@ -3837,9 +3773,6 @@ fn ambient_frontend_environment(
     let variables = match kind {
         AgentKind::Claude => variables.with_allowed_names(["CLAUDE_CONFIG_DIR"]),
         AgentKind::Codex => variables.with_allowed_names(["CODEX_HOME"]),
-        AgentKind::OpenCode => variables
-            .with_allowed_prefixes(["OPENCODE_"])
-            .with_allowed_names(["NPM_CONFIG_REGISTRY", "npm_config_registry"]),
         AgentKind::Pi => variables,
     };
     variables
@@ -3861,9 +3794,8 @@ with:
 
 ```markdown
 
-Each agent sees only its own documented variables. Only OpenCode has a prefix,
-`OPENCODE_`: passing everything that starts with `CLAUDE_` or `CODEX_` would hand
-on what an agent sets for a session that is already running.
+Each frontend sees only its own documented selectors. Passing everything that
+starts with `CLAUDE_` or `CODEX_` would include settings for a running session.
 
 ## Why launch bundle cleanup and grants pin `(dev, ino, uid)` via descriptor-confined `openat` (`0.122.56`)
 ```

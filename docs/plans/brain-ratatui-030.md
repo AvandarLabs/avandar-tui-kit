@@ -26,26 +26,31 @@ tui-term 0.3.4, tui-tree-widget 0.24.1, vt100 0.16.2.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 This slice needs no other slice and no toolkit crate. Work in the
 `jpsyx/brain` checkout and follow its
 `AGENTS.md`. These are the only facts it rests on:
 
 ```sh
-git fetch origin && git switch -c feat/ratatui-030 origin/main
 grep -nE '^(rust-version|crossterm|ratatui|tui-term|tui-tree-widget|vt100) ' Cargo.toml
 ```
 
 Expected: `rust-version = "1.85"`, `crossterm = "0.28"`, ratatui `0.29`,
 `tui-term = "0.2"`, `tui-tree-widget = "0.23.1"` and `vt100 = "0.15"`.
 
-The suite runs brain's own test programs and reads the shell's environment, so
-these three things decide whether it can pass at all:
+Keep the suite in the test shell described in the index. The repository's
+`.cargo/config.toml` sets `BRAIN_TEST_PLAIN_FSYNC` for Cargo's children.
+Leave it in place. Confirm the frontends used by the live checks.
 
-- The checkout and the target directory have **no space in their path**.
-- `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CODEX_HOME` and
-  every `BRAIN_*` variable are unset: `env | grep -E '^(CLAUDE|CODEX|BRAIN)'`
-  prints nothing.
-- `markdown-to-pdf`, `rclone`, `node` and `python3` are on `PATH`.
+```sh
+grep 'pub const ALL:' src/agent/session.rs
+python3 -B scripts/check_m1_trust.py --help
+python3 -B scripts/check_m2_sessions.py --help
+```
+
+Expected: three entries in `AgentKind::ALL`. Both runners accept `--lease-brain`,
+`--supported-dir` and `--results`.
 
 ### Assumptions about earlier slices
 
@@ -66,7 +71,7 @@ What changed in the crates, as far as brain calls them:
 
 ### Produces
 
-Nothing a caller sees. The public trait `brain::agent::AgentTransport` still
+The public trait `brain::agent::AgentTransport` still
 names `vt100::Parser`, which is now version 0.16.
 
 ## Files
@@ -75,11 +80,12 @@ names `vt100::Parser`, which is now version 0.16.
 | --- | --- | --- |
 | `Cargo.toml`, `crates/brain-sync/Cargo.toml` | change | The versions, Rust 1.88, one lint setting |
 | `Cargo.lock` | change, by cargo | The resolved versions |
+| `crates/brain-sync/tests/support/wrapped.rs` | change | The minimum-version update in the test wrapper |
 | `src/pty_pane.rs`, `src/pty_pane/tests.rs` | change | The emulator's moved methods, and a test for a pane scrolled far back |
 | `src/tui/app_brain/tests/panel_screen.rs` (and its line in `mod.rs`) | create | What the agent panel draws: faint text, the history, the cursor |
 | `src/personalization/checklist/run.rs` | change | The checklist's loop names its terminal type |
 | `tests/fixtures/m1/screen.rs` | change | The same moved methods in the screen reader of the live matrices |
-| 6 files in Task 1, 51 in Task 3 | change | What clippy asks for. No behavior changes. |
+| 6 files in Task 1, files reported by clippy in Task 3 | change | What clippy asks for. No behavior changes. |
 | `docs/architecture.md`, `docs/decisions.md`, `docs/config.md`, `docs/data-model.md` | change | The versions, and why the crates move together |
 
 ## Rules for this slice
@@ -91,9 +97,8 @@ names `vt100::Parser`, which is now version 0.16.
   as it is. Any other difference on the screen is a defect of this slice.
 - Every commit bumps brain's patch version, as its `AGENTS.md` asks. The
   commit steps do it with one command, so the numbers follow `main`.
-- Do not run `cargo fmt` over the repository: 160 files of `main` are not in
-  rustfmt's form, and formatting them would bury the change. Task 3 formats
-  only files that already were.
+- Do not run `cargo fmt` over the repository: unrelated formatting changes
+  would bury the change. Task 3 formats only files that were already clean.
 - `Cargo.lock` gains entries for ratatui's other backends (`termwiz`,
   `termina` and what they need). They are optional and never built.
 
@@ -111,10 +116,10 @@ and three files under `src/tui/app_brain/tests/manual_session/`.
 Run:
 
 ```sh
-cargo clippy --release --all-targets -- -D warnings 2>&1 | grep '^error' | sort | uniq -c
+cargo clippy --release --all-targets --locked -- -D warnings
 ```
 
-Expected: FAIL. With Rust 1.100: 41 times ``used `assert!` to check that a
+Expected: FAIL. With Rust 1.100: 44 times ``used `assert!` to check that a
 value is`` empty or not empty, 7 times ``used `assert!` with an equality
 comparison``, 5 times `redundant clone`, and one each of ``called
 `.ok().is_some_and(..)` on a `Result` value``, `all match arms end with the same
@@ -770,7 +775,7 @@ Run:
 perl -pi -e 's/^(- `tui-tree-widget`) \(pinned `0\.23\.1`\)/$1 (`0.24`)/' docs/architecture.md
 ```
 
-Expected: `git diff --stat` shows one changed line.
+Expected: `git diff --stat -- docs/architecture.md` shows one changed line.
 
 In `docs/architecture.md`, replace:
 
@@ -978,20 +983,21 @@ Clippy reads the declared minimum. With 1.88 it asks for `if let` chains,
 `is_multiple_of` and `as_chunks`. Every change is the same code written
 shorter, so the existing tests cover it.
 
-**Files:** 51 files, listed by the second command of Step 3. Three are written
-out, because clippy cannot fix one of them itself and the other two are not in
-rustfmt's form on `main`.
+**Files:** The Rust files named by clippy in Step 1. The three manual edits
+below cover a change clippy cannot make and two files with unrelated formatting
+differences.
 
 - [ ] **Step 1: See the findings**
 
 Run:
 
 ```sh
-cargo clippy --release --all-targets 2>&1 | grep '^warning' | grep -v generated | sort | uniq -c
+cargo clippy --release --all-targets --message-format short
 ```
 
-Expected with Rust 1.100: 63 `if` statements that can be collapsed, 3 manual
-``.is_multiple_of()``, 2 `chunks_exact` and 1 `chunks_exact_mut`.
+Expect only collapsible `if` statements, manual divisibility checks and
+`chunks_exact` or `chunks_exact_mut` loops. Compare the file list with the
+diff in Step 3. Investigate any other warning before applying automatic fixes.
 
 - [ ] **Step 2: Write three by hand**
 
@@ -1057,9 +1063,9 @@ git diff --name-only HEAD -- '*.rs' | grep -v -e cache/identity.rs -e launch/pro
 git diff --stat
 ```
 
-Expected: 51 files, about 380 lines on each side. Read the diff: a collapsed
-`if`, a reindented body, and nothing else. A file with more is one that was not
-in rustfmt's form: restore it and collapse its `if` by hand.
+Expected: only files with findings from Step 1. Inspect each hunk for a
+matching lint or necessary indentation change. Keep unrelated formatting out
+of the diff by applying the corresponding lint fix by hand.
 
 - [ ] **Step 4: Check**
 
@@ -1089,14 +1095,16 @@ cargo +1.88.0 check --all-targets
 python3 -B -m unittest discover -s tests/fixtures/m1
 ```
 
-Expected: every command succeeds. The test binaries together report 6083 passed,
-0 failed and 32 ignored.
+Expected: every command succeeds. The base lists 6,123 tests, including 32
+ignored. With the four new tests, expect 6,095 passed, 32 ignored and no
+failures. If the base moves, compare with its `cargo test --profile fast-test
+--locked -- --list` and `--list --ignored` totals.
 `cargo +1.88.0` needs `rustup toolchain install 1.88.0 --profile minimal` and
 proves the declared minimum. It warns about `MAX_RESEND_FETCHES` and
 `grant_lock_file.unlock()`, which newer compilers accept. Fix anything else they
-report, then run all of them again. A test that
-also fails on `origin/main` in the same shell is not this slice's: check the
-three conditions under "Before you start" first.
+report, then run all of them again. If a test also fails on the base, verify
+the [test environment](README.md#brain-checks) and record the failure on
+both revisions before diagnosing it.
 
 - [ ] **Step 2: Run the live matrices**
 

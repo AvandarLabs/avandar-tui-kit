@@ -29,21 +29,18 @@ own mouse setup, whose sequences stay byte for byte what they are.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `brain-ratatui-030` is on brain's `main`, and `m7-pty-render` is on the
 toolkit's `main`. Only the toolkit's `term` feature is used here.
 
 ```sh
-git fetch origin && git switch -c feat/toolkit-guard origin/main
 grep -E '^(rust-version|ratatui|crossterm) ' Cargo.toml
 curl -s https://raw.githubusercontent.com/AvandarLabs/avandar-tui-kit/main/crates/avandar-tui-kit/Cargo.toml | grep -E '^(term|pty) '
 ```
 
 Expected: `rust-version = "1.88"`, `crossterm = "0.29"`, ratatui `0.30`, and one
 line each for the features `term` and `pty`.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 

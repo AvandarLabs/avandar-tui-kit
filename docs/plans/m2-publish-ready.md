@@ -32,7 +32,15 @@ This slice needs no other slice. Check the base:
 ```sh
 git log -1 --format=%s v0.1.0     # the tag of the first release by hand exists
 grep -n '^version' Cargo.toml     # version = "0.1.0"
+git merge-base --is-ancestor v0.1.0 HEAD
+rustup target list --installed
+command -v just node npm npx actionlint jq gh
 ```
+
+The tag must be an ancestor. The targets for `just lint-targets` are
+`x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`. If either is absent,
+run `rustup target add x86_64-pc-windows-msvc x86_64-unknown-linux-gnu`.
+Use a shell with Cargo's bin directory on `PATH` for Task 1.
 
 ### Assumptions about earlier slices
 
@@ -62,7 +70,7 @@ No public Rust item changes its name, path or type.
 | File | Create, change or delete | What it holds |
 | --- | --- | --- |
 | `release-plz.toml` | Create | One version, one changelog, one tag and one GitHub release for all crates |
-| `Cargo.toml` | Change | The `ratatui-core` row |
+| `Cargo.toml`, `Cargo.lock` | Change | The `ratatui-core` row and resolved dependencies |
 | `crates/ratatui-mouse/Cargo.toml`, `src/**` | Change | `ratatui-core` in place of `ratatui`, docs.rs settings |
 | `crates/ratatui-mouse/README.md` | Change | Names the base dependencies as they are |
 | `crates/avandar-tui-kit/README.md` | Create | The umbrella's page on crates.io and docs.rs |
@@ -165,10 +173,11 @@ protect_breaking_commits = true
 - [ ] **Step 3: Install the tool and make the throwaway clone**
 
 ```sh
-cargo install release-plz@0.5.1 --locked
+cargo install release-plz@0.5.1 --locked || exit 1
+release-plz --version    # 0.5.1
 git add release-plz.toml && git commit -m "chore: configure release-plz"
-TRIAL="$(mktemp -d)"
-git clone . "$TRIAL/next" && cd "$TRIAL/next"
+TRIAL="$(mktemp -d)" || exit 1
+git clone . "$TRIAL/next" && cd "$TRIAL/next" || exit 1
 git remote set-url origin https://github.com/AvandarLabs/avandar-tui-kit
 ```
 
@@ -393,13 +402,13 @@ with:
 
 In `scripts/ci/check-features.sh`, replace:
 
-```sh
+```python
     if not manifest.startswith(crates_prefix) or package.get("publish") == []:
 ```
 
 with:
 
-```sh
+```python
     if not manifest.startswith(crates_prefix):
 ```
 
@@ -1596,12 +1605,14 @@ The dependency changed and no terminal behavior did, so layers 4 to 6 are not
 rerun.
 
 ```sh
+npm --prefix rig/xterm ci
+npx --prefix rig/xterm playwright install chromium
 just xterm mouse_lab mouse
 npm --prefix rig/xterm test
 ```
 
-Expected: both succeed, and the lab's report has X1 to X14 with every scenario
-passed.
+Expected: all four commands succeed. The lab report shows X1 to X14 with
+every scenario passed.
 
 - [ ] **Step 4: Delete this plan and commit**
 
@@ -1615,7 +1626,7 @@ git commit -m "docs: describe how the workspace is released"
 
 ```sh
 git push -u origin HEAD
-run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
+run=$(until gh run list --workflow ci.yml --branch "$(git branch --show-current)" --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
 gh run watch "$run" --exit-status
 ```
 

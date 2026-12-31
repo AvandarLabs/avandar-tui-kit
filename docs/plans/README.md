@@ -32,6 +32,63 @@ slice once it has landed there. This page and `waves.json` are not edited for it
 A finding that needs a change in the toolkit goes back to the toolkit as a slice
 of its own. An app never patches its pinned copy.
 
+## Brain checks
+
+Start in a clean worktree on the slice's branch at the reviewed `origin/main`.
+Keep the prepared branch. Run this check once, before the first edit. Stop
+if the base moved or the working tree contains other changes.
+
+```sh
+git fetch origin || exit 1
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || exit 1
+test -z "$(git status --porcelain)" || exit 1
+case "$(git branch --show-current)" in ''|main) exit 1 ;; esac
+```
+
+Use a dedicated Bash or zsh test shell. Repeat the following setup in each
+new test shell so Cargo uses the worktree's own `target` and test settings.
+Keep the checkout path free of spaces.
+
+```sh
+case "$PWD" in *' '*) exit 1 ;; esac
+unset CARGO_TARGET_DIR
+while IFS= read -r variable; do
+  unset "$variable"
+done < <(python3 -B -c 'import os
+for key in os.environ:
+    if key.startswith(("CLAUDE_", "CODEX_", "BRAIN_")):
+        print(key)')
+for tool in markdown-to-pdf rclone node python3 pi; do
+  command -v "$tool" || exit 1
+done
+```
+
+Use a fresh results directory per live run, outside the checkout.
+The live checks need the native binaries. On an Apple silicon Mac with the
+npm installation, the command on `PATH` may be a JavaScript wrapper.
+
+```sh
+RESULTS="$(mktemp -d)" || exit 1
+SUPPORTED="$RESULTS/bin"
+mkdir "$SUPPORTED" || exit 1
+native_cli="$(command -v codex)" || exit 1
+if ! file -L "$native_cli" | grep -q 'Mach-O'; then
+  native_cli="$(npm root -g)/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"
+fi
+test -x "$native_cli" && test -x "$(command -v claude)" || exit 1
+ln -s "$(realpath "$(command -v claude)")" "$SUPPORTED/claude" || exit 1
+ln -s "$(realpath "$native_cli")" "$SUPPORTED/codex" || exit 1
+codesign --verify --strict "$(realpath "$SUPPORTED/claude")" || exit 1
+"$SUPPORTED/claude" --version
+"$SUPPORTED/codex" --version
+pi --version
+```
+
+Check the two native versions against `tests/fixtures/m1/agent_build.py`
+and pi against `MINIMUM_VERSION` in `src/agent/pi/probe.rs`. Keep the
+results for verification. The live runners add the supported directory to
+their own child processes. Leave the login shell and its settings alone.
+
 ## Order
 
 toolkit: 29 slices. dif: 10. huckleberry-cli: 19.

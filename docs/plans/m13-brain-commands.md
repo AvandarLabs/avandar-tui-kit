@@ -30,19 +30,16 @@ command its row names.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-layout` is on brain's `main`, and `m10-command` is on the toolkit's.
 
 ```sh
-git fetch origin && git switch -c refactor/toolkit-commands origin/main
 ls src/tui/draw_help.rs src/tui/draw_palette.rs src/tui/palette/model.rs src/tasks/shortcuts/table.rs
 grep -c 'ModalHost<Overlay>' src/tui/mod.rs
 ```
 
 Expected: the four files, and `1`.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 
@@ -122,7 +119,7 @@ pub(crate) fn draw_help(f: &mut Frame, theme: &Theme, state: &mut HelpState, are
 | `src/tui/palette/`, `src/tui/overlay/mod.rs`, `src/tui/modal_state.rs`, `src/tui/search_view.rs` | change | The catalog and the two states |
 | `src/tui/state/tasks.rs`, `src/tui/state/tasks/`, `src/tasks/render/`, `src/picker/view.rs`, `src/tree/view.rs`, `src/tui/draw/` | change | The grammar, and footers from the table |
 | `tests/tui_dependencies_architecture/`, `tests/tui_state_aggregates_architecture/` | change | The new functions and fields |
-| `AGENTS.md` and 7 files in `docs/` | change | The same, in words |
+| 8 files in `docs/`, including `docs/rules/shortcuts-and-palette.md` | change | The same, in words |
 
 ## Rules for this slice
 
@@ -157,7 +154,7 @@ What a person sees change:
 **Files:** Create `src/tui/keymap/shell.rs`, `src/tui/keymap/shell/tests.rs`,
 `src/tui/app_brain/tests/keys.rs`. Change `src/tui/keymap.rs`,
 `src/tui/event_loop/run.rs`, `src/main_view.rs`, 5 test files, one guard,
-`AGENTS.md`, 3 files in `docs/`. Delete three files in
+`docs/rules/shortcuts-and-palette.md`, 3 other files in `docs/`. Delete three files in
 `src/tui/tests/keymap_sections/`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -1730,16 +1727,20 @@ Expected: PASS.
 
 - [ ] **Step 6: Bring the docs along**
 
-In `AGENTS.md`, replace:
+In `docs/rules/shortcuts-and-palette.md`, replace:
 
 ```markdown
-| **Any keyboard shortcut** (tasks view, brain directory, or app-level) | `docs/keybindings.md`, the `src/tasks/shortcuts/` table — including each row's `commands` field, which the parity guard test reads — `compact_footer_line` in `src/tasks/render/chrome.rs`, the pure classifiers in `src/main_view.rs` / `src/tui/keymap.rs`, **and** the matching palette command (see the shortcut-parity rule below) |
+- Update the pure classifiers in [main_view.rs](../../src/main_view.rs) and
+  [keymap.rs](../../src/tui/keymap.rs), the [shortcut table](../../src/tasks/shortcuts/table.rs)
+  and `compact_footer_line` in [chrome.rs](../../src/tasks/render/chrome.rs).
 ```
 
 with:
 
 ```markdown
-| **Any keyboard shortcut** (tasks view, brain directory, or app-level) | `docs/keybindings.md`, the `src/tasks/shortcuts/` table — including each row's `commands` field, which the parity guard test reads — `compact_footer_line` in `src/tasks/render/chrome.rs`, the key tables in `src/tui/keymap/`, **and** the matching palette command (see the shortcut-parity rule below) |
+- Update the key tables in [the keymap](../../src/tui/keymap/), the
+  [shortcut table](../../src/tasks/shortcuts/table.rs) and
+  `compact_footer_line` in [chrome.rs](../../src/tasks/render/chrome.rs).
 ```
 
 In `docs/architecture.md`, replace:
@@ -1814,7 +1815,7 @@ brain has no chord with both.
 ```sh
 perl -0pi -e 's/^(version = "\d+\.\d+\.)(\d+)/$1 . ($2 + 1)/me' Cargo.toml
 cargo metadata --format-version 1 > /dev/null
-git add -A Cargo.toml Cargo.lock src tests docs AGENTS.md
+git add -A Cargo.toml Cargo.lock src tests docs
 git commit -m "refactor: decide in one place who takes a key (v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1))"
 ```
 
@@ -4813,7 +4814,7 @@ git commit -m "refactor: show the commands in the toolkit's palette (v$(sed -n '
 `src/tui/draw_help.rs`. Change `src/tasks/`, `src/picker/view.rs`,
 `src/tree/view.rs`, `src/render/mod.rs`, `src/tui/action/global.rs`,
 `src/tui/palette/`, `src/tui/draw/`, `src/tui/handlers/overlay.rs`, the modal
-states, 12 test files, `AGENTS.md`, 7 files in `docs/`.
+states, 12 test files, `docs/rules/shortcuts-and-palette.md`, 7 other files in `docs/`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -8000,72 +8001,35 @@ Expected: PASS.
 
 - [ ] **Step 9: Bring the docs along**
 
-In `AGENTS.md`, replace:
+In `docs/rules/shortcuts-and-palette.md`, replace:
 
 ```markdown
-| **Any keyboard shortcut** (tasks view, brain directory, or app-level) | `docs/keybindings.md`, the `src/tasks/shortcuts/` table — including each row's `commands` field, which the parity guard test reads — `compact_footer_line` in `src/tasks/render/chrome.rs`, the key tables in `src/tui/keymap/`, **and** the matching palette command (see the shortcut-parity rule below) |
+- Update the key tables in [the keymap](../../src/tui/keymap/), the
+  [shortcut table](../../src/tasks/shortcuts/table.rs) and
+  `compact_footer_line` in [chrome.rs](../../src/tasks/render/chrome.rs).
+- List every command the key runs in its row's `commands` field.
+  The [guard tests](../../src/tasks/shortcuts/tests.rs) check palette coverage
+  and pin the exemptions. Reserve empty lists for keys without a command,
+  such as navigation, scrolling or captive modal input. Explain each in
+  `desc` and review any change to the exemptions explicitly.
+- For every directly bound row, update `shortcut_for` in
+  [the command module](../../src/tui/palette/command/mod.rs). The dimmed
+  `[…]` hint must show the actual binding.
 ```
 
 with:
 
 ```markdown
-| **Any keyboard shortcut** (tasks view, brain directory, or app-level) | `docs/keybindings.md`, the `src/tasks/shortcuts/` table, whose rows the footers, the help window and the palette's hints are made from and the parity tests press, the key tables in `src/tui/keymap/`, **and** the matching palette command (see the shortcut-parity rule below) |
-```
-
-In `AGENTS.md`, replace:
-
-```markdown
-  - add its row to `src/tasks/shortcuts/table.rs`, naming the `Command`(s) it
-    runs in that row's `commands` field; the guard test beside it fails the
-    build if the palette does not list them;
-```
-
-with:
-
-```markdown
-  - add a row for its key in `src/tasks/shortcuts/` (`tasks.rs`, `directory.rs`
-    or `shell.rs`, by where the key works), naming the `Command` it runs; the
-    tests beside it press the key and fail if it runs something else, or if the
-    palette does not list the command;
-```
-
-In `AGENTS.md`, replace:
-
-```markdown
-  The **only** bindings that may carry an empty `commands` list are the ones
-  that are not commands at all: cursor movement, paging, scrolling, and input
-  typed into a captive modal. Each one says so in its own `desc`, and a second
-  guard test pins that exempt list, so widening it is a deliberate edit.
-```
-
-with:
-
-```markdown
-  The **only** rows that may have no command are the ones whose key is not one
-  command: movement, scrolling, going round the views and tabs, input typed into
-  a captive modal, and the keys that open a list of commands. Each says why
-  (`ShortcutCommands::None`), and a second guard test pins that exempt list, so
-  widening it is a deliberate edit.
-```
-
-In `AGENTS.md`, replace:
-
-```markdown
-  palette row with a direct keystroke shows it as a gray `[…]` hint, driven by
-  `shortcut_for` in `src/tui/palette/command/mod.rs`. Whenever you add or change
-  a keybinding, update that in the same change so the hint matches the real
-  binding. If I tell you a new (or changed) action's shortcut is `[abc]`,
-  register `[abc]` there as part of the work. Don't make me ask for it.
-```
-
-with:
-
-```markdown
-  palette row with a direct keystroke shows it at its right end. The hint is the
-  first row of `src/tasks/shortcuts/` that names the command, so a changed
-  keybinding needs its row changed in the same change, and nothing else. If I
-  tell you a new (or changed) action's shortcut is `[abc]`, give it its row as
-  part of the work. Don't make me ask for it.
+- Update [the keymap](../../src/tui/keymap/) and the row in
+  [the shortcut tables](../../src/tasks/shortcuts/) for the task list,
+  directory or shell. The tables drive the footers and help.
+- Name the command the key runs. [The parity tests](../../src/tasks/shortcuts/tests.rs)
+  press the key, check the command it runs and check palette coverage.
+  Use `ShortcutCommands::None` for movement, scrolling, cycling views or tabs,
+  modal input and keys that open a list of commands. Explain each exemption
+  and review changes to the list that the tests pin.
+- The palette hint comes from the first row that names that command.
+  Keep the row in sync with the binding.
 ```
 
 In `docs/architecture.md`, replace:
@@ -8519,7 +8483,7 @@ with:
 ```sh
 perl -0pi -e 's/^(version = "\d+\.\d+\.)(\d+)/$1 . ($2 + 1)/me' Cargo.toml
 cargo metadata --format-version 1 > /dev/null
-git add -A Cargo.toml Cargo.lock src docs AGENTS.md
+git add -A Cargo.toml Cargo.lock src docs
 git commit -m "fix: name only keys that work, everywhere (v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1))"
 ```
 

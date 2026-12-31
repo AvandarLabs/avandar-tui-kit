@@ -30,20 +30,17 @@ brain does when one of them leaves something behind.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-documents` is on brain's `main`, and `m6-tasks-process` is on the
 toolkit's.
 
 ```sh
-git fetch origin && git switch -c feat/toolkit-background origin/main
 ls src/clipboard/tests.rs src/tui/app_brain/tests/sync_log.rs
 curl -s https://raw.githubusercontent.com/AvandarLabs/avandar-tui-kit/main/crates/avandar-tui-kit/Cargo.toml | grep -E '^(process|tasks) = '
 ```
 
 Expected: both files, and one line each for `process` and `tasks`.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 

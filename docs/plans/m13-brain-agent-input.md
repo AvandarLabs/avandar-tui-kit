@@ -9,7 +9,7 @@
 knowledge of each agent, and brain keeps only what is its own.
 
 **Architecture:** `src/agent/reference.rs` holds the toolkit's adapter for each
-of brain's agents and is the only file that calls them. brain's four frontends
+of brain's agents and is the only file that calls them. brain's three frontends
 fill in `LaunchParts` with their own flags and get a toolkit `LaunchSpec` back.
 brain's `LaunchSpec` holds it, next to the hook and capability records.
 `src/agent/evidence.rs` asks the toolkit whether a session can be resumed.
@@ -32,11 +32,12 @@ brain's `AgentFrontend` trait, controller, grants, probes and checks stay.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-pane` is on brain's `main`, and `m8-agent-control` is on the
 toolkit's.
 
 ```sh
-git fetch origin && git switch -c feat/toolkit-agent-input origin/main
 ls src/agent/pane.rs src/agent/input.rs
 grep -c 'features = \["pty", "term"\]' Cargo.toml
 curl -s https://raw.githubusercontent.com/AvandarLabs/avandar-tui-kit/main/crates/avandar-tui-kit/Cargo.toml | grep -E '^(agent|resume-evidence) = '
@@ -44,16 +45,12 @@ curl -s https://raw.githubusercontent.com/AvandarLabs/avandar-tui-kit/main/crate
 
 Expected: both files, `1`, and one line each for `agent` and `resume-evidence`.
 
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
-
 ### Assumptions about earlier slices
 
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
-| brain has the four agents Claude Code, Codex, OpenCode and pi | `AgentKind::ALL` in `src/agent/session.rs` | An agent the toolkit has no adapter for keeps its own command builder and keys, and gets no row in `reference_adapter` |
-| The toolkit's keys are brain's own: `claude`, `codex`, `opencode`, `pi` | `find_resume_evidence` in the toolkit's docs | Map them in `find_evidence` |
+| brain has three active frontends | `AgentKind::ALL` in `src/agent/session.rs` | An agent the toolkit has no adapter for keeps its own command builder and keys, and gets no row in `reference_adapter` |
+| Each stored key in `AgentKind::ALL` has a matching toolkit adapter | `find_resume_evidence` in the toolkit's docs | Map them in `find_evidence` |
 | `build_launch_spec` puts `extra_arguments` before the agent's | Task 3's test in `tests/pi_acceptance.rs` | Change the expected order and nothing else |
 | `quote_for_sh` quotes as brain does | The tests of `shell_quote` in `src/agent/adapter_tests.rs`, which stay | The fix is a slice in the toolkit |
 
@@ -68,7 +65,7 @@ trait AgentAdapter {
     fn launch_arguments(&self, &LaunchRequest) -> Result<Vec<String>, AgentError>;
     fn input_for(&self, AgentIntent<'_>, PasteMode) -> Result<InputSequence, AgentError>;
 }
-ClaudeCodeAdapter::new(), CodexAdapter::new(), OpenCodeAdapter::new(), PiAdapter::new()   // const
+ClaudeCodeAdapter::new(), CodexAdapter::new(), PiAdapter::new()   // const
 AgentIntent::{TypeText(&str), Submit, SendPrompt(&str), StartNewSession}
 InputSequence::{from_keys, into_writes}, InputWrite { settle, bytes }, DEFAULT_SUBMIT_SETTLE
 LaunchRequest::new(directory, SessionPlan)      // command, first_prompt, system_prompt, extra_arguments, environment
@@ -79,7 +76,7 @@ PaneLaunch::from_spec(&LaunchSpec, &PaneEnvironment) -> PaneLaunch      // .comm
 inspect_command(&str, &dyn AgentAdapter, CommandSyntax) -> CommandShape
 quote_for_sh(&str) -> String, quote_for_user_shell(&str) -> String
 SessionId::new(..) -> Result<SessionId, AgentError>, SessionPlan::{Fresh { session_id }, Resume { session_id }}
-EvidenceSources::new(directory, home, &read_variable)    // is_process_alive, run_agent_command
+EvidenceSources::new(directory, home, &read_variable)    // is_process_alive
 find_resume_evidence(&str, &SessionId, &EvidenceSources) -> ResumeEvidence
 ```
 
@@ -118,7 +115,7 @@ and every reader of an agent's stored sessions are gone.
 | `src/agent/pi/session_location.rs` | create | The two variables that move pi's sessions |
 | `src/agent/input_test_support.rs`, `adapter_tests/input.rs`, `adapter_tests/launch.rs` | create | Tests |
 | `src/agent/input.rs`, `claude/session_registry.rs`, `claude/transcript.rs`, `codex/sessions.rs`, `pi/sessions.rs` | delete | Replaced by the toolkit |
-| `src/agent/{claude,codex,opencode,pi}.rs`, `opencode/session.rs` | change | brain's own flags, and where each agent keeps its sessions |
+| `src/agent/{claude,codex,pi}.rs` | change | brain's own flags, and where each agent keeps its sessions |
 | `src/agent/frontend.rs`, `mod.rs`, `pane.rs`, `registry.rs`, `direct_command.rs` | change | The launch spec, the exports, the start, the plain-command question |
 | `src/agent/controller/mod.rs`, `controller/preparation.rs`, `preflight/binding.rs` | change | They read and change a launch through its new methods |
 | `src/open_target.rs`, `src/session/mod.rs` | change | Quoting, and an error instead of a bad command |
@@ -166,7 +163,7 @@ them. brain keeps the tests about its own part.
 
 **Files:** Create `src/agent/reference.rs`, `src/agent/input_test_support.rs`,
 `src/agent/adapter_tests/input.rs`. Delete `src/agent/input.rs`. Change
-`src/agent/{claude,codex,opencode,pi,frontend,mod}.rs`,
+`src/agent/{claude,codex,pi,frontend,mod}.rs`,
 `src/agent/controller/mod.rs`, `src/open_target.rs`, their tests, `Cargo.toml`,
 `Cargo.lock`, `docs/architecture.md`, `docs/integrations.md`,
 `docs/decisions.md`, `docs/adding-an-agent-frontend.md`.
@@ -318,13 +315,13 @@ with:
 In `src/agent/adapter_tests/contract.rs`, replace:
 
 ```rust
-fn frontend_contracts() -> [FrontendContract; 4] {
+fn frontend_contracts() -> [FrontendContract; 3] {
 ```
 
 with:
 
 ```rust
-pub(super) fn frontend_contracts() -> [FrontendContract; 4] {
+pub(super) fn frontend_contracts() -> [FrontendContract; 3] {
 ```
 
 - [ ] **Step 3: Watch them fail**
@@ -350,14 +347,13 @@ Create `src/agent/reference.rs`:
 
 use avandar_tui_kit::agent::{
     AgentAdapter, AgentError as ToolkitError, AgentIntent, ClaudeCodeAdapter, CodexAdapter,
-    OpenCodeAdapter, PasteMode, PiAdapter,
+    PasteMode, PiAdapter,
 };
 
 use super::{AgentAction, AgentError, AgentKind, InputSequence};
 
 static CLAUDE: ClaudeCodeAdapter = ClaudeCodeAdapter::new();
 static CODEX: CodexAdapter = CodexAdapter::new();
-static OPENCODE: OpenCodeAdapter = OpenCodeAdapter::new();
 static PI: PiAdapter = PiAdapter::new();
 
 /// The toolkit's adapter for one of brain's agents.
@@ -365,7 +361,6 @@ fn reference_adapter(kind: AgentKind) -> &'static dyn AgentAdapter {
     match kind {
         AgentKind::Claude => &CLAUDE,
         AgentKind::Codex => &CODEX,
-        AgentKind::OpenCode => &OPENCODE,
         AgentKind::Pi => &PI,
     }
 }
@@ -624,37 +619,6 @@ In `src/agent/codex.rs`, delete:
 
 ```
 
-In `src/agent/opencode.rs`, replace:
-
-```rust
-    InputSequence, LaunchRequest, LaunchSpec, SessionPlan,
-```
-
-with:
-
-```rust
-    LaunchRequest, LaunchSpec, SessionPlan,
-```
-
-In `src/agent/opencode.rs`, delete:
-
-```rust
-    fn input_for(
-        &self,
-        action: crate::agent::AgentAction<'_>,
-    ) -> Result<InputSequence, AgentError> {
-        Ok(match action {
-            crate::agent::AgentAction::TypeText(text) => InputSequence::text(text),
-            crate::agent::AgentAction::SubmitNow => InputSequence::bytes(b"\r"),
-            crate::agent::AgentAction::FollowUpAfterActiveTurn(text) => {
-                InputSequence::text_then_key(text, b"\r")
-            }
-            crate::agent::AgentAction::StartNewSession => InputSequence::bytes_then_key(b"/new", b"\r"),
-        })
-    }
-
-```
-
 In `src/agent/pi.rs`, replace:
 
 ```rust
@@ -900,13 +864,13 @@ with:
 In `src/agent/adapter_tests/contract.rs`, replace:
 
 ```rust
-        LaunchSpec, OpenCodeFrontend, PiFrontend, SessionScope, SessionStore,
+        LaunchSpec, PiFrontend, SessionScope, SessionStore,
 ```
 
 with:
 
 ```rust
-        LaunchSpec, OpenCodeFrontend, PiFrontend, SessionScope, SessionStore,
+        LaunchSpec, PiFrontend, SessionScope, SessionStore,
         input_test_support::to_bytes,
 ```
 
@@ -949,13 +913,13 @@ with:
 In `src/agent/adapter_tests/contract.rs`, replace:
 
 ```rust
-                InputSequence::bytes(case.new_session),
+            InputSequence::bytes(case.new_session),
 ```
 
 with:
 
 ```rust
-                InputSequence::from_keys(case.new_session),
+            InputSequence::from_keys(case.new_session),
 ```
 
 In `src/agent/controller/preparation/tests.rs`, replace:
@@ -1290,18 +1254,6 @@ The paste and the submit key are **two separate writes**, and the key waits
 `DEFAULT_SUBMIT_SETTLE` (400 ms, in the toolkit) before it goes out. A frontend
 ```
 
-In `docs/integrations.md`, replace:
-
-```markdown
-(`/new` + `CR`) uses the same two-write pacing (`InputSequence::bytes_then_key`)
-```
-
-with:
-
-```markdown
-(`/new` + `CR`) uses the same two-write pacing
-```
-
 In `docs/decisions.md`, replace:
 
 ```markdown
@@ -1334,13 +1286,13 @@ session-plan, completion, and hook metadata values. `session` owns the canonical
 In `docs/architecture.md`, replace:
 
 ```markdown
-`opencode`, and `pi` own launch syntax, input sequences, completion, transcript
+and `pi` own launch syntax, input sequences, completion, resume evidence, and
 ```
 
 with:
 
 ```markdown
-`opencode`, and `pi` own what brain adds to a launch, completion, transcript
+and `pi` own what brain adds to a launch, completion, resume evidence, and
 ```
 
 In `docs/adding-an-agent-frontend.md`, replace:
@@ -1989,7 +1941,7 @@ git commit -m "refactor: ask the toolkit whether a command is plain (v$(sed -n '
 ### Task 3: The toolkit builds the launch
 
 **Files:** Create `src/agent/adapter_tests/launch.rs`. Change
-`src/agent/{claude,codex,opencode,pi,pane,frontend,reference,registry,mod}.rs`,
+`src/agent/{claude,codex,pi,pane,frontend,reference,registry,mod}.rs`,
 `src/agent/pi/frontend_tests.rs`, `src/agent/controller/preparation.rs`,
 `src/agent/preflight/binding.rs`, `src/session/mod.rs`,
 `docs/architecture.md`, `docs/integrations.md`, `docs/decisions.md`,
@@ -2087,8 +2039,7 @@ fn a_launch_holds_the_toolkits_own_spec() {
     }
 }
 
-/// Two agents take the id brain chose. The others say theirs when they have
-/// started.
+/// Two frontends take the chosen id. The third reports its own after launch.
 #[test]
 fn a_fresh_launch_knows_its_session_when_the_agent_takes_one() {
     for frontend in frontends() {
@@ -2162,7 +2113,7 @@ In `src/agent/reference.rs`, replace:
 ```rust
 use avandar_tui_kit::agent::{
     AgentAdapter, AgentError as ToolkitError, AgentIntent, ClaudeCodeAdapter, CodexAdapter,
-    OpenCodeAdapter, PasteMode, PiAdapter,
+    PasteMode, PiAdapter,
 };
 
 use super::{AgentAction, AgentError, AgentKind, InputSequence};
@@ -2175,7 +2126,7 @@ use std::path::Path;
 
 use avandar_tui_kit::agent::{
     AgentAdapter, AgentError as ToolkitError, AgentIntent, ClaudeCodeAdapter, CodexAdapter,
-    LaunchCommand, LaunchRequest, LaunchSpec, OpenCodeAdapter, PasteMode, PiAdapter, SessionId,
+    LaunchCommand, LaunchRequest, LaunchSpec, PasteMode, PiAdapter, SessionId,
     SessionPlan as ToolkitPlan, build_launch_spec, quote_for_sh,
 };
 
@@ -2776,172 +2727,6 @@ with:
         let command = CodexFrontend::command_for("codex", &plan, None).unwrap();
 ```
 
-In `src/agent/opencode.rs`, replace:
-
-```rust
-    AgentError, AgentFrontend, AgentKind, AgentSession, CompletionStrategy, HookMetadata,
-    LaunchRequest, LaunchSpec, SessionPlan,
-    frontend::{launch_environment, shell_quote},
-```
-
-with:
-
-```rust
-    AgentError, AgentFrontend, AgentKind, AgentSession, CompletionStrategy, LaunchRequest,
-    LaunchSpec, SessionPlan,
-    frontend::launch_environment,
-    reference::{LaunchParts, build_launch, build_shell_line},
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-    pub(super) fn command_for(command: &str, plan: &SessionPlan, prompt: Option<&str>) -> String {
-        Self::command_for_with_mode(command, plan, prompt, false)
-    }
-
-    fn command_for_with_mode(
-```
-
-with:
-
-```rust
-    pub(super) fn command_for(
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-        use_mini: bool,
-    ) -> String {
-        let mut parts = vec![command.trim().to_owned()];
-        if use_mini && !command.split_whitespace().any(|token| token == "--mini") {
-            parts.push("--mini".to_owned());
-        }
-        parts.push("--agent".to_owned());
-        parts.push("brain".to_owned());
-        if let SessionPlan::Resume(session) = plan {
-            parts.push("--session".to_owned());
-            parts.push(shell_quote(session.as_str()));
-        }
-        if let Some(prompt) = prompt.map(str::trim).filter(|prompt| !prompt.is_empty()) {
-            parts.push("--prompt".to_owned());
-            parts.push(shell_quote(prompt));
-        }
-        parts.join(" ")
-```
-
-with:
-
-```rust
-    ) -> Result<String, AgentError> {
-        let parts = LaunchParts {
-            own_arguments: own_arguments(command, is_prompted_resume(plan, prompt)),
-            ..LaunchParts::new(command, plan, prompt)
-        };
-        build_shell_line(AgentKind::OpenCode, parts)
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-        if !matches!(plan, SessionPlan::Resume(_))
-            || prompt.is_none_or(|text| text.trim().is_empty())
-        {
-```
-
-with:
-
-```rust
-        if !is_prompted_resume(plan, prompt) {
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-        }
-    }
-}
-```
-
-with:
-
-```rust
-        }
-    }
-}
-
-/// A resumed session takes a first prompt only in `OpenCode`'s small mode.
-fn is_prompted_resume(plan: &SessionPlan, prompt: Option<&str>) -> bool {
-    matches!(plan, SessionPlan::Resume(_)) && prompt.is_some_and(|text| !text.trim().is_empty())
-}
-
-/// brain's own flags: its agent, and the small mode when `use_mini` and the
-/// configured command does not ask for it already.
-fn own_arguments(command: &str, use_mini: bool) -> Vec<String> {
-    let has_mini = command.split_whitespace().any(|token| token == "--mini");
-    (use_mini && !has_mini)
-        .then_some("--mini")
-        .into_iter()
-        .chain(["--agent", "brain"])
-        .map(str::to_owned)
-        .collect()
-}
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-            let is_prompted_resume = matches!(request.session_plan(), SessionPlan::Resume(_))
-                && request
-                    .initial_prompt()
-                    .is_some_and(|text| !text.trim().is_empty());
-            if is_prompted_resume {
-```
-
-with:
-
-```rust
-            if is_prompted_resume(request.session_plan(), request.initial_prompt()) {
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-        Ok(LaunchSpec::new(
-            Self::command_for_with_mode(
-```
-
-with:
-
-```rust
-        let parts = LaunchParts {
-            own_arguments: own_arguments(&self.command, use_mini),
-            environment,
-            ..LaunchParts::new(
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-                use_mini,
-            ),
-            request.workspace().root().to_path_buf(),
-            environment,
-            HookMetadata::none(),
-        )
-        .with_capabilities(capabilities))
-```
-
-with:
-
-```rust
-            )
-        };
-        let launch = build_launch(self.kind(), request.workspace().root(), parts)?;
-        Ok(LaunchSpec::from(launch).with_capabilities(capabilities))
-```
-
 In `src/agent/pi.rs`, replace:
 
 ```rust
@@ -3309,18 +3094,6 @@ with:
 In `src/agent/controller/preparation.rs`, replace:
 
 ```rust
-            spec.environment.push((
-```
-
-with:
-
-```rust
-            spec.environment_mut().push((
-```
-
-In `src/agent/controller/preparation.rs`, replace:
-
-```rust
         let instance_id = spec
             .environment
 ```
@@ -3606,7 +3379,7 @@ Run:
 
 ```sh
 grep -rlE 'spec|launch' src/agent src/tui/app_brain/tests tests --include='*.rs' \
-  | grep -vE '^src/agent/(claude|codex|opencode|pi|pane|frontend|reference|command_probe/.*|controller/preparation|adapter_tests/launch|preflight/.*)\.rs$' \
+  | grep -vE '^src/agent/(claude|codex|pi|pane|frontend|reference|command_probe/.*|controller/preparation|adapter_tests/launch|preflight/.*)\.rs$' \
   | xargs perl -0pi -e '
     my $spec = qr/\b(?:prepared\.)?(?:spec|first|second|launch|\w+_spec|\w+\[\d+\]|\w*specs\(\)\[\w+\]|specification)|&request\)|launch"\)|launch\(\)|\.unwrap\(\)|\.expect\("[^"]*"\)/;
     s/&($spec)(\s*)\.(command|cwd|environment)\b(?!\()/$1$2.$3()/g;
@@ -3647,7 +3420,6 @@ In `docs/integrations.md`, replace:
 
 ```markdown
 | Codex | `codex_cmd` in brain env, default `codex` | `<codex_cmd> [-c projects={...}] [-c hooks.state={...}] [-c <capability-override>...] resume <id>` when the exact session rollout remains on disk; otherwise the same base launch without `resume <id>` starts fresh |
-| OpenCode | `opencode_cmd` in brain env, default `opencode` | `<opencode_cmd> [--mini] --agent brain [--session <validated-id>] [--prompt <initial-prompt>]` (`--mini` is added once only for validated OpenCode `1.19.5` prompted resumes; lifecycle loads the verified private-bundle `opencode_brain_plugin.js` via an explicit RFC 8089 `file://` URI in `OPENCODE_CONFIG_CONTENT`). |
 | pi | `pi_cmd` in brain env, default `pi` | `<pi_cmd> --no-approve [--no-skills] [--skill <dir>] [--append-system-prompt <policy>] --extension <BRAIN_LIFECYCLE_DIR>/pi_brain_extension.ts --session-id <id> [-- <initial-prompt>]`. Brain deduplicates `-na`/`--no-approve` and equivalent managed `-e`/`--extension` entries, rejects `-a`/`--approve`, and resolves hooks from `BRAIN_LIFECYCLE_DIR` when set. One flag serves both plans: `--session-id` opens an existing project session and creates a missing one. |
 ```
 
@@ -3655,22 +3427,20 @@ with:
 
 ```markdown
 | Codex | `codex_cmd` in brain env, default `codex` | `<codex_cmd> [-c projects={...}] [-c hooks.state={...}] [-c <capability-override>...] [-c developer_instructions=<text>] resume <id>` when the exact session rollout remains on disk; otherwise the same base launch without `resume <id>` starts fresh |
-| OpenCode | `opencode_cmd` in brain env, default `opencode` | `<opencode_cmd> [--mini] --agent brain [--session <validated-id>] [--prompt <initial-prompt>]` (`--mini` is added once only for validated OpenCode `1.19.5` prompted resumes; lifecycle loads the verified private-bundle `opencode_brain_plugin.js` via an explicit RFC 8089 `file://` URI in `OPENCODE_CONFIG_CONTENT`). |
 | pi | `pi_cmd` in brain env, default `pi` | `<pi_cmd> --no-approve [--no-skills] [--skill <dir>] --extension <BRAIN_LIFECYCLE_DIR>/pi_brain_extension.ts [--append-system-prompt <policy>] --session-id <id> [-- <initial-prompt>]`. Brain deduplicates `-na`/`--no-approve` and equivalent managed `-e`/`--extension` entries, rejects `-a`/`--approve`, and resolves hooks from `BRAIN_LIFECYCLE_DIR` when set. One flag serves both plans: `--session-id` opens an existing project session and creates a missing one. |
 ```
 
 In `docs/integrations.md`, replace:
 
 ```markdown
-`agent::OpenCodeFrontend`, and `agent::PiFrontend` adapters own these command
-shapes and splice the
+`agent::PiFrontend` adapters own these command shapes and splice the
 configured base command in verbatim so it may carry its own flags. Shared and
 ```
 
 with:
 
 ```markdown
-`agent::OpenCodeFrontend`, and `agent::PiFrontend` adapters own what brain adds to
+`agent::PiFrontend` adapters own what brain adds to
 these commands. The toolkit adds each agent's own arguments after brain's, and
 refuses what an agent would misread before anything starts: a session id that
 starts with `-`, a new Claude id that is no UUID, and a first prompt for pi that
@@ -3714,14 +3484,14 @@ with:
 In `docs/architecture.md`, replace:
 
 ```markdown
-request and launch spec types. Concrete Claude, Codex, OpenCode, and pi adapters
+request and launch spec types. Concrete Claude, Codex, and pi adapters
 ```
 
 with:
 
 ```markdown
 request and launch spec types. A launch spec holds the toolkit's own, which the
-pane starts, with brain's hook and capability records. Concrete Claude, Codex, OpenCode, and pi adapters
+pane starts, with brain's hook and capability records. Concrete Claude, Codex, and pi adapters
 ```
 
 In `docs/architecture.md`, replace:
@@ -3793,7 +3563,7 @@ git commit -m "refactor: build launches with the toolkit (v$(sed -n 's/^version 
 Delete `src/agent/claude/session_registry.rs`, `src/agent/claude/transcript.rs`,
 `src/agent/codex/sessions.rs`, `src/agent/codex/sessions/tests.rs`,
 `src/agent/pi/sessions.rs`, `src/agent/pi/sessions/tests.rs`. Change
-`src/agent/{claude,codex,opencode,pi,mod}.rs`, `src/agent/opencode/session.rs`,
+`src/agent/{claude,codex,pi,mod}.rs`,
 their tests, `Cargo.toml`, `Cargo.lock`, `docs/architecture.md`,
 `docs/data-model.md`, `docs/decisions.md`.
 
@@ -4743,346 +4513,7 @@ with:
 pub(crate) use pi::session_location::{
 ```
 
-- [ ] **Step 4: Run OpenCode's own command for its list**
-
-The toolkit reads the list. brain keeps the run: in a launch's time, one at a
-time, and with an error a person can act on when the command fails.
-
-Replace all of `src/agent/opencode/session.rs` with:
-
-```rust
-//! `OpenCode`'s list of sessions, from its own command.
-//!
-//! `OpenCode` keeps its sessions in a database, so the toolkit asks the command
-//! for them and reads the answer. brain runs that command: inside a launch's
-//! time and cancellation, and once at a time.
-
-use std::{
-    path::Path,
-    sync::{Mutex, PoisonError},
-    time::Instant,
-};
-
-use serde::de::IgnoredAny;
-
-use crate::agent::{
-    AgentError,
-    command_probe::{Budget, CancelToken},
-};
-
-/// Two lists at once collide on `OpenCode`'s database, when a main and an
-/// additional tab are restored together.
-static ONE_LIST_AT_A_TIME: Mutex<()> = Mutex::new(());
-
-/// What `command` prints for `arguments` in the workspace.
-pub(in crate::agent) fn list_sessions(
-    command: &str,
-    workspace_root: &Path,
-    arguments: &[&str],
-    budget: Budget,
-    cancel: &CancelToken,
-) -> Result<String, AgentError> {
-    list_with_runner(budget, cancel, || {
-        super::probe::read_only_output_with(
-            command,
-            arguments,
-            workspace_root,
-            "session discovery",
-            budget,
-            cancel,
-        )
-    })
-}
-
-fn list_with_runner(
-    budget: Budget,
-    cancel: &CancelToken,
-    run: impl FnOnce() -> Result<String, AgentError>,
-) -> Result<String, AgentError> {
-    ensure_active(budget, cancel)?;
-    let _guard = ONE_LIST_AT_A_TIME
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    ensure_active(budget, cancel)?;
-    let output = run()?;
-    ensure_list(&output)?;
-    Ok(output)
-}
-
-fn ensure_active(budget: Budget, cancel: &CancelToken) -> Result<(), AgentError> {
-    let problem = if cancel.is_cancelled() {
-        "OpenCode session discovery cancelled"
-    } else if budget.effective_end() <= Instant::now() {
-        "OpenCode session discovery timed out"
-    } else {
-        return Ok(());
-    };
-    Err(AgentError::Frontend(problem.to_owned()))
-}
-
-/// An answer that is no list is a problem with the command, and the person can
-/// look at it. Nothing at all is an empty list. The answer never reaches the log.
-fn ensure_list(output: &str) -> Result<(), AgentError> {
-    if output.trim().is_empty() {
-        return Ok(());
-    }
-    serde_json::from_str::<Vec<IgnoredAny>>(output)
-        .map(drop)
-        .map_err(|error| {
-            crate::logging::log(format!(
-                "opencode session discovery malformed JSON bytes={} error={error}",
-                output.len()
-            ));
-            AgentError::Frontend(
-                "OpenCode session discovery returned malformed JSON; run `opencode session list --format json` in the selected workspace".to_owned(),
-            )
-        })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nothing_and_an_empty_list_are_no_sessions_and_not_errors() {
-        for output in ["", " \n", "[]"] {
-            assert!(ensure_list(output).is_ok(), "{output:?}");
-        }
-    }
-
-    #[test]
-    fn an_answer_that_is_no_list_is_an_error_that_says_what_to_run() {
-        for output in ["not json", "{}", r#"[{"id":"session"}"#] {
-            let error = ensure_list(output).unwrap_err().to_string();
-            assert!(error.contains("malformed JSON"), "{error}");
-            assert!(error.contains("opencode session list"), "{error}");
-        }
-    }
-
-    #[test]
-    fn two_tabs_never_list_the_sessions_at_the_same_time() {
-        use std::sync::{Barrier, atomic::AtomicBool, atomic::Ordering};
-
-        let is_listing = AtomicBool::new(false);
-        let barrier = Barrier::new(2);
-        let list = || {
-            barrier.wait();
-            list_with_runner(Budget::default_now(), &CancelToken::new(), || {
-                assert!(!is_listing.swap(true, Ordering::SeqCst), "two at once");
-                std::thread::sleep(std::time::Duration::from_millis(120));
-                is_listing.store(false, Ordering::SeqCst);
-                Ok("[]".to_owned())
-            })
-        };
-
-        std::thread::scope(|scope| {
-            for worker in [scope.spawn(list), scope.spawn(list)] {
-                assert_eq!(worker.join().expect("a worker").as_deref(), Ok("[]"));
-            }
-        });
-    }
-}
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-use std::{
-    path::{Path, PathBuf},
-    sync::Mutex,
-};
-```
-
-with:
-
-```rust
-use std::{cell::RefCell, path::PathBuf, sync::Mutex};
-
-use avandar_tui_kit::agent::EvidenceSources;
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-    LaunchSpec, SessionPlan,
-```
-
-with:
-
-```rust
-    LaunchSpec, SessionPlan,
-    command_probe::{Budget, CancelToken},
-    evidence::{find_evidence, is_resumable},
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-    reference::{LaunchParts, build_launch, build_shell_line},
-};
-
-```
-
-with:
-
-```rust
-    reference::{LaunchParts, build_launch, build_shell_line},
-};
-
-use session::list_sessions;
-
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-    session_snapshot: Mutex<Option<Result<session::SessionSnapshot, AgentError>>>,
-```
-
-with:
-
-```rust
-    /// What the command answered, for every tab that is restored together.
-    session_list: Mutex<Option<Result<String, AgentError>>>,
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-            session_snapshot: Mutex::new(None),
-```
-
-with:
-
-```rust
-            session_list: Mutex::new(None),
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-    fn discover_once_with(
-        &self,
-        command: &str,
-        budget: crate::agent::command_probe::Budget,
-        cancel: &crate::agent::command_probe::CancelToken,
-    ) -> Result<session::SessionSnapshot, AgentError> {
-        let mut snapshot = self.session_snapshot.lock().map_err(|_| {
-            AgentError::Frontend("OpenCode session discovery cache is unavailable".to_owned())
-        })?;
-        snapshot
-            .get_or_insert_with(|| {
-                session::discover_with(command, &self.workspace_root, budget, cancel)
-```
-
-with:
-
-```rust
-    fn list_once_with(
-        &self,
-        command: &str,
-        arguments: &[&str],
-        budget: Budget,
-        cancel: &CancelToken,
-    ) -> Result<String, AgentError> {
-        let mut session_list = self.session_list.lock().map_err(|_| {
-            AgentError::Frontend("OpenCode session discovery cache is unavailable".to_owned())
-        })?;
-        session_list
-            .get_or_insert_with(|| {
-                list_sessions(command, &self.workspace_root, arguments, budget, cancel)
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-    fn clear_discovery(&self) {
-        if let Ok(mut snapshot) = self.session_snapshot.lock() {
-            *snapshot = None;
-```
-
-with:
-
-```rust
-    /// Whether the list has this session as one a person can continue here.
-    /// `list_sessions` runs the command. When it fails there is no evidence at
-    /// all, and the person is told why.
-    fn can_resume(
-        &self,
-        session: &AgentSession,
-        list_sessions: impl Fn(&[&str]) -> Result<String, AgentError>,
-    ) -> Result<bool, AgentError> {
-        let failure = RefCell::new(None);
-        let run_agent_command = |arguments: &[&str]| {
-            list_sessions(arguments)
-                .map_err(|error| failure.replace(Some(error)))
-                .ok()
-        };
-        let read_variable = |_: &str| None;
-        let mut sources = EvidenceSources::new(&self.workspace_root, None, &read_variable);
-        sources.run_agent_command = Some(&run_agent_command);
-        let evidence = find_evidence(self.kind(), session, &sources);
-        if let Some(error) = failure.take() {
-            return Err(error);
-        }
-        Ok(is_resumable(self.kind(), evidence))
-    }
-
-    fn clear_discovery(&self) {
-        if let Ok(mut session_list) = self.session_list.lock() {
-            *session_list = None;
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-        let exists = self
-            .discover_once_with(command, budget, cancel)
-            .map(|snapshot| snapshot.contains(session))?;
-        if !exists {
-            crate::logging::log(
-                "opencode resume candidate rejected reason=not_in_workspace_sessions",
-            );
-        }
-        Ok(exists)
-```
-
-with:
-
-```rust
-        self.can_resume(session, |arguments| {
-            self.list_once_with(command, arguments, budget, cancel)
-        })
-```
-
-In `src/agent/opencode.rs`, replace:
-
-```rust
-        let exists = session::discover(command, Path::new(&self.workspace_root))
-            .map(|snapshot| snapshot.contains(session))?;
-        if !exists {
-            crate::logging::log(
-                "opencode response resume rejected reason=not_in_workspace_sessions",
-            );
-        }
-        Ok(exists)
-```
-
-with:
-
-```rust
-        self.can_resume(session, |arguments| {
-            list_sessions(
-                command,
-                &self.workspace_root,
-                arguments,
-                Budget::default_now(),
-                &CancelToken::new(),
-            )
-        })
-```
-
-- [ ] **Step 5: Delete what the toolkit replaces**
+- [ ] **Step 4: Delete what the toolkit replaces**
 
 Delete `src/agent/claude/session_registry.rs`.
 
@@ -5096,7 +4527,7 @@ Delete `src/agent/pi/sessions.rs`.
 
 Delete `src/agent/pi/sessions/tests.rs`.
 
-- [ ] **Step 6: Follow in the tests**
+- [ ] **Step 5: Follow in the tests**
 
 Codex always looks in a directory named `sessions`, so the tests give it one.
 
@@ -5210,24 +4641,7 @@ fn a_session_is_held_only_when_its_own_claim_belongs_to_a_live_process() {
 #[test]
 ```
 
-In `src/agent/preflight/tests.rs`, replace:
-
-```rust
-    assert!(opencode::session::discover(&cmd, &root).is_err());
-```
-
-with:
-
-```rust
-    let session = crate::agent::AgentSession::new("ses-1").unwrap();
-    assert!(
-        OpenCodeFrontend::for_workspace(&cmd, &root)
-            .can_resume_response_session(&session)
-            .is_err()
-    );
-```
-
-- [ ] **Step 7: Watch them pass**
+- [ ] **Step 6: Watch them pass**
 
 Run:
 
@@ -5239,7 +4653,7 @@ cargo test --profile fast-test --test pi_acceptance --test workspace_docs --test
 
 Expected: PASS.
 
-- [ ] **Step 8: Bring the docs along**
+- [ ] **Step 7: Bring the docs along**
 
 In `docs/architecture.md`, replace:
 
@@ -5289,18 +4703,6 @@ with:
   `agent::evidence`); a session opened but never chatted in has a
 ```
 
-In `docs/data-model.md`, replace:
-
-```markdown
-  rows are rejected. A stale DB candidate therefore falls through to the next
-```
-
-with:
-
-```markdown
-  rows are rejected, and so is an id that two rows describe differently. A stale DB candidate therefore falls through to the next
-```
-
 In `docs/decisions.md`, replace:
 
 ```markdown
@@ -5314,14 +4716,11 @@ with:
 - **The toolkit also reads what an agent stored.** The rules below on transcripts,
   live claims, rollouts and session files are the toolkit's now, and brain says
   where to look. What it does not recognize is no evidence, and brain starts fresh.
-  Two things changed. A line of a Claude transcript that cannot be read counts for
-  nothing and no longer hides the turns in the other lines. An OpenCode list with
-  contradicting rows makes that session not resumable, where it was an error. An
-  OpenCode command that fails or answers with no list still is one, because a person
-  can repair it.
+  A line of a Claude transcript that cannot be read no longer hides the turns
+  on the other lines.
 ```
 
-- [ ] **Step 9: Commit**
+- [ ] **Step 8: Commit**
 
 ```sh
 perl -0pi -e 's/^(version = "\d+\.\d+\.)(\d+)/$1 . ($2 + 1)/me' Cargo.toml

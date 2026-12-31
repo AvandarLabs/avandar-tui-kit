@@ -31,20 +31,17 @@ leaves the manifest.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-pickers` is on brain's `main`, and `m11-fuzzy-tree` is on the
 toolkit's.
 
 ```sh
-git fetch origin && git switch -c refactor/toolkit-tree origin/main
 ls src/tree/build.rs src/tree/siblings.rs
 grep -c 'FuzzyState' src/picker/mod.rs
 ```
 
 Expected: the two files, and a number above `0`.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 

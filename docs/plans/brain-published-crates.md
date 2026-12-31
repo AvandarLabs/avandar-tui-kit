@@ -25,23 +25,20 @@ item 9.
 ## Before you start
 
 This slice needs `m13-brain-cleanup` on brain's `main`, and a release from
-`m2-first-release` or later. If a branch for `m13-brain-mouse` exists, that slice
-has started: wait for it to land and build on it.
+`m2-first-release` or later. If `m13-brain-mouse` is in progress, wait for it
+to land and build on it. A branch already merged into `main` is no reason to
+wait. Verify the active work before checking the registry.
+
+Follow the [Brain checks](README.md#brain-checks) in the plan index.
 
 ```sh
-git fetch origin && git switch -c chore/toolkit-from-crates-io origin/main
-git ls-remote --heads origin 'feat/toolkit-*'
+git branch -r --no-merged origin/main --list 'origin/*mouse*'
 (cd / && cargo info --registry crates-io avandar-tui-kit) | grep '^version:'
 ```
 
-Expected: no branch, and a version. Outside the repository `cargo info` shows the
-newest one, and not the one in brain's lock file. Without a version nothing is
-published yet: stop. brain keeps its pinned commit until then, and so it does if
-the maintainer decides against publishing.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
+Expected: no pending mouse slice and a version. Running outside the repository
+asks the registry for its latest version. Keep the pinned commit until the
+release is available and publishing is authorized.
 
 ### Assumptions about earlier slices
 
@@ -132,15 +129,14 @@ Expected: every line ends with
 from Step 2. A second version of one crate means that something still asks for
 another: `cargo tree -d` names it.
 
-- [ ] **Step 5: Build and test, locked**
+- [ ] **Step 5: Build the locked release**
 
 ```sh
 cargo build --release --locked
-cargo test --profile fast-test --locked
 ```
 
-Expected: both succeed. If the release changed an interface, change brain's call
-here. Anything more is a slice of its own.
+Expected: the release builds. If an interface changed, update the call and
+build again. Anything more is a slice of its own.
 
 - [ ] **Step 6: Update the docs**
 
@@ -185,12 +181,35 @@ Step 5 of Task 1 had to change.
 
 - [ ] **Step 2: Run the repository's checks, once**
 
-Run: `cargo clippy --release --all-targets --locked -- -D warnings`
+```sh
+cargo clippy --release --all-targets --locked -- -D warnings
+cargo test --profile fast-test --locked
+python3 -B scripts/gate_scope.py origin/main
+```
 
-Expected: it succeeds. The tests ran in Task 1 on the same code. If this changed
-anything, run both again.
+Expected: lint and the full offline suite pass. The dependency source changed
+in the manifest and lockfile, so the live matrices are required on this commit.
 
-- [ ] **Step 3: Push**
+- [ ] **Step 3: Check both live matrices**
+
+Use the isolated tools and results directory from the plan index. Read
+"The milestone gate" in brain's `docs/testing.md`.
+
+```sh
+cargo build --release --locked --bin brain --example m2_screen
+cargo build --profile fast-test --locked --bin brain --features test-leases --target-dir target/test-leases
+python3 -B scripts/check_m1_trust.py --matrix all --brain target/release/brain \
+  --lease-brain target/test-leases/fast-test/brain \
+  --supported-dir "$SUPPORTED" --results "$RESULTS/published-m1.jsonl"
+python3 -B scripts/check_m2_sessions.py --matrix all --brain target/release/brain \
+  --lease-brain target/test-leases/fast-test/brain \
+  --supported-dir "$SUPPORTED" --results "$RESULTS/published-m2.jsonl"
+```
+
+Expected: every case passes. Use the runner's `--cases` option for an
+individual failure and record any flake.
+
+- [ ] **Step 4: Push**
 
 ```sh
 git push -u origin HEAD
@@ -198,6 +217,6 @@ git log --oneline origin/main..HEAD
 ```
 
 Expected: one commit with its version. The repository has no CI workflow, so
-Step 5 of Task 1 and Step 2 here are the checks.
+Step 5 of Task 1 and Steps 2 and 3 here are the checks.
 
 Landing means brain builds from crates.io, and `roadmap-closeout` can check it.

@@ -1660,7 +1660,7 @@ keys, where a paste goes, the one cursor, and where a failed start is reported.
 | Goes away in brain | Replaced by |
 | --- | --- |
 | `src/pty_pane.rs` and `src/pty_pane/shutdown.rs` | `Pane` and its shutdown, with the same stages and times |
-| Its list of variables | `PaneEnvironment::cleared()` with brain's extra names and prefixes: `LOGNAME`, `SSH_AUTH_SOCK`, the four `XDG_*_HOME` names, and the names each agent documents. A prefix only for OpenCode (`OPENCODE_`): the other agents set variables with theirs for a session that is running already, and those must not reach a new one. |
+| Its list of variables | `PaneEnvironment::cleared()` with `LOGNAME`, `SSH_AUTH_SOCK` and the four `XDG_*_HOME` names. Add only the selected frontend's exact selector (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` or none). Keep variables belonging to a running session out of a new one. |
 | `key_to_bytes` in `src/tui/keymap.rs` | `Pane::write_key`, and `write_paste` for pastes |
 | `src/tui/app_brain/launch/arrival.rs` | `PaneSupervisor`, with the proof brain already computes |
 | The terminal part of `src/tui/draw/brain_panel.rs` | `PaneView`. "Starting…" and "unavailable" stay brain's. |

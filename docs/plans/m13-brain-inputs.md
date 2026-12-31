@@ -30,10 +30,11 @@ the process that uploads.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-tree` is on brain's `main`, and `m12-form` is on the toolkit's.
 
 ```sh
-git fetch origin && git switch -c feat/toolkit-inputs origin/main
 ls src/confirm.rs src/tui/draw_modals.rs src/tui/share src/tui/task_removal
 rg -n 'fn create_dark_theme|fn filled' src/render/theme.rs
 curl -s https://raw.githubusercontent.com/AvandarLabs/avandar-tui-kit/main/crates/avandar-tui-widgets/src/input/form.rs | grep -c 'pub trait FormModel'
@@ -41,10 +42,6 @@ curl -s https://raw.githubusercontent.com/AvandarLabs/avandar-tui-kit/main/crate
 
 Expected: the two files and the two directories, one line for each function, and
 `1`.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 

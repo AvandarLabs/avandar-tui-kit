@@ -189,7 +189,7 @@ transport among others.
 | --- | --- | --- |
 | `input` | An input sequence: writes with settle delays, text as one bracketed paste with control characters stripped, the submit key as its own write | brain: input sequences. dif: typing a prompt into an agent (replaced by brain's) |
 | `adapter` | The adapter trait: intents (type, submit, follow up, new session) to input sequences, how completion is detected, whether a session can resume | brain: agent adapter trait |
-| `adapters` | Reference adapters for Claude Code, Codex, OpenCode and pi: input keys and launch flags | brain: per-agent input keys, launch command builders. dif: agent kinds |
+| `adapters` | Reference adapters for Claude Code, Codex, OpenCode and pi: input keys and launch flags | brain: input keys and launch commands for its three active frontends. dif: agent kinds |
 | `launch` | The launch spec (command, directory, environment, redacted debug output), the check that a configured command is a plain call of a binary | brain: launch spec, command parser. dif: launch command line |
 | `quote` | Shell quoting for POSIX shells and for Windows | brain, dif: quoting |
 | `resume` | The resume-or-fresh plan. Evidence from each agent's own session storage behind `resume-evidence`. | dif: session resume. brain: resume evidence per agent |

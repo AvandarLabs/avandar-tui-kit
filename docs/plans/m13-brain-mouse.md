@@ -41,18 +41,14 @@ Selecting text on the screen then needs Option in iTerm2 and Shift in xterm.js o
 Linux and Windows, and xterm.js on macOS offers no key for it by default. A
 Command-click in iTerm2 can reach brain instead of opening a link.
 
-`m13-brain-cleanup` is on brain's `main`.
+After approval, follow the [Brain checks](README.md#brain-checks) in the plan
+index. Confirm `m13-brain-cleanup` is on brain's `main`.
 
 ```sh
-git fetch origin && git switch -c feat/toolkit-mouse origin/main
 grep -n 'with_app_step(enter_mouse, leave_mouse)' src/tui/runtime/terminal.rs
 ```
 
 Expected: one line.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 

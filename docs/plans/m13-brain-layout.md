@@ -29,19 +29,16 @@ Which tab follows a closed one, and the number of each launch, stay brain's.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-style` is on brain's `main`, and `m10-widget-lab` is on the toolkit's.
 
 ```sh
-git fetch origin && git switch -c refactor/toolkit-layout origin/main
 ls src/render/theme.rs src/tui/draw/layout.rs src/tui/draw/error.rs src/tui/draw/geometry.rs
 grep -c 'overlay: Option<Overlay>' src/tui/mod.rs
 ```
 
 Expected: the four files, and `1`.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 

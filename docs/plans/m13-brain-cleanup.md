@@ -26,19 +26,16 @@ because the guard for the app's state covers what still holds in it.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-background` is on brain's `main`, and so is every slice before it.
 
 ```sh
-git fetch origin && git switch -c feat/toolkit-cleanup origin/main
 ls src/child_process.rs src/tui/task_mutation/worker/tests.rs
 grep -nE '^(nucleo-matcher|tui-tree-widget|tui-term) ' Cargo.toml
 ```
 
 Expected: both files, and nothing from `grep`.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 
@@ -1098,8 +1095,8 @@ second copy of the part in the first.
 | --- | --- | --- |
 | The terminal guard | `src/full_screen.rs`, `src/tui/runtime/terminal.rs` | When brain takes the screen, its mouse step, and what it says without a terminal |
 | Panes: the program, its keys, its picture, its end | `src/agent/pane.rs`, `src/tui/draw/brain_panel.rs`, `src/tui/app_brain/launch.rs` | An agent's variables and colors, "Starting…" and "unavailable", and the proof that an agent arrived |
-| Agents: input, quoting, launch | `src/agent/reference.rs`, `src/agent/{claude,codex,opencode,pi}.rs`, `src/agent/frontend.rs` | brain's own arguments, hooks, skills, tool servers and trust |
-| Agents: what can be resumed | `src/agent/evidence.rs`, `src/agent/opencode/session.rs`, `src/agent/pi/session_location.rs` | Where each agent keeps its sessions, and running the one command that lists them |
+| Agents: input, quoting, launch | `src/agent/reference.rs`, `src/agent/{claude,codex,pi}.rs`, `src/agent/frontend.rs` | brain's own arguments, hooks, skills, tool servers and trust |
+| Agents: what can be resumed | `src/agent/evidence.rs`, `src/agent/pi/session_location.rs` | Where each frontend keeps its sessions |
 | Agents: controller and registry | `src/agent/controller/`, `src/agent/registry.rs`, `src/agent/registry/contract.rs` | Preparation, bundles, grants, readiness, and brain's record for each agent |
 | Child processes | `src/child_process.rs`, `src/agent/command_probe.rs`, `src/agent/command_probe/`, `src/tui/share/worker.rs` | What brain does with a run that left something behind, the time across the stages of a probe, and the child it talks to line by line |
 | Roles, colors, widths, wrapping | `src/render/theme.rs`, `src/theme.rs`, `src/tasks/render/style.rs`, `src/columns.rs` | brain's look on a dark terminal, the colors of a task, the codes of printed lines, printed columns |

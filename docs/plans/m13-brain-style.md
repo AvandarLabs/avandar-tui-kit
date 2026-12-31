@@ -29,20 +29,17 @@ The colors only a task has stay brain's.
 
 ## Before you start
 
+Follow the [Brain checks](README.md#brain-checks) in the plan index first.
+
 `m13-brain-agent-control` is on brain's `main`, and `m10-widget-lab` is on the
 toolkit's.
 
 ```sh
-git fetch origin && git switch -c feat/toolkit-style origin/main
 ls src/render/oklab.rs src/full_screen.rs src/agent/pane.rs
 curl -s https://raw.githubusercontent.com/AvandarLabs/avandar-tui-kit/main/crates/avandar-tui-kit/Cargo.toml | grep -E '^(term|pty|widgets) = '
 ```
 
 Expected: the three files, and one line each for `term`, `pty` and `widgets`.
-
-The checkout has no space in its path, no `CLAUDE_*`, `CODEX_HOME` or `BRAIN_*`
-variable is set, and `markdown-to-pdf`, `rclone`, `node` and `python3` are on
-`PATH`. brain's suite cannot pass without these.
 
 ### Assumptions about earlier slices
 
@@ -122,7 +119,7 @@ function that builds a line takes it first.
 | `src/theme.rs` | change | What brain prints, from the same roles |
 | `tests/tui_state_aggregates_architecture/` | change | The two new fields and one signature |
 | `Cargo.toml`, `Cargo.lock` | change | The `widgets` feature |
-| `AGENTS.md`, 6 files in `docs/` | change | Roles, the background, cells |
+| 7 files in `docs/`, including `docs/rules/terminal-output.md` | change | Roles, the background, cells |
 
 What moved away with its tests: the Oklab conversion, elision of names and paths,
 and wrapping. The toolkit tests them. brain keeps the tests about its own part.
@@ -11189,7 +11186,7 @@ git commit -m "fix: measure text in cells (v$(sed -n 's/^version = "\(.*\)"/\1/p
 ### Task 4: What brain prints uses the same roles
 
 **Files:** Create `tests/printed_colors.rs`. Change `src/theme.rs`,
-`tests/color_boundary.rs`, `AGENTS.md`, `docs/testing.md`.
+`tests/color_boundary.rs`, `docs/rules/terminal-output.md`, `docs/testing.md`.
 
 On a terminal the codes stay as they are, and the tests pin them first. One thing
 changes: an empty `NO_COLOR` counts as none, as in the full-screen views.
@@ -11584,27 +11581,29 @@ Run the two commands of Step 2 again. Expected: PASS.
 
 - [ ] **Step 5: Bring the rule along**
 
-In `AGENTS.md`, replace:
+In `docs/rules/terminal-output.md`, replace:
 
 ```markdown
-  - **Design for dark terminals.** Terminals don't reliably expose a light/dark
-    token, so we assume **dark** and use bright, high-contrast codes (never a
-    dark foreground like plain blue `34` that vanishes on a dark background). A
-    guard test enforces this. Adding a light (or other) theme later is just a
-    new `Theme::…()` code table plus the selection in `Theme::active` — so keep
-    all color decisions *in* `Theme`, never scattered as literals.
+Keep ANSI codes and theme selection inside `Theme`. Assume dark terminals
+and use bright, high-contrast colors. The contrast test guards against
+dark foregrounds such as plain blue `34`. Choose future palettes in
+`Theme::active()`.
+
+Color turns off when stderr is not a TTY or `NO_COLOR` is set. Use
+`Theme::dark(false)` in tests that assert plain text.
 ```
 
 with:
 
 ```markdown
-  - **Printed lines are for dark terminals.** A command that prints does not ask
-    the terminal for its background, so its tokens are the shared roles in their
-    dark look: bright, high-contrast codes, never a dark foreground like plain
-    blue `34` that vanishes on a dark background. A guard test enforces this.
-  - **Full-screen views follow the terminal.** They draw roles of the theme that
-    `src/render/theme.rs` makes for the terminal's background, never a color.
-    `tests/color_boundary.rs` lists the few files that may name one.
+Keep printed colors in `Theme`. Commands that print use the shared dark
+palette without querying the terminal. The contrast test guards against dark
+foregrounds such as plain blue `34`. Disable color when stderr is redirected
+or `NO_COLOR` is nonempty. Use `Theme::dark(false)` to test plain text.
+
+Full-screen views use the roles that [the renderer](../../src/render/theme.rs)
+selects for the terminal background. [The color boundary test](../../tests/color_boundary.rs)
+lists the files that may choose colors directly.
 ```
 
 In `docs/testing.md`, replace:
@@ -11626,7 +11625,7 @@ with:
 ```sh
 perl -0pi -e 's/^(version = "\d+\.\d+\.)(\d+)/$1 . ($2 + 1)/me' Cargo.toml
 cargo metadata --format-version 1 > /dev/null
-git add Cargo.toml Cargo.lock src/theme.rs tests AGENTS.md docs
+git add Cargo.toml Cargo.lock src/theme.rs tests docs
 git commit -m "refactor: print with the shared roles (v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1))"
 ```
 
