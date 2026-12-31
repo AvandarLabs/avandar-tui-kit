@@ -83,6 +83,7 @@ function runScript({
   enabled = 'true',
   metadata = JSON.stringify(METADATA),
   fakeDecision,
+  environment = {},
 }) {
   const directories = fakeDecision === undefined ? ['bin'] : ['fake-rule', 'bin'];
   const pullsFile = path.join(scratch, 'pulls.json');
@@ -107,6 +108,7 @@ function runScript({
       CI_BRANCH: 'main',
       CI_CONCLUSION: 'success',
       CI_COMMIT: commit,
+      ...environment,
     },
   });
   return { result, output: readFileSync(outputFile, 'utf8') };
@@ -148,6 +150,18 @@ for (const enabled of ['', 'false', 'TRUE', 'True', ' true']) {
   });
 }
 
+for (const [environment, reason] of [
+  [{ CI_EVENT: 'pull_request' }, /push to main/],
+  [{ CI_BRANCH: 'other' }, /push to main/],
+  [{ CI_CONCLUSION: 'failure' }, /did not succeed/],
+]) {
+  test(`the script passes ${Object.keys(environment)[0]} on to the rule`, () => {
+    const { decision, output } = decide({ pulls: [createReleasePull()], environment });
+    assert.match(decision.reason, reason);
+    assert.equal(output, 'should_publish=false\nis_enabled=true\n');
+  });
+}
+
 function readJob(name) {
   const [, rest] = readFileSync(WORKFLOW, 'utf8').split(`\n  ${name}:\n`);
   return rest.split(/\n  \S+:\n/)[0];
@@ -166,6 +180,16 @@ for (const [job, output] of [['publish', 'should_publish'], ['pull-request', 'is
     assert.ok(!condition.includes('||'), condition);
   });
 }
+
+test('deciding and publishing use the commit CI ran on, after a push that passed', () => {
+  for (const job of ['decide', 'publish']) {
+    assert.match(readJob(job), /\n          ref: \$\{\{ github\.event\.workflow_run\.head_sha \}\}\n/);
+  }
+  const decideJob = readJob('decide');
+  const condition = decideJob.slice(0, decideJob.indexOf('runs-on:'));
+  assert.ok(condition.includes("github.event.workflow_run.event == 'push'"), condition);
+  assert.ok(condition.includes("github.event.workflow_run.conclusion == 'success'"), condition);
+});
 
 test('the publish job ends with the check that the release is there', () => {
   const lastStep = readJob('publish').split('\n      - name: ').at(-1);
