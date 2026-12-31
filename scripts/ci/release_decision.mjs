@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+// Decides whether a commit may be published. A published version is
+// permanent, so the answer is no unless every fact says yes.
+//
+// Everything it needs arrives as arguments or on stdin, and it changes
+// nothing, so each case can be tested without a repository or a network.
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const RELEASE_BRANCH_PREFIX = 'release-plz-';
+const RELEASE_AUTHOR = 'github-actions[bot]';
+const DEFAULT_BRANCH = 'main';
+
+const USAGE = `Usage:
+  release_decision.mjs --enabled <value> --ci-event <event> --ci-branch <branch>
+    --ci-conclusion <conclusion> --commit <sha> --repository <owner/name>
+    --parents <count> --commit-tree <sha> --branch-tree <sha>
+    --is-tagged <true|false> --pulls <file|->
+
+Prints {"shouldPublish":true|false,"reason":"..."} on stdout and exits 0.
+Exits 2 when an argument is missing or unknown.
+
+  --enabled        the repository variable RELEASES_ENABLED; only "true" is yes
+  --ci-event       what started the CI run: only "push" can publish
+  --ci-branch      the branch CI ran on
+  --ci-conclusion  how CI ended on exactly this commit
+  --commit         the commit CI ran on
+  --parents        how many parents that commit has
+  --commit-tree    the tree of that commit
+  --branch-tree    the tree of the release branch's last commit, or "none"
+  --is-tagged      whether the tag for the version in that commit exists
+  --pulls          GitHub's answer for the pull requests behind the commit
+`;
+
+const OPTIONS = Object.freeze({
+  '--enabled': 'enabled',
+  '--ci-event': 'ciEvent',
+  '--ci-branch': 'ciBranch',
+  '--ci-conclusion': 'ciConclusion',
+  '--commit': 'commit',
+  '--repository': 'repository',
+  '--parents': 'parents',
+  '--commit-tree': 'commitTree',
+  '--branch-tree': 'branchTree',
+  '--is-tagged': 'isTagged',
+  '--pulls': 'pulls',
+});
+
+function refuse(reason) {
+  return { shouldPublish: false, reason };
+}
+
+function isReleasePullRequest(pull, repository) {
+  return (
+    pull.head?.ref?.startsWith(RELEASE_BRANCH_PREFIX) === true &&
+    pull.head?.repo?.full_name === repository &&
+    pull.base?.ref === DEFAULT_BRANCH &&
+    pull.user?.login === RELEASE_AUTHOR
+  );
+}
+
+/** Says whether the commit in `facts` may be published, and why. */
+export function decideRelease(facts) {
+  if (facts.enabled !== 'true') return refuse('releases are turned off');
+  if (facts.ciEvent !== 'push' || facts.ciBranch !== DEFAULT_BRANCH) {
+    return refuse(`CI did not run for a push to ${DEFAULT_BRANCH}`);
+  }
+  if (facts.ciConclusion !== 'success') return refuse('CI did not succeed on this commit');
+
+  const releasePulls = facts.pulls.filter((pull) =>
+    isReleasePullRequest(pull, facts.repository),
+  );
+  if (releasePulls.length === 0) return refuse('no release pull request is behind this commit');
+
+  // release-plz publishes from the first pull request with its branch prefix,
+  // which with two of them may not be the one checked here.
+  if (facts.pulls.length > 1) return refuse('more than one pull request is behind this commit');
+
+  const mergedPull = releasePulls.find(
+    (pull) => pull.merged_at && pull.merge_commit_sha === facts.commit,
+  );
+  if (!mergedPull) return refuse('the commit is not the merge commit of the release pull request');
+
+  // After a merge with a merge commit release-plz publishes the branch's last
+  // commit and not the one CI ran on. That is safe only with the same files.
+  const isSquashed = facts.parents === '1';
+  if (!isSquashed && (facts.commitTree === '' || facts.commitTree !== facts.branchTree)) {
+    return refuse('the merge commit and the release branch hold different files');
+  }
+  // release-plz skips a crate whose tag exists and publishes the others, which
+  // would leave half a release behind.
+  if (facts.isTagged !== 'false') return refuse('the version in this commit has a tag already');
+  return { shouldPublish: true, reason: `release pull request #${mergedPull.number} was merged` };
+}
+
+/** Reads the command line. Throws an `Error` that names what is wrong. */
+export function parseArguments(argv) {
+  const facts = {};
+  for (let index = 0; index < argv.length; index += 2) {
+    const name = OPTIONS[argv[index]];
+    const value = argv[index + 1];
+    if (!name) throw new Error(`unknown argument '${argv[index]}'`);
+    if (value === undefined) throw new Error(`'${argv[index]}' needs a value`);
+    facts[name] = value;
+  }
+  const missing = Object.keys(OPTIONS).filter((option) => facts[OPTIONS[option]] === undefined);
+  if (missing.length > 0) throw new Error(`missing ${missing.join(', ')}`);
+  return facts;
+}
+
+function readPulls(source) {
+  const pulls = JSON.parse(readFileSync(source === '-' ? 0 : source, 'utf8'));
+  if (!Array.isArray(pulls)) throw new Error('--pulls is not a list of pull requests');
+  return pulls;
+}
+
+function main(argv) {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    process.stdout.write(USAGE);
+    return 0;
+  }
+  try {
+    const facts = parseArguments(argv);
+    const decision = decideRelease({ ...facts, pulls: readPulls(facts.pulls) });
+    process.stdout.write(`${JSON.stringify(decision)}\n`);
+    return 0;
+  } catch (error) {
+    process.stderr.write(`release_decision.mjs: ${error.message}\n\n${USAGE}`);
+    return 2;
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}
