@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT = fileURLToPath(new URL('../decide-release.sh', import.meta.url));
+const REPOSITORY = 'AvandarLabs/avandar-tui-kit';
+const FAKE_GH = `#!/usr/bin/env bash
+case "$2" in
+  */pulls) cat "$FAKE_PULLS" ;;
+  */git/commits/*) git rev-parse "\${2##*/}^{tree}" ;;
+  *) echo "unexpected request: $2" >&2; exit 1 ;;
+esac
+`;
+const FAKE_CARGO = `#!/usr/bin/env bash
+cat "$FAKE_METADATA"
+`;
+const OTHER_CRATE = { name: 'other', version: '9.9.9' };
+const CRATES = [{ name: 'avandar-tui-kit', version: '0.2.0' }, OTHER_CRATE];
+// Nothing in the settings of whoever runs the tests, such as signing, applies.
+const GIT_ENVIRONMENT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+
+let scratch;
+let repository;
+let releaseBranchCommit;
+let mergeCommit;
+
+function git(...args) {
+  const identity = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid'];
+  return execFileSync('git', [...identity, ...args], {
+    cwd: repository,
+    encoding: 'utf8',
+    env: { ...process.env, ...GIT_ENVIRONMENT },
+  }).trim();
+}
+
+function commitFile(name) {
+  writeFileSync(path.join(repository, name), name);
+  git('add', '.');
+  git('commit', '-q', '-m', name);
+  return git('rev-parse', 'HEAD');
+}
+
+before(() => {
+  scratch = mkdtempSync(path.join(tmpdir(), 'tuikit-release-'));
+  repository = path.join(scratch, 'repository');
+  mkdirSync(repository);
+  mkdirSync(path.join(scratch, 'bin'));
+  for (const [name, body] of [['gh', FAKE_GH], ['cargo', FAKE_CARGO]]) {
+    const file = path.join(scratch, 'bin', name);
+    writeFileSync(file, body);
+    chmodSync(file, 0o755);
+  }
+  git('init', '-q', '-b', 'main');
+  commitFile('first');
+  git('checkout', '-q', '-b', 'release-plz-1');
+  releaseBranchCommit = commitFile('version');
+  git('checkout', '-q', 'main');
+  git('merge', '-q', '--no-ff', '-m', 'merge', 'release-plz-1');
+  mergeCommit = git('rev-parse', 'HEAD');
+});
+
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
+function runScript({ commit = mergeCommit, pulls, enabled = 'true', packages = CRATES }) {
+  const pullsFile = path.join(scratch, 'pulls.json');
+  const metadataFile = path.join(scratch, 'metadata.json');
+  const outputFile = path.join(scratch, 'output');
+  writeFileSync(pullsFile, JSON.stringify(pulls));
+  writeFileSync(metadataFile, JSON.stringify({ packages }));
+  writeFileSync(outputFile, '');
+  const result = spawnSync(SCRIPT, [], {
+    cwd: repository,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${path.join(scratch, 'bin')}:${process.env.PATH}`,
+      FAKE_PULLS: pullsFile,
+      FAKE_METADATA: metadataFile,
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_REPOSITORY: REPOSITORY,
+      RELEASES_ENABLED: enabled,
+      CI_EVENT: 'push',
+      CI_BRANCH: 'main',
+      CI_CONCLUSION: 'success',
+      CI_COMMIT: commit,
+    },
+  });
+  return { result, output: readFileSync(outputFile, 'utf8') };
+}
+
+function decide(changes) {
+  const { result, output } = runScript(changes);
+  assert.equal(result.status, 0, result.stderr);
+  return { decision: JSON.parse(result.stdout), output };
+}
+
+function createReleasePull() {
+  return {
+    number: 7,
+    merged_at: '2026-01-02T03:04:05Z',
+    merge_commit_sha: mergeCommit,
+    user: { login: 'github-actions[bot]' },
+    head: { ref: 'release-plz-1', sha: releaseBranchCommit, repo: { full_name: REPOSITORY } },
+    base: { ref: 'main' },
+  };
+}
+
+test('the merge of the release pull request is published', () => {
+  const { decision, output } = decide({ pulls: [createReleasePull()] });
+  assert.deepEqual(decision, { shouldPublish: true, reason: 'release pull request #7 was merged' });
+  assert.equal(output, 'should_publish=true\n');
+});
+
+test('an ordinary push is not', () => {
+  const { decision, output } = decide({ pulls: [] });
+  assert.match(decision.reason, /no release pull request/);
+  assert.equal(output, 'should_publish=false\n');
+});
+
+test('an unset variable publishes nothing', () => {
+  const { output } = decide({ pulls: [createReleasePull()], enabled: '' });
+  assert.equal(output, 'should_publish=false\n');
+});
+
+test('a merge that added other changes is not published', () => {
+  git('checkout', '-q', '-b', 'moved', 'main~1');
+  commitFile('other');
+  git('merge', '-q', '--no-ff', '-m', 'merge', 'release-plz-1');
+  const commit = git('rev-parse', 'HEAD');
+  const pull = { ...createReleasePull(), merge_commit_sha: commit };
+  const { decision, output } = decide({ commit, pulls: [pull] });
+  git('checkout', '-q', 'main');
+  assert.match(decision.reason, /different files/);
+  assert.equal(output, 'should_publish=false\n');
+});
+
+test('a version with a tag is not published again', () => {
+  git('tag', 'v0.2.0', releaseBranchCommit);
+  const { decision } = decide({ pulls: [createReleasePull()] });
+  git('tag', '-d', 'v0.2.0');
+  assert.match(decision.reason, /has a tag already/);
+});
+
+for (const [name, changes] of [
+  ['the version is unknown', { packages: [OTHER_CRATE] }],
+  ['GitHub answers with an error', { pulls: { message: 'Not Found' } }],
+]) {
+  test(`the script fails and publishes nothing when ${name}`, () => {
+    const { result, output } = runScript({ pulls: [createReleasePull()], ...changes });
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, '');
+    assert.equal(output, '');
+  });
+}
