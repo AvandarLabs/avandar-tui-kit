@@ -74,7 +74,8 @@ AgentController<T: AgentTransport>::{new(Arc<dyn AgentAdapter>, T), spawn(&Launc
     has_pending_cleanup, status, transport, transport_mut, paste_mode(Instant) -> Option<PasteMode>,
     type_text(&str, Instant), submit, send_prompt(&str, Instant), start_new_session(Instant),
     forward_input(Vec<u8>), take_send_results}
-AgentStatus::{NotStarted, Running, Exited(AgentExit), Lost, Unknown}, SendOutcome::Written
+AgentStatus::{NotStarted, Running, Exited(AgentExit), Lost, Unknown},
+SendResult { id, outcome }, SendOutcome::{Written, PartlySent}
 AgentError::{EmptyText, NotRunning, NotReady, AlreadyRunning, CleanupPending, Transport { source, .. }}
 ```
 
@@ -94,6 +95,7 @@ pub trait AgentTransport: avandar_tui_kit::agent::AgentTransport {
 }
 pub fn create_agent_transport() -> Box<dyn AgentTransport>;    // was create_agent_pane() -> Pane
 AgentController::takes_text(&self) -> bool;                    // new
+AgentError::IncompleteText                                     // new, from AgentController::take_error
 AgentController::launch(&mut self, &LaunchRequest) -> Result<LaunchSpec, AgentError>;   // was Result<(), _>
 AgentController::resize(..) -> Result<(), AgentError>;         // reports a size the terminal refused
 
@@ -123,6 +125,7 @@ Gone: `reference_adapter`, `reference::input_for`, `AgentAction`,
 | `src/agent/pane.rs` | change | brain's transport trait, the pane it starts with, and the log lines |
 | `src/agent/reference.rs`, `frontend.rs`, `direct_command.rs`, `mod.rs` | change | The toolkit's errors in brain's words, and the names that go |
 | `src/tui/app_brain/launch.rs`, `launch/session.rs` | change | A prompt waits until the agent takes text |
+| `src/tui/app_manual_session/lifecycle.rs`, `src/tui/state/brain.rs` | change | A prompt that was cut is said first, also after its agent ended |
 | `src/tui/app_brain/receiver/launch/mod.rs`, `app_manual_session/launch.rs`, `app_skill_session/lifecycle.rs`, `handlers/input.rs` | change | The new names |
 | `src/skills/command.rs`, `src/tasks/doctor/{mod,frontend}.rs`, `src/command/server/receiver/hooks.rs` | change | `registrations()` is an iterator |
 | `tests/support/scripted_agent.rs` | create | An agent that a test plays, for unit and integration tests |
@@ -142,15 +145,19 @@ that each of its agents gets its own keys.
 - brain's checks around a start stay where they are and keep their order: the
   last look at the command and its inputs, the grant, the start, the look after
   it. The toolkit's controller does nothing between them.
-- These change on purpose. Text for an agent that never asks for marked pastes is
-  tested in the toolkit, the others here:
-  - A prompt and a new conversation wait until the agent takes text, at most 5
-    seconds after its start.
-  - An agent that never asks for marked pastes then gets its text as typed keys,
-    with `Ctrl+J` for a line break.
-  - A prompt that did not get to the agent whole is said in the status line.
-  - A start that failed and could not be cleaned up keeps its bundle and its lock
-    until the next shutdown works.
+- These change on purpose. The two sides of the 5 seconds, typed text and an agent
+  that asks for marked pastes later are tested in the toolkit, the rest here:
+  - A prompt waits in its queue until the agent takes text, at most 5 seconds after
+    its start.
+  - A new conversation is never queued. Asked for before the agent takes text, it is
+    refused at once with a message, and does not happen later by itself.
+  - An agent that never asks for marked pastes gets its text as typed keys after the 5
+    seconds, with `Ctrl+J` for a line break.
+  - A prompt that did not get to the agent whole is said in the status line, without
+    its text, also when something else fails in the same tick or the agent has ended.
+    It is never sent again.
+  - A start that failed and could not be cleaned up keeps its bundle and its lock, and
+    no other start is made, until a shutdown works.
 - An agent whose state nobody knows counts as running, as its pane does since
   `m13-brain-pane`.
 - No log line, error or `Debug` output holds a command, a prompt, a session id or
@@ -592,7 +599,7 @@ Create `tests/support/scripted_agent.rs`:
 use avandar_tui_kit::{
     agent::{
         AgentError as ToolkitError, AgentExit, AgentStatus, AgentTransport as ToolkitTransport,
-        LaunchSpec as ToolkitLaunch, SendId, SendResult, TransportAction,
+        LaunchSpec as ToolkitLaunch, SendId, SendOutcome, SendResult, TransportAction,
     },
     pty::{Pane, PaneStatus},
 };
@@ -636,6 +643,11 @@ pub trait ScriptedAgent: Send {
     /// ready for text.
     fn takes_pastes(&self) -> bool {
         true
+    }
+
+    /// Whether an input did not get to it whole since the last call.
+    fn has_cut_an_input(&mut self) -> bool {
+        false
     }
 
     /// Takes what a person pastes.
@@ -701,7 +713,12 @@ impl<T: ScriptedAgent> ToolkitTransport for ScriptedTransport<T> {
     }
 
     fn take_send_results(&mut self) -> Vec<SendResult> {
-        Vec::new()
+        let has_cut_an_input = self.agent.has_cut_an_input();
+        let cut_result = has_cut_an_input.then(|| SendResult {
+            id: SendId::new(self.sent_count),
+            outcome: SendOutcome::PartlySent,
+        });
+        cut_result.into_iter().collect()
     }
 
     fn status(&self) -> AgentStatus {
@@ -927,13 +944,34 @@ fn a_prompt_keeps_every_line_break_and_gets_its_own_submit() {
     }
 }
 
+/// pi opens a launch argument that starts with `@` as a file. What is typed to a
+/// running agent is no argument.
+#[test]
+fn text_for_a_running_agent_may_start_with_an_at_sign() {
+    for kind in AgentKind::ALL {
+        let writes = writes_of(kind, |agent| {
+            agent.queue_after_active_turn("@sam, are you there?")
+        });
+
+        assert_eq!(
+            writes[0].1, b"\x1b[200~@sam, are you there?\x1b[201~",
+            "{kind:?}"
+        );
+    }
+}
+
 /// Its submit would send what the person has already typed.
 #[test]
 fn a_prompt_of_control_characters_alone_is_refused() {
     for kind in AgentKind::ALL {
-        let refused = input_of(kind, |agent| agent.queue_after_active_turn("\x1b\x07 \n"));
+        let mut refused = Ok(());
+        let inputs = input_of(kind, |agent| {
+            refused = agent.queue_after_active_turn("\x1b\x07 \n");
+            Ok(())
+        });
 
-        assert_eq!(refused.unwrap_err(), AgentError::EmptyInput, "{kind:?}");
+        assert_eq!(refused, Err(AgentError::EmptyInput), "{kind:?}");
+        assert_eq!(inputs.expect("the inputs").len(), 0, "{kind:?}");
     }
 }
 
@@ -1043,8 +1081,12 @@ fn a_key_has_the_bytes_the_program_asked_for() {
     wait_until("the program shows the key", || received().ends_with("033OA"));
 }
 
-/// The program ends in the wait before the key that submits, so the key never
-/// leaves.
+/// Far more than a terminal holds for a program that does not read.
+fn long_prompt() -> String {
+    "a prompt ".repeat(100_000)
+}
+
+/// The program reads one byte and ends, so most of the prompt never leaves.
 #[test]
 fn a_prompt_that_did_not_get_through_whole_is_reported_once() {
     let program =
@@ -1053,21 +1095,33 @@ fn a_prompt_that_did_not_get_through_whole_is_reported_once() {
     let mut controller = controller_of(Box::new(program));
 
     controller
-        .queue_after_active_turn("a prompt")
+        .queue_after_active_turn(&long_prompt())
         .expect("a running program");
 
-    let mut reported = None;
+    let mut reported = Vec::new();
     wait_until("the prompt is reported", || {
-        reported = controller.take_error();
-        reported.is_some()
+        reported.extend(controller.take_error());
+        reported.last() == Some(&AgentError::IncompleteText)
     });
-    assert_eq!(
-        reported,
-        Some(AgentError::Transport(
-            "the agent did not get all of the text".to_owned()
-        ))
-    );
     assert_eq!(controller.take_error(), None);
+    let said: String = reported.iter().map(ToString::to_string).collect();
+    assert!(!said.contains("a prompt"), "{said}");
+}
+
+/// A tab goes with its agent, and asks once more when that is gone.
+#[test]
+fn a_prompt_cut_by_the_end_is_known_after_the_shutdown() {
+    let program = start("stty raw -echo; printf '\\033[?2004hready'; exec sleep 600");
+    wait_for_text(&program, "ready");
+    let mut controller = controller_of(Box::new(program));
+    controller
+        .queue_after_active_turn(&long_prompt())
+        .expect("a running program");
+
+    controller.shutdown().expect("the end of the program");
+
+    let mut errors = std::iter::from_fn(|| controller.take_error());
+    assert!(errors.any(|error| error == AgentError::IncompleteText));
 }
 ```
 
@@ -1357,6 +1411,37 @@ In `src/agent/frontend.rs`, delete:
 In `src/agent/mod.rs`, replace:
 
 ```rust
+    /// A transport could not start or communicate with its child process.
+    Transport(String),
+```
+
+with:
+
+```rust
+    /// A transport could not start or communicate with its child process.
+    Transport(String),
+    /// Text for the agent was written in part, or not at all.
+    IncompleteText,
+```
+
+In `src/agent/mod.rs`, replace:
+
+```rust
+            Self::Transport(message) => write!(formatter, "transport error: {message}"),
+```
+
+with:
+
+```rust
+            Self::Transport(message) => write!(formatter, "transport error: {message}"),
+            Self::IncompleteText => {
+                formatter.write_str("the agent did not get all of the text")
+            }
+```
+
+In `src/agent/mod.rs`, replace:
+
+```rust
 mod instructions;
 ```
 
@@ -1510,22 +1595,22 @@ impl AgentController {
         Ok(())
     }
 
-    /// The oldest failed read or write that nobody has taken yet, and then text
-    /// that did not get to the agent whole.
+    /// The oldest failed read or write that nobody has taken yet. After the last of
+    /// them comes [`AgentError::IncompleteText`], when text did not get to the agent
+    /// whole. That text is never sent again: the agent may have a part of it.
     pub fn take_error(&mut self) -> Option<AgentError> {
-        let failed = self.agent.transport_mut().take_error();
-        if let Some(error) = &failed {
+        if let Some(error) = self.agent.transport_mut().take_error() {
             crate::logging::log(format!("pty transfer failed error={error}"));
+            return Some(error);
         }
         let is_all_written = self
             .agent
             .take_send_results()
             .iter()
             .all(|result| result.outcome == SendOutcome::Written);
-        failed.or_else(|| {
-            (!is_all_written).then(|| {
-                AgentError::Transport("the agent did not get all of the text".to_owned())
-            })
+        (!is_all_written).then(|| {
+            crate::logging::log("agent text incomplete");
+            AgentError::IncompleteText
         })
     }
 
@@ -3417,6 +3502,12 @@ fn a_start_that_left_something_keeps_its_bundle_until_that_is_gone() {
     controller.shutdown().expect("it is gone now");
     assert!(!controller.has_pending_cleanup());
     assert_eq!(bundle_count(), 0);
+
+    let started_again = controller.launch(&request).expect_err("the same agent");
+    assert!(
+        started_again.to_string().contains("half started"),
+        "{started_again}"
+    );
 }
 ```
 
@@ -4527,19 +4618,20 @@ In `docs/architecture.md`, replace:
 with:
 
 ```markdown
-  line. So is a prompt that did not get to the agent whole.
+  line. A prompt that did not get to the agent whole comes before them, also when its
+  agent has ended, and is never sent again.
 ```
 
 In `docs/decisions.md`, replace:
 
 ```markdown
-  one of those flags.
+  one of those flags. That changes what brain reports, never what it starts.
 ```
 
 with:
 
 ```markdown
-  one of those flags.
+  one of those flags. That changes what brain reports, never what it starts.
 - **The toolkit's controller runs the agent.** It decides which keys an agent gets,
   refuses text for one that does not run, and starts no second agent over one that
   may still run. brain's controller keeps its name and its methods, because every
@@ -4592,10 +4684,11 @@ git add Cargo.toml Cargo.lock src docs tests
 git commit -m "refactor: run agents with the toolkit's controller (v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1))"
 ```
 
-### Task 3: A prompt waits until the agent takes text
+### Task 3: A prompt waits until the agent takes text, and a cut one is said
 
 **Files:** Change `src/tui/app_brain/launch.rs`,
 `src/tui/app_brain/launch/session.rs`,
+`src/tui/app_manual_session/lifecycle.rs`, `src/tui/state/brain.rs`,
 `src/tui/app_brain/tests/fixtures/recording.rs`,
 `src/tui/app_brain/tests/manual_session/requests.rs`, `docs/architecture.md`,
 `docs/decisions.md`, `docs/integrations.md`.
@@ -4603,7 +4696,8 @@ git commit -m "refactor: run agents with the toolkit's controller (v$(sed -n 's/
 - [ ] **Step 1: Write the failing tests**
 
 An agent says that its session started before its composer is open. Text sent in
-between was lost.
+between was lost. A prompt that was cut has to be seen: the status line has room for
+one message, and a tab that goes takes its agent's results along.
 
 In `src/tui/app_brain/tests/fixtures/recording.rs`, replace:
 
@@ -4617,6 +4711,8 @@ with:
 ```rust
     alive: bool,
     is_opening: bool,
+    has_cut_an_input: bool,
+    cuts_an_input_at_the_end: bool,
     spawn_errors: std::collections::VecDeque<String>,
 ```
 
@@ -4634,6 +4730,19 @@ with:
     /// Whether the agent runs but does not take text yet.
     pub(crate) fn set_opening(&self, is_opening: bool) {
         self.0.lock().expect("transport recording").is_opening = is_opening;
+    }
+
+    /// The last input did not get to the agent whole.
+    pub(crate) fn cut_the_last_input(&self) {
+        self.0.lock().expect("transport recording").has_cut_an_input = true;
+    }
+
+    /// The agent ends by itself, and only its shutdown shows that the last input was
+    /// cut.
+    pub(crate) fn end_in_an_input(&self) {
+        let mut state = self.0.lock().expect("transport recording");
+        state.alive = false;
+        state.cuts_an_input_at_the_end = true;
     }
 
     pub(crate) fn set_alive(&self, alive: bool) {
@@ -4662,6 +4771,24 @@ with:
             .expect("transport recording")
             .is_opening
     }
+
+    fn has_cut_an_input(&mut self) -> bool {
+        let mut state = self.recording.0.lock().expect("transport recording");
+        std::mem::take(&mut state.has_cut_an_input)
+    }
+```
+
+In `src/tui/app_brain/tests/fixtures/recording.rs`, replace:
+
+```rust
+        state.shutdowns += 1;
+```
+
+with:
+
+```rust
+        state.shutdowns += 1;
+        state.has_cut_an_input |= state.cuts_an_input_at_the_end;
 ```
 
 In `src/tui/app_brain/tests/manual_session/requests.rs`, replace:
@@ -4721,6 +4848,65 @@ fn a_new_conversation_is_refused_until_the_agent_takes_text() {
         super::readiness_queue::flash_text(&app),
         Some("Session is not ready for a new conversation.")
     );
+
+    recording.set_opening(false);
+    app.tick_manual_sessions();
+    app.tick_manual_sessions();
+    assert_eq!(recording.inputs().len(), 0, "it happened later by itself");
+
+    app.start_new_conversation();
+    assert_eq!(recording.inputs().len(), 1);
+}
+
+const CUT_PROMPT_MESSAGE: &str = "Claude: the agent did not get all of the text";
+
+fn app_with_a_prompt_on_its_way(temporary: &tempfile::TempDir) -> (App, TransportRecording) {
+    let cli = Cli::parse_from(["tasks"]);
+    let mut app = test_app(temporary, &cli, AgentKind::Claude);
+    let recording = TransportRecording::default();
+    app.brain.replace_brain_transport(recording.transport());
+    assert!(app.open_or_focus_brain(None));
+    publish_claude_ready(&mut app);
+    assert!(app.open_or_focus_brain(Some("MARKER-7f3a")));
+    app.tick_manual_sessions();
+    assert_eq!(recording.inputs().len(), 1);
+    (app, recording)
+}
+
+/// Another tab's failure comes after it in the same tick. Only the prompt needs a
+/// person.
+#[test]
+fn a_cut_prompt_is_said_before_any_other_failure_and_never_sent_again() {
+    let temporary = tempfile::tempdir().unwrap();
+    let (mut app, recording) = app_with_a_prompt_on_its_way(&temporary);
+    let other = TransportRecording::default();
+    app.brain.replace_manual_transport(other.transport());
+    app.start_manual_session(name("Atlas"));
+
+    recording.cut_the_last_input();
+    recording.fail_a_transfer("the program's input could not be written");
+    other.fail_a_transfer("the program's output could not be read");
+    app.tick_manual_sessions();
+
+    let shown = super::readiness_queue::flash_text(&app);
+    assert_eq!(shown, Some(CUT_PROMPT_MESSAGE));
+    app.tick_manual_sessions();
+    app.tick_manual_sessions();
+    assert_eq!(recording.inputs().len(), 1);
+}
+
+#[test]
+fn a_prompt_cut_by_the_end_of_its_agent_is_said() {
+    let temporary = tempfile::tempdir().unwrap();
+    let (mut app, recording) = app_with_a_prompt_on_its_way(&temporary);
+
+    recording.end_in_an_input();
+    app.tick_manual_sessions();
+    app.tick_manual_sessions();
+
+    assert_eq!(recording.shutdowns(), 1);
+    let shown = super::readiness_queue::flash_text(&app);
+    assert_eq!(shown, Some(CUT_PROMPT_MESSAGE));
 }
 
 struct FailingSendTransport;
@@ -4734,11 +4920,11 @@ Run:
 cargo test --profile fast-test --lib manual_session::requests
 ```
 
-Expected: FAIL. `a_request_waits_until_the_agent_takes_text` and
-`a_new_conversation_is_refused_until_the_agent_takes_text` fail: the controller
-refuses the text, and brain drops it. The others pass.
+Expected: FAIL. The four new tests fail, the others pass. The controller refuses a
+text that comes too early, and brain drops it. The other tab's failure stands where the
+prompt's belongs, and nothing says that the ended agent had lost one.
 
-- [ ] **Step 3: Ask before sending**
+- [ ] **Step 3: Ask before sending, and say what was cut**
 
 The tick asks again 50 ms later.
 
@@ -4788,6 +4974,162 @@ with:
         {
 ```
 
+An agent that ended is asked once more when its tab gives it up.
+
+In `src/tui/state/brain.rs`, replace:
+
+```rust
+    session_actor: Option<ActorContext>,
+    #[cfg(test)]
+```
+
+with:
+
+```rust
+    session_actor: Option<ActorContext>,
+    /// Whether an agent that is gone did not get all of its text.
+    has_incomplete_text: bool,
+    #[cfg(test)]
+```
+
+In `src/tui/state/brain.rs`, replace:
+
+```rust
+            session_actor: None,
+            #[cfg(test)]
+```
+
+with:
+
+```rust
+            session_actor: None,
+            has_incomplete_text: false,
+            #[cfg(test)]
+```
+
+In `src/tui/state/brain.rs`, replace:
+
+```rust
+    pub(in crate::tui) fn take_main_controller_only(&mut self) -> Option<AgentController> {
+        self.session_actor = None;
+        self.brain_turn_active = false;
+        self.main.take()
+    }
+```
+
+with:
+
+```rust
+    pub(in crate::tui) fn take_main_controller_only(&mut self) -> Option<AgentController> {
+        self.session_actor = None;
+        self.brain_turn_active = false;
+        let mut controller = self.main.take();
+        self.note_incomplete_text(&mut controller);
+        controller
+    }
+```
+
+In `src/tui/state/brain.rs`, replace:
+
+```rust
+        self.session_tabs.take_manual_controller_only(id)
+    }
+```
+
+with:
+
+```rust
+        let mut controller = self.session_tabs.take_manual_controller_only(id);
+        self.note_incomplete_text(&mut controller);
+        controller
+    }
+```
+
+In `src/tui/state/brain.rs`, replace:
+
+```rust
+    /// Failed reads and writes of every open agent since the last call.
+    pub(crate) fn take_transfer_errors(&mut self) -> Vec<AgentError> {
+        self.main
+            .iter_mut()
+            .chain(self.session_tabs.controllers_mut())
+            .flat_map(|controller| std::iter::from_fn(|| controller.take_error()))
+            .collect()
+    }
+```
+
+with:
+
+```rust
+    /// Failed reads and writes of every open agent since the last call, and text that
+    /// did not get to an agent whole, also one that is gone.
+    pub(crate) fn take_transfer_errors(&mut self) -> Vec<AgentError> {
+        let of_the_gone =
+            std::mem::take(&mut self.has_incomplete_text).then_some(AgentError::IncompleteText);
+        self.main
+            .iter_mut()
+            .chain(self.session_tabs.controllers_mut())
+            .flat_map(|controller| std::iter::from_fn(|| controller.take_error()))
+            .chain(of_the_gone)
+            .collect()
+    }
+
+    /// Keeps what an agent that goes would have said about its text.
+    fn note_incomplete_text(&mut self, controller: &mut Option<AgentController>) {
+        self.has_incomplete_text |= controller.as_mut().is_some_and(|controller| {
+            std::iter::from_fn(|| controller.take_error())
+                .any(|error| error == AgentError::IncompleteText)
+        });
+    }
+```
+
+In `src/tui/app_manual_session/lifecycle.rs`, replace:
+
+```rust
+use crate::agent::SessionStore;
+```
+
+with:
+
+```rust
+use crate::agent::{AgentError, SessionStore};
+```
+
+In `src/tui/app_manual_session/lifecycle.rs`, replace:
+
+```rust
+    /// Says when text did not get to an agent, or its output did not get here.
+    fn report_transfer_errors(&mut self) {
+        for error in self.brain.take_transfer_errors() {
+            self.status.set_flash(FlashKind::Error(format!(
+                "{}: {error}",
+                self.context.agent_kind().label()
+            )));
+        }
+    }
+```
+
+with:
+
+```rust
+    /// Says when text did not get to an agent, or its output did not get here.
+    /// There is room for one message, and the log has the others. Text that was cut
+    /// comes first: only a person can see to that.
+    fn report_transfer_errors(&mut self) {
+        let errors = self.brain.take_transfer_errors();
+        let shown = errors
+            .iter()
+            .find(|error| **error == AgentError::IncompleteText)
+            .or_else(|| errors.last());
+        if let Some(error) = shown {
+            self.status.set_flash(FlashKind::Error(format!(
+                "{}: {error}",
+                self.context.agent_kind().label()
+            )));
+        }
+    }
+```
+
 - [ ] **Step 4: Watch them pass**
 
 Run:
@@ -4826,9 +5168,13 @@ with:
   may still run.
 - **Text waits for an open composer.** `lifecycle/ready` says that a session started.
   An agent asks for marked pastes a moment later, when it reads its input, and text
-  sent in between was lost. Prompts stay in the queue until then, and a new
-  conversation is refused with a message. An agent that never asks gets its text
+  sent in between was lost. Prompts stay in the queue until then. A new conversation
+  is refused at once with a message, and a person asks for it again: done later by
+  itself, it would end one that went on. An agent that never asks gets its text
   without marks after 5 seconds, each line break as the key that adds a line.
+- **A prompt that was cut is said, and never sent again.** The agent may have a part of
+  it, or may have begun to work on it. The status line has one place, so this stands in
+  it before any other failure of the same tick. The message holds no text of the prompt.
 ```
 
 In `docs/integrations.md`, replace:

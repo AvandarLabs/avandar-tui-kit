@@ -136,12 +136,23 @@ them. brain keeps the tests about its own part.
   something new a person can do.
 - An agent gets the same keys and the same variables as before. The text of a
   command stays the same but for the order of brain's own flags.
-- These change on purpose, each with a test: a prompt keeps the line breaks at
-  its end; a prompt with nothing but control characters is refused; a session id
-  that starts with `-`, a new Claude id that is no UUID and a first prompt for pi
-  that starts with `@` are errors before the start; a flag's value that looks
-  like one of brain's flags makes a command not plain; a byte that is no text
-  does not hide a transcript.
+- These change on purpose, each with a test:
+  - A line break that is a lone CR reaches a running agent as one line break, as LF
+    and CRLF do. It was dropped. A break at the end of the text stays, as before. The
+    first prompt of a launch is an argument, and is still trimmed.
+  - Text of which nothing but white space is left without its control characters is
+    refused. Nothing is written, also no key that submits, and the error does not
+    show the text.
+  - A session id that starts with `-` is an error before the start, and so is a new
+    Claude Code id that is no UUID. Any other id can still be resumed.
+  - A launch of pi whose first prompt starts with `@` once it is trimmed is an error
+    before the start. Text for a running pi may start with `@`.
+  - A value in the configured command that looks like a flag brain adds makes brain say
+    less: it no longer reports Claude's tool servers or pi's skills as strictly
+    enforced. The launch is the same, with the configured command and all of brain's
+    checked arguments.
+  - A line of a Claude transcript that cannot be read counts for nothing. A turn of
+    the user or the assistant in another line still makes a conversation.
 - brain looks for sessions where it always did. `CODEX_HOME` and
   `CLAUDE_CONFIG_DIR` do not move that place: this slice changes who reads, not
   where.
@@ -217,6 +228,22 @@ fn a_prompt_keeps_every_line_break_and_gets_its_own_submit() {
         );
         assert_eq!(writes[0].settle, std::time::Duration::ZERO, "{kind:?}");
         assert_eq!(writes[1].settle, toolkit::DEFAULT_SUBMIT_SETTLE, "{kind:?}");
+    }
+}
+
+/// pi opens a launch argument that starts with `@` as a file. What is typed to a
+/// running agent is no argument.
+#[test]
+fn text_for_a_running_agent_may_start_with_an_at_sign() {
+    for frontend in frontends() {
+        let input = follow_up(frontend.as_ref(), "@sam, are you there?").expect("a prompt");
+
+        assert_eq!(
+            input.into_writes()[0].bytes,
+            b"\x1b[200~@sam, are you there?\x1b[201~",
+            "{:?}",
+            frontend.kind()
+        );
     }
 }
 
@@ -1364,14 +1391,129 @@ git commit -m "refactor: let the toolkit write what an agent is typed (v$(sed -n
 
 ### Task 2: Is a command plain?
 
-**Files:** Change `src/agent/direct_command.rs`,
-`src/agent/direct_command/tests.rs`, `src/agent/claude.rs`, `src/agent/pi.rs`,
-`src/agent/reference.rs`, `docs/architecture.md`.
+**Files:** Create `tests/workspace_capabilities/flag_like_values.rs`. Change
+`src/agent/direct_command.rs`, `src/agent/direct_command/tests.rs`,
+`src/agent/claude.rs`, `src/agent/pi.rs`, `src/agent/reference.rs`,
+`tests/workspace_capabilities.rs`, `docs/architecture.md`.
 
 - [ ] **Step 1: Write the failing tests**
 
 The flags brain adds are the question now, and the toolkit knows the agent's own.
-One answer changes: a value that looks like one of the flags counts as one.
+One answer changes: a value that looks like one of the flags counts as one. The
+answer goes into brain's report and nowhere else. Every launch has the configured
+command and brain's arguments, whatever the answer is.
+
+Create `tests/workspace_capabilities/flag_like_values.rs`:
+
+```rust
+//! A value in the configured command that looks like a flag brain adds.
+
+use std::sync::Arc;
+
+use brain::{
+    access::{AccessMode, CapabilityEnforcement, MachineCapabilityEnvironment, capability_plan},
+    agent::{AgentKind, AgentSession, LaunchRequest, LaunchSpec, SessionPlan},
+    config::Config,
+    workspace::WorkspaceContext,
+};
+
+use super::support::{
+    actor, compiled_fixture::repo_fake_bin, family_id, launch_spec, temporary_workspace,
+};
+
+/// A launch with one tool server and one skill that a person chose.
+fn launch(workspace: &Arc<WorkspaceContext>, kind: AgentKind, command: &str) -> LaunchSpec {
+    let config = Config {
+        access_mode: AccessMode::WorkspaceOnly,
+        allowed_mcps: vec!["notion".to_owned()],
+        allowed_skills: vec!["todo".to_owned()],
+        ..Config::default()
+    };
+    let servers = serde_json::json!({
+        "mcps": [{"name": "notion", "url": "https://notion.example.test/mcp"}]
+    });
+    let machine = MachineCapabilityEnvironment::from_value(family_id(), servers)
+        .expect("machine capability environment");
+    let session = AgentSession::new("3f2b8c1e-7a44-4b0e-9d21-5c6f0a9b1e77").expect("session");
+    let request = LaunchRequest::from_trusted_context(
+        Arc::clone(workspace),
+        actor(),
+        SessionPlan::fresh(session),
+        None,
+        AccessMode::WorkspaceOnly,
+    )
+    .with_capability_plan(capability_plan(&config, &machine).expect("capability plan"));
+    launch_spec(kind, command, &request).expect("a launch")
+}
+
+/// The flags after the configured command, which ends in `value`. Their values hold
+/// the paths of one launch.
+fn own_flags<'a>(launch: &'a str, value: &str) -> Vec<&'a str> {
+    let (_, arguments) = launch.split_once(value).expect("the configured value");
+    let words = arguments.split_whitespace();
+    words.filter(|word| word.starts_with("--")).collect()
+}
+
+/// brain cannot tell the value from the flag, so it claims less. It starts the same
+/// command, with all of its own arguments.
+#[test]
+fn a_claude_value_that_looks_like_a_flag_changes_the_report_and_not_the_launch() {
+    let (_home, workspace) = temporary_workspace();
+    let plain_spec = launch(&workspace, AgentKind::Claude, "claude --model sonnet");
+    let flag_like_spec = launch(&workspace, AgentKind::Claude, "claude --model --bare");
+
+    let enforced = |spec: &LaunchSpec| spec.capabilities.mcps.enforcement("notion");
+    assert_eq!(
+        [enforced(&plain_spec), enforced(&flag_like_spec)],
+        [
+            Some(CapabilityEnforcement::StrictlySelected),
+            Some(CapabilityEnforcement::AdvisoryOnly)
+        ]
+    );
+    assert!(flag_like_spec.command.contains("--model=--bare"));
+    let flags = own_flags(&flag_like_spec.command, "--bare");
+    assert!(flags.contains(&"--strict-mcp-config"), "{flags:?}");
+    assert_eq!(flags, own_flags(&plain_spec.command, "sonnet"));
+}
+
+#[test]
+fn a_pi_value_that_looks_like_a_flag_changes_the_report_and_not_the_launch() {
+    let (_home, workspace) = temporary_workspace();
+    let pi = repo_fake_bin("pi/fake_pi.sh", "pi").display().to_string();
+    let plain_spec = launch(&workspace, AgentKind::Pi, &format!("{pi} --theme light"));
+    let flag_like_spec = launch(
+        &workspace,
+        AgentKind::Pi,
+        &format!("{pi} --theme --no-skills"),
+    );
+
+    let enforced = |spec: &LaunchSpec| spec.capabilities.skills.enforcement("todo");
+    assert_eq!(
+        [enforced(&plain_spec), enforced(&flag_like_spec)],
+        [
+            Some(CapabilityEnforcement::StrictlySelected),
+            Some(CapabilityEnforcement::AdvisoryOnly)
+        ]
+    );
+    assert!(flag_like_spec.command.contains("--theme=--no-skills"));
+    let flags = own_flags(&flag_like_spec.command, "--no-skills");
+    assert!(flags.contains(&"--no-skills"), "{flags:?}");
+    assert_eq!(flags, own_flags(&plain_spec.command, "light"));
+}
+```
+
+In `tests/workspace_capabilities.rs`, before:
+
+```rust
+#[path = "workspace_capabilities/frontend_claude.rs"]
+```
+
+add:
+
+```rust
+#[path = "workspace_capabilities/flag_like_values.rs"]
+mod flag_like_values;
+```
 
 In `src/agent/direct_command/tests.rs`, replace:
 
@@ -1582,11 +1724,13 @@ with:
 Run:
 
 ```sh
+cargo test --profile fast-test --test workspace_capabilities flag_like_values
 cargo test --profile fast-test --lib direct_command
 ```
 
-Expected: FAIL to compile with `mismatched types`: `is_direct_invocation` takes
-a command and a name.
+Expected: FAIL. In the first, both flag-like values are reported as
+`StrictlySelected`. The second does not compile, with `mismatched types`:
+`is_direct_invocation` takes a command and a name.
 
 - [ ] **Step 3: Ask the toolkit**
 
@@ -1829,7 +1973,8 @@ is the single parser behind `parse_launch` and the compatibility builder
 invocation of the frontend's own executable with none of the flags Brain appends. The
 toolkit's `inspect_command` reads the words for that one answer, so Claude's MCP evidence
 and pi's skill evidence cannot drift apart. A flag's value that looks like one of
-those flags counts as the flag. `registry` (including
+those flags counts as the flag: the report then claims no strict enforcement, and the
+launch is the same. `registry` (including
 ```
 
 - [ ] **Step 6: Commit**
@@ -1837,7 +1982,7 @@ those flags counts as the flag. `registry` (including
 ```sh
 perl -0pi -e 's/^(version = "\d+\.\d+\.)(\d+)/$1 . ($2 + 1)/me' Cargo.toml
 cargo metadata --format-version 1 > /dev/null
-git add Cargo.toml Cargo.lock src docs
+git add Cargo.toml Cargo.lock src docs tests
 git commit -m "refactor: ask the toolkit whether a command is plain (v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1))"
 ```
 
@@ -1971,14 +2116,29 @@ fn a_session_id_that_reads_as_a_flag_is_refused() {
     }
 }
 
-/// pi opens what follows an `@` as a file, and ends when there is none.
+/// A conversation Claude Code already has is opened by whatever id it has.
+#[test]
+fn only_a_new_claude_session_needs_a_uuid() {
+    let claude = ClaudeFrontend::without_projects_dir("claude", "/workspaces/family".into());
+
+    let refused = claude.launch_spec(&fresh("notes-1"));
+    let resumed = claude.launch_spec(&resume("notes-1")).expect("a resume");
+
+    assert!(matches!(refused, Err(AgentError::Frontend(_))));
+    assert!(resumed.command().contains("--resume 'notes-1'"));
+}
+
+/// pi opens what follows an `@` as a file, and ends when there is none. brain
+/// trims a first prompt, so white space in front of it changes nothing.
 #[test]
 fn a_first_prompt_that_pi_reads_as_a_file_is_refused_before_the_start() {
     let pi = crate::agent::PiFrontend::new("pi");
 
-    let refused = pi.launch_spec(&fresh_with_prompt("@sam, are you there?"));
+    for prompt in ["@sam, are you there?", " \n@sam, are you there?"] {
+        let refused = pi.launch_spec(&fresh_with_prompt(prompt));
 
-    assert!(matches!(refused, Err(AgentError::Frontend(_))));
+        assert!(matches!(refused, Err(AgentError::Frontend(_))));
+    }
 }
 ```
 
@@ -3593,8 +3753,8 @@ with:
 ## Why the toolkit writes each agent's command and keys
 
 brain and dif each knew how to start the same agents, how to quote for a shell and
-which keys submit a prompt. The two copies drifted: one dropped line breaks at the
-end of a prompt, the other quoted for one shell only. `avandar-tui-kit` now holds an
+which keys submit a prompt. The two copies drifted: one dropped a line break that was
+a lone CR, the other quoted for one shell only. `avandar-tui-kit` now holds an
 adapter for each agent, checked against the real programs, and brain calls it from
 `agent::reference`. brain keeps its own part: hooks, skills, tool servers, trust,
 probes and grants.
@@ -3603,15 +3763,17 @@ probes and grants.
   overrides before its instructions, and pi its extension before the system prompt.
   Neither cares about that order.
 - **An unusable launch fails before it starts.** Each agent has something it
-  misreads without a word: a session id that starts with `-` is a flag, and a first
-  prompt that starts with `@` is a file to pi. These are errors now.
+  misreads without a word: a session id that starts with `-` is a flag, a new Claude
+  session takes nothing but a UUID, and a first prompt that starts with `@` is a file
+  to pi. These are errors now. Any other id can still be resumed, and text for a
+  running pi may start with `@`.
 - **The command can still be read.** The toolkit quotes every word. brain leaves
   plain flags unquoted, so a process list shows a command a person can follow. A
   value is always quoted.
 - **A command brain cannot read is no plain command.** Tool servers and skills count
   as enforced only when the configured command is the agent itself with none of
   brain's flags. When in doubt the answer is no, also for a value that looks like
-  one of those flags.
+  one of those flags. That changes what brain reports, never what it starts.
 
 ## Why launch bundle cleanup and grants pin `(dev, ino, uid)` via descriptor-confined `openat` (`0.122.56`)
 ```
@@ -3638,7 +3800,20 @@ their tests, `Cargo.toml`, `Cargo.lock`, `docs/architecture.md`,
 - [ ] **Step 1: Write the failing test**
 
 A tool's output lands in Claude's transcript as it was. brain read the whole file
-as text, so one odd byte hid a conversation from its person.
+as text, so one odd byte hid a conversation from its person. A line is evidence only
+when it can be read.
+
+In `src/agent/adapter_tests/claude_resume.rs`, replace:
+
+```rust
+    AgentFrontend, AgentSession, ClaudeFrontend,
+```
+
+with:
+
+```rust
+    AgentError, AgentFrontend, AgentSession, ClaudeFrontend,
+```
 
 In `src/agent/adapter_tests/claude_resume.rs`, replace:
 
@@ -3654,23 +3829,33 @@ with:
 ```rust
 }
 
-/// Tool output lands in a transcript as it was, and one odd byte in it says
-/// nothing about the turns around it.
-#[test]
-fn a_transcript_with_a_byte_that_is_no_text_is_still_a_conversation() {
+/// A turn with a byte that is no text, and one that was cut.
+const BAD_LINES: &[u8] = b"{\"type\":\"user\",\"message\":{\"content\":\"\xff\"}}\n\
+    {\"type\":\"assistant\",\"message\":{\"con\n";
+
+fn can_resume_a_transcript_of(parts: &[&[u8]]) -> Result<bool, AgentError> {
     let home = claude_home("odd", &[]);
     let transcript = home
         .path()
         .join("projects/-workspaces-family brain/odd.jsonl");
-    let mut contents = b"{\"type\":\"mode\",\"mode\":\"\xff\"}\n".to_vec();
-    contents.extend_from_slice(CONVERSATION.as_bytes());
-    std::fs::write(transcript, contents).expect("odd transcript");
+    std::fs::write(transcript, parts.concat()).expect("odd transcript");
+    frontend(&home, never_alive)
+        .resume_candidate_exists(&AgentSession::new("odd").expect("odd session"))
+}
 
-    assert_eq!(
-        frontend(&home, never_alive)
-            .resume_candidate_exists(&AgentSession::new("odd").expect("odd session")),
-        Ok(true)
-    );
+/// Tool output lands in a transcript as it was. A line that cannot be read says
+/// nothing about the turns around it.
+#[test]
+fn a_transcript_with_a_byte_that_is_no_text_is_still_a_conversation() {
+    let turns = CONVERSATION.as_bytes();
+
+    assert_eq!(can_resume_a_transcript_of(&[BAD_LINES, turns]), Ok(true));
+    assert_eq!(can_resume_a_transcript_of(&[turns, BAD_LINES]), Ok(true));
+}
+
+#[test]
+fn lines_that_cannot_be_read_are_no_conversation() {
+    assert_eq!(can_resume_a_transcript_of(&[BAD_LINES]), Ok(false));
 }
 
 #[test]
@@ -4959,7 +5144,7 @@ In `src/agent/adapter_tests/claude_resume.rs`, replace:
 
 ```rust
 use crate::agent::{
-    AgentFrontend, AgentSession, ClaudeFrontend,
+    AgentError, AgentFrontend, AgentSession, ClaudeFrontend,
     claude::{SessionClaim, session_is_held_by_live_process, transcript_has_conversation},
 };
 ```
@@ -4967,7 +5152,7 @@ use crate::agent::{
 with:
 
 ```rust
-use crate::agent::{AgentFrontend, AgentSession, ClaudeFrontend};
+use crate::agent::{AgentError, AgentFrontend, AgentSession, ClaudeFrontend};
 ```
 
 In `src/agent/adapter_tests/claude_resume.rs`, delete:
@@ -5119,20 +5304,21 @@ with:
 In `docs/decisions.md`, replace:
 
 ```markdown
-  one of those flags.
+  one of those flags. That changes what brain reports, never what it starts.
 ```
 
 with:
 
 ```markdown
-  one of those flags.
+  one of those flags. That changes what brain reports, never what it starts.
 - **The toolkit also reads what an agent stored.** The rules below on transcripts,
   live claims, rollouts and session files are the toolkit's now, and brain says
   where to look. What it does not recognize is no evidence, and brain starts fresh.
-  Two things changed. One byte that is no text in a Claude transcript no longer hides
-  the whole conversation, and an OpenCode list with contradicting rows makes that
-  session not resumable, where it was an error. An OpenCode command that fails or
-  answers with no list still is one, because a person can repair it.
+  Two things changed. A line of a Claude transcript that cannot be read counts for
+  nothing and no longer hides the turns in the other lines. An OpenCode list with
+  contradicting rows makes that session not resumable, where it was an error. An
+  OpenCode command that fails or answers with no list still is one, because a person
+  can repair it.
 ```
 
 - [ ] **Step 9: Commit**
