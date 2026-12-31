@@ -250,7 +250,7 @@ esac
     }
 
     #[test]
-    fn check_features_runs_no_default_individual_and_all_features_for_published_crates() {
+    fn check_features_covers_every_crate_under_crates_published_or_not() {
         let fixture = MockCliFixture::create("check-features");
         let root_text = repository_root()
             .to_str()
@@ -259,6 +259,7 @@ esac
         let metadata_json = format!(
             r#"{{"packages":[
               {{"name":"tui-alpha","manifest_path":"{root_text}/crates/tui-alpha/Cargo.toml","publish":null,"features":{{"default":[],"mouse":[],"paste":[]}}}},
+              {{"name":"tui-beta","manifest_path":"{root_text}/crates/tui-beta/Cargo.toml","publish":[],"features":{{}}}},
               {{"name":"rig-probe","manifest_path":"{root_text}/rig/probe/Cargo.toml","publish":[],"features":{{"default":[],"internal":[]}}}}
             ]}}"#
         );
@@ -277,6 +278,8 @@ esac
                 "CHECK\tcheck\t-p\ttui-alpha\t--no-default-features\t--features\tmouse\t--all-targets",
                 "CHECK\tcheck\t-p\ttui-alpha\t--no-default-features\t--features\tpaste\t--all-targets",
                 "CHECK\tcheck\t-p\ttui-alpha\t--all-features\t--all-targets",
+                "CHECK\tcheck\t-p\ttui-beta\t--no-default-features\t--all-targets",
+                "CHECK\tcheck\t-p\ttui-beta\t--all-features\t--all-targets",
             ]
         );
     }

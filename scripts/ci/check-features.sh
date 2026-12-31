@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# Workspace feature-matrix checker: inspects cargo metadata for every published
-# crate under crates/ and runs one explicit `cargo check` command per feature
-# row (--no-default-features, each declared feature alone, and --all-features).
+# Workspace feature-matrix checker: inspects cargo metadata for every crate
+# under crates/, published or not, and runs one explicit `cargo check` command
+# per feature row (--no-default-features, each declared feature alone, and
+# --all-features).
 
 set -euo pipefail
 
@@ -27,7 +28,7 @@ print_usage_block() {
     "  ${COLOR_BOLD}./scripts/ci/check-features.sh${COLOR_RESET} [--manifest-path <path>]" \
     "" \
     "${COLOR_HEADING}Purpose:${COLOR_RESET}" \
-    "  Verify every published crate under crates/ compiles with no features," \
+    "  Verify every crate under crates/ compiles with no features," \
     "  each declared feature alone, and all features enabled." \
     "" \
     "${COLOR_HEADING}Options:${COLOR_RESET}" \
@@ -89,7 +90,7 @@ packages = sorted(metadata.get("packages", []), key=lambda package: package.get(
 
 for package in packages:
     manifest = os.path.realpath(package.get("manifest_path", "")).replace("\\", "/")
-    if not manifest.startswith(crates_prefix) or package.get("publish") == []:
+    if not manifest.startswith(crates_prefix):
         continue
     name = package["name"]
     features = package.get("features") or {}
@@ -107,8 +108,8 @@ PY
 run_feature_checks() {
   local workspace_dir="$1" rows_text="$2"
   [ -n "$rows_text" ] || fail_error \
-    "No publishable workspace crates were found under '$workspace_dir/crates/'." \
-    "Verify Cargo.toml workspace.members includes 'crates/*' and at least one crate is publishable."
+    "No workspace crates were found under '$workspace_dir/crates/'." \
+    "Verify Cargo.toml workspace.members includes 'crates/*'."
 
   local command_count=0 crate_count=0 previous_crate="" row_line crate_name
   while IFS= read -r row_line; do

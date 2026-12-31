@@ -282,9 +282,8 @@ jobs:
           import path from 'node:path';
           const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], { encoding: 'utf8' }));
           const cratesDirectory = path.resolve('crates') + path.sep;
-          const packages = metadata.packages.filter(item => path.resolve(item.manifest_path).startsWith(cratesDirectory)
-            && !(Array.isArray(item.publish) && item.publish.length === 0));
-          if (packages.length === 0) throw new Error('No publishable workspace crates found');
+          const packages = metadata.packages.filter(item => path.resolve(item.manifest_path).startsWith(cratesDirectory));
+          if (packages.length === 0) throw new Error('No workspace crates found');
           for (const item of packages.sort((left, right) => left.name.localeCompare(right.name))) {
             const base = ['check', '-p', item.name, '--all-targets'];
             const rows = [['--no-default-features']];
