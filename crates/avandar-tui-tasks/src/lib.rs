@@ -4,6 +4,10 @@
 
 pub mod cancel;
 pub mod error;
+mod slot;
+pub mod task;
+mod worker;
 
 pub use cancel::CancelToken;
 pub use error::TaskError;
+pub use task::{Task, TaskStart, TaskStatus};

@@ -2,7 +2,7 @@
 
 use std::{error::Error, fmt::Debug};
 
-use avandar_tui_tasks::TaskError;
+use avandar_tui_tasks::{Task, TaskError, TaskStart, TaskStatus};
 
 const MARKER: &str = "private words";
 
@@ -24,4 +24,13 @@ fn errors_do_not_quote_a_panic() {
     assert_silent(&error);
     assert!(!error.to_string().contains(MARKER));
     assert!(error.source().is_none());
+}
+
+#[test]
+fn tasks_do_not_show_results_or_panics() {
+    let mut task = Task::new();
+    assert_eq!(task.start(|_| MARKER), TaskStart::Started);
+
+    assert_silent(&task);
+    assert_silent(&TaskStatus::<()>::Failed(create_panic()));
 }
