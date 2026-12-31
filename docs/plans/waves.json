@@ -1,0 +1,764 @@
+{
+  "slices": [
+    "m2-publish-ready",
+    "brain-ratatui-030",
+    "m3-lab-files",
+    "m4-style",
+    "m6-tasks-core",
+    "m3-term-guard",
+    "m5-charts-series",
+    "m6-tasks-process",
+    "m7-pty-encoding",
+    "m9a-document-view",
+    "m10-layout",
+    "m3-term-input",
+    "m5-charts-tables",
+    "m9a-document-open",
+    "m3-term-labs",
+    "m3-dif-term",
+    "m3-huckleberry-term",
+    "m7-pty-pane",
+    "m4-dif-theme",
+    "m4-huckleberry-width",
+    "m7-pty-render",
+    "m4-huckleberry-theme",
+    "m6-dif-watchers",
+    "m8-agent-core",
+    "m10-keys",
+    "m13-brain-guard",
+    "m5-huckleberry-text-charts",
+    "m7-dif-panes",
+    "m8-agent-control",
+    "m10-command",
+    "m13-brain-pane",
+    "m5-huckleberry-plots",
+    "m8-dif-agent",
+    "m10-widget-lab",
+    "m13-brain-agent-input",
+    "m5-huckleberry-data-table",
+    "m9a-dif-documents",
+    "m11-pick",
+    "m13-brain-agent-control",
+    "m6-huckleberry-tasks",
+    "m10-dif-commands",
+    "m11-fuzzy-tree",
+    "m13-brain-style",
+    "m9a-huckleberry-pager",
+    "m10-dif-layout",
+    "m12-fields",
+    "m13-brain-layout",
+    "m10-huckleberry-keys",
+    "m12-form",
+    "m12-dif-confirm",
+    "m13-brain-commands",
+    "m9b-document-editing",
+    "m10-huckleberry-frame",
+    "m13-brain-pickers",
+    "m11-huckleberry-menus",
+    "m13-brain-tree",
+    "m11-huckleberry-select",
+    "m13-brain-inputs",
+    "m11-huckleberry-listing",
+    "m13-brain-documents",
+    "m12-huckleberry-fields",
+    "m13-brain-background",
+    "m12-huckleberry-dials",
+    "m13-brain-cleanup",
+    "m12-huckleberry-forms",
+    "m13-brain-mouse",
+    "m12-huckleberry-prepared",
+    "m4-huckleberry-background",
+    "roadmap-acceptance",
+    "m2-first-release",
+    "dif-published-crates",
+    "huckleberry-published-crates",
+    "brain-published-crates",
+    "roadmap-closeout"
+  ],
+  "plans": [
+    {
+      "id": "m2-publish-ready",
+      "path": "m2-publish-ready.md",
+      "needs": []
+    },
+    {
+      "id": "brain-ratatui-030",
+      "path": "brain-ratatui-030.md",
+      "needs": []
+    },
+    {
+      "id": "m3-lab-files",
+      "path": "m3-lab-files.md",
+      "needs": [
+        "m2-publish-ready"
+      ]
+    },
+    {
+      "id": "m4-style",
+      "path": "m4-style.md",
+      "needs": [
+        "m2-publish-ready"
+      ]
+    },
+    {
+      "id": "m6-tasks-core",
+      "path": "m6-tasks-core.md",
+      "needs": [
+        "m2-publish-ready"
+      ]
+    },
+    {
+      "id": "m3-term-guard",
+      "path": "m3-term-guard.md",
+      "needs": [
+        "m3-lab-files",
+        "m4-style"
+      ]
+    },
+    {
+      "id": "m5-charts-series",
+      "path": "m5-charts-series.md",
+      "needs": [
+        "m4-style"
+      ]
+    },
+    {
+      "id": "m6-tasks-process",
+      "path": "m6-tasks-process.md",
+      "needs": [
+        "m6-tasks-core"
+      ]
+    },
+    {
+      "id": "m7-pty-encoding",
+      "path": "m7-pty-encoding.md",
+      "needs": [
+        "m4-style"
+      ]
+    },
+    {
+      "id": "m9a-document-view",
+      "path": "m9a-document-view.md",
+      "needs": [
+        "m4-style"
+      ]
+    },
+    {
+      "id": "m10-layout",
+      "path": "m10-layout.md",
+      "needs": [
+        "m4-style"
+      ]
+    },
+    {
+      "id": "m3-term-input",
+      "path": "m3-term-input.md",
+      "needs": [
+        "m3-term-guard"
+      ]
+    },
+    {
+      "id": "m5-charts-tables",
+      "path": "m5-charts-tables.md",
+      "needs": [
+        "m5-charts-series"
+      ]
+    },
+    {
+      "id": "m9a-document-open",
+      "path": "m9a-document-open.md",
+      "needs": [
+        "m9a-document-view"
+      ]
+    },
+    {
+      "id": "m3-term-labs",
+      "path": "m3-term-labs.md",
+      "needs": [
+        "m3-term-input"
+      ]
+    },
+    {
+      "id": "m3-dif-term",
+      "path": "m3-dif-term.md",
+      "needs": [
+        "m3-term-labs"
+      ]
+    },
+    {
+      "id": "m3-huckleberry-term",
+      "path": "m3-huckleberry-term.md",
+      "needs": [
+        "m3-term-labs"
+      ]
+    },
+    {
+      "id": "m7-pty-pane",
+      "path": "m7-pty-pane.md",
+      "needs": [
+        "m7-pty-encoding",
+        "m3-term-labs"
+      ]
+    },
+    {
+      "id": "m4-dif-theme",
+      "path": "m4-dif-theme.md",
+      "needs": [
+        "m4-style",
+        "m3-dif-term"
+      ]
+    },
+    {
+      "id": "m4-huckleberry-width",
+      "path": "m4-huckleberry-width.md",
+      "needs": [
+        "m4-style",
+        "m3-huckleberry-term"
+      ]
+    },
+    {
+      "id": "m7-pty-render",
+      "path": "m7-pty-render.md",
+      "needs": [
+        "m7-pty-pane"
+      ]
+    },
+    {
+      "id": "m4-huckleberry-theme",
+      "path": "m4-huckleberry-theme.md",
+      "needs": [
+        "m4-huckleberry-width"
+      ]
+    },
+    {
+      "id": "m6-dif-watchers",
+      "path": "m6-dif-watchers.md",
+      "needs": [
+        "m6-tasks-process",
+        "m4-dif-theme"
+      ]
+    },
+    {
+      "id": "m8-agent-core",
+      "path": "m8-agent-core.md",
+      "needs": [
+        "m7-pty-render"
+      ]
+    },
+    {
+      "id": "m10-keys",
+      "path": "m10-keys.md",
+      "needs": [
+        "m10-layout",
+        "m7-pty-render"
+      ]
+    },
+    {
+      "id": "m13-brain-guard",
+      "path": "m13-brain-guard.md",
+      "needs": [
+        "brain-ratatui-030",
+        "m7-pty-render"
+      ]
+    },
+    {
+      "id": "m5-huckleberry-text-charts",
+      "path": "m5-huckleberry-text-charts.md",
+      "needs": [
+        "m5-charts-tables",
+        "m4-huckleberry-theme"
+      ]
+    },
+    {
+      "id": "m7-dif-panes",
+      "path": "m7-dif-panes.md",
+      "needs": [
+        "m7-pty-render",
+        "m6-dif-watchers"
+      ]
+    },
+    {
+      "id": "m8-agent-control",
+      "path": "m8-agent-control.md",
+      "needs": [
+        "m8-agent-core",
+        "m10-keys"
+      ]
+    },
+    {
+      "id": "m10-command",
+      "path": "m10-command.md",
+      "needs": [
+        "m10-keys"
+      ]
+    },
+    {
+      "id": "m13-brain-pane",
+      "path": "m13-brain-pane.md",
+      "needs": [
+        "m13-brain-guard"
+      ]
+    },
+    {
+      "id": "m5-huckleberry-plots",
+      "path": "m5-huckleberry-plots.md",
+      "needs": [
+        "m5-huckleberry-text-charts"
+      ]
+    },
+    {
+      "id": "m8-dif-agent",
+      "path": "m8-dif-agent.md",
+      "needs": [
+        "m8-agent-control",
+        "m7-dif-panes"
+      ]
+    },
+    {
+      "id": "m10-widget-lab",
+      "path": "m10-widget-lab.md",
+      "needs": [
+        "m10-command",
+        "m8-agent-control",
+        "m9a-document-open"
+      ]
+    },
+    {
+      "id": "m13-brain-agent-input",
+      "path": "m13-brain-agent-input.md",
+      "needs": [
+        "m13-brain-pane",
+        "m8-agent-control"
+      ]
+    },
+    {
+      "id": "m5-huckleberry-data-table",
+      "path": "m5-huckleberry-data-table.md",
+      "needs": [
+        "m5-huckleberry-plots"
+      ]
+    },
+    {
+      "id": "m9a-dif-documents",
+      "path": "m9a-dif-documents.md",
+      "needs": [
+        "m9a-document-open",
+        "m10-widget-lab",
+        "m8-dif-agent"
+      ]
+    },
+    {
+      "id": "m11-pick",
+      "path": "m11-pick.md",
+      "needs": [
+        "m10-widget-lab"
+      ]
+    },
+    {
+      "id": "m13-brain-agent-control",
+      "path": "m13-brain-agent-control.md",
+      "needs": [
+        "m13-brain-agent-input"
+      ]
+    },
+    {
+      "id": "m6-huckleberry-tasks",
+      "path": "m6-huckleberry-tasks.md",
+      "needs": [
+        "m6-tasks-process",
+        "m5-huckleberry-data-table"
+      ]
+    },
+    {
+      "id": "m10-dif-commands",
+      "path": "m10-dif-commands.md",
+      "needs": [
+        "m9a-dif-documents"
+      ]
+    },
+    {
+      "id": "m11-fuzzy-tree",
+      "path": "m11-fuzzy-tree.md",
+      "needs": [
+        "m11-pick"
+      ]
+    },
+    {
+      "id": "m13-brain-style",
+      "path": "m13-brain-style.md",
+      "needs": [
+        "m13-brain-agent-control"
+      ]
+    },
+    {
+      "id": "m9a-huckleberry-pager",
+      "path": "m9a-huckleberry-pager.md",
+      "needs": [
+        "m9a-document-open",
+        "m6-huckleberry-tasks"
+      ]
+    },
+    {
+      "id": "m10-dif-layout",
+      "path": "m10-dif-layout.md",
+      "needs": [
+        "m10-dif-commands"
+      ]
+    },
+    {
+      "id": "m12-fields",
+      "path": "m12-fields.md",
+      "needs": [
+        "m11-fuzzy-tree"
+      ]
+    },
+    {
+      "id": "m13-brain-layout",
+      "path": "m13-brain-layout.md",
+      "needs": [
+        "m13-brain-style",
+        "m10-widget-lab"
+      ]
+    },
+    {
+      "id": "m10-huckleberry-keys",
+      "path": "m10-huckleberry-keys.md",
+      "needs": [
+        "m10-widget-lab",
+        "m9a-huckleberry-pager"
+      ]
+    },
+    {
+      "id": "m12-form",
+      "path": "m12-form.md",
+      "needs": [
+        "m12-fields",
+        "m5-charts-tables",
+        "m6-tasks-process",
+        "m9a-document-open"
+      ]
+    },
+    {
+      "id": "m12-dif-confirm",
+      "path": "m12-dif-confirm.md",
+      "needs": [
+        "m12-fields",
+        "m10-dif-layout"
+      ]
+    },
+    {
+      "id": "m13-brain-commands",
+      "path": "m13-brain-commands.md",
+      "needs": [
+        "m13-brain-layout"
+      ]
+    },
+    {
+      "id": "m9b-document-editing",
+      "path": "m9b-document-editing.md",
+      "needs": [
+        "m9a-document-open",
+        "m12-form"
+      ]
+    },
+    {
+      "id": "m10-huckleberry-frame",
+      "path": "m10-huckleberry-frame.md",
+      "needs": [
+        "m10-huckleberry-keys"
+      ]
+    },
+    {
+      "id": "m13-brain-pickers",
+      "path": "m13-brain-pickers.md",
+      "needs": [
+        "m13-brain-commands",
+        "m11-fuzzy-tree"
+      ]
+    },
+    {
+      "id": "m11-huckleberry-menus",
+      "path": "m11-huckleberry-menus.md",
+      "needs": [
+        "m11-pick",
+        "m10-huckleberry-frame"
+      ]
+    },
+    {
+      "id": "m13-brain-tree",
+      "path": "m13-brain-tree.md",
+      "needs": [
+        "m13-brain-pickers"
+      ]
+    },
+    {
+      "id": "m11-huckleberry-select",
+      "path": "m11-huckleberry-select.md",
+      "needs": [
+        "m11-huckleberry-menus"
+      ]
+    },
+    {
+      "id": "m13-brain-inputs",
+      "path": "m13-brain-inputs.md",
+      "needs": [
+        "m13-brain-tree",
+        "m12-form"
+      ]
+    },
+    {
+      "id": "m11-huckleberry-listing",
+      "path": "m11-huckleberry-listing.md",
+      "needs": [
+        "m11-huckleberry-select"
+      ]
+    },
+    {
+      "id": "m13-brain-documents",
+      "path": "m13-brain-documents.md",
+      "needs": [
+        "m13-brain-inputs",
+        "m9a-document-open"
+      ]
+    },
+    {
+      "id": "m12-huckleberry-fields",
+      "path": "m12-huckleberry-fields.md",
+      "needs": [
+        "m12-fields",
+        "m11-huckleberry-listing"
+      ]
+    },
+    {
+      "id": "m13-brain-background",
+      "path": "m13-brain-background.md",
+      "needs": [
+        "m13-brain-documents",
+        "m6-tasks-process"
+      ]
+    },
+    {
+      "id": "m12-huckleberry-dials",
+      "path": "m12-huckleberry-dials.md",
+      "needs": [
+        "m12-huckleberry-fields"
+      ]
+    },
+    {
+      "id": "m13-brain-cleanup",
+      "path": "m13-brain-cleanup.md",
+      "needs": [
+        "m13-brain-background"
+      ]
+    },
+    {
+      "id": "m12-huckleberry-forms",
+      "path": "m12-huckleberry-forms.md",
+      "needs": [
+        "m12-form",
+        "m12-huckleberry-dials"
+      ]
+    },
+    {
+      "id": "m13-brain-mouse",
+      "path": "m13-brain-mouse.md",
+      "needs": [
+        "m13-brain-cleanup"
+      ]
+    },
+    {
+      "id": "m12-huckleberry-prepared",
+      "path": "m12-huckleberry-prepared.md",
+      "needs": [
+        "m12-huckleberry-forms"
+      ]
+    },
+    {
+      "id": "m4-huckleberry-background",
+      "path": "m4-huckleberry-background.md",
+      "needs": [
+        "m12-huckleberry-prepared"
+      ]
+    },
+    {
+      "id": "roadmap-acceptance",
+      "path": "roadmap-acceptance.md",
+      "needs": [
+        "m9b-document-editing",
+        "m12-dif-confirm",
+        "m4-huckleberry-background",
+        "m13-brain-cleanup"
+      ]
+    },
+    {
+      "id": "m2-first-release",
+      "path": "m2-first-release.md",
+      "needs": [
+        "roadmap-acceptance"
+      ]
+    },
+    {
+      "id": "dif-published-crates",
+      "path": "dif-published-crates.md",
+      "needs": [
+        "m2-first-release",
+        "m12-dif-confirm"
+      ]
+    },
+    {
+      "id": "huckleberry-published-crates",
+      "path": "huckleberry-published-crates.md",
+      "needs": [
+        "m2-first-release",
+        "m4-huckleberry-background"
+      ]
+    },
+    {
+      "id": "brain-published-crates",
+      "path": "brain-published-crates.md",
+      "needs": [
+        "m2-first-release",
+        "m13-brain-cleanup"
+      ]
+    },
+    {
+      "id": "roadmap-closeout",
+      "path": "roadmap-closeout.md",
+      "needs": [
+        "dif-published-crates",
+        "huckleberry-published-crates",
+        "brain-published-crates"
+      ]
+    }
+  ],
+  "waves": [
+    [
+      "m2-publish-ready",
+      "brain-ratatui-030"
+    ],
+    [
+      "m3-lab-files",
+      "m4-style",
+      "m6-tasks-core"
+    ],
+    [
+      "m3-term-guard",
+      "m5-charts-series",
+      "m6-tasks-process",
+      "m7-pty-encoding",
+      "m9a-document-view",
+      "m10-layout"
+    ],
+    [
+      "m3-term-input",
+      "m5-charts-tables",
+      "m9a-document-open"
+    ],
+    [
+      "m3-term-labs"
+    ],
+    [
+      "m3-dif-term",
+      "m3-huckleberry-term",
+      "m7-pty-pane"
+    ],
+    [
+      "m4-dif-theme",
+      "m4-huckleberry-width",
+      "m7-pty-render"
+    ],
+    [
+      "m4-huckleberry-theme",
+      "m6-dif-watchers",
+      "m8-agent-core",
+      "m10-keys",
+      "m13-brain-guard"
+    ],
+    [
+      "m5-huckleberry-text-charts",
+      "m7-dif-panes",
+      "m8-agent-control",
+      "m10-command",
+      "m13-brain-pane"
+    ],
+    [
+      "m5-huckleberry-plots",
+      "m8-dif-agent",
+      "m10-widget-lab",
+      "m13-brain-agent-input"
+    ],
+    [
+      "m5-huckleberry-data-table",
+      "m9a-dif-documents",
+      "m11-pick",
+      "m13-brain-agent-control"
+    ],
+    [
+      "m6-huckleberry-tasks",
+      "m10-dif-commands",
+      "m11-fuzzy-tree",
+      "m13-brain-style"
+    ],
+    [
+      "m9a-huckleberry-pager",
+      "m10-dif-layout",
+      "m12-fields",
+      "m13-brain-layout"
+    ],
+    [
+      "m10-huckleberry-keys",
+      "m12-form",
+      "m12-dif-confirm",
+      "m13-brain-commands"
+    ],
+    [
+      "m9b-document-editing",
+      "m10-huckleberry-frame",
+      "m13-brain-pickers"
+    ],
+    [
+      "m11-huckleberry-menus",
+      "m13-brain-tree"
+    ],
+    [
+      "m11-huckleberry-select",
+      "m13-brain-inputs"
+    ],
+    [
+      "m11-huckleberry-listing",
+      "m13-brain-documents"
+    ],
+    [
+      "m12-huckleberry-fields",
+      "m13-brain-background"
+    ],
+    [
+      "m12-huckleberry-dials",
+      "m13-brain-cleanup"
+    ],
+    [
+      "m12-huckleberry-forms",
+      "m13-brain-mouse"
+    ],
+    [
+      "m12-huckleberry-prepared"
+    ],
+    [
+      "m4-huckleberry-background"
+    ],
+    [
+      "roadmap-acceptance"
+    ],
+    [
+      "m2-first-release"
+    ],
+    [
+      "dif-published-crates",
+      "huckleberry-published-crates",
+      "brain-published-crates"
+    ],
+    [
+      "roadmap-closeout"
+    ]
+  ]
+}
