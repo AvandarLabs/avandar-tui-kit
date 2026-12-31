@@ -41,7 +41,7 @@ when it is merged.
 | --- | --- | --- |
 | `m7-pty-render`, on the toolkit's `main` | `git clone --quiet --depth 1 https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && grep -nE '^(mouse\|pty\|tasks\|term\|widgets) = ' "$TOOLKIT/crates/avandar-tui-kit/Cargo.toml"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | Five lines, and the one of `mouse` names `avandar-tui-pty?/mouse` |
 | `m6-dif-watchers` | `grep -rn 'fn watch_signature' apps/difit-wrapper/src/git_watcher.rs` | One line |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 614 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 619 tests |
 
 Tests that run a program in a pane start `$SHELL -ic` and wait up to 10 seconds.
 A slow shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives
@@ -109,6 +109,7 @@ impl PaneViewState { pub const fn cursor(&self) -> Option<Position>; }
 ```rust
 // src/shell_pane.rs
 pub fn shell_command(command: &str, cwd: &Path) -> PaneCommand;
+pub fn create_pane() -> Pane;
 pub fn spawn_shell_pane(command: &str, cwd: &Path) -> Result<Pane, PtyError>;
 #[cfg(test)]
 pub mod tests {
@@ -142,7 +143,7 @@ pub fn write_log(pane: &mut Pane, theme: &Theme, role: Role, text: &str);
 
 | File, under `apps/difit-wrapper/` | Create, change or delete | What it holds |
 | --- | --- | --- |
-| `Cargo.toml`, `Cargo.lock` | Change | The umbrella with five features. `tui-term` and `vt100` go, and `portable-pty` stays for tests. |
+| `Cargo.toml`, `Cargo.lock` | Change | The umbrella with five features. `tui-term` and `vt100` go, `portable-pty` stays for tests, and the tests turn on `process` in `rustix`, which dif has already. |
 | Every file that names a toolkit crate, 39 of them | Change, by one command | `avandar_tui_kit::<part>::` |
 | `src/pty_pane.rs` | Delete | The toolkit's pane, with its tests there |
 | `src/shell_pane.rs`, `src/lib.rs` | Create, change | `$SHELL -ic <command>` in a directory, without the Git variables that point elsewhere |
@@ -150,7 +151,7 @@ pub fn write_log(pane: &mut Pane, theme: &Theme, role: Role, text: &str);
 | `src/tui/app/log.rs`, `app/llm.rs`, `app/mod.rs`, `app/review_surface.rs`, `app/scroll.rs`, `app/select.rs`, `app/select/surfaces.rs`, `start_review/control.rs`, `startup/mod.rs`, `startup/surface.rs`, `startup/llm_command.rs`, `src/difit/server.rs` | Change | They write to, scroll, select in and restart the panes |
 | `src/tui/draw.rs` | Change | `PaneView`, with dif's words for an ended session |
 | `src/tui/event_loop.rs`, `src/tui/terminal.rs`, `src/tui/mod.rs` | Change | Keys, pastes, and the end of the panes |
-| `src/tui/app/pane_tests.rs`, `app/typing_tests.rs` | Create | Both panes with real programs, and what is typed and pasted |
+| `src/tui/app/pane_tests.rs`, `app/cursor_tests.rs`, `app/typing_tests.rs`, `app/leaving_tests.rs` | Create | Both panes with real programs, the cursor, what is typed and pasted, and the order of leaving |
 | `src/tui/app/select_tests.rs`, `app/color_tests.rs`, `app/llm_tests.rs`, `app/forward_tests.rs`, `src/tui/terminal_tests.rs`, `tests/difit_bridge_live.rs`, `tests/protocol_git_addressing.rs` | Change | The new pane. A program asks for its modes itself. |
 | `docs/architecture.md`, `docs/features.md`, `docs/integrations.md`, `docs/keybindings.md`, `docs/testing.md`, `AGENTS.md` | Change | The panes, pasting and leaving |
 
@@ -166,6 +167,11 @@ the toolkit's pane.
 - Prompt typing stays as it is: `Alt+Enter` for a line break, then the submit
   key 200 ms later. So do the command `$SHELL -ic`, the eight cleared Git
   variables, the words for an ended session and every line in the log.
+- A pane draws no cursor. The terminal's own cursor is in the focused pane while
+  its program runs, shows its cursor and has it in view. The draw layer places
+  it only when `PaneViewState::cursor` says where.
+- An old program and its successor never run side by side, and an end that
+  failed is said in the log view, or on leaving is the error dif exits with.
 - After the agent has ended, the pane takes no key, `Ctrl+N` does nothing, and
   the start-review dialog reports in the log view that no LLM pane is running.
   dif behaves like this today because it drops the pane. Now the pane stays, so
@@ -226,8 +232,9 @@ git diff Cargo.toml Cargo.lock
 
 Expected: one toolkit line in `Cargo.toml`, with 40 characters that are not
 zeros. In the lockfile `avandar-tui-kit`, `avandar-tui-pty` and `win32job` are
-new, with the `windows` crates that `win32job` needs on Windows. The other
-toolkit crates have the new commit, and no other package changes its version.
+new, with the `windows` crates that `win32job` needs on Windows. A later toolkit
+can list more of its crates and what they need. The other toolkit crates have
+the new commit, and no other package changes its version.
 
 - [ ] **Step 3: See what still uses the old names**
 
@@ -329,7 +336,7 @@ Run:
 cargo test --lib && cargo test --test launch_files --test difit_bridge_live
 ```
 
-Expected: PASS, 614 tests in the library and 8 in the two files, as before.
+Expected: PASS, 619 tests in the library and 8 in the two files, as before.
 
 - [ ] **Step 6: Commit**
 
@@ -341,8 +348,9 @@ git commit -m "refactor(difit-wrapper): depend on the avandar-tui-kit umbrella"
 ### Task 2: The panes
 
 **Files:** `src/tui/app/pane_tests.rs`, `src/tui/app/select_tests.rs`,
-`src/tui/app/color_tests.rs`, `src/tui/app/llm_tests.rs`,
-`src/tui/app/forward_tests.rs`, `tests/difit_bridge_live.rs`,
+`src/tui/app/cursor_tests.rs`, `src/tui/app/color_tests.rs`,
+`src/tui/app/llm_tests.rs`, `src/tui/app/forward_tests.rs`,
+`tests/difit_bridge_live.rs`,
 `tests/protocol_git_addressing.rs`, `src/shell_pane.rs`, `src/pty_pane.rs`,
 `src/lib.rs`, `Cargo.toml`, `Cargo.lock`, `src/difit/server.rs`,
 `src/tui/keymap.rs`, `src/tui/app/log.rs`, `src/tui/app/mod.rs`,
@@ -354,8 +362,10 @@ git commit -m "refactor(difit-wrapper): depend on the avandar-tui-kit umbrella"
 
 - [ ] **Step 1: Write the failing tests**
 
-An emoji family stays whole, a refresh keeps the log, an agent that ended takes
-no input and is not started again, and one that could not start is reported.
+An emoji family stays whole, a refresh keeps the log, no program starts beside
+the one it replaces, an end or a start that fails is reported, and an agent that
+ended takes no input and is not started again. To make an end fail, a test
+collects the child of a pane itself, so that the pane cannot learn how it ended.
 
 Create `apps/difit-wrapper/src/tui/app/pane_tests.rs`:
 
@@ -364,17 +374,21 @@ Create `apps/difit-wrapper/src/tui/app/pane_tests.rs`:
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::time::Instant;
 
+use avandar_tui_kit::pty::Pane;
 use avandar_tui_kit::term::clipboard::CopyDelivery;
 use avandar_tui_kit::widgets::style::theme::Role;
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
+use rustix::process::{Pid, WaitOptions, waitpid};
 
 use super::super::select::tests::{fixture, frame};
 use super::App;
-use crate::shell_pane::tests::wait_for_text;
+use crate::shell_pane::spawn_shell_pane;
+use crate::shell_pane::tests::{wait_for_text, wait_until};
 use crate::tui::event_loop::dispatch_input;
 use crate::tui::mouse::Target;
 use crate::tui::start_review::StartReviewModal;
@@ -417,13 +431,20 @@ fn an_emoji_family_is_drawn_as_its_first_person_and_copied_whole() {
     assert_eq!(copied, family);
 }
 
+/// Write a program that `sh` runs.
+fn write_program(path: &Path, script: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Where dif looks for the difit of a repository.
+const DIFIT: &str = "node_modules/.bin/difit";
+
 #[test]
 fn a_refresh_starts_difit_again_below_the_log() {
-    let (_dir, mut app) = fixture();
-    let program = app.repo_root.join("node_modules/.bin/difit");
-    fs::create_dir_all(program.parent().unwrap()).unwrap();
-    fs::write(&program, "#!/bin/sh\necho serving\nexec sleep 30\n").unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let (dir, mut app) = fixture();
+    write_program(&dir.path().join(DIFIT), "echo serving; exec sleep 30");
     let before = app.difit.child_pid();
     app.log(Role::Info, "an earlier line");
 
@@ -435,6 +456,66 @@ fn a_refresh_starts_difit_again_below_the_log() {
     let places = ["an earlier line", "stopping", "starting", "serving"]
         .map(|text| log.find(text).unwrap_or_else(|| panic!("{text} in {log}")));
     assert!(places.is_sorted(), "{log}");
+}
+
+/// Ends, and leaves a program behind that ignores being told to end.
+const LEAVES_A_PROGRAM: &str = "(trap '' HUP TERM; touch left-$$; exec sleep 5) &
+    until test -e left-$$; do sleep 0.01; done";
+
+/// Collect the shell of `pane` in its place, so that the pane cannot say how it
+/// ended. What the shell left behind has kept the pane waiting.
+fn lose_child(pane: &Pane) {
+    let shell = i32::try_from(pane.child_pid().unwrap()).unwrap();
+    waitpid(Pid::from_raw(shell), WaitOptions::empty()).unwrap();
+}
+
+#[test]
+fn a_program_that_could_not_be_ended_is_reported_before_the_next_start() {
+    let (dir, mut app) = fixture();
+    write_program(&dir.path().join(DIFIT), "echo serving; exec sleep 30");
+    app.difit = spawn_shell_pane(LEAVES_A_PROGRAM, dir.path()).unwrap();
+    lose_child(&app.difit);
+    app.restart_llm(LEAVES_A_PROGRAM).unwrap();
+    lose_child(&app.llm);
+
+    app.restart_difit();
+    app.restart_llm("exec sleep 30").unwrap();
+
+    wait_for_text(&app.difit, "serving");
+    assert!(app.llm_alive());
+    let log = app.difit.live_text().replace('\n', "");
+    for program in ["difit", "the old Claude session"] {
+        let report = format!("[dif] Could not end {program}: ");
+        assert!(log.contains(&report), "{report} in {log}");
+    }
+}
+
+/// Ignores being told to end, and says when the one before it still runs.
+const STUBBORN: &str = r#"trap '' HUP TERM
+if [ -e "$0.pid" ] && kill -0 "$(cat "$0.pid")" 2>&-; then echo together; fi
+echo $$ > "$0.pid"
+echo started
+while :; do sleep 1; done"#;
+
+#[test]
+fn a_refresh_and_a_new_session_never_run_beside_the_old_program() {
+    let (dir, mut app) = fixture();
+    for program in [DIFIT, "agent"] {
+        write_program(&dir.path().join(program), STUBBORN);
+    }
+    app.llm_cmd = "exec ./agent #".into();
+
+    for starts in 1..=2 {
+        app.restart_difit();
+        app.new_llm_session();
+        for pane in [&app.difit, &app.llm] {
+            wait_until("the new program", || {
+                pane.live_text().matches("started").count() == starts
+            });
+            let shown = pane.live_text();
+            assert!(!shown.contains("together"), "{shown}");
+        }
+    }
 }
 
 /// An app whose agent has ended, and what it shows then.
@@ -468,6 +549,7 @@ fn an_ended_session_takes_no_input_and_ctrl_n_does_nothing() {
     for event in [
         press(KeyCode::Char('x'), KeyModifiers::NONE),
         press(KeyCode::Char('n'), KeyModifiers::CONTROL),
+        Event::Paste("text".into()),
     ] {
         dispatch_input(&mut app, &event, Instant::now(), &mut |_| {
             panic!("nothing to copy")
@@ -511,6 +593,136 @@ Append to `apps/difit-wrapper/src/tui/app/review_surface.rs`:
 #[cfg(test)]
 #[path = "pane_tests.rs"]
 mod tests;
+```
+
+The cursor: over blank and filled cells, hidden, out of focus, after the end of
+the program, and scrolled out of view and back.
+
+Create `apps/difit-wrapper/src/tui/app/cursor_tests.rs`:
+
+```rust
+//! Where the terminal's cursor is, and that no pane draws one of its own.
+
+use ratatui::buffer::Cell;
+use ratatui::layout::{Position, Rect};
+use tempfile::TempDir;
+
+use super::App;
+use super::select::tests::{fixture, frame};
+use crate::shell_pane::tests::wait_until;
+use crate::tui::main_diff_view::MainDiffView;
+use crate::tui::mouse::Target;
+
+/// An app whose agent prints `output` in a pane that was drawn before, and has
+/// its cursor in `column` and `row` then. `None` for a hidden cursor.
+fn with_agent(output: &str, cursor: Option<(u16, u16)>) -> (TempDir, App) {
+    let (dir, mut app) = fixture();
+    frame(&mut app);
+    let command = format!("printf '{output}'; touch printed; exec sleep 30");
+    app.restart_llm(&command).unwrap();
+    let printed = dir.path().join("printed");
+    wait_until("the agent's output", || {
+        printed.exists()
+            && app.llm.with_screen(|screen| screen.cursor()) == cursor.map(Position::from)
+    });
+    (dir, app)
+}
+
+/// The cells of the agent's pane in the next frame, and the cursor in it.
+fn draw_agent(app: &mut App) -> (Vec<Cell>, Option<Position>) {
+    let terminal = frame(app);
+    let backend = terminal.backend();
+    // 100 columns, two borders on each side, and the status line.
+    let area = Rect::new(51, 1, 48, 9);
+    let cells = area.positions().map(|at| backend.buffer()[at].clone());
+    let cursor = backend
+        .cursor_visible()
+        .then(|| backend.cursor_position())
+        .filter(|cursor| area.contains(*cursor))
+        .map(|cursor| Position::new(cursor.x - area.x, cursor.y - area.y));
+    (cells.collect(), cursor)
+}
+
+#[test]
+fn a_pane_leaves_the_cell_under_the_cursor_as_the_program_drew_it() {
+    for (output, column, symbol) in [
+        ("ab", 2, " "),
+        ("abc\\033[1;2H", 1, "b"),
+        ("a█c\\033[1;2H", 1, "█"),
+        ("\\033[2mabc\\033[1;2H", 1, "b"),
+    ] {
+        let (_dir, mut app) = with_agent(output, Some((column, 0)));
+        let (cells, cursor) = draw_agent(&mut app);
+        assert_eq!(cursor, Some(Position::new(column, 0)), "{output}");
+        assert_eq!(cells[usize::from(column)].symbol(), symbol, "{output}");
+
+        let (_dir, mut app) = with_agent(&format!("{output}\\033[?25l"), None);
+        assert_eq!(draw_agent(&mut app), (cells, None), "{output}");
+    }
+}
+
+#[test]
+fn the_cursor_is_in_the_focused_pane_until_its_program_ends() {
+    let (_dir, mut app) = with_agent("ab", Some((2, 0)));
+    let (cells, cursor) = draw_agent(&mut app);
+    assert_eq!(cursor, Some(Position::new(2, 0)));
+
+    app.focus_difit();
+    assert_eq!(draw_agent(&mut app), (cells.clone(), None));
+    for view in [MainDiffView::Guide, MainDiffView::Log] {
+        app.set_main_view(view);
+        let terminal = frame(&mut app);
+        let area = app.hit_areas.area_of(&Target::Main(view)).unwrap();
+        assert!(terminal.backend().cursor_visible(), "{view:?}");
+        assert!(area.contains(terminal.backend().cursor_position()));
+    }
+
+    app.focus_llm();
+    assert_eq!(draw_agent(&mut app), (cells, cursor));
+    app.llm.shutdown().unwrap();
+    assert!(!frame(&mut app).backend().cursor_visible());
+}
+
+#[test]
+fn the_cursor_goes_with_its_row_while_a_pane_is_scrolled() {
+    let lines = "line\\r\\n".repeat(30);
+    let (_dir, mut app) = with_agent(&format!("{lines}\\033[3;4H"), Some((3, 2)));
+
+    for (rows, expected) in [(0, Some((3, 2))), (4, Some((3, 6))), (4, None)] {
+        app.scroll_focused_up(rows);
+        assert_eq!(draw_agent(&mut app).1, expected.map(Position::from));
+    }
+    app.scroll_focused_down(8);
+    assert_eq!(draw_agent(&mut app).1, Some(Position::new(3, 2)));
+}
+```
+
+In `apps/difit-wrapper/src/tui/app/mod.rs`, replace:
+
+```rust
+mod background_tests;
+```
+
+with:
+
+```rust
+mod background_tests;
+#[cfg(all(test, unix))]
+mod cursor_tests;
+```
+
+In `apps/difit-wrapper/Cargo.toml`, replace:
+
+```toml
+[dev-dependencies]
+```
+
+with:
+
+```toml
+[dev-dependencies]
+# Collects a child in a test, so that a pane loses it.
+rustix = { version = "1", features = ["process"] }
 ```
 
 - [ ] **Step 2: Run the other tests on the new pane**
@@ -1158,6 +1370,10 @@ Expected: FAIL to compile, with ``unresolved import `crate::shell_pane` ``,
 
 - [ ] **Step 4: Run a command in the user's shell**
 
+Every pane of dif comes from `create_pane`. In the library's tests it gives a
+program more time to end: on macOS the pane asks `ps` what is left, and with many
+tests at once that answer can take longer than the two seconds dif waits.
+
 Create `apps/difit-wrapper/src/shell_pane.rs`:
 
 ```rust
@@ -1185,10 +1401,20 @@ pub fn shell_command(command: &str, cwd: &Path) -> PaneCommand {
         .with_environment(PaneEnvironment::inherited().with_excluded_names(CLEARED_GIT_ENV))
 }
 
-/// A new pane that runs `command` as [`shell_command`] does. The first draw
-/// gives it its real size.
+/// An empty pane. The first draw gives it its real size.
+#[must_use]
+pub fn create_pane() -> Pane {
+    let settings = PaneSettings::default();
+    // The tests run many programs at once, and a busy machine may need longer
+    // than the two seconds of a shutdown to say that one has ended.
+    #[cfg(test)]
+    let settings = tests::with_patience(settings);
+    Pane::new(settings)
+}
+
+/// A new pane that runs `command` as [`shell_command`] does.
 pub fn spawn_shell_pane(command: &str, cwd: &Path) -> Result<Pane, PtyError> {
-    let mut pane = Pane::new(PaneSettings::default());
+    let mut pane = create_pane();
     pane.spawn(&shell_command(command, cwd))?;
     Ok(pane)
 }
@@ -1199,6 +1425,12 @@ pub mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+
+    /// `settings` with more time for the last stage of a shutdown.
+    pub(super) const fn with_patience(mut settings: PaneSettings) -> PaneSettings {
+        settings.shutdown.kill = Duration::from_secs(20);
+        settings
+    }
 
     /// Wait until `is_done`, for at most as long as a slow machine takes to
     /// start a shell.
@@ -1465,6 +1697,12 @@ impl App {
         let line = Line::styled(text, self.theme.style(role));
         self.difit.write_to_screen(&Text::from(line));
     }
+
+    /// Say in the log view that dif could not end `program`, or cannot tell.
+    pub(crate) fn report_failed_end(&mut self, program: &str, error: impl Into<anyhow::Error>) {
+        let failure = format!("[dif] Could not end {program}: {:#}", error.into());
+        self.log_below(Role::Error, &failure);
+    }
 }
 
 /// Write `text` to `pane`, below an empty row.
@@ -1476,11 +1714,12 @@ pub fn write_log(pane: &mut Pane, theme: &Theme, role: Role, text: &str) {
 
 - [ ] **Step 6: Hold, restart and scroll the panes**
 
-A start refuses while anything of the program before is alive, so a shutdown
-that fails is reported by the start that follows it. A start that fails is
-reported in the log view, because the agent's pane then shows that its session
-has ended. An agent that ended is not started again, by `Ctrl+N` or by a review,
-so the function that started one for a review goes.
+A shutdown that fails is reported in the log view. The start that follows it
+refuses while anything of the program before is alive, so the two never run side
+by side. A start that fails is reported in the log view too, because the agent's
+pane then shows that its session has ended. An agent that ended is not started
+again, by `Ctrl+N` or by a review, so the function that started one for a review
+goes.
 
 In `apps/difit-wrapper/src/tui/app/mod.rs`, delete:
 
@@ -1636,8 +1875,11 @@ with:
     /// and what it showed. A mouse gesture of the old session ends with it.
     pub(crate) fn restart_llm(&mut self, command: &str) -> Result<(), PtyError> {
         self.mouse.forget_target(&Target::Agent);
+        if let Err(error) = self.llm.shutdown() {
+            let session = format!("the old {} session", self.agent_kind.label());
+            self.report_failed_end(&session, error);
+        }
         // The start refuses while anything of the old session is left.
-        let _ = self.llm.shutdown();
         self.llm.spawn(&shell_command(command, &self.repo_root))
 ```
 
@@ -1839,7 +2081,9 @@ with:
 
 ```rust
         // The start below refuses while anything of it is left.
-        let _ = self.difit.shutdown();
+        if let Err(error) = self.difit.shutdown() {
+            self.report_failed_end("difit", error);
+        }
 ```
 
 In `apps/difit-wrapper/src/tui/app/review_surface.rs`, replace:
@@ -2165,11 +2409,11 @@ use super::{INITIAL_COLS, INITIAL_ROWS};
 with:
 
 ```rust
-use avandar_tui_kit::pty::{Pane, PaneSettings};
+use avandar_tui_kit::pty::Pane;
 
 use crate::inject::prompt::orientation_prompt;
 use crate::session::{self, AgentKind, Plan};
-use crate::shell_pane::shell_command;
+use crate::shell_pane::{create_pane, shell_command};
 use crate::viewer_state::llm_session::{read_session_id, write_session_id};
 
 /// Spawn the LLM pane, resuming the saved session when possible. A pane whose
@@ -2197,7 +2441,7 @@ In `apps/difit-wrapper/src/tui/startup/llm_command.rs`, replace:
 with:
 
 ```rust
-    let mut pane = Pane::new(PaneSettings::default());
+    let mut pane = create_pane();
     let _ = pane.spawn(&shell_command(&command, repo_root));
     pane
 ```
@@ -2602,7 +2846,7 @@ cargo test --lib
 cargo test --test protocol_git_addressing --test difit_bridge_live
 ```
 
-Expected: PASS, 611 tests in the library, 131 of them in `tui::`. Then 9
+Expected: PASS, 621 tests in the library, 139 of them in `tui::`. Then 9
 in the first file and 6 in the second. `Cargo.lock` no longer lists `tui-term`
 and `vt100` under `dif`.
 
@@ -2613,7 +2857,7 @@ git add -A Cargo.toml Cargo.lock src tests
 git commit -m "feat(difit-wrapper): run both panes with avandar-tui-kit"
 ```
 
-### Task 3: Pastes
+### Task 3: Keys and pastes
 
 **Files:** `src/tui/app/typing_tests.rs`, `src/tui/app/select_tests.rs`,
 `src/tui/terminal_tests.rs`, `src/tui/terminal.rs`, `src/tui/event_loop.rs`
@@ -2630,8 +2874,10 @@ use std::time::Instant;
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 
 use super::forwarding::{take_agent_input, with_recording_agent};
-use super::{App, Panel};
+use super::{App, Panel, frame};
 use crate::tui::event_loop::dispatch_input;
+use crate::tui::main_diff_view::MainDiffView;
+use crate::tui::start_review::StartReviewModal;
 
 /// Has the agent's terminal mark pastes.
 const PASTE_MODE: &str = "\\033[?2004h";
@@ -2654,45 +2900,124 @@ fn a_paste_of_several_lines_reaches_the_agent_as_one_paste() {
     );
 }
 
+/// What an agent that asked its terminal for `modes` is sent for these keys.
+fn type_keys(modes: &str, keys: &[(KeyCode, KeyModifiers)]) -> Vec<u8> {
+    let (dir, mut app) = with_recording_agent(modes);
+    for (code, modifiers) in keys {
+        send(&mut app, &Event::Key(KeyEvent::new(*code, *modifiers)));
+    }
+    take_agent_input(&mut app, &dir.path().join("input"))
+}
+
 #[test]
 fn function_keys_and_modified_arrows_reach_the_agent() {
-    let (dir, mut app) = with_recording_agent("");
-    for (code, modifiers) in [
+    let keys = [
         (KeyCode::F(5), KeyModifiers::NONE),
         (KeyCode::Right, KeyModifiers::CONTROL),
         (KeyCode::Up, KeyModifiers::SHIFT),
         (KeyCode::Char('x'), KeyModifiers::NONE),
-    ] {
-        send(&mut app, &Event::Key(KeyEvent::new(code, modifiers)));
-    }
-    assert_eq!(
-        take_agent_input(&mut app, &dir.path().join("input")),
-        b"\x1b[15~\x1b[1;5C\x1b[1;2Ax"
-    );
+    ];
+    assert_eq!(type_keys("", &keys), b"\x1b[15~\x1b[1;5C\x1b[1;2Ax");
 }
 
 #[test]
-fn a_paste_goes_to_the_open_palette_and_never_past_another_pane_or_dialog() {
-    let (dir, mut app) = with_recording_agent(PASTE_MODE);
-    let paste = Event::Paste("Select\n text".into());
+fn insert_and_control_with_other_characters_than_letters_reach_the_agent() {
+    let control = |character| (KeyCode::Char(character), KeyModifiers::CONTROL);
+    let keys = [
+        (KeyCode::Insert, KeyModifiers::NONE),
+        control(' '),
+        control('\\'),
+        control(']'),
+        control('_'),
+        control('a'),
+    ];
+    assert_eq!(type_keys("", &keys), b"\x1b[2~\x00\x1c\x1d\x1f\x01");
+}
 
-    app.open_palette();
-    send(&mut app, &paste);
-    assert_eq!(app.palette.as_ref().unwrap().filter(), "Select text");
-    app.close_palette();
+#[test]
+fn arrows_have_the_bytes_that_the_agent_asked_its_terminal_for() {
+    let keys = [
+        (KeyCode::Up, KeyModifiers::NONE),
+        (KeyCode::Left, KeyModifiers::NONE),
+    ];
+    assert_eq!(type_keys("", &keys), b"\x1b[A\x1b[D");
+    assert_eq!(type_keys("\\033[?1h", &keys), b"\x1bOA\x1bOD");
+}
+
+#[test]
+fn the_shortcuts_of_dif_do_not_reach_the_agent() {
+    let (dir, mut app) = with_recording_agent("");
+    let mut press = |code, modifiers| {
+        send(&mut app, &Event::Key(KeyEvent::new(code, modifiers)));
+    };
+    for opened_with in [
+        (KeyCode::Char('p'), KeyModifiers::CONTROL),
+        (KeyCode::Char('s'), KeyModifiers::ALT),
+    ] {
+        press(opened_with.0, opened_with.1);
+        press(KeyCode::Esc, KeyModifiers::NONE);
+    }
+    for character in ['h', 'l', 'u', 'd', 'j', 'k'] {
+        press(KeyCode::Char(character), KeyModifiers::ALT);
+    }
+    for character in ['s', 'q'] {
+        press(KeyCode::Char(character), KeyModifiers::CONTROL);
+    }
+    assert!(app.should_quit);
+    assert_eq!(take_agent_input(&mut app, &dir.path().join("input")), b"");
+}
+
+#[test]
+fn a_paste_goes_to_the_filter_of_the_open_palette_without_its_controls() {
+    let (dir, mut app) = with_recording_agent(PASTE_MODE);
+    for panel in [Panel::Llm, Panel::Difit] {
+        app.focus = panel;
+        app.open_palette();
+        send(
+            &mut app,
+            &Event::Paste("Sel\x1bect\r\n\ttext\x7f\u{9b}".into()),
+        );
+        assert_eq!(app.palette.as_ref().unwrap().filter(), "Selecttext");
+        app.close_palette();
+    }
+    assert_eq!(take_agent_input(&mut app, &dir.path().join("input")), b"");
+}
+
+#[test]
+fn a_paste_goes_nowhere_while_something_else_has_the_keyboard() {
+    let (dir, mut app) = with_recording_agent(PASTE_MODE);
+    let paste = Event::Paste("jjj\ny".into());
 
     app.toggle_help();
     send(&mut app, &paste);
+    assert!(app.help_open);
     app.close_help();
 
-    app.focus_difit();
+    app.start_review = Some(StartReviewModal::new(&app.prompts, ".".into()));
     send(&mut app, &paste);
+    assert!(app.start_review_open());
+    app.start_review = None;
+
+    app.select_text();
+    send(&mut app, &paste);
+    assert!(app.mouse.select_mode_target().is_some());
+    send(&mut app, &Event::Key(KeyCode::Esc.into()));
+    assert!(app.mouse.select_mode_target().is_none());
+
+    app.focus_difit();
+    for view in [
+        MainDiffView::Log,
+        MainDiffView::Guide,
+        MainDiffView::TestPlan,
+    ] {
+        app.set_main_view(view);
+        let before = frame(&mut app);
+        send(&mut app, &paste);
+        let after = frame(&mut app);
+        assert_eq!(after.backend(), before.backend(), "{view:?}");
+    }
     assert_eq!(app.focus, Panel::Difit);
-    assert_eq!(
-        take_agent_input(&mut app, &dir.path().join("input")),
-        b"",
-        "only the palette takes it"
-    );
+    assert_eq!(take_agent_input(&mut app, &dir.path().join("input")), b"");
 }
 ```
 
@@ -2730,13 +3055,14 @@ Run:
 cargo test --lib tui::
 ```
 
-Expected: FAIL, 131 passed and 3 failed.
+Expected: FAIL, 143 passed and 3 failed.
 `a_paste_of_several_lines_reaches_the_agent_as_one_paste` has an empty `left`,
-`a_paste_goes_to_the_open_palette_and_never_past_another_pane_or_dialog` has
-`left: ""` and `right: "Select text"`, and
+`a_paste_goes_to_the_filter_of_the_open_palette_without_its_controls` has
+`left: ""` and `right: "Selecttext"`, and
 `gives_the_terminal_back_on_normal_exit_error_and_panic` finds no
-`\x1b[?2004h`. `function_keys_and_modified_arrows_reach_the_agent` passes
-already: the pane brought them in Task 2, and the test keeps them.
+`\x1b[?2004h`. The four tests of keys pass already: the pane brought the keys in
+Task 2. `a_paste_goes_nowhere_while_something_else_has_the_keyboard` passes too,
+and keeps the next step from passing a paste on too widely.
 
 - [ ] **Step 3: Ask for marked pastes and pass them on**
 
@@ -2809,12 +3135,16 @@ with:
 }
 
 /// Give a paste to whatever takes typing: the filter of the open palette, which
-/// has a single line, or the focused LLM session. Nothing else does.
+/// has a single line, or the focused LLM session while nothing over it has the
+/// keyboard. The log, the guide and the other dialogs ignore it.
 fn handle_paste(app: &mut App, text: &str) {
     if let Some(palette) = app.palette.as_mut() {
         let characters = text.chars().filter(|character| !character.is_control());
         characters.for_each(|character| palette.append(character));
-    } else if !app.modal_open() && app.focus == Panel::Llm {
+    } else if app.focus == Panel::Llm
+        && !app.modal_open()
+        && app.mouse.select_mode_target().is_none()
+    {
         // Once the session has ended there is nobody to paste to.
         let _ = app.llm.write_paste(text);
 ```
@@ -2827,7 +3157,7 @@ Run:
 cargo test --lib tui::
 ```
 
-Expected: PASS, 134 tests.
+Expected: PASS, 146 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -2838,35 +3168,26 @@ git commit -m "feat(difit-wrapper): pass a paste to the agent in one piece"
 
 ### Task 4: Leaving
 
-**Files:** `src/tui/app/pane_tests.rs`, `src/tui/app/review_surface.rs`,
-`src/tui/mod.rs`
+**Files:** `src/tui/app/pane_tests.rs`, `src/tui/app/leaving_tests.rs`,
+`src/tui/app/mod.rs`, `src/tui/app/review_surface.rs`, `src/tui/mod.rs`
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Step 1: Write the failing tests**
 
 In `apps/difit-wrapper/src/tui/app/pane_tests.rs`, replace:
 
 ```rust
-use std::os::unix::fs::PermissionsExt;
+use std::time::Instant;
+
+use avandar_tui_kit::pty::Pane;
 ```
 
 with:
 
 ```rust
-use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
-```
+use std::time::Instant;
 
-In `apps/difit-wrapper/src/tui/app/pane_tests.rs`, replace:
-
-```rust
-use super::App;
-```
-
-with:
-
-```rust
-use super::App;
-use crate::shell_pane::spawn_shell_pane;
+use avandar_tui_kit::pty::{Pane, PaneStatus};
 ```
 
 In `apps/difit-wrapper/src/tui/app/pane_tests.rs`, replace:
@@ -2880,6 +3201,18 @@ with:
 
 ```rust
     assert!(!app.llm_alive());
+}
+
+#[test]
+fn closing_dif_reports_a_program_that_could_not_be_ended_and_ends_the_other() {
+    let (_dir, mut app) = fixture();
+    app.restart_llm(LEAVES_A_PROGRAM).unwrap();
+    lose_child(&app.llm);
+
+    let failure = app.end_panes().unwrap_err();
+
+    assert!(failure.to_string().contains("ending the LLM session"));
+    assert!(matches!(app.difit.status(), Some(PaneStatus::Exited(_))));
 }
 
 #[test]
@@ -2901,7 +3234,81 @@ fn closing_dif_ends_a_session_that_ignores_a_hang_up() {
 }
 ```
 
-- [ ] **Step 2: Run it**
+The order is read from a real terminal: two programs write to it when they are
+told to end.
+
+Create `apps/difit-wrapper/src/tui/app/leaving_tests.rs`:
+
+```rust
+//! What dif does with its two programs once the reviewer leaves.
+
+use std::process::{Command, Stdio};
+
+use super::select::tests::fixture;
+use crate::shell_pane::spawn_shell_pane;
+use crate::shell_pane::tests::wait_for_text;
+use crate::tui::run_app;
+use crate::tui::terminal_tests::{SCENARIO, run_on_terminal};
+
+/// Leave dif at once. Both programs write to the terminal dif runs on when
+/// they are told to end.
+#[test]
+fn leaving_child() {
+    if std::env::var(SCENARIO).is_err() {
+        return;
+    }
+    let (dir, mut app) = fixture();
+    let terminal = Command::new("tty").stdin(Stdio::inherit()).output();
+    let terminal = String::from_utf8(terminal.unwrap().stdout).unwrap();
+    let command = |name| {
+        let leave = format!("echo {name} told to end > {}; exit", terminal.trim());
+        format!(
+            "exec sh -c \"trap '{leave}' HUP TERM; echo started; while :; do sleep 0.05; done\""
+        )
+    };
+    app.restart_llm(&command("agent")).unwrap();
+    app.difit = spawn_shell_pane(&command("difit"), dir.path()).unwrap();
+    for pane in [&app.llm, &app.difit] {
+        wait_for_text(pane, "started");
+    }
+    app.quit();
+    run_app(app).unwrap();
+    println!("dif has ended");
+}
+
+#[test]
+fn the_terminal_is_given_back_before_the_two_programs_end_one_after_the_other() {
+    let output = run_on_terminal("tui::app::leaving_tests::leaving_child", "leaving");
+    let mut searched = 0;
+    for expected in [
+        "\x1b[?1049h",
+        "\x1b[?1049l",
+        "agent told to end",
+        "difit told to end",
+        "dif has ended",
+    ] {
+        let found = output[searched..].find(expected);
+        assert!(found.is_some(), "{expected:?} in {output:?}");
+        searched += found.unwrap() + expected.len();
+    }
+}
+```
+
+In `apps/difit-wrapper/src/tui/app/mod.rs`, replace:
+
+```rust
+mod cursor_tests;
+```
+
+with:
+
+```rust
+mod cursor_tests;
+#[cfg(all(test, unix))]
+mod leaving_tests;
+```
+
+- [ ] **Step 2: Run them**
 
 Run:
 
@@ -2910,7 +3317,8 @@ cargo test --lib tui::
 ```
 
 Expected: FAIL to compile, with
-``no method named `end_panes` found for struct `app::App` ``.
+``no method named `end_panes` found for struct `app::App` `` and
+``unresolved import `crate::tui::run_app` ``.
 
 - [ ] **Step 3: End both panes once the terminal is given back**
 
@@ -2954,26 +3362,33 @@ with:
 In `apps/difit-wrapper/src/tui/mod.rs`, replace:
 
 ```rust
+use crate::cli::Cli;
+
+/// Launch the review and run the TUI to completion.
+///
 /// difit, the LLM session, and the poller are all torn down when the
 /// returned [`App`](app::App) drops at the end of this function.
-```
-
-with:
-
-```rust
-/// difit and the LLM session are ended before this returns, and the poller
-/// stops when the [`App`](app::App) drops at its end.
-```
-
-In `apps/difit-wrapper/src/tui/mod.rs`, replace:
-
-```rust
+pub fn run(cli: &Cli) -> Result<()> {
+    let mut app = startup::launch(cli)?;
     let result = terminal::with_terminal(|terminal| event_loop::run_event_loop(terminal, &mut app));
 ```
 
 with:
 
 ```rust
+use self::app::App;
+use crate::cli::Cli;
+
+/// Launch the review and run the TUI to completion, as [`run_app`] does.
+pub fn run(cli: &Cli) -> Result<()> {
+    run_app(startup::launch(cli)?)
+}
+
+/// Run the TUI on the terminal and give the terminal back, then end what runs
+/// in the two panes, one after the other.
+///
+/// The poller stops when the [`App`] drops at the end of this.
+fn run_app(mut app: App) -> Result<()> {
     let result = terminal::with_terminal(|terminal| event_loop::run_event_loop(terminal, &mut app));
     let ended = app.end_panes();
 ```
@@ -2998,7 +3413,7 @@ Run:
 cargo test --lib tui::
 ```
 
-Expected: PASS, 135 tests.
+Expected: PASS, 150 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -3206,11 +3621,12 @@ The "Refresh diff" action relaunches the difit server **in place**, in the same
   launched with `exec difit …`, so it is the child itself and frees its port.
 - `spawn()` starts the next child below the output of the one before. The main
   screen and its scrollback survive, and the modes and late output of the old
-  child do not reach the new one. It refuses while the old child is alive.
+  child do not reach the new one. It refuses while the old child is alive, so
+  the two never run side by side.
 
 `App::restart_llm` does the same for the agent and also forgets the mouse
 controller's agent target, so a held button cannot send a release to the new
-process. A start that fails is reported in the log view. An agent that ended by
+process. An end or a start that fails is reported in the log view. An agent that ended by
 itself is not started again: its pane stays, and shows dif's words for an ended
 session.
 
@@ -3243,9 +3659,10 @@ with:
 ## Leaving
 
 `tui::run` gives the terminal back first and then calls `App::end_panes`, which
-shuts both panes down. A program that ignores a hang-up is ended within two
-seconds, also when a shell put it in a process group of its own. What could not
-be ended is the error dif exits with.
+shuts the panes down, the agent first. Each shutdown has two seconds of stages:
+it hangs up, asks, then kills, also what a shell put in a process group of its
+own. Ending a program adds a little to them. What could not be ended is the error
+dif exits with.
 
 ## Dependencies
 
@@ -3283,7 +3700,9 @@ with:
 
 ```markdown
   its normal terminal UI when focused. A pasted text of several lines arrives as
-  one paste. When the session ends, the pane says so.
+  one paste. With the palette open, a paste goes into its filter instead, without
+  control characters. Over the log, the guide, the test plan or a dialog it does
+  nothing. When the session ends, the pane says so.
 ```
 
 In `apps/difit-wrapper/docs/features.md`, replace:
@@ -3368,14 +3787,31 @@ frontend. The cursor shows in the focused pane.
 with:
 
 ```markdown
-frontend, with function keys and modified arrows, and so is a paste: one of several
-lines arrives as one paste. The cursor shows in the focused pane.
+frontend: also function keys, `Insert`, modified arrows, `Ctrl` with `Space`, `\`,
+`]` or `_`, and arrows in the form the frontend asked for. A paste of several
+lines arrives as one paste. The cursor is in the focused pane while its program
+runs, shows it and has it in view.
 ```
 
 In `apps/difit-wrapper/docs/testing.md`, replace:
 
 ```markdown
   keyboard selection through the command palette without leaking keys.
+```
+
+with:
+
+```markdown
+  keyboard selection through the command palette without leaking keys. It also
+  records function keys, `Insert`, modified arrows, arrows in application mode,
+  `Ctrl` with other characters than letters and a paste of several lines. dif's
+  own shortcuts never reach it, and neither does a paste for the palette,
+  another view or a dialog.
+```
+
+In `apps/difit-wrapper/docs/testing.md`, replace:
+
+```markdown
 - `tui::terminal_tests`: a real PTY checks the full mouse reset sequence,
   cursor restore, alternate-screen exit, and raw-mode restore, in that order, on
   success, an input error, and a panic, and that bracketed paste stays off. A
@@ -3384,13 +3820,17 @@ In `apps/difit-wrapper/docs/testing.md`, replace:
 with:
 
 ```markdown
-  keyboard selection through the command palette without leaking keys. It also
-  records function keys, modified arrows and a paste of several lines, and that
-  a paste for the palette or another pane never reaches it.
+- `tui::app::cursor_tests`: the cursor is in the focused pane while its program
+  runs, shows it and has it in view. The cell under it stays as the program drew
+  it.
+- `tui::app::leaving_tests`: on a real PTY, the terminal is given back before the
+  agent and difit are told to end.
 - `tui::app::review_surface`: a refresh starts a stand-in difit again below the
-  log, an ended session says so and neither a key, `Ctrl+N` nor a review starts
-  a new one, a start that fails is reported in the log view, an emoji family is
-  drawn as its first person and copied whole, and closing dif ends a program
+  log, and neither it nor a new session starts beside a program that ignores
+  being told to end. An end or a start that fails is reported in the log view. An
+  ended session says so, and neither a key, `Ctrl+N` nor a review starts a new
+  one. An emoji family is drawn as its first person and copied whole. Closing
+  dif reports a program that could not be ended, ends the other, and kills one
   that ignores a hang-up.
 - `tui::terminal_tests`: a real PTY checks the full mouse reset sequence,
   cursor restore, alternate-screen exit, and raw-mode restore, in that order, on
@@ -3466,7 +3906,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 615 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 632 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with `-- --test-threads=1`: its tests
 pick free ports, and two of them can pick the same one.
 
@@ -3506,23 +3946,32 @@ longer direct dependencies.
 What a person sees:
 
 - A pasted text of several lines reaches the agent as one paste. It no longer
-  submits at each line. With the palette open, a paste goes into its filter.
-- Function keys and modified arrows work in the agent.
+  submits at each line. With the palette open, a paste goes into its filter,
+  without control characters. Over the log, the guide, the test plan or a dialog
+  it does nothing, where its letters acted as keys before.
+- Function keys, modified arrows, `Insert`, `Ctrl` with `Space`, `\`, `]` or `_`,
+  and arrows in application mode reach the agent. dif's own shortcuts come first,
+  as before.
 - An emoji family is drawn as its first person, no longer moves what follows it,
   and is copied whole, also across a soft wrap.
-- Closing dif ends both programs and what they left on their terminals, also
-  when they ignore a hang-up. That takes at most two seconds for each pane.
+- Closing dif gives the terminal back and then ends both programs, one after the
+  other, with what they left on their terminals, also when they ignore a
+  hang-up. Each pane has two seconds of shutdown stages, and ending a program
+  adds a little to them.
+- `Ctrl+R` and `Ctrl+N` end the old program with the same stages. The new one
+  never starts beside it, and an end that failed is reported in the log view.
 - A new session that cannot start is reported in the log view.
-- A pane without the focus no longer shows a drawn block where its program's
-  cursor is. The focused pane has the real cursor, as before.
+- No pane draws a cursor block of its own. The terminal's cursor is in the
+  focused pane while its program runs, shows its cursor and has it in view.
 
 Prompts are typed as before, with the submit key 200 ms after the text.
 
 After an agent has ended nothing changes: its pane says so, takes no input, and
 no key or review starts another one.
 
-New tests run real programs in both panes: a refresh, an ended session, a paste,
-function keys, an emoji family, and a program that ignores a hang-up.
+New tests run real programs in both panes: a refresh, an ended session, one that
+could not be ended, keys and pastes, the cursor, an emoji family, a program that
+ignores a hang-up, and the order of leaving on a real terminal.
 
 Checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
 `cargo test` in `apps/difit-wrapper`.

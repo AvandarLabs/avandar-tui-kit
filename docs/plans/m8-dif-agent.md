@@ -13,7 +13,9 @@ pane. `src/agent.rs` says which two agents there are and how one is started, and
 two new files hold what `App` does with the session: `app/session.rs` starts it,
 and `app/prompts.rs` types into it. A request of the reviewer waits in a short
 list until the session can take text. A review comment is in the toolkit's
-`PromptQueue` until its prompt was written.
+`PromptQueue` until its prompt was written. One that a session may have in part
+is in dif's `UncertainComments`, apart from the held ones, and only the reviewer
+can have it sent again.
 
 **Tech Stack:** Rust edition 2024, `avandar-tui-kit` with `agent`, `mouse`,
 `pty`, `resume-evidence`, `tasks`, `term`, `uuid` and `widgets`, from one commit
@@ -27,8 +29,9 @@ repository's root, and the app is in `apps/difit-wrapper/`.
 [evidence](../specs/avandar-tui-agent.md#evidence),
 [the controller](../specs/avandar-tui-agent.md#the-controller),
 [when text can be sent](../specs/avandar-tui-agent.md#when-text-can-be-sent),
-[the queue](../specs/avandar-tui-agent.md#the-queue) and
-[the pane transport](../specs/avandar-tui-agent.md#the-pane-transport).
+[the queue](../specs/avandar-tui-agent.md#the-queue),
+[the pane transport](../specs/avandar-tui-agent.md#the-pane-transport) and
+[behavior that changes on purpose](../specs/roadmap.md#behavior-that-changes-on-purpose).
 
 ---
 
@@ -42,7 +45,7 @@ when it is merged.
 | --- | --- | --- |
 | `m8-agent-control`, on the toolkit's `main` | `git clone --quiet --depth 1 https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && grep -nE '^(agent\|resume-evidence\|uuid) = ' "$TOOLKIT/crates/avandar-tui-kit/Cargo.toml"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | Three lines |
 | `m7-dif-panes` | `grep -rn 'fn type_prompt' apps/difit-wrapper/src/tui/app/llm.rs` | One line |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 615 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 632 tests |
 
 Tests that run a program in a pane start `$SHELL -ic` and wait up to 10 seconds.
 A slow shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives
@@ -53,7 +56,7 @@ the tests an empty profile.
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
 | The items under [Consumes](#consumes) exist with these signatures, at the root of `avandar_tui_kit::agent` | Read `$TOOLKIT/crates/avandar-tui-agent/src/lib.rs` and the files it names | Use the name the crate has. A missing item or another meaning is a toolkit change: stop and say so. |
-| `take_send_results` still has the results of the old session after a shutdown and a new launch | Its documentation in `$TOOLKIT/crates/avandar-tui-agent/src/controller/mod.rs` | `send_all_gives_a_new_session_the_comment_the_last_one_has_in_part` fails. Take the results in `restart_llm`, before the launch. |
+| `take_send_results` still has the results of the old session after a shutdown and a new launch | Its documentation in `$TOOLKIT/crates/avandar-tui-agent/src/controller/mod.rs` | `a_replaced_session_is_reported_with_the_number_of_comments_that_can_be_sent_again` fails. Take the results in `restart_llm`, before the launch. |
 | An ended pane stays, and nothing starts a session in it again | `an_ended_session_takes_no_input_and_ctrl_n_does_nothing` in `src/tui/app/pane_tests.rs` | Stop. That behavior stays as it is. |
 | The dif files have the shape `m7-dif-panes` left | Every edit below finds its text once | Apply the edit by its meaning |
 
@@ -124,12 +127,14 @@ impl<T: AgentTransport> AgentController<T> {
 
 pub enum DeliveryMode { Eager, Hold, SendAll }
 pub struct QueueSelection<'a, T> { pub prompts: Vec<Vec<&'a T>>, pub held_ids: Vec<String> }
+pub struct SendResult { pub id: SendId, pub outcome: SendOutcome }
+pub enum SendOutcome { Written, NotSent, PartlySent }
 pub enum PromptOutcome {
     Sent { item_ids: Vec<String> },
     Returned { item_ids: Vec<String> },
     Uncertain { item_ids: Vec<String> },
 }
-impl PromptQueue {
+impl PromptQueue { // and `Clone`
     pub fn new() -> Self;
     pub fn from_held(held_ids: impl IntoIterator<Item = String>) -> Self;
     pub fn seed_baseline(&mut self, existing_ids: impl IntoIterator<Item = String>);
@@ -177,6 +182,25 @@ impl PromptTarget {
     pub fn regenerate_guide(&self) -> Prompt;
     pub fn respond(&self, comments: &[&PendingComment]) -> Prompt;
 }
+// src/inject/mode.rs
+pub struct Delivery { pub mode: DeliveryMode, pub is_retry_allowed: bool }
+impl DispatchControl {
+    pub fn note_retry_offer(&self);
+    pub fn take_delivery(&self) -> Delivery;
+}
+// src/inject/uncertain.rs
+pub struct UncertainComments { /* by message id, private */ }
+impl UncertainComments {
+    pub fn add(&mut self, ids: impl IntoIterator<Item = String>);
+    pub fn contains(&self, id: &str) -> bool;
+    pub fn allow_retry(&mut self);
+    pub fn withdraw_retry(&mut self) -> bool;
+    pub fn count_waiting<'a>(&self, open_ids: impl IntoIterator<Item = &'a str>) -> usize;
+    pub fn offer<'a>(&mut self, open_ids: impl IntoIterator<Item = &'a str>) -> usize;
+    pub fn offered_ids(&self) -> Vec<String>;
+    pub fn mark_sending(&mut self, send_id: SendId, ids: impl IntoIterator<Item = String>);
+    pub fn settle(&mut self, result: SendResult) -> usize;
+}
 // src/inject/dispatch.rs
 pub fn open_comments(doc: &ThreadsDoc) -> Vec<PendingComment>;
 pub fn human_message_ids(doc: &ThreadsDoc) -> impl Iterator<Item = String> + '_;
@@ -187,7 +211,7 @@ pub struct App {
     pub llm: LlmSession,
     pub waiting_prompts: VecDeque<Prompt>,
     pub comment_queue: PromptQueue,
-    pub uncertain_comments: Vec<String>,
+    pub uncertain_comments: UncertainComments,
     pub reply_watcher: ReplyWatcher, // the toolkit's
     /* and what it had, without `dispatcher` */
 }
@@ -200,6 +224,7 @@ impl App {
     pub(crate) fn type_prompt(&mut self, prompt: Prompt);
     pub fn send_waiting_prompts(&mut self, now: Instant);
     pub fn inject_pending(&mut self, now: Instant);
+    pub(crate) fn settle_replaced_session(&mut self, is_running: bool, now: Instant);
 }
 ```
 
@@ -212,11 +237,12 @@ impl App {
 | `src/session.rs`, `src/tui/startup/llm_command.rs`, `src/tui/keymap.rs` | Delete | The toolkit builds the command line, looks for a conversation, and types prompts |
 | `src/inject/dispatcher.rs`, `src/inject/reply_watcher.rs`, `src/inject/mod.rs` | Delete, change | The toolkit's `PromptQueue` and `ReplyWatcher` |
 | `src/tui/app/session.rs`, `app/session_tests.rs` | Create | The session's pane, the idle first launch, and starting again |
-| `src/tui/app/prompts.rs`, `app/prompts_tests.rs` | Create | What is typed into the session, and what became of it |
+| `src/tui/app/prompts.rs`, `app/prompts_tests.rs`, `app/retry_tests.rs` | Create | What is typed into the session, what became of it, and what the reviewer is told |
+| `src/inject/uncertain.rs`, `src/inject/uncertain_tests.rs` | Create | The comments that a session may have in part, and whether they can be sent again |
 | `src/inject/prompt.rs`, `src/inject/dispatch.rs`, `src/inject/mode.rs` | Change | A prompt is a skill and its words. Open comments and replies are only picked here. |
 | `src/shell_pane.rs`, `src/difit/server.rs`, `src/tui/open_target.rs` | Change | The environment of a pane has a name, and quoting is the toolkit's |
 | `src/tui/app/llm.rs`, `app/mod.rs`, `app/review_surface.rs`, `app/scroll.rs`, `app/select.rs`, `src/tui/draw.rs`, `src/tui/event_loop.rs`, `src/tui/mod.rs`, `src/tui/shortcuts.rs`, `src/tui/start_review/control.rs`, `start_review/draw.rs`, `start_review/modal.rs`, `src/tui/startup/mod.rs`, `src/viewer_state/paths.rs` | Change | They use the session, its pane, or the new names |
-| `src/tui/app/color_tests.rs`, `app/forward_tests.rs`, `app/llm_tests.rs`, `app/pane_tests.rs`, `app/select_tests.rs`, `app/typing_tests.rs`, `tests/protocol_git_addressing.rs` | Change | An agent in a test is started the way dif starts one |
+| `src/tui/app/color_tests.rs`, `app/cursor_tests.rs`, `app/forward_tests.rs`, `app/leaving_tests.rs`, `app/llm_tests.rs`, `app/pane_tests.rs`, `app/select_tests.rs`, `app/typing_tests.rs`, `tests/protocol_git_addressing.rs` | Change | An agent in a test is started the way dif starts one |
 | `docs/architecture.md`, `docs/data-model.md`, `docs/features.md`, `docs/integrations.md`, `docs/testing.md`, `AGENTS.md` | Change | The session, the queue, and what is typed |
 
 What becomes of the tests that go: the command line, its quoting, the saved
@@ -235,6 +261,16 @@ tests of the toolkit. dif keeps one test for each place where it uses them.
   a review reports that no LLM pane is running, and comments made after that are
   neither counted nor typed. The one exception is a comment the session did not
   get: it is held for the next launch.
+- dif never sends again by itself what a session may have in part. Such a comment
+  is neither held nor in `held.json`. After `Ctrl+N` has put a session that runs
+  in the place of the old one, dif counts the ones still open, says so, and only
+  a "Send all" asked for after that, in bulk mode, sends them once more. An
+  earlier request, eager mode and a change of the mode never do.
+- A warning names the agent and the number of comments, in the status line and in
+  the log view. It never shows what a comment says, and says of no comment that
+  the agent has read it.
+- Prompts wait for marked pastes once, for at most five seconds from the launch.
+  After that they are typed. The end of the wait proves nothing about the agent.
 - A person's own keys, pastes and mouse go straight to the pane, not through the
   controller. The pane waits for marked pastes by itself.
 - `select_tests.rs` is just under the app's limit of 400 lines. New tests go in
@@ -252,6 +288,7 @@ Commands run in `apps/difit-wrapper` unless a step says otherwise.
 **Files:** `src/agent_tests.rs`, `src/tui/app/session_tests.rs`,
 `src/tui/app/select_tests.rs`, `src/tui/app/color_tests.rs`,
 `src/tui/app/forward_tests.rs`, `src/tui/app/pane_tests.rs`,
+`src/tui/app/cursor_tests.rs`, `src/tui/app/leaving_tests.rs`,
 `tests/protocol_git_addressing.rs`, `Cargo.toml`, `Cargo.lock`, `src/agent.rs`,
 `src/session.rs`, `src/lib.rs`, `src/shell_pane.rs`, `src/difit/server.rs`,
 `src/inject/dispatcher.rs`, `src/inject/prompt.rs`, `src/tui/app/session.rs`,
@@ -264,8 +301,10 @@ Commands run in `apps/difit-wrapper` unless a step says otherwise.
 
 - [ ] **Step 1: Write the failing tests**
 
-The configured command runs in the user's shell, a conversation goes on only
-when something was said in it, and an id is saved only when dif chose it. The
+The configured command runs in the user's shell. A conversation of Claude Code
+goes on only when the user or the assistant said something in it, and one of
+Codex only when a session file has the whole id. An id is saved only when dif
+chose it, and a launch types nothing. The
 agent of the second file is a shell function that writes down its arguments.
 
 Create `apps/difit-wrapper/src/agent_tests.rs`:
@@ -328,13 +367,44 @@ fn a_saved_conversation_goes_on_only_once_something_was_said_in_it() {
         assert!(session_id.is_some_and(|id| id != saved_id));
     }
 
-    fs::write(project.join("saved.jsonl"), "{\"type\":\"user\"}\n").unwrap();
-    assert_eq!(
-        plan(),
-        SessionPlan::Resume {
-            session_id: saved_id.clone()
-        }
-    );
+    for turn in ["user", "assistant"] {
+        let contents = format!("{{\"type\":\"summary\"}}\n{{\"type\":\"{turn}\"}}\n");
+        fs::write(project.join("saved.jsonl"), contents).unwrap();
+        let session_id = saved_id.clone();
+        assert_eq!(plan(), SessionPlan::Resume { session_id }, "{turn}");
+    }
+}
+
+#[test]
+fn a_saved_codex_id_goes_on_only_with_the_session_file_that_has_all_of_it() {
+    let home = tempfile::tempdir().unwrap();
+    let day = home.path().join("sessions/2026/12/30");
+    fs::create_dir_all(&day).unwrap();
+    let read_variable =
+        |name: &str| (name == "CODEX_HOME").then(|| home.path().to_string_lossy().into_owned());
+    let saved_id = SessionId::new("0198f2c4-7a1b-7c3d-8e4f-0123456789ab").unwrap();
+    let plan = || {
+        let saved_id = Some(saved_id.clone());
+        plan_launch(
+            &CodexAdapter::new(),
+            Path::new("/work/app"),
+            saved_id,
+            &read_variable,
+        )
+    };
+    let write_session = |id: &str| {
+        let name = format!("rollout-2026-12-30T10-20-30-{id}.jsonl");
+        fs::write(day.join(name), "").unwrap();
+    };
+
+    assert!(matches!(plan(), SessionPlan::Fresh { .. }));
+    write_session("0198f2c4-7a1b-7c3d-8e4f-0123456789a");
+    assert!(matches!(plan(), SessionPlan::Fresh { .. }));
+
+    // The file says nothing of a turn, and is not asked for one.
+    write_session(saved_id.as_str());
+    let session_id = saved_id.clone();
+    assert_eq!(plan(), SessionPlan::Resume { session_id });
 }
 ```
 
@@ -635,15 +705,14 @@ with:
 In `apps/difit-wrapper/src/tui/app/pane_tests.rs`, replace:
 
 ```rust
-use super::App;
-use crate::shell_pane::spawn_shell_pane;
+use super::super::select::tests::{fixture, frame};
 ```
 
 with:
 
 ```rust
+use super::super::select::tests::{fixture, frame};
 use super::super::session::tests::run_agent;
-use super::App;
 ```
 
 In `apps/difit-wrapper/src/tui/app/pane_tests.rs`, replace:
@@ -656,6 +725,54 @@ with:
 
 ```rust
     app.llm_pane_mut().write_to_screen(&family.into());
+```
+
+In `apps/difit-wrapper/src/tui/app/pane_tests.rs`, replace:
+
+```rust
+    app.restart_llm(LEAVES_A_PROGRAM).unwrap();
+    lose_child(&app.llm);
+
+    app.restart_difit();
+    app.restart_llm("exec sleep 30").unwrap();
+```
+
+with:
+
+```rust
+    run_agent(&mut app, LEAVES_A_PROGRAM);
+    lose_child(app.llm_pane());
+
+    app.restart_difit();
+    run_agent(&mut app, "exec sleep 30");
+```
+
+In `apps/difit-wrapper/src/tui/app/pane_tests.rs`, replace:
+
+```rust
+        for pane in [&app.difit, &app.llm] {
+```
+
+with:
+
+```rust
+        for pane in [&app.difit, app.llm_pane()] {
+```
+
+In `apps/difit-wrapper/src/tui/app/pane_tests.rs`, replace:
+
+```rust
+    let (_dir, mut app) = fixture();
+    app.restart_llm(LEAVES_A_PROGRAM).unwrap();
+    lose_child(&app.llm);
+```
+
+with:
+
+```rust
+    let (_dir, mut app) = fixture();
+    run_agent(&mut app, LEAVES_A_PROGRAM);
+    lose_child(app.llm_pane());
 ```
 
 In `apps/difit-wrapper/src/tui/app/pane_tests.rs`, replace:
@@ -676,6 +793,72 @@ with:
     run_agent(&mut app, command);
     wait_for_text(app.llm_pane(), "stubborn");
     let [agent, difit] = [app.llm_pane(), &app.difit].map(|pane| pane.child_pid().unwrap());
+```
+
+In `apps/difit-wrapper/src/tui/app/cursor_tests.rs`, replace:
+
+```rust
+use super::select::tests::{fixture, frame};
+```
+
+with:
+
+```rust
+use super::select::tests::{fixture, frame};
+use super::session::tests::run_agent;
+```
+
+In `apps/difit-wrapper/src/tui/app/cursor_tests.rs`, replace:
+
+```rust
+    app.restart_llm(&command).unwrap();
+```
+
+with:
+
+```rust
+    run_agent(&mut app, &command);
+```
+
+In `apps/difit-wrapper/src/tui/app/cursor_tests.rs`, replace:
+
+```rust
+            && app.llm.with_screen(|screen| screen.cursor()) == cursor.map(Position::from)
+```
+
+with:
+
+```rust
+            && app.llm_pane().with_screen(|screen| screen.cursor()) == cursor.map(Position::from)
+```
+
+In `apps/difit-wrapper/src/tui/app/leaving_tests.rs`, replace:
+
+```rust
+use super::select::tests::fixture;
+```
+
+with:
+
+```rust
+use super::select::tests::fixture;
+use super::session::tests::run_agent;
+```
+
+In `apps/difit-wrapper/src/tui/app/leaving_tests.rs`, replace:
+
+```rust
+    app.restart_llm(&command("agent")).unwrap();
+    app.difit = spawn_shell_pane(&command("difit"), dir.path()).unwrap();
+    for pane in [&app.llm, &app.difit] {
+```
+
+with:
+
+```rust
+    run_agent(&mut app, &command("agent"));
+    app.difit = spawn_shell_pane(&command("difit"), dir.path()).unwrap();
+    for pane in [app.llm_pane(), &app.difit] {
 ```
 
 In `apps/difit-wrapper/tests/protocol_git_addressing.rs`, replace:
@@ -836,9 +1019,8 @@ use avandar_tui_kit::agent::{
     LaunchRequest, PaneTransport, ResumeEvidence, SessionId, SessionPlan, find_resume_evidence,
     plan_session,
 };
-use avandar_tui_kit::pty::{Pane, PaneSettings};
 
-use crate::shell_pane::shell_environment;
+use crate::shell_pane::{create_pane, shell_environment};
 
 /// The LLM session and the pane it runs in.
 pub type LlmSession = AgentController<PaneTransport>;
@@ -876,7 +1058,7 @@ impl AgentKind {
 /// the pane its real size.
 #[must_use]
 pub fn create_llm_session(adapter: Arc<dyn AgentAdapter>) -> LlmSession {
-    let pane = Pane::new(PaneSettings::default());
+    let pane = create_pane();
     AgentController::new(adapter, PaneTransport::new(pane, shell_environment()))
 }
 
@@ -897,9 +1079,12 @@ pub fn create_launch_request(
     request
 }
 
-/// Continues the conversation `saved_id` when the agent's own files show it
-/// with at least one turn, and otherwise starts a new one. `read_variable`
-/// reads the environment the agent gets.
+/// Continues the conversation `saved_id` when the agent's own files show it,
+/// and otherwise starts a new one.
+///
+/// For Claude Code that is a transcript with a turn of the user or the assistant
+/// in it, and for Codex a session file with the whole id in its name.
+/// `read_variable` reads the environment the agent gets.
 #[must_use]
 pub fn plan_launch(
     adapter: &dyn AgentAdapter,
@@ -1073,8 +1258,11 @@ impl App {
     /// A mouse gesture of the old session ends with it.
     pub(crate) fn restart_llm(&mut self, prompt: &str) -> Result<()> {
         self.mouse.forget_target(&Target::Agent);
+        if let Err(error) = self.llm.shutdown() {
+            let session = format!("the old {} session", self.agent_kind.label());
+            self.report_failed_end(&session, error);
+        }
         // The start refuses while anything of the old session is left.
-        let _ = self.llm.shutdown();
         let plan = SessionPlan::Fresh {
             session_id: Some(SessionId::new_random()),
         };
@@ -1201,8 +1389,11 @@ In `apps/difit-wrapper/src/tui/app/llm.rs`, replace:
     /// and what it showed. A mouse gesture of the old session ends with it.
     pub(crate) fn restart_llm(&mut self, command: &str) -> Result<(), PtyError> {
         self.mouse.forget_target(&Target::Agent);
+        if let Err(error) = self.llm.shutdown() {
+            let session = format!("the old {} session", self.agent_kind.label());
+            self.report_failed_end(&session, error);
+        }
         // The start refuses while anything of the old session is left.
-        let _ = self.llm.shutdown();
         self.llm.spawn(&shell_command(command, &self.repo_root))
 ```
 
@@ -1648,7 +1839,7 @@ cargo test --lib
 cargo test --test protocol_git_addressing
 ```
 
-Expected: PASS, 603 tests in the library and 9 in the other file.
+Expected: PASS, 621 tests in the library and 9 in the other file.
 
 - [ ] **Step 11: Commit**
 
@@ -1670,9 +1861,10 @@ git commit -m "feat(difit-wrapper): start and resume the agent with avandar-tui-
 
 - [ ] **Step 1: Write the failing tests**
 
-A prompt is one paste, and the key that submits it comes 400 ms later. A prompt
-waits for the composer of a session that starts, and `Ctrl+N` forgets what
-waited for the old one. The recording agent now stops at a byte that no paste
+A prompt is one paste, the key that submits it comes 400 ms later, and no other
+prompt lands in between. The prompts of a session that starts wait until it asks
+for marked pastes, five seconds from its launch at most and only once, and
+`Ctrl+N` forgets what waited for the old one. The recording agent now stops at a byte that no paste
 has: the end mark of a paste contains the `~` it stopped at before.
 
 In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
@@ -1694,29 +1886,29 @@ use std::time::{Duration, Instant};
 In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
 
 ```rust
-use super::{App, Panel};
+use super::{App, Panel, frame};
 ```
 
 with:
 
 ```rust
-use super::{App, Panel};
+use super::{App, Panel, frame};
 use crate::inject::prompt::Prompt;
 ```
 
 In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
 
 ```rust
-        "only the palette takes it"
-    );
+    assert_eq!(app.focus, Panel::Difit);
+    assert_eq!(take_agent_input(&mut app, &dir.path().join("input")), b"");
 }
 ```
 
 with:
 
 ```rust
-        "only the palette takes it"
-    );
+    assert_eq!(app.focus, Panel::Difit);
+    assert_eq!(take_agent_input(&mut app, &dir.path().join("input")), b"");
 }
 
 #[test]
@@ -1743,18 +1935,23 @@ fn a_prompt_is_one_paste_and_the_key_that_submits_it_comes_400_ms_later() {
 }
 
 #[test]
-fn a_prompt_waits_for_the_composer_and_is_typed_plainly_when_it_never_asks() {
+fn prompts_are_typed_when_no_paste_was_asked_for_five_seconds_after_the_launch() {
+    let before_launch = Instant::now();
     let (dir, mut app) = with_recording_agent("");
-    let now = Instant::now();
+    let after_wait = Instant::now() + Duration::from_secs(5);
+
     app.type_prompt(Prompt::from_text("one\ntwo".into()));
-
-    app.send_waiting_prompts(now);
+    app.send_waiting_prompts(before_launch + Duration::from_millis(4_900));
     assert!(app.llm_pane().recent_writes().is_empty());
+    app.send_waiting_prompts(after_wait);
+    // The wait is over: a later prompt has none of its own.
+    app.type_prompt(Prompt::from_text("three".into()));
+    app.send_waiting_prompts(after_wait);
 
-    app.send_waiting_prompts(now + Duration::from_secs(5));
+    assert!(app.waiting_prompts.is_empty());
     assert_eq!(
         take_agent_input(&mut app, &dir.path().join("input")),
-        b"one\ntwo\r"
+        b"one\ntwo\rthree\r"
     );
 }
 
@@ -2262,6 +2459,9 @@ with:
 
 - [ ] **Step 5: Type it when the session can take it**
 
+The controller's `NotReady` keeps a prompt in the list. There is no deadline of
+dif's own: the toolkit counts the five seconds from the launch.
+
 Create `apps/difit-wrapper/src/tui/app/prompts.rs`:
 
 ```rust
@@ -2284,8 +2484,10 @@ impl App {
         }
     }
 
-    /// Type the prompts that wait, in order, once the session's composer is
-    /// ready. A new session needs a moment for that, at most five seconds.
+    /// Type the prompts that wait, in order, as soon as the session has asked for
+    /// marked pastes. A session that has not done so five seconds after its
+    /// launch gets them typed. No prompt waits longer than that, and the end of
+    /// the wait does not say that the agent reads them.
     pub fn send_waiting_prompts(&mut self, now: Instant) {
         while let Some(prompt) = self.waiting_prompts.pop_front() {
             if self.send_prompt(&prompt, now).is_err() {
@@ -2559,7 +2761,7 @@ Run:
 cargo test --lib
 ```
 
-Expected: PASS, 604 tests.
+Expected: PASS, 622 tests.
 
 - [ ] **Step 7: Commit**
 
@@ -2570,19 +2772,21 @@ git commit -m "feat(difit-wrapper): type prompts through the agent controller"
 
 ### Task 3: Review comments
 
-**Files:** `src/tui/app/prompts_tests.rs`, `src/tui/app/prompts.rs`,
-`src/tui/app/select_tests.rs`, `src/tui/app/forward_tests.rs`,
-`src/tui/app/typing_tests.rs`, `src/inject/dispatch.rs`,
-`src/inject/dispatcher.rs`, `src/inject/mode.rs`, `src/inject/mod.rs`,
-`src/tui/app/mod.rs`, `src/tui/app/llm.rs`, `src/tui/app/review_surface.rs`,
-`src/tui/event_loop.rs`, `src/tui/startup/mod.rs`
+**Files:** `src/tui/app/prompts_tests.rs`, `src/tui/app/retry_tests.rs`,
+`src/inject/uncertain_tests.rs`, `src/inject/uncertain.rs`,
+`src/tui/app/prompts.rs`, `src/tui/app/select_tests.rs`,
+`src/tui/app/forward_tests.rs`, `src/tui/app/typing_tests.rs`,
+`src/inject/dispatch.rs`, `src/inject/dispatcher.rs`, `src/inject/mode.rs`,
+`src/inject/mod.rs`, `src/tui/app/mod.rs`, `src/tui/app/llm.rs`,
+`src/tui/app/review_surface.rs`, `src/tui/event_loop.rs`,
+`src/tui/startup/mod.rs`
 
 - [ ] **Step 1: Write the failing tests**
 
 Comments are held for one prompt, and one marked "send now" goes alone. A "Send
-all" waits for a session that starts. The other three make the pause inside a
-prompt a minute long, so that the session ends, is replaced, or dif quits while
-the first of two comments is being typed.
+all" waits for a session that starts. The others make the pause inside a prompt a
+minute long, so that the session ends, is replaced, or dif quits while the first
+of two comments is being typed.
 
 Create `apps/difit-wrapper/src/tui/app/prompts_tests.rs`:
 
@@ -2595,6 +2799,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use avandar_tui_kit::agent::ClaudeCodeAdapter;
+use tempfile::TempDir;
 
 use super::super::select::tests::fixture;
 use super::super::select::tests::forwarding::{take_agent_input, with_recording_agent};
@@ -2639,9 +2844,13 @@ fn thread(id: &str) -> Thread {
 
 /// Make the comments with `ids` the open ones of the review.
 fn show_comments(app: &App, ids: &[&str]) {
+    show_threads(app, ids.iter().map(|id| thread(id)).collect());
+}
+
+fn show_threads(app: &App, threads: Vec<Thread>) {
     let doc = ThreadsDoc {
         version: 1,
-        threads: ids.iter().map(|id| thread(id)).collect(),
+        threads,
     };
     let live = &app.comment_channels.live;
     live.update(|live| live.canonical = Some(doc));
@@ -2693,33 +2902,34 @@ fn comments_are_held_for_one_prompt_and_one_marked_send_now_goes_alone() {
 }
 
 #[test]
-fn a_send_all_during_the_start_waits_for_the_composer() {
+fn a_send_all_during_the_start_waits_until_the_session_takes_text() {
+    let before_launch = Instant::now();
     let (dir, mut app) = with_recording_agent("");
+    let after_wait = Instant::now() + Duration::from_secs(5);
     let dispatch = Arc::clone(&app.comment_channels.dispatch);
-    let now = Instant::now();
     show_comments(&app, &[]);
-    app.inject_pending(now);
+    app.inject_pending(before_launch);
     show_comments(&app, &["m1"]);
     dispatch.request_send_all();
 
-    app.inject_pending(now);
+    app.inject_pending(before_launch);
     assert_eq!(dispatch.queued(), 1);
     assert!(app.llm_pane().recent_writes().is_empty());
 
-    app.inject_pending(now + Duration::from_secs(5));
+    app.inject_pending(after_wait);
     assert_eq!(dispatch.queued(), 0);
     let input = take_agent_input(&mut app, &dir.path().join("input"));
     assert!(input.ends_with(b"\"body m1\"\r"));
 }
 
 /// An app whose agent waits a minute between the parts of a prompt, so that
-/// what happens meanwhile happens inside one. Two comments are on their way.
-fn with_two_comments_on_their_way(agent: &str) -> (tempfile::TempDir, App) {
+/// what happens meanwhile happens inside one. Two comments are on their way, in
+/// one prompt in bulk mode and in two otherwise.
+fn with_two_comments_on_their_way(agent: &str, is_bulk: bool) -> (TempDir, App) {
     let (dir, mut app) = fixture();
     let adapter = ClaudeCodeAdapter::new().with_submit_settle(Duration::from_secs(60));
     app.llm = create_llm_session(Arc::new(adapter));
     app.held_comments = HeldComments::load(Some(dir.path().join("held.json")));
-    app.comment_channels.dispatch.set_bulk(false);
     run_agent(
         &mut app,
         &format!("stty raw -echo; printf '{PASTE_MODE}ready'; {agent}"),
@@ -2728,14 +2938,24 @@ fn with_two_comments_on_their_way(agent: &str) -> (tempfile::TempDir, App) {
     show_comments(&app, &[]);
     app.inject_pending(Instant::now());
     show_comments(&app, &["m1", "m2"]);
+    let dispatch = &app.comment_channels.dispatch;
+    dispatch.set_bulk(is_bulk);
+    if is_bulk {
+        dispatch.request_send_all();
+    }
     app.inject_pending(Instant::now());
     assert_eq!(app.comment_channels.dispatch.queued(), 0);
     (dir, app)
 }
 
+/// The log view as one line, so that no text in it is broken.
+fn read_log(app: &App) -> String {
+    app.difit.live_text().replace('\n', "")
+}
+
 #[test]
 fn a_session_that_ends_inside_a_prompt_is_reported_and_the_rest_is_held() {
-    let (_dir, mut app) = with_two_comments_on_their_way("exec head -c 1 >/dev/null");
+    let (_dir, mut app) = with_two_comments_on_their_way("exec head -c 1 >/dev/null", false);
 
     wait_until("the end of the agent", || {
         app.inject_pending(Instant::now());
@@ -2744,7 +2964,10 @@ fn a_session_that_ends_inside_a_prompt_is_reported_and_the_rest_is_held() {
 
     let notice = app.notice.take().unwrap().0;
     assert_eq!(notice, "Claude may have only part of 1 review comment(s)");
-    assert!(!app.difit.live_text().contains("Send all"));
+    let log = read_log(&app);
+    assert!(log.contains(&format!("[dif] {notice}. dif does not send")));
+    assert!(!log.contains("Send all"));
+    assert!(!log.contains("body m1"));
     assert_eq!(app.held_comments.ids(), ["m2"]);
     assert_eq!(app.comment_channels.dispatch.queued(), 1);
 
@@ -2758,36 +2981,8 @@ fn a_session_that_ends_inside_a_prompt_is_reported_and_the_rest_is_held() {
 }
 
 #[test]
-fn send_all_gives_a_new_session_the_comment_the_last_one_has_in_part() {
-    let (dir, mut app) = with_two_comments_on_their_way("exec cat");
-    wait_for_text(app.llm_pane(), "/review-respond");
-    let dispatch = Arc::clone(&app.comment_channels.dispatch);
-    dispatch.set_bulk(true);
-
-    app.new_llm_session();
-    app.inject_pending(Instant::now());
-
-    assert!(app.notice.is_some());
-    assert!(app.difit.live_text().contains("\"Send all\""));
-    assert_eq!(app.held_comments.ids(), ["m2"]);
-    assert_eq!(dispatch.queued(), 2);
-
-    app.llm = create_llm_session(app.agent_kind.create_adapter());
-    let recording = format!("stty raw -echo; printf '{PASTE_MODE}ready'; exec cat > input");
-    run_agent(&mut app, &recording);
-    let input = dir.path().join("input");
-    wait_until("the agent's input file", || input.exists());
-    dispatch.request_send_all();
-    wait_until("the composer", || {
-        app.inject_pending(Instant::now());
-        dispatch.queued() == 0
-    });
-    assert_eq!(take_prompts(&mut app, dir.path()), [["m1", "m2"]]);
-}
-
-#[test]
 fn quitting_holds_the_comments_the_session_did_not_get_for_the_next_launch() {
-    let (dir, mut app) = with_two_comments_on_their_way("exec cat");
+    let (dir, mut app) = with_two_comments_on_their_way("exec cat", false);
     let held = dir.path().join("held.json");
     assert!(!held.exists());
     wait_for_text(app.llm_pane(), "/review-respond");
@@ -2796,6 +2991,9 @@ fn quitting_holds_the_comments_the_session_did_not_get_for_the_next_launch() {
 
     assert_eq!(fs::read_to_string(held).unwrap(), "[\n  \"m2\"\n]");
 }
+
+#[path = "retry_tests.rs"]
+mod retry;
 ```
 
 In `apps/difit-wrapper/src/tui/app/prompts.rs`, replace:
@@ -2812,6 +3010,353 @@ with:
 #[cfg(test)]
 #[path = "prompts_tests.rs"]
 mod tests;
+```
+
+What `Ctrl+N` leaves has a file of its own. A "Send all" from before the warning,
+eager mode, a change of the mode, a replacement that fails, the next tick and the
+next launch send nothing again. A new "Send all" during the start does, together
+with what is held, as the comments read then, and once.
+
+Create `apps/difit-wrapper/src/tui/app/retry_tests.rs`:
+
+```rust
+//! What becomes of comments that a session had only in part when `Ctrl+N` put
+//! another one in its place.
+
+use avandar_tui_kit::agent::PromptQueue;
+
+use super::*;
+
+const HINT: &str = "In Bulk mode, \"Send all\" in the browser sends them again.";
+
+/// Do what `Ctrl+N` does while the first prompt is being typed. The new session
+/// is one that starts and does not ask for pastes. The mode is bulk.
+fn replace_session(app: &mut App) {
+    wait_for_text(app.llm_pane(), "/review-respond");
+    app.comment_channels.dispatch.set_bulk(true);
+    app.llm_cmd = "exec sleep 30 #".into();
+    app.new_llm_session();
+}
+
+/// An app after [`replace_session`]. The old session may have `m1` in part and
+/// has nothing of `m2`.
+fn with_replaced_session() -> (TempDir, App) {
+    let (dir, mut app) = with_two_comments_on_their_way("exec cat", false);
+    replace_session(&mut app);
+    (dir, app)
+}
+
+/// Let the new session be one that records what it gets, with the usual pauses,
+/// and tick until it takes text.
+fn tick_until_ready(app: &mut App, directory: &Path) {
+    app.llm = create_llm_session(app.agent_kind.create_adapter());
+    let recording = format!("stty raw -echo; printf '{PASTE_MODE}ready'; exec cat > input");
+    run_agent(app, &recording);
+    let input = directory.join("input");
+    wait_until("the agent's input file", || input.exists());
+    wait_for_text(app.llm_pane(), "ready");
+    app.inject_pending(Instant::now());
+}
+
+#[test]
+fn a_replaced_session_is_reported_with_the_number_of_comments_that_can_be_sent_again() {
+    let (_dir, mut app) = with_replaced_session();
+
+    let notice = app.notice.take().unwrap().0;
+    let expected = "Claude may have only part of 1 review comment(s): \"Send all\" can retry";
+    assert_eq!(notice, expected);
+    let log = read_log(&app);
+    assert!(log.contains("nothing of 1 open review comment(s)"), "{log}");
+    assert!(log.contains(HINT) && !log.contains("body m1"), "{log}");
+    assert_eq!(app.comment_channels.dispatch.queued(), 2, "each once");
+    assert_eq!(app.held_comments.ids(), ["m2"], "the other one is not held");
+
+    app.inject_pending(Instant::now());
+    assert!(app.notice.is_none(), "it is said once");
+    assert_eq!(app.comment_channels.dispatch.queued(), 2);
+}
+
+#[test]
+fn a_send_all_from_before_the_warning_sends_only_the_held_comments() {
+    let (dir, mut app) = with_two_comments_on_their_way("exec cat", false);
+    app.comment_channels.dispatch.request_send_all();
+    replace_session(&mut app);
+
+    tick_until_ready(&mut app, dir.path());
+
+    assert_eq!(app.comment_channels.dispatch.queued(), 1);
+    assert_eq!(take_prompts(&mut app, dir.path()), [["m2"]]);
+}
+
+#[test]
+fn eager_mode_does_not_send_an_uncertain_comment_again() {
+    let (dir, mut app) = with_replaced_session();
+    app.comment_channels.dispatch.set_bulk(false);
+
+    tick_until_ready(&mut app, dir.path());
+
+    assert_eq!(app.comment_channels.dispatch.queued(), 1);
+    assert_eq!(take_prompts(&mut app, dir.path()), [["m2"]]);
+}
+
+#[test]
+fn a_change_of_the_mode_takes_uncertain_comments_out_of_a_send_all() {
+    let (dir, mut app) = with_replaced_session();
+    let dispatch = Arc::clone(&app.comment_channels.dispatch);
+    dispatch.request_send_all();
+    dispatch.set_bulk(false);
+    dispatch.set_bulk(true);
+
+    tick_until_ready(&mut app, dir.path());
+    assert_eq!(dispatch.queued(), 1);
+    dispatch.request_send_all();
+    app.inject_pending(Instant::now());
+
+    assert_eq!(dispatch.queued(), 0);
+    assert_eq!(take_prompts(&mut app, dir.path()), [["m2"], ["m1"]]);
+}
+
+#[test]
+fn a_replacement_that_fails_offers_no_retry() {
+    let (dir, mut app) = with_two_comments_on_their_way("exec cat", false);
+    app.repo_root = dir.path().join("gone");
+    replace_session(&mut app);
+
+    assert!(!app.llm_alive());
+    let notice = app.notice.take().unwrap().0;
+    assert_eq!(notice, "Claude may have only part of 1 review comment(s)");
+    let log = read_log(&app);
+    assert!(log.contains("[dif] Failed to start a new Claude session"));
+    assert!(!log.contains("Send all"), "{log}");
+    assert_eq!(app.comment_channels.dispatch.queued(), 1);
+    assert_eq!(app.held_comments.ids(), ["m2"]);
+}
+
+#[test]
+fn a_new_send_all_during_the_start_sends_all_that_waits_in_one_prompt_once() {
+    let (dir, mut app) = with_replaced_session();
+    let dispatch = Arc::clone(&app.comment_channels.dispatch);
+    dispatch.request_send_all();
+    app.inject_pending(Instant::now());
+    assert_eq!(dispatch.queued(), 2, "the session has just started");
+
+    tick_until_ready(&mut app, dir.path());
+    assert_eq!(dispatch.queued(), 0);
+    assert_eq!(take_prompts(&mut app, dir.path()), [["m1", "m2"]]);
+
+    dispatch.request_send_all();
+    app.inject_pending(Instant::now());
+    assert_eq!(dispatch.queued(), 0);
+    let input = take_agent_input(&mut app, &dir.path().join("input"));
+    let prompts = String::from_utf8(input).unwrap();
+    assert_eq!(prompts.matches("/review-respond").count(), 1);
+}
+
+#[test]
+fn a_retry_sends_a_comment_as_it_reads_now_and_none_that_is_closed_or_gone() {
+    for is_closed in [true, false] {
+        let (dir, mut app) = with_two_comments_on_their_way("exec cat", true);
+        replace_session(&mut app);
+        let dispatch = Arc::clone(&app.comment_channels.dispatch);
+        assert_eq!(dispatch.queued(), 2, "both were in the prompt");
+        assert!(app.held_comments.ids().is_empty());
+
+        let mut threads = vec![thread("m1")];
+        threads[0].messages[0].body = "m1 in new words".into();
+        if is_closed {
+            threads.push(thread("m2"));
+            threads[1].state = ThreadState::Resolved;
+        }
+        show_threads(&app, threads);
+        dispatch.request_send_all();
+        tick_until_ready(&mut app, dir.path());
+
+        assert_eq!(dispatch.queued(), 0);
+        let input = take_agent_input(&mut app, &dir.path().join("input"));
+        let prompt = String::from_utf8(input).unwrap();
+        assert_eq!(prompt.matches("/review-respond").count(), 1);
+        assert!(prompt.contains("m1 in new words"), "{prompt}");
+        assert!(!prompt.contains("body m"), "{prompt}");
+    }
+}
+
+#[test]
+fn an_uncertain_comment_waits_for_the_reviewer_on_every_tick_and_not_for_the_next_launch() {
+    let (dir, mut app) = with_replaced_session();
+    tick_until_ready(&mut app, dir.path());
+    for _ in 0..3 {
+        app.inject_pending(Instant::now());
+    }
+    assert_eq!(app.comment_channels.dispatch.queued(), 2);
+    assert!(take_prompts(&mut app, dir.path()).is_empty());
+    app.end_panes().unwrap();
+
+    let (next_dir, mut next_app) = with_recording_agent(PASTE_MODE);
+    let held = HeldComments::load(Some(dir.path().join("held.json")));
+    next_app.comment_queue = PromptQueue::from_held(held.ids().iter().cloned());
+    show_comments(&next_app, &["m1", "m2"]);
+    next_app.comment_channels.dispatch.request_send_all();
+    next_app.inject_pending(Instant::now());
+
+    assert_eq!(take_prompts(&mut next_app, next_dir.path()), [["m2"]]);
+}
+
+#[test]
+fn the_end_of_the_new_session_takes_the_offer_back() {
+    let (_dir, mut app) = with_replaced_session();
+    app.comment_channels.dispatch.request_send_all();
+    app.llm.shutdown().unwrap();
+
+    app.inject_pending(Instant::now());
+
+    let notice = app.notice.take().unwrap().0;
+    assert_eq!(notice, "\"Send all\" can no longer retry");
+    assert!(read_log(&app).contains("\"Send all\" no longer covers them."));
+    assert_eq!(app.comment_channels.dispatch.queued(), 1);
+    assert_eq!(app.held_comments.ids(), ["m2"]);
+}
+```
+
+The rules by themselves, without a session:
+
+Create `apps/difit-wrapper/src/inject/uncertain_tests.rs`:
+
+```rust
+//! When a comment that a session may have in part can be sent again.
+
+use super::*;
+
+const OPEN: [&str; 2] = ["m1", "m2"];
+
+fn result(number: u64, outcome: SendOutcome) -> SendResult {
+    SendResult {
+        id: SendId::new(number),
+        outcome,
+    }
+}
+
+/// `m1`, `m2` and the closed `m3`, told to the reviewer after a replacement.
+fn offered_comments() -> UncertainComments {
+    let mut comments = UncertainComments::default();
+    comments.add(["m1", "m2", "m3"].map(str::to_owned));
+    comments.allow_retry();
+    assert_eq!(comments.offer(OPEN), 2);
+    comments
+}
+
+#[test]
+fn nothing_is_offered_before_another_session_runs() {
+    let mut comments = UncertainComments::default();
+    comments.add(["m1".to_owned()]);
+
+    assert!(comments.contains("m1") && !comments.contains("m2"));
+    assert_eq!((comments.count_waiting(OPEN), comments.offer(OPEN)), (0, 0));
+    assert!(!comments.withdraw_retry(), "nothing was promised");
+
+    comments.allow_retry();
+    assert!(comments.offered_ids().is_empty(), "nobody was told yet");
+    assert_eq!((comments.count_waiting(OPEN), comments.offer(OPEN)), (1, 1));
+    assert_eq!(comments.offered_ids(), ["m1"]);
+}
+
+#[test]
+fn each_open_comment_is_counted_and_offered_once() {
+    let mut comments = offered_comments();
+    assert_eq!((comments.count_waiting(OPEN), comments.offer(OPEN)), (2, 0));
+    assert_eq!(comments.offered_ids(), OPEN);
+
+    assert_eq!(comments.offer(["m3"]), 1, "it is open again");
+}
+
+#[test]
+fn an_offer_ends_with_the_session_it_was_made_for() {
+    let mut comments = offered_comments();
+    assert!(comments.withdraw_retry());
+    assert_eq!(comments.count_waiting(OPEN), 0);
+    assert!(comments.offered_ids().is_empty());
+
+    let mut comments = offered_comments();
+    comments.allow_retry();
+    assert!(comments.offered_ids().is_empty());
+    assert_eq!(comments.offer(OPEN), 2, "the next session has none either");
+}
+
+#[test]
+fn a_retry_is_forgotten_offered_again_or_reported_by_what_became_of_it() {
+    for (outcome, num_uncertain, num_waiting) in [
+        (SendOutcome::Written, 0, 0),
+        (SendOutcome::NotSent, 0, 2),
+        (SendOutcome::PartlySent, 2, 0),
+    ] {
+        let mut comments = offered_comments();
+        comments.mark_sending(SendId::new(7), OPEN.map(str::to_owned));
+        assert_eq!(comments.count_waiting(OPEN), 0, "they are on their way");
+
+        assert_eq!(comments.settle(result(6, outcome)), 0, "another prompt");
+        assert_eq!(comments.settle(result(7, outcome)), num_uncertain);
+
+        assert_eq!(comments.count_waiting(OPEN), num_waiting, "{outcome:?}");
+        assert_eq!(comments.offer(OPEN), 0, "{outcome:?}");
+        assert_eq!(comments.contains("m1"), outcome != SendOutcome::Written);
+    }
+}
+```
+
+In `apps/difit-wrapper/src/inject/mode.rs`, replace:
+
+```rust
+        assert_eq!(control.take_delivery(), Delivery::Hold);
+        control.request_send_all();
+        assert_eq!(control.take_delivery(), Delivery::SendAll);
+        assert_eq!(control.take_delivery(), Delivery::Hold);
+        control.set_bulk(false);
+        assert_eq!(control.take_delivery(), Delivery::Eager);
+```
+
+with:
+
+```rust
+        assert_eq!(control.take_delivery().mode, DeliveryMode::Hold);
+        control.request_send_all();
+        assert_eq!(control.take_delivery().mode, DeliveryMode::SendAll);
+        assert_eq!(control.take_delivery().mode, DeliveryMode::Hold);
+        control.set_bulk(false);
+        assert_eq!(control.take_delivery().mode, DeliveryMode::Eager);
+    }
+
+    /// Whether the pending "Send all" sends, and what it covers.
+    fn take_send_all_with_retry(control: &DispatchControl) -> bool {
+        let delivery = control.take_delivery();
+        assert_eq!(delivery.mode, DeliveryMode::SendAll);
+        delivery.is_retry_allowed
+    }
+
+    #[test]
+    fn a_send_all_covers_a_retry_only_when_it_was_offered_before() {
+        let control = DispatchControl::new();
+        control.request_send_all();
+        control.note_retry_offer();
+        assert!(!take_send_all_with_retry(&control), "asked for too early");
+        assert!(!control.take_delivery().is_retry_allowed);
+
+        control.request_send_all();
+        assert!(take_send_all_with_retry(&control));
+        assert!(!control.take_delivery().is_retry_allowed, "only once");
+    }
+
+    #[test]
+    fn a_change_of_the_mode_is_no_consent_to_a_retry() {
+        let control = DispatchControl::new();
+        control.note_retry_offer();
+        control.request_send_all();
+        control.set_bulk(false);
+        assert!(!control.take_delivery().is_retry_allowed);
+        control.set_bulk(true);
+        assert!(!take_send_all_with_retry(&control));
+
+        control.request_send_all();
+        control.set_bulk(true);
+        assert!(take_send_all_with_retry(&control), "nothing changed");
 ```
 
 - [ ] **Step 2: Let them use the recording agent**
@@ -2894,7 +3439,7 @@ with:
 
 ```rust
         comment_queue: PromptQueue::new(),
-        uncertain_comments: Vec::new(),
+        uncertain_comments: crate::inject::uncertain::UncertainComments::default(),
 ```
 
 In `apps/difit-wrapper/src/tui/app/select_tests.rs`, replace:
@@ -2958,7 +3503,8 @@ cargo test --lib
 ```
 
 Expected: FAIL to compile, with
-``struct `app::App` has no field named `comment_queue` `` and
+``struct `app::App` has no field named `comment_queue` ``,
+``cannot find `uncertain` in `inject` `` and
 `this method takes 0 arguments but 1 argument was supplied` for
 `inject_pending`.
 
@@ -3080,9 +3626,33 @@ with:
 
 Delete `apps/difit-wrapper/src/inject/dispatcher.rs`.
 
+In `apps/difit-wrapper/src/inject/mod.rs`, delete:
+
+```rust
+pub mod dispatcher;
+```
+
+In `apps/difit-wrapper/src/inject/mod.rs`, replace:
+
+```rust
+pub mod reply_watcher;
+```
+
+with:
+
+```rust
+pub mod reply_watcher;
+pub mod uncertain;
+```
+
+A "Send all" remembers when it was asked for. An offer to send comments again and
+a change of the mode make it too old to cover them.
+
 In `apps/difit-wrapper/src/inject/mode.rs`, replace:
 
 ```rust
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
 use avandar_tui_kit::tasks::TakeOnce;
 
 use super::dispatcher::Delivery;
@@ -3091,77 +3661,278 @@ use super::dispatcher::Delivery;
 with:
 
 ```rust
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+
 use avandar_tui_kit::agent::DeliveryMode;
 use avandar_tui_kit::tasks::TakeOnce;
+
+/// What one tick does with the open comments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Delivery {
+    /// Which of the comments go that no session has anything of.
+    pub mode: DeliveryMode,
+    /// Whether the ones an earlier session may have in part go with them.
+    pub is_retry_allowed: bool,
+}
+
+impl Delivery {
+    /// Nothing goes but what was marked "send now".
+    pub const HOLD: Self = Self::without_retry(DeliveryMode::Hold);
+
+    const fn without_retry(mode: DeliveryMode) -> Self {
+        Self {
+            mode,
+            is_retry_allowed: false,
+        }
+    }
+}
 ```
 
 In `apps/difit-wrapper/src/inject/mode.rs`, replace:
 
 ```rust
-    pub fn take_delivery(&self) -> Delivery {
-        if !self.is_bulk() {
+    send_all: TakeOnce<()>,
+```
+
+with:
+
+```rust
+    /// Grows when the reviewer is offered a retry, and when the mode changes.
+    consent_terms: AtomicU64,
+    /// Holds the `consent_terms` a "Send all" was asked for under.
+    send_all: TakeOnce<u64>,
+```
+
+In `apps/difit-wrapper/src/inject/mode.rs`, replace:
+
+```rust
+            bulk: AtomicBool::new(true),
+```
+
+with:
+
+```rust
+            bulk: AtomicBool::new(true),
+            consent_terms: AtomicU64::new(0),
+```
+
+In `apps/difit-wrapper/src/inject/mode.rs`, replace:
+
+```rust
+        self.bulk.store(bulk, Ordering::Relaxed);
+    }
+
+    /// Ask the event loop to send every held comment on its next tick.
+    pub fn request_send_all(&self) {
+        self.send_all.put(());
+```
+
+with:
+
+```rust
+        if self.bulk.swap(bulk, Ordering::Relaxed) != bulk {
+            self.renew_consent_terms();
+        }
+    }
+
+    /// Ask the event loop to send every held comment on its next tick. That
+    /// covers the comments an earlier session may have in part when the reviewer
+    /// was offered to send them again before, and the mode stays until then.
+    pub fn request_send_all(&self) {
+        self.send_all
+            .put(self.consent_terms.load(Ordering::Relaxed));
+    }
+
+    /// The reviewer was just told that "Send all" can send comments again. Only
+    /// one asked for after this does.
+    pub fn note_retry_offer(&self) {
+        self.renew_consent_terms();
+    }
+
+    fn renew_consent_terms(&self) {
+        self.consent_terms.fetch_add(1, Ordering::Relaxed);
+```
+
+In `apps/difit-wrapper/src/inject/mode.rs`, replace:
+
+```rust
             Delivery::Eager
         } else if self.take_send_all() {
             Delivery::SendAll
         } else {
             Delivery::Hold
+        }
 ```
 
 with:
 
 ```rust
-    pub fn take_delivery(&self) -> DeliveryMode {
-        if !self.is_bulk() {
-            DeliveryMode::Eager
-        } else if self.take_send_all() {
-            DeliveryMode::SendAll
-        } else {
-            DeliveryMode::Hold
+            return Delivery::without_retry(DeliveryMode::Eager);
+        }
+        self.send_all
+            .take()
+            .map_or(Delivery::HOLD, |terms| Delivery {
+                mode: DeliveryMode::SendAll,
+                is_retry_allowed: terms == self.consent_terms.load(Ordering::Relaxed),
+            })
 ```
 
-In `apps/difit-wrapper/src/inject/mode.rs`, replace:
+- [ ] **Step 5: Keep apart what a session may have in part**
+
+Create `apps/difit-wrapper/src/inject/uncertain.rs`:
 
 ```rust
-        assert_eq!(control.take_delivery(), Delivery::Hold);
-        control.request_send_all();
-        assert_eq!(control.take_delivery(), Delivery::SendAll);
-        assert_eq!(control.take_delivery(), Delivery::Hold);
-        control.set_bulk(false);
-        assert_eq!(control.take_delivery(), Delivery::Eager);
+//! The review comments that a session may have in part.
+//!
+//! dif does not send them again by itself, so they are neither due nor held,
+//! and the next launch knows nothing of them. When another session has taken the
+//! place of the one that may have them, the reviewer is told how many are still
+//! open. A "Send all" asked for after that sends them once more.
+
+use std::collections::BTreeMap;
+
+use avandar_tui_kit::agent::{SendId, SendOutcome, SendResult};
+
+/// Where one of them stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// There is no other session it could be sent to.
+    Reported,
+    /// There is one, and the reviewer was not told yet.
+    Replaced,
+    /// The reviewer was told that "Send all" sends it again.
+    Offered,
+    /// Its prompt is on its way to the other session.
+    Sending(SendId),
+}
+
+/// Remembers them by message id, apart from the ones that are held.
+#[derive(Debug, Default)]
+pub struct UncertainComments {
+    standings: BTreeMap<String, Standing>,
+}
+
+impl UncertainComments {
+    /// The session that runs, or has just ended, may have these in part.
+    pub fn add(&mut self, ids: impl IntoIterator<Item = String>) {
+        let reported = ids.into_iter().map(|id| (id, Standing::Reported));
+        self.standings.extend(reported);
+    }
+
+    /// Whether some session may have the comment `id` in part.
+    #[must_use]
+    pub fn contains(&self, id: &str) -> bool {
+        self.standings.contains_key(id)
+    }
+
+    /// Another session runs in the place of the one that may have them.
+    pub fn allow_retry(&mut self) {
+        self.replace_waiting(Standing::Replaced);
+    }
+
+    /// No session runs that they could be sent to. Returns whether the reviewer
+    /// had been told that there is one.
+    pub fn withdraw_retry(&mut self) -> bool {
+        let had_offer = !self.offered_ids().is_empty();
+        self.replace_waiting(Standing::Reported);
+        had_offer
+    }
+
+    fn replace_waiting(&mut self, standing: Standing) {
+        let waiting = self.standings.values_mut();
+        waiting
+            .filter(|current| !matches!(current, Standing::Sending(_)))
+            .for_each(|current| *current = standing);
+    }
+
+    /// How many of the open comments wait for the reviewer to send them again.
+    #[must_use]
+    pub fn count_waiting<'a>(&self, open_ids: impl IntoIterator<Item = &'a str>) -> usize {
+        let standings = open_ids.into_iter().filter_map(|id| self.standings.get(id));
+        standings
+            .filter(|standing| matches!(standing, Standing::Replaced | Standing::Offered))
+            .count()
+    }
+
+    /// Offer the open ones that the reviewer was not told of yet, and return
+    /// how many these are.
+    pub fn offer<'a>(&mut self, open_ids: impl IntoIterator<Item = &'a str>) -> usize {
+        let mut num_offered = 0;
+        for id in open_ids {
+            if let Some(standing) = self.standings.get_mut(id)
+                && *standing == Standing::Replaced
+            {
+                *standing = Standing::Offered;
+                num_offered += 1;
+            }
+        }
+        num_offered
+    }
+
+    /// The ones that a "Send all" sends again.
+    #[must_use]
+    pub fn offered_ids(&self) -> Vec<String> {
+        let offered = self.standings.iter();
+        offered
+            .filter(|(_, standing)| **standing == Standing::Offered)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// The prompt `send_id` with these is on its way.
+    pub fn mark_sending(&mut self, send_id: SendId, ids: impl IntoIterator<Item = String>) {
+        let sending = ids.into_iter().map(|id| (id, Standing::Sending(send_id)));
+        self.standings.extend(sending);
+    }
+
+    /// Hear what became of a prompt, and return how many of these comments the
+    /// new session may have in part as well. One it has whole is forgotten. One
+    /// it has nothing of waits for another "Send all".
+    pub fn settle(&mut self, result: SendResult) -> usize {
+        let sending = Standing::Sending(result.id);
+        let is_affected = |standing: &Standing| *standing == sending;
+        let num_affected = self.standings.values().filter(|s| is_affected(s)).count();
+        match result.outcome {
+            SendOutcome::Written => {
+                self.standings.retain(|_, standing| !is_affected(standing));
+                0
+            }
+            SendOutcome::NotSent => {
+                self.replace(sending, Standing::Offered);
+                0
+            }
+            _ => {
+                self.replace(sending, Standing::Reported);
+                num_affected
+            }
+        }
+    }
+
+    fn replace(&mut self, from: Standing, to: Standing) {
+        let standings = self.standings.values_mut();
+        standings
+            .filter(|standing| **standing == from)
+            .for_each(|standing| *standing = to);
+    }
+}
+
+#[cfg(test)]
+#[path = "uncertain_tests.rs"]
+mod tests;
 ```
 
-with:
+- [ ] **Step 6: Type what is due, and hear what became of it**
 
-```rust
-        assert_eq!(control.take_delivery(), DeliveryMode::Hold);
-        control.request_send_all();
-        assert_eq!(control.take_delivery(), DeliveryMode::SendAll);
-        assert_eq!(control.take_delivery(), DeliveryMode::Hold);
-        control.set_bulk(false);
-        assert_eq!(control.take_delivery(), DeliveryMode::Eager);
-```
-
-In `apps/difit-wrapper/src/inject/mod.rs`, delete:
-
-```rust
-pub mod dispatcher;
-```
-
-- [ ] **Step 5: Type what is due, and hear what became of it**
-
-A comment is done when its prompt was written, not when it was handed over. The
-browser's "send now" can only name a comment it has just saved, so a comment the
-session may have in part waits for "Send all".
+A comment is done when its prompt was written, not when it was handed over. For a
+retry the queue is asked on a copy, so that in the queue itself no comment that a
+session may have in part is ever due again. `publish_waiting` shows the browser
+the count first, then tells the reviewer, and only then lets a new "Send all"
+cover them.
 
 In `apps/difit-wrapper/src/tui/app/prompts.rs`, replace:
 
 ```rust
 //! What dif says to the LLM session, each prompt as a turn of its own.
-
-use std::time::Instant;
-
-use avandar_tui_kit::agent::{AgentError, SendId};
-
 ```
 
 with:
@@ -3169,14 +3940,23 @@ with:
 ```rust
 //! What dif says to the LLM session, each prompt as a turn of its own: what the
 //! reviewer asks for, and the review comments.
+```
 
-use std::mem;
-use std::time::Instant;
+In `apps/difit-wrapper/src/tui/app/prompts.rs`, replace:
 
-use avandar_tui_kit::agent::{AgentError, DeliveryMode, PromptOutcome, SendId};
+```rust
+use avandar_tui_kit::agent::{AgentError, SendId};
+
+```
+
+with:
+
+```rust
+use avandar_tui_kit::agent::{AgentError, DeliveryMode, PromptOutcome, QueueSelection, SendId};
 use avandar_tui_kit::widgets::style::theme::Role;
 
 use crate::inject::dispatch::{PendingComment, human_message_ids, open_comments};
+use crate::inject::mode::Delivery;
 ```
 
 In `apps/difit-wrapper/src/tui/app/prompts.rs`, replace:
@@ -3193,19 +3973,39 @@ with:
     /// Give the LLM session the review comments that are due: each one at once
     /// in eager mode, or all held ones together when the browser asks to "Send
     /// all" in bulk mode (a comment marked "send now" goes at once even then).
-    /// A comment stays due until its prompt was typed, and is never typed twice.
-    /// Pauses when canonical storage is unavailable, and once the session has
-    /// ended and the comments it did not get are held.
+    /// A comment stays due until its prompt was typed, and is never typed again
+    /// by itself. Pauses when canonical storage is unavailable, and once the
+    /// session has ended and the comments it did not get are held.
     pub fn inject_pending(&mut self, now: Instant) {
-        let has_unsent = self.settle_prompts(now);
-        if !self.llm_alive() && !has_unsent {
-            return;
+        let num_uncertain = self.settle_prompts();
+        let is_alive = self.llm_alive();
+        let has_lost_retry = !is_alive && self.withdraw_retry(now);
+        self.report_uncertain(num_uncertain.unwrap_or_default(), now);
+        if is_alive || num_uncertain.is_some() || has_lost_retry {
+            self.deliver_comments(now);
         }
-        let Some((comments, mode)) = self.read_open_comments(now) else {
+    }
+
+    /// Hear what the session that `Ctrl+N` has ended did not get. Only when
+    /// another one `is_running` in its place can the reviewer send again what
+    /// the old one may have in part.
+    pub(crate) fn settle_replaced_session(&mut self, is_running: bool, now: Instant) {
+        let num_uncertain = self.settle_prompts();
+        if is_running {
+            self.uncertain_comments.allow_retry();
+        } else {
+            self.withdraw_retry(now);
+        }
+        self.report_uncertain(num_uncertain.unwrap_or_default(), now);
+        self.deliver_comments(now);
+    }
+
+    fn deliver_comments(&mut self, now: Instant) {
+        let Some((comments, delivery)) = self.read_open_comments(now) else {
             return;
         };
-        let selection = self.comment_queue.select(&comments, message_id, mode);
-        if mode == DeliveryMode::SendAll && !selection.prompts.is_empty() {
+        let selection = self.select_due(&comments, delivery);
+        if delivery.mode == DeliveryMode::SendAll && !selection.prompts.is_empty() {
             self.log(
                 Role::Info,
                 "↪ Sending held review comments to the LLM (requested from the browser)…",
@@ -3213,80 +4013,92 @@ with:
         }
         let mut held_ids = selection.held_ids;
         for items in selection.prompts {
-            let item_ids = items.iter().map(|comment| comment.message_id.clone());
+            let ids = items.iter().map(|comment| comment.message_id.clone());
+            let (retried_ids, new_ids): (Vec<_>, Vec<_>) =
+                ids.partition(|id| self.uncertain_comments.contains(id));
             match self.send_prompt(&self.prompts.respond(&items), now) {
-                Ok(send_id) => self.comment_queue.mark_pending(send_id, item_ids),
-                Err(_) => held_ids.extend(item_ids),
+                Ok(send_id) => {
+                    self.comment_queue.mark_pending(send_id, new_ids);
+                    self.uncertain_comments.mark_sending(send_id, retried_ids);
+                }
+                Err(_) => held_ids.extend(new_ids),
             }
         }
-        self.keep_held(&comments, &held_ids);
+        self.publish_waiting(&comments, &held_ids, now);
     }
 
     /// Read the open comments, and what the browser asked to do with them. A
     /// "Send all" is only taken while the session can take text, so it is never
     /// lost to a session that starts or has ended.
-    fn read_open_comments(&mut self, now: Instant) -> Option<(Vec<PendingComment>, DeliveryMode)> {
+    fn read_open_comments(&mut self, now: Instant) -> Option<(Vec<PendingComment>, Delivery)> {
         let is_ready = self.llm.paste_mode(now).is_some();
         let dispatch = &self.comment_channels.dispatch;
         let queue = &mut self.comment_queue;
         let live = &self.comment_channels.live;
-        let (comments, mode, send_now) = live.read_dispatch_document(|doc| {
+        let (comments, delivery, send_now) = live.read_dispatch_document(|doc| {
             queue.seed_baseline(human_message_ids(doc));
-            let mode = if is_ready {
+            let delivery = if is_ready {
                 dispatch.take_delivery()
             } else {
-                DeliveryMode::Hold
+                Delivery::HOLD
             };
-            (open_comments(doc), mode, dispatch.take_send_now())
+            (open_comments(doc), delivery, dispatch.take_send_now())
         })?;
         queue.request_now(send_now);
-        if mode == DeliveryMode::SendAll {
-            queue.put_back(mem::take(&mut self.uncertain_comments));
+        Some((comments, delivery))
+    }
+
+    /// The prompts that are due. With a retry, the comments that an earlier
+    /// session may have in part are in the one prompt with the held ones.
+    fn select_due<'a>(
+        &self,
+        comments: &'a [PendingComment],
+        delivery: Delivery,
+    ) -> QueueSelection<'a, PendingComment> {
+        if !delivery.is_retry_allowed {
+            return self
+                .comment_queue
+                .select(comments, message_id, delivery.mode);
         }
-        Some((comments, mode))
+        // In the queue itself they would be due from now on, asked for or not.
+        let mut queue = self.comment_queue.clone();
+        queue.put_back(self.uncertain_comments.offered_ids());
+        queue.select(comments, message_id, delivery.mode)
     }
 
     /// Show the browser how many comments wait for a "Send all", and save the
-    /// held ones for the next launch.
-    fn keep_held(&mut self, comments: &[PendingComment], held_ids: &[String]) {
-        let is_uncertain =
-            |comment: &&PendingComment| self.uncertain_comments.contains(&comment.message_id);
-        let num_uncertain = comments.iter().filter(is_uncertain).count();
-        let num_waiting = held_ids.len() + num_uncertain;
+    /// held ones for the next launch. Then offer the ones that can be sent
+    /// again: only a "Send all" that comes after that covers them.
+    fn publish_waiting(&mut self, comments: &[PendingComment], held_ids: &[String], now: Instant) {
+        let open_ids = || comments.iter().map(message_id);
+        let num_waiting = held_ids.len() + self.uncertain_comments.count_waiting(open_ids());
         self.comment_channels.dispatch.set_queued(num_waiting);
         self.held_comments.save(held_ids);
+        let num_offered = self.uncertain_comments.offer(open_ids());
+        if num_offered > 0 {
+            self.report_offer(num_offered, now);
+            self.comment_channels.dispatch.note_retry_offer();
+        }
     }
 
-    /// Hear what became of the comments on their way, and whether a session did
-    /// not get one of them whole. One of which nothing was typed is due again.
-    fn settle_prompts(&mut self, now: Instant) -> bool {
-        let mut has_unsent = false;
+    /// Hear what became of the comments on their way. `None` when nothing
+    /// changed for what waits. Otherwise the number of comments that the session
+    /// may have in part. One of which nothing was typed is due again.
+    fn settle_prompts(&mut self) -> Option<usize> {
+        let mut num_uncertain = None;
         for result in self.llm.take_send_results() {
+            let mut num_in_part = self.uncertain_comments.settle(result);
             match self.comment_queue.settle(result) {
+                None | Some(PromptOutcome::Sent { .. }) => continue,
                 Some(PromptOutcome::Uncertain { item_ids }) => {
-                    self.report_uncertain(item_ids, now);
-                    has_unsent = true;
+                    num_in_part += item_ids.len();
+                    self.uncertain_comments.add(item_ids);
                 }
-                Some(PromptOutcome::Returned { .. }) => has_unsent = true,
-                _ => {}
+                Some(_) => {}
             }
+            *num_uncertain.get_or_insert(0) += num_in_part;
         }
-        has_unsent
-    }
-
-    /// Say that the session may have only part of the comments `item_ids`. To
-    /// send them again is the reviewer's choice, and needs a session that runs.
-    fn report_uncertain(&mut self, item_ids: Vec<String>, now: Instant) {
-        let label = self.agent_kind.label();
-        let num_comments = item_ids.len();
-        let notice = format!("{label} may have only part of {num_comments} review comment(s)");
-        let mut line = format!("[dif] {notice}.");
-        if self.llm_alive() {
-            line.push_str(" \"Send all\" in the browser sends them again.");
-            self.uncertain_comments.extend(item_ids);
-        }
-        self.log(Role::Warning, &line);
-        self.notice = Some((notice, now));
+        num_uncertain
     }
 
     /// Type `prompt` and submit it, and credit the next code changes to it. The
@@ -3302,6 +4114,50 @@ In `apps/difit-wrapper/src/tui/app/prompts.rs`, replace:
 with:
 
 ```rust
+
+/// What the reviewer is told in the status line and in the log view. Never what
+/// a comment says.
+impl App {
+    fn report_uncertain(&mut self, num_comments: usize, now: Instant) {
+        if num_comments == 0 {
+            return;
+        }
+        let label = self.agent_kind.label();
+        let notice = format!("{label} may have only part of {num_comments} review comment(s)");
+        let line = format!("[dif] {notice}. dif does not send them again by itself.");
+        self.warn(notice, &line, now);
+    }
+
+    fn report_offer(&mut self, num_comments: usize, now: Instant) {
+        let label = self.agent_kind.label();
+        let notice = format!(
+            "{label} may have only part of {num_comments} review comment(s): \"Send all\" can retry"
+        );
+        let line = format!(
+            "[dif] The new {label} session has nothing of {num_comments} open review comment(s) \
+             that an earlier one may have in part. In Bulk mode, \"Send all\" in the browser \
+             sends them again."
+        );
+        self.warn(notice, &line, now);
+    }
+
+    /// Take back what [`App::report_offer`] said, when it did, because no
+    /// session runs any more. Returns whether it had.
+    fn withdraw_retry(&mut self, now: Instant) -> bool {
+        let had_offer = self.uncertain_comments.withdraw_retry();
+        if had_offer {
+            let line = "[dif] No session runs that could get the review comments an earlier one \
+                        may have in part. \"Send all\" no longer covers them.";
+            self.warn("\"Send all\" can no longer retry".into(), line, now);
+        }
+        had_offer
+    }
+
+    fn warn(&mut self, notice: String, line: &str, now: Instant) {
+        self.log(Role::Warning, line);
+        self.notice = Some((notice, now));
+    }
+}
 
 fn message_id(comment: &PendingComment) -> &str {
     &comment.message_id
@@ -3325,10 +4181,20 @@ with:
 //! machine.
 ```
 
-In `apps/difit-wrapper/src/tui/app/mod.rs`, delete:
+In `apps/difit-wrapper/src/tui/app/mod.rs`, replace:
 
 ```rust
 use crate::inject::dispatcher::Dispatcher;
+use crate::inject::prompt::Prompt;
+use crate::inject::reply_watcher::ReplyWatcher;
+```
+
+with:
+
+```rust
+use crate::inject::prompt::Prompt;
+use crate::inject::reply_watcher::ReplyWatcher;
+use crate::inject::uncertain::UncertainComments;
 ```
 
 In `apps/difit-wrapper/src/tui/app/mod.rs`, replace:
@@ -3368,8 +4234,8 @@ with:
 ```rust
     /// Which review comments the LLM has, and which wait for it.
     pub comment_queue: PromptQueue,
-    /// Comments the LLM may have only in part. "Send all" sends them again.
-    pub uncertain_comments: Vec<String>,
+    /// Comments an LLM session may have only in part, apart from the held ones.
+    pub uncertain_comments: UncertainComments,
 ```
 
 In `apps/difit-wrapper/src/tui/app/llm.rs`, replace:
@@ -3460,6 +4326,19 @@ use crate::inject::dispatcher::Dispatcher;
 In `apps/difit-wrapper/src/tui/startup/mod.rs`, replace:
 
 ```rust
+use crate::inject::reply_watcher::ReplyWatcher;
+```
+
+with:
+
+```rust
+use crate::inject::reply_watcher::ReplyWatcher;
+use crate::inject::uncertain::UncertainComments;
+```
+
+In `apps/difit-wrapper/src/tui/startup/mod.rs`, replace:
+
+```rust
         dispatcher: Dispatcher::restoring(panes.held.ids().to_vec(), panes.prompts.clone()),
 ```
 
@@ -3467,7 +4346,7 @@ with:
 
 ```rust
         comment_queue: PromptQueue::from_held(panes.held.ids().to_vec()),
-        uncertain_comments: Vec::new(),
+        uncertain_comments: UncertainComments::default(),
 ```
 
 In `apps/difit-wrapper/src/tui/event_loop.rs`, replace:
@@ -3486,7 +4365,9 @@ with:
         app.inject_pending(Instant::now());
 ```
 
-- [ ] **Step 6: Hold what the session did not get when dif quits**
+- [ ] **Step 7: Settle after `Ctrl+N` and when dif quits**
+
+What the session did not get at all is held for the next launch.
 
 In `apps/difit-wrapper/src/tui/app/review_surface.rs`, replace:
 
@@ -3505,6 +4386,37 @@ use std::time::Instant;
 In `apps/difit-wrapper/src/tui/app/review_surface.rs`, replace:
 
 ```rust
+        if let Err(error) = self.restart_llm(&prompt) {
+```
+
+with:
+
+```rust
+        let restarted = self.restart_llm(&prompt);
+        let is_running = restarted.is_ok();
+        if let Err(error) = restarted {
+```
+
+In `apps/difit-wrapper/src/tui/app/review_surface.rs`, replace:
+
+```rust
+            self.log(Role::Error, &failure);
+        }
+    }
+```
+
+with:
+
+```rust
+            self.log(Role::Error, &failure);
+        }
+        self.settle_replaced_session(is_running, Instant::now());
+    }
+```
+
+In `apps/difit-wrapper/src/tui/app/review_surface.rs`, replace:
+
+```rust
         let session = self.llm.shutdown().context("ending the LLM session");
 ```
 
@@ -3516,7 +4428,7 @@ with:
         self.inject_pending(Instant::now());
 ```
 
-- [ ] **Step 7: Run the tests**
+- [ ] **Step 8: Run the tests**
 
 Run:
 
@@ -3524,10 +4436,9 @@ Run:
 cargo test --lib
 ```
 
-Expected: PASS, 599 tests: five new ones, and the ten of the dispatcher are
-gone.
+Expected: PASS, 631 tests: 19 new ones, and the ten of the dispatcher are gone.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 9: Commit**
 
 ```sh
 git add -A src
@@ -3854,7 +4765,7 @@ Run:
 cargo test --lib
 ```
 
-Expected: PASS, 597 tests: two new ones, and the four of dif's own watcher are
+Expected: PASS, 629 tests: two new ones, and the four of dif's own watcher are
 gone.
 
 - [ ] **Step 5: Commit**
@@ -3898,7 +4809,8 @@ with:
 ```markdown
 │   ├── dispatch.rs    open comments, agent replies, and line/location labels (pure)
 │   ├── prompt.rs      minimal prompt text: a skill to call and its words (pure)
-│   └── mode.rs        DispatchControl: bulk vs eager, the send-all request, the held count (atomics and request slots)
+│   ├── mode.rs        DispatchControl: bulk vs eager, the send-all request, the held count (atomics and request slots)
+│   └── uncertain.rs   comments a session may have in part, and whether "Send all" covers them (pure)
 ```
 
 In `apps/difit-wrapper/docs/architecture.md`, replace:
@@ -3964,7 +4876,8 @@ presses the submit key 400 ms later, on the pane's own writer thread, so the
 event loop never waits and nothing else that is typed lands in between.
 `App::type_prompt` puts a request in a short list, and `send_waiting_prompts`
 types it as soon as the agent has asked for marked pastes, or five seconds after
-the start if it never does.
+the start if it never does. That is one wait for all prompts, and its end does
+not say that the agent reads them.
 
 Review comments have a `PromptQueue` instead, because they can be held.
 `App::inject_pending` gives it the open comments on every tick and types what it
@@ -3974,7 +4887,17 @@ selects. The controller reports later what became of each prompt:
 | --- | --- |
 | All of it | Is done, and never typed again |
 | Nothing | Is due again, or held when nothing runs |
-| A part, and then ended | Is reported in the statusline and the log. After `Ctrl+N`, "Send all" sends it again. |
+| A part, or `dif` cannot tell | Is reported in the statusline and the log, with the agent and the number of comments but not their text |
+
+A comment of the last kind is in `UncertainComments`, apart from the held ones.
+It is never typed again by itself, never in `held.json`, and unknown to the next
+launch. When `Ctrl+N` has put another session in the place of the old one, `dif`
+counts the ones that are still open, says that "Send all" can send them again,
+and only then calls `DispatchControl::note_retry_offer`. A "Send all" remembers
+under which offer and since which change of the mode it was asked for, so an
+earlier one, eager mode or a switch of the mode never covers them. The one that
+does puts them in one prompt with the held ones, as they read then. When a
+replacement fails or the new session ends, the offer is taken back.
 
 `end_panes` asks once more after the session has ended, so that a comment it did
 not get is in `held.json` for the next launch.
@@ -4018,7 +4941,8 @@ with:
 
 ```markdown
 `held.json` saves the message IDs of the local comments that wait for the LLM:
-the ones held in bulk mode, and any that a session which ended did not get.
+the ones held in bulk mode, and any that a session which ended did not get. One
+that a session may have in part is not in it.
 ```
 
 In `apps/difit-wrapper/docs/features.md`, replace:
@@ -4033,10 +4957,13 @@ with:
   tooltip shows the shortcut while it applies.
 
 If the LLM session ends while a comment is being typed into it, `dif` keeps the
-ones it did not get for the next launch. When it may have only part of one, the
-statusline and the log say so, because `dif` cannot know what the LLM read. If
-`Ctrl+N` ended that session, **Send all** counts the comment again and sends it
-to the new one.
+ones it did not get for the next launch. When it may have only part of some, the
+statusline and the log say of how many, because `dif` cannot know what the LLM
+read, and `dif` does not send them again by itself. If `Ctrl+N` ended that
+session and a new one runs, they count as waiting while they are open, and the
+log says so. A **Send all** pressed after that sends them once more, together
+with the held ones and as they read then. One pressed before, or a switch to
+Eager, does not.
 ```
 
 In `apps/difit-wrapper/docs/features.md`, replace:
@@ -4049,8 +4976,8 @@ with:
 
 ```markdown
 `dif` for the same branch+scope resumes the same Claude session when possible.
-A session in which nothing was ever said has nothing to resume, so the next
-launch starts a new one.
+A Claude session in which nothing was ever said has nothing to resume, so the
+next launch starts a new one.
 ```
 
 In `apps/difit-wrapper/docs/integrations.md`, replace:
@@ -4110,7 +5037,8 @@ with:
 ```markdown
 `.difit-wrapper/claude-session`; a relaunch resumes it when the toolkit finds
 its conversation file with at least one turn in it, else starts fresh. Codex can
-resume a saved id through `codex resume <id>` under the same condition, but the current Codex CLI does not expose a flag for `dif`
+resume a saved id through `codex resume <id>` when it has a session file with the
+whole id in its name, whatever is in it. But the current Codex CLI does not expose a flag for `dif`
 ```
 
 In `apps/difit-wrapper/docs/integrations.md`, replace:
@@ -4150,7 +5078,8 @@ with:
 
 ```markdown
 queue for an individual message. A held comment uses its latest body. A
-comment counts as sent once the pane has written its whole prompt.
+comment counts as sent once the pane has written its whole prompt, which says
+nothing of what the frontend does with it.
 Dispatch pauses when storage is unavailable, while the LLM session starts, and
 once it has ended. PR comments remain in the
 ```
@@ -4177,16 +5106,22 @@ In `apps/difit-wrapper/docs/testing.md`, replace:
 with:
 
 ```markdown
-- `agent`: the configured command runs in the user's interactive shell, and a
-  saved conversation goes on only when something was said in it.
+- `agent`: the configured command runs in the user's interactive shell. A saved
+  Claude conversation goes on only when something was said in it, and a Codex one
+  only when a session file has the whole id.
 - `inject::dispatch`: open human threads, the launch baseline, and which
   messages are replies of the agent.
 - `tui::app::session`: with a shell function in the place of the agent, the
   arguments of a first launch and of `Ctrl+N`, and which session ids are saved.
 - `tui::app::prompts`: comments are held for one prompt, one marked "send now"
   goes alone, a "Send all" during the start waits for the session, and what
-  happens to two comments when the session ends, is replaced, or `dif` quits
-  while the first is being typed. The toolkit covers the queue itself.
+  happens to two comments when the session ends or `dif` quits while the first is
+  being typed. The toolkit covers the queue itself.
+- `tui::app::prompts::tests::retry` and `inject::uncertain`: after `Ctrl+N` the
+  comments that the old session may have in part are counted once and sent again
+  only by a "Send all" from after the warning: not by an earlier one, eager mode,
+  a switch of the mode, the next tick or the next launch, and not after a
+  replacement that failed.
 ```
 
 In `apps/difit-wrapper/docs/testing.md`, replace:
@@ -4203,8 +5138,9 @@ with:
 ```markdown
 - `tui::app::llm`: a new reply of the agent is logged once, with its `file:Lx`
   location.
-- `tui::app::select::typing`: a prompt waits for the session's composer, and its
-  submit key comes 400 ms after the text. The toolkit covers which key that is.
+- `tui::app::select::typing`: prompts wait until the session asks for marked
+  pastes, once and for at most five seconds from its launch, and the submit key
+  comes 400 ms after the text. The toolkit covers which key that is.
 ```
 
 In `apps/difit-wrapper/AGENTS.md`, replace:
@@ -4230,7 +5166,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 597 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 629 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with `-- --test-threads=1`: its tests
 pick free ports, and two of them can pick the same one.
 
@@ -4270,16 +5206,22 @@ conversation, prompt typing, comment dispatcher and reply watcher are deleted.
 What a person sees:
 
 - A prompt is submitted by a separate key press 400 ms after its text, instead
-  of 200 ms. Its words arrive as one paste.
+  of 200 ms. Its words arrive as one paste, which an agent may show folded.
 - A prompt that comes while another one waits for its submit key no longer lands
   inside it.
-- A comment or a review asked for right after a start waits until the agent can
-  take text, at most five seconds.
-- When the agent ends while a comment is being typed, the comment stays in the
-  queue if the agent got nothing of it. If it may have a part, the status line
-  and the log say so. After `Ctrl+N`, "Send all" sends that one again.
-- A saved session in which nothing was ever said starts fresh instead of failing
-  to resume.
+- A comment or a review asked for right after a start waits until the agent asks
+  for marked pastes, five seconds after its launch at most. Then it is typed.
+  That is one wait for all prompts, and it does not prove that the agent reads
+  them.
+- When the agent ends inside a prompt, comments it got nothing of stay held. How
+  many it may have in part is said in the status line and the log, with the
+  agent's name and never with a comment's text. Before, all counted as sent.
+- After `Ctrl+N` started another session, comments that the old one may have in
+  part and that are still open count as waiting. A "Send all" pressed after that,
+  in Bulk mode, sends them once more with the held ones. One pressed before,
+  Eager or a switch of the mode does not.
+- A saved Claude Code session in which nothing was ever said starts fresh instead
+  of failing to resume, and so does a saved Codex id without its session file.
 
 The words of the prompts, the choice of comments, bulk and eager mode and the
 panes are the same. After the agent has ended nothing starts another one, as
@@ -4287,7 +5229,7 @@ before.
 
 New tests run shell commands in the place of an agent: its arguments, a session
 that starts slowly, and one that ends, is replaced or is left in the middle of a
-prompt.
+prompt, with every way in which a comment must not be sent twice.
 
 If you want to look at it: prepare a review in a signed-in Claude Code session
 and in a Codex session, and see that the skill runs as a command. Nothing waits

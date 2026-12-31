@@ -155,15 +155,18 @@ Commands run in `apps/difit-wrapper` unless a step says otherwise.
 - [ ] **Step 1: Write the failing tests**
 
 The scripted terminal answers the background question after a set time, on a
-clock of its own, so no test waits.
+clock of its own, so no test waits. What a person types meanwhile comes out of
+the same reader afterwards.
 
 Create `apps/difit-wrapper/src/tui/theme_tests.rs`:
 
 ```rust
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::ffi::OsStr;
-use std::io;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
+use std::{io, iter};
 
 use avandar_tui_term::input::{EventSource, InputReader, InputSettings};
 use avandar_tui_widgets::style::theme::{Palette, Theme};
@@ -171,61 +174,59 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 
 use super::{ask_for_theme, launch_theme, take_late_theme};
 
-/// A terminal that answers after `silence`, on a clock of its own.
+/// A terminal whose input comes after a silence, on a clock of its own.
 struct ScriptedTerminal {
-    now: Instant,
-    answers_at: Instant,
-    answer: VecDeque<Event>,
+    clock: Rc<Cell<Instant>>,
+    speaks_at: Instant,
+    input: VecDeque<Event>,
 }
 
-impl ScriptedTerminal {
-    /// `color` is the answer's text, for example `ffff/ffff/ffff`.
-    fn new(silence: Duration, color: &str) -> Self {
-        let key =
-            |character, modifiers| Event::Key(KeyEvent::new(KeyCode::Char(character), modifiers));
-        let mut answer = VecDeque::from([key(']', KeyModifiers::ALT)]);
-        answer.extend(
-            format!("11;rgb:{color}")
-                .chars()
-                .map(|c| key(c, KeyModifiers::NONE)),
-        );
-        answer.push_back(key('g', KeyModifiers::CONTROL));
-        let now = Instant::now();
-        Self {
-            now,
-            answers_at: now + silence,
-            answer,
-        }
-    }
+fn key(character: char, modifiers: KeyModifiers) -> Event {
+    Event::Key(KeyEvent::new(KeyCode::Char(character), modifiers))
+}
+
+/// The answer that names `color`, for example `ffff/ffff/ffff`.
+fn answer(color: &str) -> Vec<Event> {
+    let words = format!("11;rgb:{color}");
+    let words = words.chars().map(|c| key(c, KeyModifiers::NONE));
+    let start = key(']', KeyModifiers::ALT);
+    let end = key('g', KeyModifiers::CONTROL);
+    iter::once(start).chain(words).chain([end]).collect()
 }
 
 impl EventSource for ScriptedTerminal {
     fn poll(&mut self, wait: Duration) -> io::Result<bool> {
-        let until_answer = self.answers_at.saturating_duration_since(self.now);
-        if !self.answer.is_empty() && until_answer <= wait {
-            self.now += until_answer;
-            return Ok(true);
-        }
-        self.now += wait;
-        Ok(false)
+        let now = self.clock.get();
+        let silence = self.speaks_at.saturating_duration_since(now);
+        let has_input = !self.input.is_empty() && silence <= wait;
+        self.clock.set(now + if has_input { silence } else { wait });
+        Ok(has_input)
     }
 
     fn read(&mut self) -> io::Result<Event> {
-        self.answer
+        self.input
             .pop_front()
             .ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
     }
 
     fn now(&self) -> Instant {
-        self.now
+        self.clock.get()
     }
 }
 
-fn reader(silence: Duration, color: &str) -> InputReader<ScriptedTerminal> {
-    InputReader::with_source(
-        ScriptedTerminal::new(silence, color),
-        InputSettings::default(),
-    )
+/// A reader of `input`, which comes after `silence`, and the terminal's clock.
+fn reader(
+    silence: Duration,
+    input: Vec<Event>,
+) -> (InputReader<ScriptedTerminal>, Rc<Cell<Instant>>) {
+    let clock = Rc::new(Cell::new(Instant::now()));
+    let terminal = ScriptedTerminal {
+        clock: Rc::clone(&clock),
+        speaks_at: clock.get() + silence,
+        input: input.into(),
+    };
+    let reader = InputReader::with_source(terminal, InputSettings::default());
+    (reader, clock)
 }
 
 #[test]
@@ -235,7 +236,7 @@ fn the_palette_follows_the_background_the_terminal_names() {
         ("1a1a/1b1b/2626", Palette::Dark),
     ] {
         let mut asked = Vec::new();
-        let mut input = reader(Duration::ZERO, color);
+        let (mut input, _) = reader(Duration::ZERO, answer(color));
         let theme = ask_for_theme(launch_theme(None), &mut input, &mut asked).unwrap();
         assert_eq!(asked, b"\x1b]11;?\x07");
         assert_eq!(theme.palette(), expected, "{color}");
@@ -243,9 +244,11 @@ fn the_palette_follows_the_background_the_terminal_names() {
 }
 
 #[test]
-fn a_late_answer_replaces_the_unknown_palette() {
-    let mut input = reader(Duration::from_secs(1), "ffff/ffff/ffff");
+fn the_first_frame_waits_200_ms_and_a_late_answer_replaces_the_unknown_palette() {
+    let (mut input, clock) = reader(Duration::from_secs(1), answer("ffff/ffff/ffff"));
+    let asked_at = clock.get();
     let theme = ask_for_theme(launch_theme(None), &mut input, &mut Vec::new()).unwrap();
+    assert_eq!(clock.get() - asked_at, Duration::from_millis(200));
     assert_eq!(theme, Theme::from_palette(Palette::Unknown));
     assert!(take_late_theme(&mut input).is_none());
     let late = (0..60).find_map(|_| {
@@ -261,9 +264,31 @@ fn a_late_answer_replaces_the_unknown_palette() {
 }
 
 #[test]
+fn keys_typed_while_dif_waits_for_the_answer_are_kept() {
+    let typed = ['x', 'y'].map(|character| key(character, KeyModifiers::NONE));
+    let around_an_answer = [
+        vec![typed[0].clone()],
+        answer("ffff/ffff/ffff"),
+        vec![typed[1].clone()],
+    ];
+    for (events, expected) in [
+        (around_an_answer.concat(), Palette::Light),
+        (typed.to_vec(), Palette::Unknown),
+    ] {
+        let (mut input, _) = reader(Duration::ZERO, events);
+        let theme = ask_for_theme(launch_theme(None), &mut input, &mut Vec::new()).unwrap();
+        assert_eq!(theme.palette(), expected);
+        for key in &typed {
+            let event = input.next_event(Duration::from_millis(50)).unwrap();
+            assert_eq!(event.as_ref(), Some(key), "{expected:?}");
+        }
+    }
+}
+
+#[test]
 fn no_color_asks_nothing_and_uses_modifiers_only() {
     let mut asked = Vec::new();
-    let mut input = reader(Duration::ZERO, "ffff/ffff/ffff");
+    let (mut input, _) = reader(Duration::ZERO, answer("ffff/ffff/ffff"));
     let launch = launch_theme(Some(OsStr::new("1")));
     let theme = ask_for_theme(launch, &mut input, &mut asked).unwrap();
     assert!(asked.is_empty());
@@ -534,7 +559,7 @@ Run:
 cargo test --lib tui::
 ```
 
-Expected: PASS, 122 tests. Three of them are in `tui::theme`.
+Expected: PASS, 125 tests. Four of them are in `tui::theme`.
 
 - [ ] **Step 8: Commit**
 
@@ -1662,7 +1687,7 @@ Run:
 cargo test --lib tui::
 ```
 
-Expected: PASS, 125 tests.
+Expected: PASS, 128 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -2317,7 +2342,7 @@ Run:
 cargo test --lib tui::
 ```
 
-Expected: PASS, 130 tests.
+Expected: PASS, 133 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -3050,7 +3075,7 @@ Run:
 cargo test --lib tui::
 ```
 
-Expected: PASS, 132 tests.
+Expected: PASS, 135 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -3325,7 +3350,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 612 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 615 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with
 `cargo test --test web_shell -- --test-threads=1`: its tests pick free ports in
 parallel.
@@ -3364,10 +3389,11 @@ the theme fits the terminal.
 What a person sees:
 
 - dif asks the terminal for its background before the first frame and uses a
-  dark or a light palette. A terminal that does not answer keeps its own sixteen
-  colors.
-- With `NO_COLOR` set, nothing dif draws has a color. Bold, underline and
-  reverse video carry the difference.
+  dark or a light palette. The first frame waits up to 200 ms for the answer.
+  Until one comes the terminal's own sixteen colors are used, and a late one
+  still counts.
+- With `NO_COLOR` set, nothing dif draws has a color, and the terminal is not
+  asked. Bold, underline and reverse video carry the difference.
 - Tables and wrapped text in the diff guide and the test plan stay straight with
   wide characters and emoji.
 - The warning about newer code is in the warning color instead of orange.

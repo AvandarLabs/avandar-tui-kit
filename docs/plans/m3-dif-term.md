@@ -135,10 +135,12 @@ pub(super) fn dispatch_input(
 | `Cargo.toml`, `Cargo.lock` | Change | The two toolkit crates, pinned to one commit |
 | `src/tui/terminal.rs` | Change, almost all of it | The guard, and the repaint after a background panic. Its own hook and restore go. |
 | `src/tui/terminal_tests.rs` | Change | Order of restoring, paste stays off, a panic on another thread |
+| `src/tui/app/background_tests.rs` | Create | The status line after a background thread failed, with and without a name |
 | `src/tui/event_loop.rs` | Change | `InputReader` in place of crossterm's `poll` and `read` |
 | `src/clipboard.rs` | Change, almost all of it | Routes from the toolkit, dif's words for the result. `osc52` and `base64` go with their tests: the toolkit has them. |
 | `src/clipboard_tests.rs` | Create | Four sessions over SSH: sent, too long, blocked by tmux, no clipboard |
 | `src/tui/app/select.rs`, `select_tests.rs`, `forward_tests.rs` | Change | The injected copy function says how a copy was delivered |
+| `src/tui/app/mod.rs` | Change | One line for the new tests |
 | `docs/architecture.md`, `docs/testing.md`, `docs/keybindings.md`, `docs/features.md` | Change | What copying and leaving the terminal do now |
 
 ## Rules for this slice
@@ -156,8 +158,9 @@ Commands run in `apps/difit-wrapper` unless a step says otherwise.
 
 ### Task 1: The terminal and its input
 
-**Files:** `src/tui/terminal_tests.rs`, `Cargo.toml`, `Cargo.lock`,
-`src/tui/terminal.rs`, `src/tui/event_loop.rs`
+**Files:** `src/tui/terminal_tests.rs`, `src/tui/app/background_tests.rs`,
+`src/tui/app/mod.rs`, `src/tui/app/select.rs`, `src/tui/app/select_tests.rs`,
+`Cargo.toml`, `Cargo.lock`, `src/tui/terminal.rs`, `src/tui/event_loop.rs`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -180,7 +183,8 @@ use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
 use super::terminal::{DrawingTerminal, repaint_after_background_panic, with_terminal};
 
-const SCENARIO: &str = "DIF_TEST_TERMINAL_SCENARIO";
+/// Names the scenario for the test that runs in the child.
+pub(in crate::tui) const SCENARIO: &str = "DIF_TEST_TERMINAL_SCENARIO";
 
 #[test]
 fn terminal_child() {
@@ -223,13 +227,15 @@ fn panic_on_another_thread(terminal: &mut DrawingTerminal) -> Result<()> {
 }
 
 fn run_terminal_child(scenario: &str) -> String {
+    run_on_terminal("tui::terminal_tests::terminal_child", scenario)
+}
+
+/// Run the test `name` alone in a process with a terminal of its own, and
+/// return every byte it wrote.
+pub(in crate::tui) fn run_on_terminal(name: &str, scenario: &str) -> String {
     let pair = native_pty_system().openpty(PtySize::default()).unwrap();
     let mut command = CommandBuilder::new(std::env::current_exe().unwrap());
-    command.args([
-        "--exact",
-        "tui::terminal_tests::terminal_child",
-        "--nocapture",
-    ]);
+    command.args(["--exact", name, "--nocapture"]);
     command.env(SCENARIO, scenario);
     let mut child = pair.slave.spawn_command(command).unwrap();
     drop(pair.slave);
@@ -286,6 +292,100 @@ fn a_panic_on_another_thread_keeps_the_screen_and_repaints_it() {
     let repainted = &output[message..left];
     assert!(repainted.contains("dif-frame"), "{output:?}");
 }
+```
+
+One more test runs the event loop itself after such a panic, with an app from
+`select_tests.rs`, and reads the status line.
+
+Create `apps/difit-wrapper/src/tui/app/background_tests.rs`:
+
+```rust
+//! What the status line says of a background thread that failed, on a terminal.
+
+use std::thread;
+
+use super::select::tests::fixture;
+use crate::tui::event_loop::run_event_loop;
+use crate::tui::terminal::with_terminal;
+use crate::tui::terminal_tests::{SCENARIO, run_on_terminal};
+
+/// Let a thread with the scenario's name panic, then draw one frame.
+#[test]
+fn event_loop_child() {
+    let Ok(scenario) = std::env::var(SCENARIO) else {
+        return;
+    };
+    let (_dir, mut app) = fixture();
+    app.quit();
+    with_terminal(|terminal| {
+        let worker = match scenario.as_str() {
+            "" => thread::Builder::new(),
+            name => thread::Builder::new().name(name.into()),
+        };
+        let worker = worker.spawn(|| panic!("intentional worker panic"))?;
+        assert!(worker.join().is_err());
+        run_event_loop(terminal, &mut app)
+    })
+    .unwrap();
+}
+
+#[test]
+fn the_status_line_names_a_background_thread_that_failed_and_reports_one_without_a_name() {
+    for (name, expected) in [
+        (
+            "poller",
+            "Background failure: Thread 'poller' panicked at src",
+        ),
+        ("", "Background failure: A thread panicked at src"),
+    ] {
+        let output = run_on_terminal("tui::app::background_tests::event_loop_child", name);
+        let message = output.find("intentional worker panic").unwrap();
+        let left = output.find("\x1b[?1049l").unwrap();
+        let frame = output.get(message..left);
+        let has_notice = frame.is_some_and(|frame| frame.contains(expected));
+        assert!(has_notice, "{expected:?} in {output:?}");
+    }
+}
+```
+
+In `apps/difit-wrapper/src/tui/app/mod.rs`, replace:
+
+```rust
+
+mod diff_settlement;
+```
+
+with:
+
+```rust
+
+#[cfg(all(test, unix))]
+mod background_tests;
+mod diff_settlement;
+```
+
+In `apps/difit-wrapper/src/tui/app/select.rs`, replace:
+
+```rust
+mod tests;
+```
+
+with:
+
+```rust
+pub(super) mod tests;
+```
+
+In `apps/difit-wrapper/src/tui/app/select_tests.rs`, replace:
+
+```rust
+fn fixture() -> (TempDir, App) {
+```
+
+with:
+
+```rust
+pub(in crate::tui::app) fn fixture() -> (TempDir, App) {
 ```
 
 - [ ] **Step 2: Run them**
@@ -494,12 +594,14 @@ Run:
 cargo test --lib tui::
 ```
 
-Expected: PASS, 119 tests. Three of them are in `tui::terminal_tests`.
+Expected: PASS, 121 tests. Three of them are in `tui::terminal_tests` and two in
+`tui::app::background_tests`. One test of each file does nothing by itself: the
+others start it as a program on a terminal of its own.
 
 - [ ] **Step 8: Commit**
 
 ```sh
-git add Cargo.toml Cargo.lock src/tui/terminal.rs src/tui/terminal_tests.rs src/tui/event_loop.rs
+git add Cargo.toml Cargo.lock src/tui
 git commit -m "refactor(difit-wrapper): hold the terminal with avandar-tui-term"
 ```
 
@@ -842,7 +944,7 @@ Run:
 cargo test --lib -- clipboard tui::
 ```
 
-Expected: PASS, 123 tests.
+Expected: PASS, 125 tests.
 
 - [ ] **Step 7: Commit**
 
@@ -961,6 +1063,7 @@ with:
 In `apps/difit-wrapper/docs/testing.md`, replace:
 
 ```markdown
+- `tui::terminal_tests`: a real PTY checks the full mouse reset sequence,
   alternate-screen exit, cursor restore, and raw-mode restore on success, an
   input error, and a panic. The tagged mouse crate covers the underlying
   gesture, word, soft-wrap, and cell-range rules.
@@ -971,6 +1074,10 @@ In `apps/difit-wrapper/docs/testing.md`, replace:
 with:
 
 ```markdown
+- `tui::app::background_tests`: the event loop on a real PTY. The status line
+  names a background thread that failed, and says that one failed when it has no
+  name.
+- `tui::terminal_tests`: a real PTY checks the full mouse reset sequence,
   cursor restore, alternate-screen exit, and raw-mode restore, in that order, on
   success, an input error, and a panic, and that bracketed paste stays off. A
   panic on another thread keeps the screen, and the frame is drawn again over
@@ -1043,7 +1150,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 599 tests. Fix what they report, then run all three
+passes. The library has 601 tests. Fix what they report, then run all three
 again.
 
 - [ ] **Step 3: Check what is gone**
@@ -1087,7 +1194,8 @@ What a person sees:
 - When tmux blocks the copy, or it is over 74,000 bytes over SSH, nothing is
   sent and the status line says why.
 - A failure on a background thread no longer leaves its message in the frame:
-  dif repaints and names the thread in the status line.
+  dif repaints, and the status line names the thread or says that one without a
+  name failed.
 
 Bracketed paste stays off.
 

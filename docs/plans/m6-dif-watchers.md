@@ -37,7 +37,7 @@ when it is merged.
 | --- | --- | --- |
 | `m6-tasks-process`, on the toolkit's `main` | `git clone --quiet --depth 1 https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && ls "$TOOLKIT/crates/avandar-tui-tasks/src"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | `watch`, `debounce` and `process` are in the list |
 | `m4-dif-theme` | `ls apps/difit-wrapper/src/tui/theme.rs apps/difit-wrapper/src/tui/app/log.rs` | Both files |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 612 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 615 tests |
 
 Tests that run a program in a pane start `$SHELL -ic` and wait 5 seconds. A slow
 shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives the
@@ -129,7 +129,7 @@ pub struct Ctx { pub regen: TakeOnce<()>, /* and what it had */ }
 | `src/tui/app/diff_settlement.rs` | Delete | The toolkit's debouncer has its rules and their tests |
 | `src/tui/app/mod.rs`, `app/llm.rs`, `app/review_surface.rs`, `startup/mod.rs`, `startup/surface.rs`, `src/bridge/sync.rs` | Change | They hold and read the watchers and the debouncer |
 | `src/tui/app/llm_tests.rs` | Create | Warnings and retries on a clock the tests move |
-| `src/tui/app/select.rs`, `select_tests.rs` | Change | The test app is shared with `llm_tests.rs` |
+| `src/tui/app/select_tests.rs` | Change | The test app is shared with `llm_tests.rs` |
 | `src/inject/mode.rs`, `src/web/mod.rs`, `web/server.rs`, `web/shell_routes.rs` | Change | Request slots in place of flags and a locked list |
 | `src/bridge/sync_tests.rs`, `src/difit/poller_tests.rs`, `poller_pull_recovery_tests.rs`, `src/web/review_routes_gate_tests.rs`, `tests/difit_bridge_live.rs`, `tests/launch_files.rs` | Change | The new types in what they build |
 | `docs/architecture.md`, `docs/testing.md`, `docs/web-shell.md` | Change | How the threads run and stop |
@@ -163,7 +163,9 @@ Commands run in `apps/difit-wrapper` unless a step says otherwise.
 - [ ] **Step 1: Write the failing tests**
 
 The signature is there before the first pass and follows the working tree.
-difit's comments are published, and stay while difit does not answer.
+difit's comments are published, and stay while difit does not answer. Leaving
+does not wait for a pass that hangs, in Git or on the way to GitHub: each of the
+two tests for that takes two seconds.
 
 In `apps/difit-wrapper/src/git_watcher.rs`, replace:
 
@@ -178,25 +180,63 @@ In `apps/difit-wrapper/src/git_watcher.rs`, replace:
 with:
 
 ```rust
+    use std::fs;
+    use std::path::Path;
+    use std::thread;
     use std::time::Instant;
 
     use super::*;
     use crate::protocol::git_inputs::git_command;
 
+    fn run_git(root: &Path, arguments: &[&str]) {
+        let status = git_command(root).args(arguments).status().unwrap();
+        assert!(status.success(), "git {arguments:?}");
+    }
+
+    /// Wait until `is_done`.
+    fn wait_until(what: &str, is_done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !is_done() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn the_signature_is_known_at_once_and_follows_the_working_tree() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
-        let created = git_command(root).args(["init", "-q"]).status().unwrap();
-        assert!(created.success());
+        run_git(root, &["init", "-q"]);
         let watch = watch_signature(root.to_path_buf(), Duration::from_millis(5)).unwrap();
         let first = watch.latest().expect("a signature before the first run");
-        std::fs::write(root.join("new.txt"), "new\n").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while watch.latest().as_ref() == Some(&first) {
-            assert!(Instant::now() < deadline, "the signature did not change");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        fs::write(root.join("new.txt"), "new\n").unwrap();
+        wait_until("another signature", || {
+            watch.latest().as_ref() != Some(&first)
+        });
+    }
+
+    #[test]
+    fn leaving_waits_two_seconds_for_a_git_call_that_hangs() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        fs::write(root.join("file.txt"), "one\n").unwrap();
+        run_git(root, &["init", "-q"]);
+        run_git(root, &["add", "file.txt"]);
+        let author = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
+        run_git(root, &[&author[..], &["commit", "-qm", "one"]].concat());
+        let watch = watch_signature(root.to_path_buf(), Duration::from_millis(5)).unwrap();
+        // Git runs this in the root for each changed file it compares.
+        let hang = "touch hangs; until test -e go-on; do sleep 0.01; done; true";
+        run_git(root, &["config", "diff.external", hang]);
+        fs::write(root.join("file.txt"), "two\n").unwrap();
+        wait_until("a call that hangs", || root.join("hangs").exists());
+
+        let left_at = Instant::now();
+        drop(watch);
+        let waited = left_at.elapsed();
+
+        fs::write(root.join("go-on"), "").unwrap();
+        assert!(waited >= Duration::from_secs(2), "{waited:?}");
 ```
 
 Create `apps/difit-wrapper/src/difit/poller_watch_tests.rs`:
@@ -204,6 +244,7 @@ Create `apps/difit-wrapper/src/difit/poller_watch_tests.rs`:
 ```rust
 //! The watcher that polls difit, against a stand-in server.
 
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Instant;
 
@@ -245,6 +286,49 @@ fn the_watcher_publishes_difits_comments_and_keeps_them_while_difit_is_away() {
     assert!(poller.stop());
     difit.unblock();
     answers.join().unwrap();
+}
+
+/// A GitHub pass that goes on when the other end of `goes_on` is dropped.
+struct HangingPass {
+    hangs: Sender<()>,
+    goes_on: Receiver<()>,
+}
+
+impl GithubPass for HangingPass {
+    fn tick(&mut self, _snapshot: &Snapshot, _unplaced: &HashSet<String>) -> Option<DifitSnapshot> {
+        let _ = self.hangs.send(());
+        let _ = self.goes_on.recv();
+        None
+    }
+}
+
+#[test]
+fn leaving_waits_two_seconds_for_a_github_pass_that_hangs() {
+    let difit = Arc::new(Server::http("127.0.0.1:0").unwrap());
+    let port = difit.server_addr().to_ip().unwrap().port();
+    let server = Arc::clone(&difit);
+    let answers = thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let answer = Response::from_string(r#"{"version": 4, "threads": []}"#);
+            let _ = request.respond(answer);
+        }
+    });
+    let (hangs, has_hung) = mpsc::channel();
+    let (go_on, goes_on) = mpsc::channel();
+    let mut parts = parts(&Arc::default(), SharedRegistry::in_memory());
+    parts.github = Some(Box::new(HangingPass { hangs, goes_on }));
+    let poller = watch_comments(port, Duration::from_millis(5), parts).unwrap();
+    let is_hanging = has_hung.recv_timeout(Duration::from_secs(10));
+    is_hanging.expect("a GitHub pass");
+
+    let left_at = Instant::now();
+    drop(poller);
+    let waited = left_at.elapsed();
+
+    drop(go_on);
+    difit.unblock();
+    answers.join().unwrap();
+    assert!(waited >= Duration::from_secs(2), "{waited:?}");
 }
 ```
 
@@ -508,25 +592,63 @@ pub fn watch_signature(repo_root: PathBuf, interval: Duration) -> Result<Watch<S
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::Path;
+    use std::thread;
     use std::time::Instant;
 
     use super::*;
     use crate::protocol::git_inputs::git_command;
 
+    fn run_git(root: &Path, arguments: &[&str]) {
+        let status = git_command(root).args(arguments).status().unwrap();
+        assert!(status.success(), "git {arguments:?}");
+    }
+
+    /// Wait until `is_done`.
+    fn wait_until(what: &str, is_done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !is_done() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn the_signature_is_known_at_once_and_follows_the_working_tree() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
-        let created = git_command(root).args(["init", "-q"]).status().unwrap();
-        assert!(created.success());
+        run_git(root, &["init", "-q"]);
         let watch = watch_signature(root.to_path_buf(), Duration::from_millis(5)).unwrap();
         let first = watch.latest().expect("a signature before the first run");
-        std::fs::write(root.join("new.txt"), "new\n").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while watch.latest().as_ref() == Some(&first) {
-            assert!(Instant::now() < deadline, "the signature did not change");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        fs::write(root.join("new.txt"), "new\n").unwrap();
+        wait_until("another signature", || {
+            watch.latest().as_ref() != Some(&first)
+        });
+    }
+
+    #[test]
+    fn leaving_waits_two_seconds_for_a_git_call_that_hangs() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        fs::write(root.join("file.txt"), "one\n").unwrap();
+        run_git(root, &["init", "-q"]);
+        run_git(root, &["add", "file.txt"]);
+        let author = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
+        run_git(root, &[&author[..], &["commit", "-qm", "one"]].concat());
+        let watch = watch_signature(root.to_path_buf(), Duration::from_millis(5)).unwrap();
+        // Git runs this in the root for each changed file it compares.
+        let hang = "touch hangs; until test -e go-on; do sleep 0.01; done; true";
+        run_git(root, &["config", "diff.external", hang]);
+        fs::write(root.join("file.txt"), "two\n").unwrap();
+        wait_until("a call that hangs", || root.join("hangs").exists());
+
+        let left_at = Instant::now();
+        drop(watch);
+        let waited = left_at.elapsed();
+
+        fs::write(root.join("go-on"), "").unwrap();
+        assert!(waited >= Duration::from_secs(2), "{waited:?}");
     }
 }
 ```
@@ -1015,7 +1137,7 @@ Run:
 cargo test --lib && cargo test --test launch_files --test difit_bridge_live
 ```
 
-Expected: PASS, 613 tests in the library and 8 in the two files.
+Expected: PASS, 618 tests in the library and 8 in the two files.
 
 - [ ] **Step 10: Commit**
 
@@ -1027,7 +1149,7 @@ git commit -m "refactor(difit-wrapper): run the watchers with avandar-tui-tasks"
 ### Task 2: Changes that have settled
 
 **Files:** `src/tui/app/llm_tests.rs`, `src/tui/app/llm.rs`,
-`src/tui/app/select.rs`, `src/tui/app/select_tests.rs`, `src/tui/app/mod.rs`,
+`src/tui/app/select_tests.rs`, `src/tui/app/mod.rs`,
 `src/tui/app/diff_settlement.rs`, `src/tui/startup/mod.rs`
 
 - [ ] **Step 1: Write the failing tests**
@@ -1115,34 +1237,16 @@ Append to `apps/difit-wrapper/src/tui/app/llm.rs`:
 mod tests;
 ```
 
-In `apps/difit-wrapper/src/tui/app/select.rs`, replace:
-
-```rust
-mod tests;
-```
-
-with:
-
-```rust
-pub(super) mod tests;
-```
-
 In `apps/difit-wrapper/src/tui/app/select_tests.rs`, replace:
 
 ```rust
 use crate::tui::app::DiffSettlement;
-use ratatui_mouse::HitAreas;
-
-fn fixture() -> (TempDir, App) {
 ```
 
 with:
 
 ```rust
 use crate::tui::app::create_change_debouncer;
-use ratatui_mouse::HitAreas;
-
-pub(in crate::tui::app) fn fixture() -> (TempDir, App) {
 ```
 
 In `apps/difit-wrapper/src/tui/app/select_tests.rs`, replace:
@@ -1358,7 +1462,7 @@ Run:
 cargo test --lib tui::
 ```
 
-Expected: PASS, 132 tests. Two of them are in `tui::app::llm`.
+Expected: PASS, 135 tests. Two of them are in `tui::app::llm`.
 
 - [ ] **Step 5: Commit**
 
@@ -1887,7 +1991,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 614 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 619 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone as in Task 3.
 
 - [ ] **Step 3: Check what is gone**
@@ -1924,8 +2028,8 @@ threads, stop flags, sleep loops and `DiffSettlement` are deleted.
 
 What a person sees:
 
-- Leaving dif waits at most two seconds for each watcher that is in the middle
-  of a pass. It waited without a limit before.
+- Leaving dif waits up to two seconds for each of its two watchers when it is
+  in the middle of a pass. It waited without a limit before.
 - Nothing else. The warning about newer code, its wording and its timing are the
   same.
 
