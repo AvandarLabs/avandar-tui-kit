@@ -7,7 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CliUsageError, hasHelpFlagBeforeDoubleDash } from './args.mjs';
-import { buildCargoExampleArgs, createCliTheme, isDirectCliExecution } from './harness.mjs';
+import {
+  buildCargoExampleArgs, createCliTheme, isDirectCliExecution, VALID_PROGRAM_NAME_PATTERN,
+} from './harness.mjs';
 import { findLab, loadLabs } from './lab_registry.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
@@ -48,6 +50,12 @@ function parseDescribeArgs(argv) {
     throw new CliUsageError(
       'Expected exactly one <program>.',
       'Usage: node rig/xterm/src/describe_lab.mjs <program> [--cargo-args]',
+    );
+  }
+  if (!VALID_PROGRAM_NAME_PATTERN.test(programNames[0])) {
+    throw new CliUsageError(
+      `Invalid <program> name '${programNames[0]}'.`,
+      'Pass a valid Cargo example binary name: letters, digits, dashes and underscores.',
     );
   }
   return { programName: programNames[0], shouldPrintCargoArgs: argv.includes('--cargo-args') };

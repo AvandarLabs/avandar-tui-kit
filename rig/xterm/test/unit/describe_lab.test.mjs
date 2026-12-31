@@ -31,7 +31,7 @@ test('describe_lab prints the Cargo arguments of the build one per line', async 
 });
 
 test('describe_lab refuses anything but one program', async () => {
-  for (const argv of [[], ['one', 'two'], ['--unknown']]) {
+  for (const argv of [[], ['one', 'two'], ['--unknown'], [''], ['two words'], ['../lab'], ['lab.mjs']]) {
     const refused = await runCli(argv);
     assert.equal(refused.status, 2);
     assert.equal(refused.stdout, '');

@@ -31,7 +31,7 @@ Options:
 
 Streams:
   stdout                 Nothing
-  stderr                 The output of each lab, baseline differences, and the summary
+  stderr                 The output of each lab, skipped labs, compared baselines, and the summary
 
 Examples:
   node rig/xterm/src/run_labs.mjs --log-dir target/labs
@@ -46,7 +46,7 @@ export function parseRunLabsArgs(argv) {
     if (!['--tmux', '--log-dir'].includes(optionName) || options.has(optionName)) {
       throw new CliUsageError(`Unexpected argument '${optionName}'.`, "Run with '--help' to see the options.");
     }
-    if (optionValue === undefined || optionValue.startsWith('--')) {
+    if (!optionValue || optionValue.startsWith('--')) {
       throw new CliUsageError(`Option '${optionName}' requires a value.`, "Run with '--help' to see the options.");
     }
     options.set(optionName, optionValue);
@@ -61,11 +61,18 @@ export function parseRunLabsArgs(argv) {
   return { tmuxMode, logDirectory: path.resolve(options.get('--log-dir')) };
 }
 
+function describeSkipReason(lab, { platform, tmux }) {
+  if (!lab.ci.tmux.includes(tmux)) {
+    return `ci.tmux does not list '${tmux}'`;
+  }
+  return canRunScenario(lab, lab.ci.scenario, { platform, tmux })
+    ? null
+    : `scenario '${lab.ci.scenario}' does not apply to ${platform} with tmux '${tmux}'`;
+}
+
 /** Lists the labs whose `ci` entry applies to a `{ platform, tmux }` configuration. */
 export function selectCiLabs(labs, configuration) {
-  return labs.filter(
-    (lab) => lab.ci.tmux.includes(configuration.tmux) && canRunScenario(lab, lab.ci.scenario, configuration),
-  );
+  return labs.filter((lab) => describeSkipReason(lab, configuration) === null);
 }
 
 /**
@@ -91,11 +98,42 @@ export function runLabProcess({ lab, tmuxMode, labLogDirectory, reportPath }) {
   }).finally(() => fs.closeSync(reportFile));
 }
 
-function compareWithBaseline(lab, configuration, reportPath) {
+function parseReportObject(reportText) {
+  try {
+    const report = JSON.parse(reportText);
+    return report !== null && typeof report === 'object' ? report : null;
+  } catch {
+    return null;
+  }
+}
+
+// An exit status of 0 alone does not show that the lab asked for is what ran.
+function checkReport(lab, tmuxMode, reportPath) {
+  if (!fs.existsSync(reportPath)) {
+    return ['wrote no report'];
+  }
+  const reportText = fs.readFileSync(reportPath, 'utf8');
+  if (reportText.trim() === '') {
+    return ['wrote an empty report'];
+  }
+  const report = parseReportObject(reportText);
+  if (report === null) {
+    return ['wrote a report that is not a JSON object'];
+  }
+  const askedFor = { program: lab.name, tmuxConfig: tmuxMode, scenario: lab.ci.scenario };
+  return Object.entries(askedFor)
+    .filter(([fieldName, value]) => report[fieldName] !== value)
+    .map(([fieldName, value]) =>
+      `report has ${fieldName} ${JSON.stringify(report[fieldName])}, expected ${JSON.stringify(value)}`);
+}
+
+function compareWithBaseline(lab, configuration, reportPath, log) {
   const baselinePath = lab.baselineFor(configuration);
   if (baselinePath === null) {
+    log(`${lab.name}: no baseline`);
     return [];
   }
+  log(`${lab.name}: compared with ${baselinePath}`);
   const { diffs } = compareReportAgainstExpected(
     fs.readFileSync(reportPath, 'utf8'),
     fs.readFileSync(path.resolve(REPOSITORY_ROOT, baselinePath), 'utf8'),
@@ -103,14 +141,20 @@ function compareWithBaseline(lab, configuration, reportPath) {
   return diffs.map((difference) => `differs from ${baselinePath}: ${difference}`);
 }
 
-async function runLab(lab, { tmuxMode, logDirectory, configuration, runProcess }) {
+async function runLab(lab, { tmuxMode, logDirectory, configuration, runProcess, log }) {
   const labLogDirectory = path.join(logDirectory, lab.name);
   const reportPath = path.join(labLogDirectory, 'report.json');
   fs.mkdirSync(labLogDirectory, { recursive: true });
+  // A report left by an earlier run must not stand in for this one.
+  fs.rmSync(reportPath, { force: true });
   const exitStatus = await runProcess({ lab, tmuxMode, labLogDirectory, reportPath });
-  return exitStatus === 0
-    ? compareWithBaseline(lab, configuration, reportPath)
-    : [`exited with status ${exitStatus}`];
+  if (exitStatus !== 0) {
+    return [`exited with status ${exitStatus}`];
+  }
+  const reportProblems = checkReport(lab, tmuxMode, reportPath);
+  return reportProblems.length > 0
+    ? reportProblems
+    : compareWithBaseline(lab, configuration, reportPath, log);
 }
 
 /**
@@ -122,9 +166,14 @@ export async function runLabs({
   runProcess = runLabProcess, log = () => {},
 }) {
   const results = [];
-  for (const lab of selectCiLabs(labs, configuration)) {
+  for (const lab of labs) {
+    const skipReason = describeSkipReason(lab, configuration);
+    if (skipReason !== null) {
+      log(`==> skipped ${lab.name}: ${skipReason}`);
+      continue;
+    }
     log(`==> ${lab.name} ${lab.ci.scenario} (${configuration.platform}, tmux ${configuration.tmux})`);
-    const problems = await runLab(lab, { tmuxMode, logDirectory, configuration, runProcess })
+    const problems = await runLab(lab, { tmuxMode, logDirectory, configuration, runProcess, log })
       .catch((error) => [error.message]);
     results.push({ name: lab.name, problems });
   }

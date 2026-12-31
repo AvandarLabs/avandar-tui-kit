@@ -17,7 +17,8 @@ import { runScenario } from './scenario_runner.mjs';
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
 const MODULE_DIRECTORY = path.dirname(MODULE_FILE_PATH);
 const REPOSITORY_ROOT = path.resolve(MODULE_DIRECTORY, '..', '..', '..');
-const VALID_PROGRAM_NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
+/** Program names a driver builds: a Cargo example name, with no path in it. */
+export const VALID_PROGRAM_NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /**
  * Builds semantic ANSI escape tokens for `stream`, returning empty strings when
