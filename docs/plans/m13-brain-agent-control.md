@@ -4690,8 +4690,9 @@ git commit -m "refactor: run agents with the toolkit's controller (v$(sed -n 's/
 `src/tui/app_brain/launch/session.rs`,
 `src/tui/app_manual_session/lifecycle.rs`, `src/tui/state/brain.rs`,
 `src/tui/app_brain/tests/fixtures/recording.rs`,
-`src/tui/app_brain/tests/manual_session/requests.rs`, `docs/architecture.md`,
-`docs/decisions.md`, `docs/integrations.md`.
+`src/tui/app_brain/tests/manual_session/requests.rs`,
+`tests/tui_state_aggregates_architecture/support/constants.rs`,
+`docs/architecture.md`, `docs/decisions.md`, `docs/integrations.md`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -5007,6 +5008,23 @@ with:
             #[cfg(test)]
 ```
 
+A guard compares the fields of this struct with a list.
+
+In `tests/tui_state_aggregates_architecture/support/constants.rs`, replace:
+
+```rust
+    "session_actor",
+    "brain_transport_override",
+```
+
+with:
+
+```rust
+    "session_actor",
+    "has_incomplete_text",
+    "brain_transport_override",
+```
+
 In `src/tui/state/brain.rs`, replace:
 
 ```rust
@@ -5136,6 +5154,7 @@ Run:
 
 ```sh
 cargo test --profile fast-test --lib app_brain
+cargo test --profile fast-test --test tui_state_aggregates_architecture
 ```
 
 Expected: PASS.
@@ -5210,7 +5229,7 @@ with `Ctrl+J` for a line break, which all four bind to a new line.
 ```sh
 perl -0pi -e 's/^(version = "\d+\.\d+\.)(\d+)/$1 . ($2 + 1)/me' Cargo.toml
 cargo metadata --format-version 1 > /dev/null
-git add Cargo.toml Cargo.lock src docs
+git add Cargo.toml Cargo.lock src tests docs
 git commit -m "fix: keep a prompt until the agent takes text (v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1))"
 ```
 
