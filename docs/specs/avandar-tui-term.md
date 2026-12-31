@@ -8,13 +8,20 @@ It follows [`architecture.md`](architecture.md) for conventions and
 [`roadmap.md`](roadmap.md) for what crosses a crate boundary. Its first users
 are dif (`AvandarLabs/avandar`, under `apps/difit-wrapper/`) and
 huckleberry-cli (`jpsyx/huckleberry-cli`), then brain (`jpsyx/brain`). It is
-built in three slices:
+built in three slices, after one that prepares the test harness:
 
-| Slice | Delivers |
-| --- | --- |
-| `m3-term-guard` | The crate, with `publish = false`: `error`, `environment`, `screen`, `keyboard`, `guard`, `panic`, and the guard's mouse step |
-| `m3-term-input` | `input`, `colors`, `clipboard` |
-| `m3-term-labs` | `capability_probe` moved here, `term_lab` through layers 3 to 7, labs described by files, `rig/probe` gone, the umbrella's `term` feature, `publish = false` removed |
+| Slice | Needs | Delivers |
+| --- | --- | --- |
+| `m3-lab-files` | `m2-publish-ready` | [Labs described by files](#labs-described-by-files). No part of this crate. |
+| `m3-term-guard` | `m3-lab-files`, `m4-style` | The crate: `error`, `environment`, `screen`, `keyboard`, `guard`, `panic`, the guard's mouse and app steps, and a minimal `term_lab` with its guard scenarios in layers 3 to 7 |
+| `m3-term-input` | `m3-term-guard` | `input`, `colors`, `clipboard`, and the paste, drain, background and clipboard scenarios in layers 3 to 7 |
+| `m3-term-labs` | `m3-term-input` | `capability_probe` moved here, `rig/probe` gone, the full matrix, the umbrella's `term` feature with its mouse glue |
+
+**Nothing that reads or writes the terminal lands on unit tests alone.** Each
+slice proves what it adds in every configuration it applies to, as listed in
+[Which slice proves what](#which-slice-proves-what). The crate has
+`publish = false` and stays out of the umbrella until `m3-term-labs`, which is
+where its first complete capability has passed everything.
 
 ## Goals
 
@@ -71,8 +78,23 @@ In the umbrella, `term` turns the crate on as `avandar_tui_kit::term`, and
 
 Every file stays under 400 lines and every function under 45. Items are public
 through their module only: the crate root re-exports nothing, so each has one
-path. Every public type is `Debug`. Every settings struct, error enum and
-report is `#[non_exhaustive]`.
+path. Every settings struct, error enum and report is `#[non_exhaustive]`.
+`docs/term.md` explains the crate in prose, begun in `m3-term-guard` and
+extended by the other two slices.
+
+**Defaults.** An app cannot write out a `#[non_exhaustive]` struct, so each
+settings struct implements `Default` with the values given in its field docs,
+and an app changes the fields it wants. `TerminalSettings` is the deliberate
+exception: it has no `Default`, and is built from `full_screen()` or
+`inline_prompt()`. Which of the two is right depends on the app, and taking the
+wrong one by accident would clear someone's screen.
+
+**What `Debug` shows.** Every public type is `Debug`, and none of them shows
+typed or pasted text, a panic's message or the value of an environment
+variable. Those types write their own `Debug`, with counts, lengths and names
+instead, and each has a test that formats it with a marker inside and looks for
+the marker. No error in this crate carries such text either. crossterm's own
+`Event` does show a paste, so an app does not log what `next_event` returns.
 
 ## `error`
 
@@ -140,14 +162,15 @@ pub struct DisplayServers {
 }
 
 /// What the environment says about the terminal. A snapshot: nothing here is
-/// read again. An empty variable counts as absent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// read again. An empty variable counts as absent. `Debug` shows the flags,
+/// and for the three texts only whether they are set.
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TerminalEnvironment {
     pub host: HostSystem,
     /// `TERM`.
     pub term: Option<String>,
-    /// `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`. For logs, not decisions.
+    /// `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`. Nothing here decides by them.
     pub term_program: Option<String>,
     pub term_program_version: Option<String>,
     /// `TMUX` is set.
@@ -228,9 +251,9 @@ impl Write for TerminalOutput { /* writes go straight through */ }
   `crossterm_winapi` instead, and keeps a character split across two writes
   until the rest arrives. A write of bytes that can never be UTF-8 is an
   `InvalidData` error.
-- If raw mode does not hold with `CONOUT$` (a
-  [pending proof](#pending-proofs)), opening it there returns
-  `Unsupported { what: "drawing on the controlling terminal" }`.
+- That raw mode holds while drawing goes to `CONOUT$` is a
+  [pending proof](#pending-proofs) of `m3-term-guard`, which does not land
+  without it.
 
 ## `keyboard`
 
@@ -279,10 +302,15 @@ pub enum TerminalStep {
     KeyboardFlags,
     #[cfg(feature = "mouse")]
     Mouse,
+    /// The app's own, from [`TerminalSettings::with_app_step`].
+    App,
 }
 
-/// Which steps a guard takes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One half of an app's own step. It writes to the guard's writer.
+pub type AppStepFunction = fn(&mut dyn Write) -> io::Result<()>;
+
+/// Which steps a guard takes. Built from one of the two presets.
+#[derive(Debug, Clone, Copy)]
 pub struct TerminalSettings { /* private */ }
 
 impl TerminalSettings {
@@ -292,6 +320,8 @@ impl TerminalSettings {
     /// Raw mode and whole pastes, on the lines the shell is already using.
     pub const fn inline_prompt() -> Self;
 
+    /// Adds `step`. [`TerminalStep::App`] needs `with_app_step` instead, and
+    /// does nothing here.
     #[must_use]
     pub const fn with_step(self, step: TerminalStep) -> Self;
 
@@ -302,6 +332,13 @@ impl TerminalSettings {
     /// alone uses [`DEFAULT_KEYBOARD_FLAGS`].
     #[must_use]
     pub const fn with_keyboard_flags(self, flags: KeyboardEnhancementFlags) -> Self;
+
+    /// Adds [`TerminalStep::App`]: a mode this crate does not have, or one the
+    /// app sets its own way. It is taken last and undone first. `leave` must
+    /// be safe to run twice, and after an `enter` that did not finish. A
+    /// second call replaces the first.
+    #[must_use]
+    pub const fn with_app_step(self, enter: AppStepFunction, leave: AppStepFunction) -> Self;
 
     pub const fn has_step(&self, step: TerminalStep) -> bool;
 }
@@ -378,6 +415,15 @@ impl TerminalGuard {
     /// The same as [`TerminalGuard::enter`].
     pub fn resume(&mut self) -> Result<(), TermError>;
 
+    /// Turns [`TerminalStep::Paste`] on or off while the guard is held, and
+    /// remembers it for `resume`. The guard undoes it like any other step.
+    ///
+    /// # Errors
+    ///
+    /// [`TermError::Write`]. Turning it on counts as in force even then, so
+    /// that `restore` still turns it off.
+    pub fn set_paste_enabled(&mut self, is_enabled: bool) -> Result<(), TermError>;
+
     /// Whether any step is in force.
     pub fn is_active(&self) -> bool;
 
@@ -397,9 +443,11 @@ impl Drop for TerminalGuard { /* restores, and ignores failures */ }
 | 4 | Paste | mode 2004 | mode 2004 off |
 | 5 | Focus | mode 1004 | mode 1004 off |
 | 6 | Keyboard flags | pushed | popped |
-| 7 | Mouse | `enable_mouse_reporting` | `disable_mouse_reporting`, first |
+| 7 | Mouse | `enable_mouse_reporting` | `disable_mouse_reporting` |
+| 8 | App | the app's `enter`, last | the app's `leave`, first |
 
-- **Undoing is the exact reverse.** Two steps depend on it. On Windows
+- **Undoing is the exact reverse of this table**, whenever a step was taken.
+  Two steps depend on it. On Windows
   crossterm saves the console mode when mouse capture starts and puts it back
   when it stops: with raw mode already on, that saved mode is a raw one, so
   raw mode must be turned off after it. And keyboard flags have a separate
@@ -417,11 +465,47 @@ impl Drop for TerminalGuard { /* restores, and ignores failures */ }
 | # | Rule |
 | --- | --- |
 | G1 | One guard is active in a process. A restored guard does not count, so a prompt may enter its own while a session is restored. |
-| G2 | A step fails: the earlier ones are undone in reverse, and the first error is returned with what could not be undone. |
+| G2 | A step fails: it is undone itself if it may have written something, then the earlier ones in reverse. The first error is returned with what could not be undone. |
 | G3 | The guard never reads input and never asks where the cursor is. |
 | G4 | A step the platform lacks is skipped and listed: `KeyboardFlags` and `Paste` on Windows as `Unsupported`, `Focus` there as `AlwaysOn`. |
 | G5 | Inline settings never write mode 1049 and never move the cursor. |
 | G6 | An app that ends with `std::process::exit` calls `restore()` first, because nothing is dropped. |
+| G7 | `set_paste_enabled(true)` writes mode 2004 at once and adds the step to `report()`. While the guard is restored it writes nothing, and `resume` takes the step. Asking for what is already so writes nothing. On Windows it lists the step as skipped. |
+
+### The app's own step
+
+For an app that keeps its own mouse setup, for example crossterm's capture
+without motion reports:
+
+```rust
+// `ExecutableCommand` is crossterm's trait. Its `execute!` macro does not
+// take a `dyn Write`.
+fn enter_mouse(writer: &mut dyn Write) -> io::Result<()> {
+    writer.execute(EnableMouseCapture)?;
+    writer.write_all(b"\x1b[?1002l\x1b[?1003l")?;
+    writer.flush()
+}
+
+fn leave_mouse(writer: &mut dyn Write) -> io::Result<()> {
+    writer.execute(DisableMouseCapture).map(|_| ())
+}
+
+let settings = TerminalSettings::full_screen().with_app_step(enter_mouse, leave_mouse);
+```
+
+This shows the shape and does not recommend the sequence: the last two resets
+switch all mouse reporting off in the measured terminals (rule M4 in
+[`ratatui-mouse`](../archive/ratatui-mouse.md)). An app uses its own mouse step
+or `TerminalStep::Mouse`, never both.
+
+| # | Rule |
+| --- | --- |
+| A1 | Everything else is in force when `enter` runs, and still in force when `leave` runs. |
+| A2 | When `enter` fails, `leave` runs, then every other step is undone. The error is `TermError::Enter` with `TerminalStep::App`. |
+| A3 | When `leave` fails, the other steps are still undone. The failure is in `TermError::Restore`, and the next `restore` or the drop runs `leave` again. This, and a panic inside `leave`, are the two ways it runs twice. |
+| A4 | After a panic on the owning thread, the hook runs `leave` first, before the previous hook. There it must not panic, because Rust ends the process for a panic inside a hook, and must not wait for a lock the app may hold. |
+| A5 | `restore` and `resume` around a child program run `leave` and `enter` again. |
+| A6 | They are plain functions with no captured values, so nothing of the app's can be locked, borrowed or half changed when `leave` runs in a panic. |
 
 **Around a child program:** `restore()`, run it, `resume()`, then
 `terminal.resize(area)` with the current size. `Terminal::clear` asks the
@@ -450,7 +534,8 @@ pub fn install_panic_hook();
 pub fn claim_terminal_for_current_thread() -> bool;
 
 /// A panic on a thread that did not own the terminal while a guard was active.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` gives the message's length only, because a panic may quote anything.
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BackgroundPanic {
     pub thread_name: Option<String>,
@@ -460,7 +545,8 @@ pub struct BackgroundPanic {
     pub message: Option<String>,
 }
 
-impl Display for BackgroundPanic { /* one line, for a log or a notice */ }
+/// The thread and the place, on one line, without the message.
+impl Display for BackgroundPanic { /* ... */ }
 
 /// The most panics kept until they are taken. Later ones are chained but not
 /// kept.
@@ -495,8 +581,8 @@ The previous hook runs exactly once in every row.
   hook, and lose it altogether if the app then hung or was killed.
 - **The interface's thread panics while another thread holds the guard.** The
   hook sees a background panic. If the holder waits for that thread, it drops
-  the guard, which restores, and can then print `take_background_panics()` on
-  the normal screen. With `panic = "abort"` nothing is dropped and the
+  the guard, which restores, and can then print what `take_background_panics()`
+  gives, messages included, on the normal screen. With `panic = "abort"` nothing is dropped and the
   terminal stays borrowed. So the interface's thread calls
   `claim_terminal_for_current_thread()` first, or better, enters the guard
   itself. A claim takes effect until another claim, `enter` or `resume`.
@@ -554,6 +640,8 @@ pub trait EventSource {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CrosstermEvents;
 
+impl EventSource for CrosstermEvents { /* ... */ }
+
 /// How keys that arrive faster than typing become a paste.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -574,8 +662,13 @@ pub struct InputSettings {
     pub paste_burst: Option<PasteBurstSettings>,
 }
 
-/// What a person typed or pasted.
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl Default for InputSettings { /* ... */ }
+impl Default for PasteBurstSettings { /* ... */ }
+
+/// What a person typed or pasted. `Debug` names a key that is not a character
+/// and its modifiers, says "a character" for the others, and gives a paste's
+/// length.
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum KeyOrPaste {
     /// A press or a repeat, never a release.
@@ -584,6 +677,7 @@ pub enum KeyOrPaste {
     Paste(String),
 }
 
+/// `Debug` says how many events are held, and not which.
 pub struct InputReader<S = CrosstermEvents> { /* private */ }
 
 impl InputReader { pub fn new() -> Self; }
@@ -591,6 +685,11 @@ impl Default for InputReader { /* the same as `new` */ }
 
 impl<S: EventSource> InputReader<S> {
     pub fn with_source(source: S, settings: InputSettings) -> Self;
+
+    /// The settings, to change them while running. An app that turns pastes
+    /// on later sets `paste_burst` here and calls
+    /// [`TerminalGuard::set_paste_enabled`].
+    pub const fn settings_mut(&mut self) -> &mut InputSettings;
 
     /// The next event within `wait`, or `None`. Events held back earlier come
     /// first, in order. A burst arrives as one `Event::Paste`. An awaited
@@ -671,11 +770,13 @@ pub struct BackgroundSettings {
     pub max_hold: Duration,
 }
 
+impl Default for BackgroundSettings { /* ... */ }
+
 /// Writes the query and flushes.
 pub fn write_background_query(writer: &mut impl Write) -> Result<(), TermError>;
 
 /// Picks the answer out of an app's own event loop. [`InputReader`] has one
-/// inside.
+/// inside. `Debug` says how many events are held, and not which.
 pub struct BackgroundListener { /* private */ }
 
 impl BackgroundListener {
@@ -750,7 +851,20 @@ pub struct TmuxClipboard {
 /// Asks tmux for both options. `None` when it does not answer in `timeout`.
 pub fn probe_tmux_clipboard(timeout: Duration) -> Option<TmuxClipboard>;
 
-/// The routes to try, best first. Never empty.
+/// What comes first in a local session.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ClipboardPreference {
+    /// The system's own tool, inside tmux too, then OSC 52.
+    #[default]
+    LocalTool,
+    /// Inside tmux, OSC 52 only: whoever is attached may sit at another
+    /// machine. Outside tmux the same as `LocalTool`.
+    TmuxRoute,
+}
+
+/// The routes to try, best first. Never empty. Over SSH, OSC 52 only,
+/// whatever the preference.
 ///
 /// # Errors
 ///
@@ -758,6 +872,7 @@ pub fn probe_tmux_clipboard(timeout: Duration) -> Option<TmuxClipboard>;
 pub fn choose_clipboard_routes(
     environment: &TerminalEnvironment,
     tmux: Option<TmuxClipboard>,
+    preference: ClipboardPreference,
 ) -> Result<Vec<ClipboardRoute>, ClipboardError>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -769,8 +884,12 @@ pub struct ClipboardSettings {
     pub max_osc52_bytes: usize,
 }
 
-/// Tries `routes` in order until one works. `writer` is the terminal, used
-/// only by OSC 52. Blocks for at most `command_timeout` per tool.
+impl Default for ClipboardSettings { /* ... */ }
+
+/// Tries `routes` in order until a tool confirms the copy or an OSC 52
+/// sequence has been written. `writer` is the terminal, used only by OSC 52.
+/// Blocks for at most `command_timeout` per tool. Text over `max_osc52_bytes`
+/// is refused for an OSC 52 route before its first byte is written.
 ///
 /// # Errors
 ///
@@ -785,13 +904,22 @@ pub fn copy_to_clipboard(
 /// The bytes that set the clipboard to `text`, with no size limit.
 pub fn build_osc52(text: &str, form: Osc52Form) -> Vec<u8>;
 
+/// What is known about a copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CopyDelivery {
+    /// The system's tool took the text and ended without an error.
+    Confirmed,
+    /// An OSC 52 sequence was written. Whether a terminal or tmux acted on it
+    /// cannot be known. The most OSC 52 ever gets, over SSH or not.
+    SentUnconfirmed,
+}
+
 /// How a copy went.
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct ClipboardReport {
     pub route: ClipboardRoute,
-    /// A tool said so. Never true for OSC 52: no terminal confirms it.
-    pub is_confirmed: bool,
+    pub delivery: CopyDelivery,
     /// Routes tried before this one.
     pub failures: Vec<RouteFailure>,
 }
@@ -823,7 +951,7 @@ pub enum ClipboardError {
 pub enum NoRouteReason {
     /// `TERM=dumb` and no local tool.
     DumbTerminal,
-    /// Both tmux options are off and no local tool.
+    /// tmux passes neither form on, and no local tool may be used.
     BlockedByTmux,
 }
 ```
@@ -834,6 +962,7 @@ pub enum NoRouteReason {
 | Local Linux | `WlCopy` with Wayland, `Xclip` and `Xsel` with X11, OSC 52 |
 | WSL | `ClipExe`, then the Linux tools, OSC 52 |
 | Local Windows | `ClipExe`, OSC 52 |
+| Local, inside tmux, with `TmuxRoute` | OSC 52 only |
 | Over SSH, any host | OSC 52 only: a tool there would fill the wrong clipboard |
 
 | OSC 52 form | When |
@@ -843,7 +972,14 @@ pub enum NoRouteReason {
 | `PlainAndPassthrough` | Both, or tmux did not say |
 | No OSC 52 route | tmux allows neither, or `TERM=dumb` |
 
-- **A local tool comes first inside tmux too**: stock tmux drops OSC 52.
+- **By default a local tool comes first inside tmux too**: stock tmux drops
+  OSC 52. `TmuxRoute` is for an app that would rather follow whoever is
+  attached. An app with another policy passes its own list of routes.
+- **Refused means nothing was written.** With no route that can work,
+  `choose_clipboard_routes` fails. With text over the limit and only OSC 52
+  left, `copy_to_clipboard` fails with `TooLarge`. Neither writes one byte.
+- **An app says what is known**: "copied" for `Confirmed`, "sent to the
+  terminal, not confirmed" for `SentUnconfirmed`.
 - **Any failure moves on to the next route** and is listed. An empty `routes`
   is `AllRoutesFailed` with no failures.
 - **Text is written from a helper thread**, so a tool that reads nothing cannot
@@ -852,7 +988,6 @@ pub enum NoRouteReason {
   leaves a process behind that would keep them open.
 - **`clip.exe` gets UTF-16, low byte first.** Every other tool gets UTF-8.
 - **Base64 is a small private function**, so no crate is added for it.
-- An app with its own policy passes its own list of routes.
 
 ## Platform split
 
@@ -864,9 +999,12 @@ is one small `#[cfg]` module per concern: `screen/{unix,windows}.rs`,
 
 ## Labs described by files
 
-Today a new lab is added to a scenario list, a build special case, a test list
-and three CI jobs. After `m3-term-labs`, a lab is **one file**, and later labs
-(`pane_lab`, `widget_lab`) edit no shared list.
+This is `m3-lab-files`, which lands before the crate exists. Today a new lab is
+added to a scenario list, a build special case, a test list and three CI jobs.
+After it, a lab is **one file per driver**, plus its own scenario files. It is
+the only slice that edits the shared harness scripts and CI's lab steps: the
+slices of `term_lab`, `pane_lab` and `widget_lab` add files and edit no shared
+list.
 
 `rig/xterm/src/labs/<program>.mjs` has one default export:
 
@@ -907,72 +1045,151 @@ order, every scenario with `isInAll` that applies. Shared helpers go in
 | `package.json` | `test` becomes `node --test --test-concurrency=1 "test/**/*.test.mjs"`, so a lab's unit tests are found too. |
 | `ci.yml` | Each job calls `run_labs.mjs` once, and once per tmux configuration on Linux and macOS. No lab is named in it. |
 
-The iTerm2 driver finds `rig/iterm2/driver/labs/<program>.py` in the same way:
-each has `DEFAULT_SCENARIO` and `SCENARIOS`, a dictionary from name to
-function. A lab with no such file is refused there with a clear message.
+The iTerm2 driver finds `rig/iterm2/driver/labs/<program>.py` in the same way,
+each with `DEFAULT_SCENARIO` and `SCENARIOS`, a dictionary from name to
+function. The Orca runner finds `rig/orca/labs/<program>.mjs`. A lab with no
+file for a driver is refused there with a clear message.
 
-`mouse_lab` and `capability_probe` become the first two files with no change
-in what they check. A test asserts that no file outside `labs/` names a lab.
+The slice also gives the shared harness what the term scenarios need, so that
+no later slice has to change it:
+
+- `bridge.getScreenRows()`, the text of each visible row. The other drivers get
+  the same from tmux's `capture-pane` and from Orca's command line. In iTerm2
+  without tmux no rows are read, and a scenario asserts the rest.
+- `bridge.holdBackgroundReply(milliseconds)`, which delays xterm.js's answer to
+  the color query.
+- `readMeasured(configuration)`, the entry of `rig/expected/` for the
+  configuration a scenario runs in.
+- `rig/checks`, a small workspace member with `publish = false` and only tests.
+  The runner, baseline and docs tests and the `.cmd` measurement move there
+  from `rig/probe`, and CI's `-p rig-probe cmd_shim` becomes
+  `-p rig-checks cmd_shim`, until M8 asserts the same thing with toolkit code.
+
+`mouse_lab` and `capability_probe` become the first two labs with no change in
+what they check. A test asserts that no file outside the `labs/` directories
+names a lab.
 
 ### What becomes of `rig/probe`
 
+In `m3-term-labs`:
+
 | Part | Goes to |
 | --- | --- |
-| The probe program, its sections, JSON output and raw query reader | `crates/avandar-tui-term/examples/capability_probe/` |
+| The probe program, its sections, JSON output, raw query reader and width samples | `crates/avandar-tui-term/examples/capability_probe/` |
 | Reply parser, burst joining, OSC 52, sequences, session guard | Replaced by this crate's own parts |
-| Width samples and their test, with the ones `m4-style` added | With the probe |
-| Runner, baseline and docs tests, the `.cmd` measurement | `rig/checks`, a small workspace member with `publish = false` and only tests |
 
 The probe's options, exit key and panic key stay, and its output still matches
-all 13 files in `rig/expected`. CI's `-p rig-probe cmd_shim` becomes
-`-p rig-checks cmd_shim`, until M8 asserts the same thing with toolkit code.
+all 13 files in `rig/expected`. Its lab file changes one line, the package.
+`rig/checks` reads the width samples from their new path. The slice updates the
+sentences in `docs/testing.md` and `docs/terminals.md` that name `rig/probe`.
 
 ## `term_lab`
 
 `crates/avandar-tui-term/examples/term_lab/`, with `mouse` required. It draws
 its settings and the last event, and follows the lab rules in
 [`testing.md`](../testing.md): `--log <path>` writes JSON lines, and `ready`
-appears only after every mode is written.
+appears only after every mode is written. In `m3-term-guard` it reads
+crossterm's events itself. `m3-term-input` puts `InputReader` in that place.
 
-| Option | Meaning |
-| --- | --- |
-| `--profile full\|inline` | Which settings. `full` adds focus, mouse and keyboard flags. |
-| `--screen stdout\|stderr\|tty` | Where it draws |
-| `--without <step>` | Leaves one step out, repeatable |
-| `--fail-after <step>` | Its writer fails after that step |
-| `--ask-background` | Asks before the first frame |
-| `--ui-thread same\|other\|other-claimed` | Runs the interface on the thread that has the guard, on another, or on another that claims it |
+| Option | Meaning | Slice |
+| --- | --- | --- |
+| `--profile full\|inline` | Which settings. `full` adds focus, mouse and keyboard flags. | guard |
+| `--screen stdout\|stderr\|tty` | Where it draws | guard |
+| `--without <step>` | Leaves one step out, repeatable | guard |
+| `--app-step` | Uses the app step from [the example](#the-apps-own-step) in place of the mouse step. `--app-step=fail` makes its `enter` fail, and `--app-step=fail-leave` its first `leave`. | guard |
+| `--fail-after <step>` | Its writer fails after that step | guard |
+| `--ui-thread same\|other\|other-claimed` | Runs the interface on the thread that has the guard, on another, or on another that claims it | guard |
+| `--supervise` | Runs itself with the other options as a child in the same terminal, waits for it, then asks the terminal for every mode, reads its line settings (echo and line mode), and logs both | guard |
+| `--ask-background` | Asks before the first frame | input |
+| `--clipboard-preference <name>` | Which preference `c` uses | input |
 
-| Key | Does |
-| --- | --- |
-| `q` | Restores and exits with 0 |
-| `e` | Returns an error through `main` |
-| `!` | Panics on the interface's thread |
-| `t` | Panics on a background thread, joins it, repaints, and goes on |
-| `s` | Restores, runs a child that prints a line, resumes |
-| `d` | Waits for the harness's marker file, then discards what was typed. Ctrl+Q in it quits. |
-| `b` | Asks for the background again |
-| `c` | Copies a known text by the chosen routes. `C` copies one that is over the limit. |
-| `F2` | Writes a numbered fence to the log |
+`--supervise` is how a scenario learns what was left on after a panic, in Orca
+and iTerm2 too, whose state cannot be read from outside. Two configurations do
+not answer mode queries. On Windows the scenario reads the outer xterm.js and
+the console's own mode. In tmux 3.3a it reads tmux's `alternate_on`,
+`cursor_flag` and mouse flags, and shows that pastes and focus are off by
+sending both after the exit: they arrive with no markers.
+
+| Key | Does | Slice |
+| --- | --- | --- |
+| `q` | Restores and exits with 0 | guard |
+| `e` | Returns an error through `main` | guard |
+| `!` | Panics on the interface's thread | guard |
+| `t` | Panics on a background thread, joins it, repaints, and goes on | guard |
+| `s` | Restores, runs a child that prints a line, resumes | guard |
+| `p` | Turns whole pastes on, and off again | guard |
+| `F2` | Writes a numbered fence to the log | guard |
+| `d` | Waits for the harness's marker file, then discards what was typed. Ctrl+Q in it quits. | input |
+| `b` | Asks for the background again | input |
+| `c` | Copies a known text by the chosen routes. `C` copies one that is over the limit. | input |
 
 The lab installs a hook of its own before the toolkit's. It logs each call with
-whether a guard was active, which is how a test sees order and count. The
-harness's bridge gains `getScreenRows()`, the text of each visible row.
+whether a guard was active, which is how a test sees order and count.
+
+### Which slice proves what
+
+The configurations are the 13 of `rig/expected`:
+
+| Short name | Configurations | Layer |
+| --- | --- | --- |
+| X | Standalone xterm.js on macOS and Linux | 3 |
+| W | xterm.js on Windows, through the pseudo-console | 3 and 7 |
+| T | xterm.js with tmux: 3.8 on macOS and 3.3a on Linux, each stock and full | 4 |
+| O | Live Orca, alone and with tmux 3.8 | 5 |
+| I | iTerm2 alone, with tmux 3.8 stock and full, and in control mode | 6 |
+
+**In `m3-term-guard`:**
 
 | Scenario | Asserts | Where |
 | --- | --- | --- |
-| `exit-clean`, `exit-error`, `exit-panic` | Every mode off in the emulator, cursor shown, normal screen, exit code. For the panic, the message on the normal screen and the app's hook called once, after the restore. | everywhere |
-| `setup-fails` | Earlier modes off again, the first error reported | Unix |
-| `panic-background` | Every mode still on, the app's hook called once with a guard active, the record logged with thread, place and text, keys still work, and after the repaint no part of the message is on any row | everywhere |
-| `panic-other-thread` | `other`: the modes go off when the holder drops the guard, and the message is printed after. `other-claimed`: they are off before the app's hook runs. | everywhere |
-| `child-program` | The child's line on the normal screen, every mode back, a whole frame with no cursor query | everywhere |
-| `inline` | No mode 1049, no `CSI 6n` | everywhere |
-| `paste` | One paste for short and long, one and many lines, and text outside ASCII. Eight typed keys stay keys. | everywhere |
-| `focus`, `keyboard-flags` | Events and keys arrive, or the step is listed as skipped | per configuration |
-| `drain` | Keys typed ahead never reach the next frame. Ctrl+Q among them quits. | everywhere |
-| `background` | Answered at once, answered late, never answered, and Esc typed while waiting: the right color or none, and every typed key in order | xterm.js holds the answer back. Others assert their recorded answer. |
-| `clipboard` | Each route's bytes, both forms in tmux, and too much text refused | xterm.js, tmux |
-| `redirected` | Draws on stderr and on the controlling terminal with stdout in a file, which holds only the result | everywhere |
+| `exit-clean`, `exit-error`, `exit-panic` | No mode left on, line settings as before, cursor shown, normal screen, exit code. For the panic, the message on the normal screen, and the app's hook called once and after the restore. | X W T O I |
+| `setup-fails` | Earlier modes off again, the first error reported | X W T O I |
+| `redirected` | Raw mode holds and the frame is whole, with characters outside ASCII, while it draws on stderr and on the controlling terminal with stdout in a file. The file holds only the result. | X W T O I |
+| `inline` | No mode 1049, no `CSI 6n` | X W T O I |
+| `child-program` | The child's line on the normal screen, every mode back, a whole frame with no cursor query | X W T O I |
+| `panic-background` | Every mode still on, the app's hook called once with a guard active, the record logged with thread, place and text, keys still work, and after the repaint no part of the message is on any row | X W T O I |
+| `panic-other-thread` | `other`: the modes go off when the holder drops the guard, and the message is printed after. `other-claimed`: they are off before the app's hook runs. | X W T O I |
+| `app-step` | `enter` after every other step and `leave` before them, in the bytes and in the log. The same after a panic. A failing `enter` leaves nothing on. A failing `leave` runs again and leaves nothing on. | X W T O I |
+| `paste-switch` | Mode 2004 off at the start, on after `p`, off after a clean exit and after a panic. On Windows the step is listed as skipped and the outer mode never goes on. | X W T O I |
+| `mouse` | A click arrives, and none does after the exit | X W T I. In O the modes only: nothing there can move a pointer. |
+| `focus` | Losing and gaining focus arrives in X, in W, where the step is listed as `AlwaysOn`, in full tmux, and in iTerm2 alone and in control mode. Stock tmux drops it, and the scenario asserts that. | X W T I. In O the mode only. |
+| `keyboard-flags` | Pushed and popped in iTerm2 alone and in Orca alone. Elsewhere Shift+Enter stays Enter and nothing is left behind. On Windows the step is listed as skipped. | X W T O I |
+
+**In `m3-term-input`:**
+
+| Scenario | Asserts | Where |
+| --- | --- | --- |
+| `paste` | [As measured](#colors-and-pastes-as-measured): one `Paste` with `\n` for short and long, one and many lines, and text outside ASCII. Seven characters typed quickly stay keys. | X W T I |
+| `drain` | Keys typed ahead never reach the next frame. Ctrl+Q among them quits. | X W T O I |
+| `background` | As measured: a color, or `None` when the 200 ms wait ends, and no part of an answer among the keys | X W T O I |
+| `background-typing` | Esc and letters typed while waiting all arrive, in order | X W T O I |
+| `background-late` | An answer held back for 500 ms is swallowed and reported late | X |
+| `clipboard` | Each route's bytes. X and W: the text reaches the outer terminal. T: with the full configuration tmux's buffer and the outer terminal both have it, and with the stock one the route is refused. I: the clipboard is unchanged until iTerm2's setting allows it, and is then read back. O: the bytes are sent and the lab reports them as unconfirmed. | X W T O I |
+| `clipboard-refused` | With `SSH_TTY` set: 74,001 bytes everywhere, and a short text in stock tmux. Each gives its error, and no clipboard sequence reaches the terminal. | X T |
+| `clipboard-tools` | Tools are stubs on `PATH`, so that no run touches the clipboard of the machine it runs on. The real `clip.exe` is read back on the Windows runner, and the real `pbcopy` in the iTerm2 virtual machine. | X W I |
+
+**In `m3-term-labs`:** `capability_probe` over the crate's parts against all 13
+baselines, then every scenario above again, `mouse_lab` included, in all of
+them. This is the full matrix that lets the crate be published.
+
+### Colors and pastes, as measured
+
+Terminals differ here, so no scenario expects one answer everywhere. A scenario
+reads what to expect from `readMeasured`, the same files that the tables in
+[`terminals.md`](../terminals.md) record.
+
+| Configuration | Background answer | Paste |
+| --- | --- | --- |
+| Standalone xterm.js on macOS and Linux | Answered, dark (`#122738`) | One paste event, mode 2004 seen on and then off |
+| The same in tmux 3.8, stock and full | Answered, dark | One paste event, mode 2004 seen on and then off |
+| The same in tmux 3.3a, stock and full | Not answered: `None` at the end of the wait | One paste event. No mode query is answered, so a paste after the exit shows that the mode is off. |
+| Orca, alone and with tmux 3.8 | Answered, dark | Mode 2004 on and then off. No paste was measured there. |
+| iTerm2, alone and with tmux 3.8 | Answered, light (`#fafafa`) | One paste event, mode 2004 on and then off |
+| iTerm2 in control mode | Answered. The first answer may be `#000000` while tmux attaches, so the scenario asks again after the window has attached and expects light. | One paste event, mode 2004 on and then off |
+| Windows | Not answered: `None` at the end of the wait | Mode 2004 stays off. Ten characters were measured as one burst of presses and releases, which the reader joins. |
+
+A terminal that starts to answer, or stops, makes its scenario fail. The table,
+the file in `rig/expected` and `terminals.md` then change together, on purpose.
 
 ## Test plan
 
@@ -981,18 +1198,17 @@ harness's bridge gains `getScreenRows()`, the text of each visible row.
 | 1 | `environment/tests.rs`: every variable present, empty and absent; WSL; `NO_COLOR` | guard |
 | 1 | `screen/tests.rs`: no terminal is `NoTerminal`; on Windows, a character split at every byte arrives whole | guard |
 | 1 | `keyboard/tests.rs`: exact bytes; on Windows, `Unsupported` and nothing written | guard |
-| 1 | `guard/tests.rs` over recorded steps: the order and its reverse for both profiles and platforms; a failure at each step; a failing rollback; a failing restore goes on, and a second one retries only that; twice is nothing; `resume` takes no step twice; a second guard is refused, and allowed after `restore`; inline never writes 1049 or `6n` | guard |
+| 1 | `guard/tests.rs` over recorded steps: the order and its reverse for both profiles and platforms; a failure at each step; a failing rollback; a failing restore goes on, and a second one retries only that; twice is nothing; `resume` takes no step twice; a second guard is refused, and allowed after `restore`; inline never writes 1049 or `6n`; A1 to A6 and G7, one case each, with a `leave` that runs twice | guard |
 | 1 | `panic/tests.rs`, below | guard |
-| 1 | `input/tests.rs` over a scripted source and clock: I1 to I8, one case each; held events come first; a wait that spans skipped releases | input |
+| 1 | `input/tests.rs` over a scripted source and clock: I1 to I8, one case each; held events come first; a wait that spans skipped releases; pastes turned on while running | input |
 | 1 | `colors/tests.rs`: every ending, digit count and split; B1 to B5; an Esc alone comes back within 50 ms; luminance of black, white, `#757575` (dark) and `#767676` (light) | input |
-| 1 | `clipboard/tests.rs`: every row of both tables for every host; exact OSC 52 bytes; the limit and one byte more; a stub tool that is missing, fails, reads nothing or never ends | input |
+| 1 | `clipboard/tests.rs`: every row of both tables for every host and both preferences; exact OSC 52 bytes; the limit, and one byte more with nothing written; OSC 52 is never `Confirmed`; a stub tool that is missing, fails, reads nothing or never ends | input |
+| 1 | A marker in every type and error that touches text, formatted with `Debug` and `Display`: `KeyOrPaste`, `InputReader`, `BackgroundListener`, `BackgroundPanic`, `TerminalEnvironment`, `TermError`, `ClipboardReport`, `ClipboardError` | the type's own |
+| 1 | Every settings struct built from `Default` in a test outside the crate | the type's own |
 | 1 | Umbrella `tests/palette_agreement.rs`: `is_dark` agrees with `Theme::from_background` | labs |
-| 1 | `rig/checks`, and the harness's own tests for the registry and `run_labs` | labs |
+| 1 | The harness's own tests for the registry, `run_labs` and the two bridge additions, and `rig/checks` | `m3-lab-files` |
 | 2 | Lint for Windows and Linux targets, with and without `mouse` | all |
-| 3, 4 | `term_lab all` and `capability_probe` in xterm.js and both tmux configurations | labs |
-| 5 | Both in a live Orca, with its baselines | labs |
-| 6 | Both in iTerm2 alone, in tmux and in control mode | labs |
-| 7 | Layers 1 and 3 on the Windows runner. `clip.exe` is read back there. | labs |
+| 3 to 7 | The scenarios of [Which slice proves what](#which-slice-proves-what) | each its own, then all of them in labs |
 
 `panic/tests.rs` proves the thread rule. The decision is a pure function of
 the owner, the panicking thread and whether a guard is active. The rest runs
@@ -1013,6 +1229,9 @@ because the hook belongs to the whole process:
 - The owner panics and the app catches it: `is_active` is false, and `resume`
   takes every step again.
 - The writer panics during a restore: no deadlock, and the drop finishes.
+- The owner panics with an app step in force: `leave` first, then the other
+  steps, then the previous hook. With a `leave` that fails there, the drop runs
+  it a second time and the rest only once.
 - No guard: the previous hook only, and no record.
 
 ## Adoptions
@@ -1026,11 +1245,13 @@ because the hook belongs to the whole process:
 | `src/tui/event_loop.rs`: crossterm's `poll` and `read` | `InputReader::next_event` with the same wait. `paste_burst` is `None` until M7. |
 | `src/clipboard.rs` | `choose_clipboard_routes` and `copy_to_clipboard`, behind the copy function that tests already inject |
 
-- Paste stays off until M7, when the embedded agent pane can take one.
+- Paste stays off until `m7-dif-panes`, when the embedded agent pane can take
+  one.
 - A repaint follows a non-empty `take_background_panics()`.
-- Two copies behave differently on purpose. Over SSH only OSC 52 is used, so
-  the remote Mac's clipboard is no longer filled. Text over 74,000 bytes is
-  refused with a message there and not sent in part.
+- Copying changes on purpose over detected SSH. Only OSC 52 is used, so the
+  remote Mac's clipboard is no longer filled, and the message says that the
+  text was sent to the terminal and is not confirmed. With no usable route, or
+  more than 74,000 bytes, it is refused with a message and no part is sent.
 - It uses the single crates, not the umbrella.
 
 ### huckleberry-cli, in `m3-huckleberry-term`
@@ -1057,16 +1278,24 @@ because the hook belongs to the whole process:
 
 | Today | After |
 | --- | --- |
-| `src/tui/runtime/terminal.rs` | `ScreenChoice::ControllingTerminal` with `full_screen().without_step(Paste).with_step(Mouse).with_keyboard_flags(..)`. `report()` feeds its log. |
+| `src/tui/runtime/terminal.rs` | `ScreenChoice::ControllingTerminal` with `full_screen()`, without `Paste`, with keyboard flags and with an app step that writes today's mouse sequences unchanged. `report()` feeds its log. |
 | Recorded steps and `noop_for_test` | `enter_with` over a shared buffer, and `inactive()` |
 | The two light guards for the checklist and the log viewer | The same guard with fewer steps. `NoTerminal` becomes the checklist's `Ok(None)`. |
 | No restore after a crash | `install_panic_hook()` after its logging hook: restore, log, print |
 
 - Restoring stays the last thing it does, after its agents have shut down.
-- Its clipboard stays its own until it chooses to pass its routes to
-  `copy_to_clipboard`. The one difference is that it prefers OSC 52 in tmux.
-- If the maintainer decides against drag reporting (U1 in the roadmap),
-  `with_step(Mouse)` is left out and nothing else changes.
+- `m13-brain-pane` turns whole pastes on, once the pane can pass one along. The
+  guard undoes them from then on.
+- `m13-brain-mouse` replaces the app step with `TerminalStep::Mouse`, if the
+  user decides so (U1 in the roadmap). Until then its mouse behaves as today.
+- Its clipboard moves in `m13-brain-documents`, with
+  `ClipboardPreference::TmuxRoute`: inside tmux it goes on using OSC 52 and no
+  local tool, in both forms where tmux allows both. One case differs. With `allow-passthrough` off and
+  `set-clipboard external`, tmux's defaults, it reports a copy today that tmux
+  was measured to drop. The toolkit refuses there and says why.
+
+Windows behavior in this spec is the toolkit's. No adoption here adds a system
+to the ones an app supports today.
 
 ## Limits
 
@@ -1080,15 +1309,20 @@ because the hook belongs to the whole process:
 
 ## Pending proofs
 
-| What | Proved in | If it fails |
-| --- | --- | --- |
-| Raw mode holds, and wide text is whole, while drawing goes to `CONOUT$` | `m3-term-guard`, on the Windows runner | `ControllingTerminal` is `Unsupported` there |
-| Many lines, long text and text outside ASCII arrive on Windows as I4 to I7 say. One short line is already measured. | `m3-term-labs` | The rule changes to what is measured, or the case is documented as arriving key by key |
-| A background answer crosses the Windows pseudo-console. It did not when it was first measured. | `m3-term-labs`, as an assertion of what is measured | The unknown palette is the documented result there |
-| `clip.exe` reads UTF-16 with no mark, down to one character | `m3-term-labs`, read back on the runner | A byte order mark is added |
-| Text from another thread in the middle of a frame leaves nothing after a repaint | `m3-term-labs`, `panic-background` | The repaint also leaves and enters the alternate screen |
+Each is proved in the slice named, before it lands. One that does not hold is
+fixed and proved again, or that one requirement is held until this spec is
+changed for it. A note in the docs never stands in for a proof.
 
-## Decisions made in this spec
+| What | Proved in | First thing to try if it does not hold |
+| --- | --- | --- |
+| Raw mode holds, and characters outside ASCII are whole, while drawing goes to `CONOUT$` | `m3-term-guard`, `redirected` on the Windows runner | Set the console's output mode on the handle that draws |
+| Text from another thread in the middle of a frame leaves nothing after a repaint | `m3-term-guard`, `panic-background` | Leave and enter the alternate screen as part of the repaint |
+| Many lines, long text and text outside ASCII arrive on Windows as I4 to I7 say | `m3-term-input`, `paste` on the Windows runner | Record the events that arrive, and correct the rule that misreads them |
+| `clip.exe` reads UTF-16 with no mark, down to one character | `m3-term-input`, `clipboard-tools` on the Windows runner | Write a byte order mark first |
+
+## Decisions
+
+### Made in this spec
 
 | Decision | Instead of | Because |
 | --- | --- | --- |
@@ -1105,6 +1339,20 @@ because the hook belongs to the whole process:
 | Writes are not buffered | A buffer in `TerminalOutput` | Apps draw this way today, and one can add a `BufWriter` |
 | `crossterm_winapi` on Windows | `unsafe` calls, or no controlling terminal | It is already compiled there |
 | Runner tests move to `rig/checks` | Into this crate | They test the repository, and a published crate should not carry them |
+| The app's step is one pair of plain functions, taken last | Closures, or a place the app chooses | It runs in a panic hook, where captured state is a risk, and it may rely on everything else |
+| Only the paste step can change while the guard is held | Any step | It is the only one an app needs to change, and moving the screen or raw mode would break the order |
+| A tmux preference with two values, beside a plain list of routes | A list only | The one app with such a rule keeps it without rebuilding the rest of the table |
+
+### Made for the user, not by them
+
+| ID | What it settles here |
+| --- | --- |
+| [PX7](roadmap.md#made-for-the-user-not-by-them) | huckleberry-cli's color detection uses this crate's background query and `is_color_disabled`, and this crate still names no palette. |
+| [PX13](roadmap.md#made-for-the-user-not-by-them) | No slice of this crate waits for a judgment by eye: every scenario asserts by itself, and what only an eye can judge goes on the release checklist. |
+| [PX14](roadmap.md#made-for-the-user-not-by-them) | This crate's borders and its Rust floor of 1.88 are the basis for writing this spec, and its platform proofs stay pending. |
+| [PX17](roadmap.md#made-for-the-user-not-by-them) | Over detected SSH a copy uses OSC 52 only, is reported as sent and not confirmed, and is refused before the first byte with no usable route or more than 74,000 bytes. |
+| [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate has `publish = false` and stays out of the umbrella until `m3-term-labs` has passed the full matrix. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
 
 ## Open questions
 

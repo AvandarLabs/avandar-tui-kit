@@ -39,7 +39,7 @@ is written, not ahead of it.
 | `avandar-tui-pty` | Embedded terminal panes, key encoding, child supervision | `mouse` | `avandar-tui-widgets`; `ratatui-mouse` behind `mouse` |
 | `avandar-tui-agent` | Coding-agent frontends: launch, resume, typing and submitting prompts, message queues | `pty`, `resume-evidence`, `uuid` | `avandar-tui-pty` behind `pty` |
 | `avandar-tui-widgets` | Style, layout, commands and keys, pickers, trees, input and forms | `fuzzy`, `tree`, `tree-walk`, `clap`, `jiff`, `mouse` | `ratatui-mouse` behind `mouse` |
-| `avandar-tui-document` | Document opening, viewing and (in M9.b) opt-in editing: markdown, scrollable documents, logs, open targets, nano/vim editing | `markdown` (plus editor features if M9.a selects an upstream crate) | `avandar-tui-widgets` |
+| `avandar-tui-document` | Document opening, viewing and (in M9.b) opt-in editing: markdown, scrollable documents, logs, open targets, nano/vim editing | `markdown`, `mouse` (plus editor features if M9.a selects an upstream crate) | `avandar-tui-widgets`; `ratatui-mouse` behind `mouse` |
 | `avandar-tui-charts` | Text charts and tables | none | `avandar-tui-widgets` |
 | `avandar-tui-tasks` | Background work a UI needs | `process`, `tokio` | none |
 | `avandar-tui-kit` | The umbrella. Owns no code. | see [The umbrella crate](#the-umbrella-crate) | all eight, each optional |
@@ -56,6 +56,7 @@ avandar-tui-agent -----> avandar-tui-pty         only with feature `pty`
 avandar-tui-pty -------> avandar-tui-widgets
 avandar-tui-pty -------> ratatui-mouse           only with feature `mouse`
 avandar-tui-document --> avandar-tui-widgets
+avandar-tui-document --> ratatui-mouse           only with feature `mouse`
 avandar-tui-charts ----> avandar-tui-widgets
 avandar-tui-widgets ---> ratatui-mouse           only with feature `mouse`
 avandar-tui-term ------> ratatui-mouse           only with feature `mouse`
@@ -87,14 +88,13 @@ one-line reason, in the change that creates the first crate that uses it.
 
 | Dependency | Used by | Behind feature | Why |
 | --- | --- | --- | --- |
-| `ratatui` 0.30 | every crate except tasks | always | The rendering library |
+| `ratatui` 0.30 | every crate except tasks and agent | always | The rendering library. `ratatui-mouse` takes `ratatui-core` alone. |
 | `crossterm` 0.29 | every crate except tasks, charts and agent | always | Backend and event types |
 | `crossterm_winapi` 0.9 (Windows only) | term | always | Writes text outside ASCII to the console output without `unsafe`. Already in crossterm's tree. |
-| `unicode-segmentation` 1 | widgets, mouse | always | Grapheme clusters, for the one width function and for columns in app-held text. Already in ratatui's own tree. |
+| `unicode-segmentation` 1 | widgets, document, pty, mouse | always | Grapheme clusters, for the one width function, for a document's cursor, for characters over several pane cells and for columns in app-held text. Already in ratatui's own tree. |
 | `vt100` 0.16 | mouse, pty | `vt100` in mouse; always in pty | The terminal emulator. Held at the version `tui-term` builds against. |
 | `tui-term` 0.3 | pty | always | Draws a `vt100` screen into a ratatui buffer |
 | `portable-pty` 0.9 | pty | always | Pseudo-terminals on Unix, ConPTY on Windows |
-| `nix` 0.28 (Unix only) | pty | always | Signals a child's process group without `unsafe`. The version `portable-pty` 0.9 uses. |
 | `nucleo-matcher` 0.3 | widgets | `fuzzy` | The one fuzzy matcher |
 | `tui-tree-widget` 0.24 | widgets | `tree` | The tree widget |
 | `walkdir` 2 | widgets | `tree-walk` | Directory walking for the file tree |
@@ -102,8 +102,9 @@ one-line reason, in the change that creates the first crate that uses it.
 | `jiff` 1 | widgets | `jiff` | Calendar types for the time dial and time field |
 | `pulldown-cmark` 0.13 | document | `markdown` | The markdown parser |
 | `open` | document | always | Opens a file or link with the system handler on all three platforms |
-| `process-wrap` 11 | tasks | `process` | A child in a process group on Unix and a job object on Windows, behind one API |
-| `rustix` 1 (Unix only) | tasks | `process` | Sees that a child ended before collecting it, so its group can still be signalled safely |
+| `win32job` 2.1 (Windows only) | pty | always | The job object that holds a pane's child and everything it starts, and says when it is empty, without `unsafe` |
+| `process-wrap` 11 (Windows only) | tasks | `process` | Starts a child inside a job object, ends the job and says when it is empty, without `unsafe` |
+| `rustix` 1 (Unix only) | pty, tasks | always in pty; `process` in tasks | Sees that a child ended before collecting it, and signals its process group, without `unsafe` |
 | `tokio` 1 | tasks | `tokio` | Async variants of the helpers |
 | `serde_json` 1 | agent | `resume-evidence` | Reading agents' session files |
 | `uuid` 1 | agent | `uuid` | New session ids |
@@ -112,6 +113,10 @@ Not dependencies, on purpose:
 
 - **No error-derive crate.** Error enums implement `Display` and
   `std::error::Error` by hand.
+- **`nix` is not a direct one.** `portable-pty` brings version 0.28 along, and
+  no toolkit code calls it.
+- **Nothing at all for the agent crate's core.** Without features it uses the
+  standard library only.
 - **No base64 crate.** The clipboard's OSC 52 route needs twenty lines of
   encoder.
 - **No scrollbar code.** A part that needs a scrollbar uses ratatui's own
@@ -145,7 +150,7 @@ Borrows the terminal and always gives it back.
 
 | Module | Holds | Inventory elements that land here |
 | --- | --- | --- |
-| `guard` | An ordered list of steps (raw mode, screen, paste, focus, keyboard flags, mouse), each recorded so a partial start rolls back. Restore is idempotent, keeps going on errors and runs on drop. Profiles for a full-screen UI and for an inline prompt. | brain: terminal guard with recorded capabilities, ordered startup and shutdown lifecycle. dif: terminal setup and teardown. huckleberry-cli: terminal session owner on stderr, scoped raw-mode guard. quickstarter: terminal guard |
+| `guard` | An ordered list of steps (raw mode, screen, paste, focus, keyboard flags, mouse, and steps the app brings), each recorded so a partial start rolls back. Restore is idempotent, keeps going on errors and runs on drop. Profiles for a full-screen UI and for an inline prompt. | brain: terminal guard with recorded capabilities, ordered startup and shutdown lifecycle. dif: terminal setup and teardown. huckleberry-cli: terminal session owner on stderr, scoped raw-mode guard. quickstarter: terminal guard |
 | `panic` | A panic hook installed once per process that restores before the message prints | quickstarter: panic hook. huckleberry-cli: its once-only hook |
 | `screen` | Where the UI draws: stdout, stderr, or the controlling terminal | brain: drawing on the controlling terminal. huckleberry-cli: drawing on stderr |
 | `keyboard` | Kitty keyboard flags pushed without probing and popped on restore, bracketed paste, focus events | brain: kitty flags in the guard. huckleberry-cli: bracketed paste |
@@ -163,13 +168,13 @@ A child program in a pane.
 
 | Module | Holds | Inventory elements that land here |
 | --- | --- | --- |
-| `pane` | Spawning into a pseudo-terminal, reader, writer and waiter threads, a writer that paces writes by each write's settle delay, resize that is a no-op when unchanged, scrollback, the app's own lines written into the screen, respawn into the same screen, kill on drop | brain: embedded terminal pane. dif: embedded terminal pane, activity log written into a pane, restart a child in place |
+| `pane` | Spawning into a pseudo-terminal, reader, writer and waiter threads, a writer that paces writes by each write's settle delay and reports what became of a tracked one, resize that is a no-op when unchanged, scrollback, the app's own lines written into the screen, respawn into the same screen, kill on drop | brain: embedded terminal pane. dif: embedded terminal pane, activity log written into a pane, restart a child in place |
 | `env` | A cleared environment plus an allowlist of names and prefixes with overrides, and a default list per platform. Inheriting everything except named variables, only when the app asks for it. | brain: environment allowlist. dif: cleared repository variables |
 | `keys` | A crossterm key as the bytes the child expects: application cursor mode, modified arrows, function keys, Insert | brain, dif: key events to bytes, with the gaps filled |
 | `paste` | A paste forwarded as a bracketed paste when the child asked for it | new: fixes the unbracketed paste in dif and brain |
 | `screen` | A trait over the emulator's screen, so `vt100` stays out of other crates' signatures | brain: the lesson from `vt100` in a public trait |
 | `queries` | Bounded answers to what a child asks its terminal: the cursor position, device attributes, and colors the app supplies. A query may arrive split across reads. | brain: query responses |
-| `shutdown` | Stopping a child and its descendants in stages within a budget, reported honestly and repeatable | brain: process group shutdown |
+| `shutdown` | Stopping a child and its attached descendants in stages within a budget. Success only on evidence that all of them are gone, and repeatable when they are not. | brain: process group shutdown |
 | `render` | Drawing the screen, placing the real cursor when focused and alive, the exited-child placeholder | dif: embedded terminal renderer, exited-child placeholder. brain: agent pane renderer (the terminal part) |
 | `supervise` | Pure decisions: a child counts as started after it stays alive for a set time, relaunch in place or close on exit, a refused resume is remembered | brain: crash-on-arrival detector, pane supervision |
 
@@ -192,7 +197,7 @@ transport among others.
 | `transport` | The transport trait: spawn, send, snapshot, liveness, shutdown, optional screen, resize and scroll | brain: agent transport trait |
 | `controller` | One adapter plus one transport: launch with rollback, semantic input, key forwarding, idempotent shutdown | brain: agent controller, agent pane key forwarding |
 | `registry` | An open table of adapters | brain: agent registry |
-| `queue` | Items turned into prompts exactly once after a baseline, three delivery modes, the held set persisted, a reply watcher | dif: message queue into the agent |
+| `queue` | Items turned into prompts after a baseline, held while their write is pending, marked sent once it was written and never replayed when it is uncertain; three delivery modes, the held set persisted, a reply watcher | dif: message queue into the agent |
 
 The `pty` feature implements the transport over `avandar-tui-pty`. A toolkit
 default never skips an agent's permission prompts.
@@ -206,7 +211,7 @@ Everything that needs nothing heavier than ratatui, in six module families.
 | `style::theme` | Roles, the four palettes, picking a palette from a background color | huckleberry-cli: semantic theme. quickstarter: semantic theme. brain: dark palette (replaced by roles) |
 | `style::oklab` | Color conversion and a perceptual lighten | brain: Oklab color math |
 | `style::width` | The one cell-width function and the portable-text rewrite (see [Text width](#text-width)) | fixes "character counts instead of terminal cells" in all three apps |
-| `style::wrap` | Wrapping styled spans at whitespace, soft-wrap for input, measuring wrapped height | dif: style-preserving word wrap. brain: soft-wrap for input, logical-to-visual row measuring |
+| `style::wrap` | Wrapping styled spans at whitespace, soft-wrap for input, measuring wrapped height, and where each drawn cell comes from in the source text | dif: style-preserving word wrap. brain: soft-wrap for input, logical-to-visual row measuring |
 | `style::fit` | Truncation with an ellipsis, elision that keeps a filename's head and extension, fitting columns to a width | brain: label elision, truncation. huckleberry-cli: column-width allocator |
 | `layout::rect` | A centered rect clamped to its area, an inset rect | dif, brain, quickstarter: centered rect. huckleberry-cli: centered modal helpers |
 | `layout::split` | Split panes with focus, a swappable side | dif: two-pane shell with focus. brain: split with a swappable side |
@@ -254,7 +259,7 @@ common cursor motions) editing.
 | Module | Holds | Inventory elements that land here |
 | --- | --- | --- |
 | `markdown` (feature) | Markdown to ratatui text at a width, tables, the inline style stack | dif: markdown to ratatui text, box-drawn table, style stack |
-| `document` | A styled document view whose cursor is the source of truth, motions, a mode with no cursor, and settings shaped for M9.b's opt-in nano and vim editing | dif: document view with a cursor. huckleberry-cli: pager |
+| `document` | A styled document view whose cursor is the source of truth, motions, a mode with no cursor, copying from the source and not from the drawn cells, and settings shaped for M9.b's opt-in nano and vim editing | dif: document view with a cursor. huckleberry-cli: pager |
 | `log` | A scrollable log, a follow mode fed from outside the draw, a bounded tail read | brain: log viewer, live log-tail modal, bounded log-tail export. dif: activity log (when not a pane) |
 | `target` | The token under a cursor as a URL or a path with a line, links found in text | dif: open what the cursor is on (parsing). brain: links in text |
 | `open` | The `Opener` trait and the built-in ones: the system handler, reveal in the file manager, a new tmux window | dif: opener. brain: OS actions |
@@ -282,7 +287,7 @@ Background work, on standard threads and channels.
 | --- | --- | --- |
 | `task` | At most one cancellable task: start refuses while one is pending, collect never waits, drop aborts | huckleberry-cli: single cancellable background task |
 | `last_good` | The last good reading, a refreshing flag and a failure note | huckleberry-cli: keep-last-good data holder |
-| `watch` | A value computed on an interval on a thread, the latest one published, joined on drop. A take-once slot. | dif: latest-value watcher thread, the take-once slot of its control endpoint |
+| `watch` | A value computed on an interval on a thread, the latest one published, joined on drop. A take-once slot that can be appended to in one step. | dif: latest-value watcher thread, the take-once slot of its control endpoint |
 | `debounce` | A settle debouncer as a pure state machine with the time passed in | brain: debouncer. dif: debounced change alert |
 | `jobs` | Jobs with ids that settle apart from the dialog that started them, serial lanes, pending changes overlaid on the last known data | brain: job coordinator with worker lanes and optimistic updates |
 | `process` (feature) | A child in its own group or job: streamed lines, capped output, a timeout, killed on drop | brain: cancel-on-drop subprocess worker, command probe |
@@ -405,6 +410,9 @@ lists and menus into a pipe, or inline below a prompt.
   output that is not a screen.
 - Its widget draws exactly those rows, and a test compares the two cell by
   cell.
+- At the natural width nothing is wrapped, cut or rewritten: piped output has
+  the bytes the app passed in.
+- A width of 0 gives no rows.
 - The toolkit stops there. ANSI codes, the choice of stream, plain output and
   cursor movement belong to the app.
 
@@ -504,6 +512,7 @@ Glue between two blocks turns on by itself when both are on, through cargo's
 | `mouse` and `term` | `avandar-tui-term/mouse`: the guard's mouse step |
 | `mouse` and `pty` | `avandar-tui-pty/mouse`, which brings `ratatui-mouse/vt100` |
 | `mouse` and `widgets` | `avandar-tui-widgets/mouse`: hit-area registration |
+| `mouse` and `document` | `avandar-tui-document/mouse`: selecting in a document and copying its source |
 | `agent` and `pty` | `avandar-tui-agent/pty`: the pane transport |
 
 So `mouse` alone never compiles a terminal emulator, and `mouse` with `pty`
@@ -528,8 +537,8 @@ bindings, because `unsafe` is forbidden.
 | A child in a pseudo-terminal | A Unix pseudo-terminal | ConPTY | `pty::pane` | portable-pty |
 | Launching through the user's shell | `$SHELL` with `-c`, and `-l` or `-i` when the app asks, so aliases resolve | No login shell: the program is found through `PATH` and `PATHEXT`, and a `.cmd` or `.bat` runs through `cmd.exe /D /S /C`. Asking for a login shell is not an error and changes nothing. | `agent::launch`, `pty::pane` | std, portable-pty |
 | Shell quoting | POSIX rules: single quotes for a user's own shell, the shorter of single and double quotes for `sh` | The rules `cmd.exe` and the Windows argument parser apply | `agent::quote` | pure functions |
-| Stopping a pane's child and its descendants | Signal the child's process group in stages, and kill what is left when the budget ends. An exited leader is not reaped while its group has live members, so its id cannot be reused. | Close the pseudo-console, which ends every process attached to it | `pty::shutdown` | nix, portable-pty |
-| Stopping any other child and its descendants | A process group | A job object | `tasks::process` | process-wrap |
+| Stopping a pane's child and its descendants | Signal every process group in the child's session in stages, and kill what is left when the budget ends. An exited leader is not collected while its session has live members, so its id cannot be reused. The system's process list is the evidence. | Close the pseudo-console, then the job the child was put into before it ran anything. The empty job is the evidence. | `pty::shutdown` | rustix, win32job |
+| Stopping any other child and its descendants | A process group, with the same rules | A job object, done when it is empty | `tasks::process` | rustix, process-wrap |
 | Interrupting a pane's child | Write the interrupt byte to the pane | The same | `pty::pane` | none |
 | The default environment allowlist | `HOME`, `PATH`, `SHELL`, `TERM`, `LANG`, `LC_*`, `USER`, `TMPDIR` | `SystemRoot`, `PATH`, `PATHEXT`, `COMSPEC`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`, `USERNAME` | `pty::env` | data |
 | The local clipboard tool | macOS: `pbcopy`. Linux: `wl-copy` when Wayland is in use, then `xclip`, then `xsel`. Under WSL: `clip.exe`. | `clip.exe`, fed UTF-16 so text outside ASCII survives | `term::clipboard` | `std::process` |
@@ -548,8 +557,10 @@ Rules that follow from the table:
   `Unsupported` or its docs. It never pretends.
 - **Windows rows are designs until the Windows runners prove them.** Windows
   runs only on CI (see [`../testing.md`](../testing.md)), so each row is
-  measured there when its crate is built, and
-  [`../terminals.md`](../terminals.md) records what was found.
+  measured there by the change that first uses it, and
+  [`../terminals.md`](../terminals.md) records what was found. A row that
+  fails is fixed and measured again, or its requirement is held for an
+  explicit change here. Writing the failure down does not make it pass.
 
 ## Theme
 
@@ -687,22 +698,35 @@ set.
 `text_to_portable(text)` rewrites the kinds of cluster the terminals
 disagree on into a form they agree on. Each rule comes from a measurement:
 
-| Cluster | iTerm2 | xterm.js | tmux | Raw `cell_width` | Portable form | Width after |
-| --- | --- | --- | --- | --- | --- | --- |
-| An emoji with a variation selector (a red heart) | 1 | 1 | 2 | 2 | The selector is removed | 1 in all three |
-| An emoji with a skin tone | 2 | 4 | 2 | 2 | The skin tone is removed | 2 in all three |
-| A ZWJ sequence that starts with a one-cell character (the rainbow flag) | 1 | 1 | 2 | 2 | Cut to its first character | 1 |
-| A ZWJ sequence that starts with a two-cell character (a family). Standalone xterm.js draws one 6 cells wide and the Windows console 8. | 2 | 2 | 2 | 2 | Cut to its first character | 2 |
-| A letter with a combining mark (`e` and U+0301). The Windows console uses 2 cells. | 1 | 1 | 1 | 1 | The one-character form, where there is one | 1 |
-| A control character (a tab, an escape), which ratatui does not draw | | | | 0 | One space | 1 |
-| A cluster of zero cells (a zero-width space) | 1 | 1 | 0 | 0 | Removed | 0 |
+| Cluster | Measured widths | Raw `cell_width` | Portable form | Width after |
+| --- | --- | --- | --- | --- |
+| An emoji with a variation selector (a red heart) | 1 or 2 | 2 | The selector is removed | 1 |
+| An emoji with a skin tone | 2 or 4 | 2 | The skin tone is removed | 2 |
+| A joined emoji that starts with a one-cell character (the rainbow flag) | 1, 2, 3 or 5 | 2 | Cut to its first character | 1 |
+| A joined emoji that starts with a two-cell character (a family) | 2, 6 or 8 | 2 | Cut to its first person | 2 |
+| A letter with a combining mark (`e` and U+0301) | 1 or 2 | 1 | The one-character form, where there is one | 1 |
+| A control character (a tab, an escape), which ratatui does not draw | not printed | 0 | One space | 1 |
+| A cluster of zero cells (a zero-width space) | 0 or 1 | 0 | Removed | 0 |
 
-- Every toolkit function that turns app text into spans or cells calls it
-  first: wrapping, truncation, column fitting, markdown, list rows, the
-  display of an input field.
+The answers for each configuration (iTerm2, Orca, standalone xterm.js, the
+Windows console and both tmux versions) are in one place, the
+[width table in `terminals.md`](../terminals.md#how-wide-a-character-is). This
+table does not repeat them, so a new measurement changes one file.
+
+- Every toolkit function that lays app text out for a screen calls it first:
+  wrapping, truncation, column fitting, markdown, list rows, the display of an
+  input field. Rows at their natural width, for output that is not a screen,
+  are left alone.
+- Clusters are found over the whole line. One that is split between two styled
+  spans is still one cluster, drawn in the style of its first character.
 - It rewrites **what is drawn, never what is stored.** An input field's value,
   a document's source and text copied from a pane keep their original
   characters.
+- **Drawn rows are not the text.** After wrapping and rewriting, the cells of a
+  row no longer hold what the app passed in, so nothing copies from them.
+  `style::wrap` returns, with each row, the piece of source every cell stands
+  for, including whitespace dropped at a break and clusters that draw nothing.
+  Copying is a slice of the source between two such places.
 - It returns its input unchanged, without allocating, when there is nothing
   to rewrite.
 - A kind of cluster the probe has not measured is not rewritten and not
@@ -713,7 +737,9 @@ disagree on into a form they agree on. Each rule comes from a measurement:
 emulator has already decided which cell each character is in. The pane
 renderer draws each cell where the emulator put it and applies the same
 rewrite to each cell's contents, so a cell the emulator made one wide is drawn
-one wide.
+one wide. A joined family is drawn as its first person and the cells of the
+others stay blank, so nothing after it moves. Copying reads the emulator's
+screen, not the drawing.
 
 What the toolkit does not do: keep a width table per terminal. tmux in front
 changes the answer, an SSH hop hides which terminal is there, and such tables
@@ -736,7 +762,8 @@ go stale with every terminal release.
 
 ### Release
 
-Until the first building block has a real user, a release is a git tag.
+A release is a git tag until a person authorizes publishing. Being ready to
+publish (milestone 2) does not start it.
 
 1. Every test layer the changes since the last tag can affect has passed,
    the local ones included (Orca, the iTerm2 virtual machine).
@@ -746,15 +773,16 @@ Until the first building block has a real user, a release is a git tag.
 4. The commit is tagged `vMAJOR.MINOR.PATCH` on `main`. One tag covers every
    crate.
 
-Tagging and pushing are done by a person or with their explicit say-so. When
-publishing to crates.io starts, `release-plz` takes over steps 3 and 4 and
-publishes in dependency order. It stays off until a person authorizes
-publishing, and then publishes only a verified merge of its own release pull
-request on a commit CI passed (see [`roadmap.md`](roadmap.md#release-flow)).
+Tagging and pushing are done by a person or with their explicit say-so. Once
+publishing is authorized, enabled and has its credential, `release-plz` takes
+over steps 3 and 4 and publishes in dependency order. It publishes only the
+merge commit of its own release pull request, after CI succeeded on that same
+commit (see [`roadmap.md`](roadmap.md#release-flow)).
 
-A crate that is not finished has `publish = false`, and the umbrella does not
-depend on it. The change that completes the crate removes the first and adds
-the second, so a release between two changes never carries half a crate.
+A crate has `publish = false`, and the umbrella does not depend on it, until
+its first complete capability passes every check. The change that gets there
+removes the first and adds the second, so a release between two changes never
+carries half a capability.
 
 ### Published READMEs and crate docs
 
@@ -813,7 +841,7 @@ another unless the crate map says so.
 | App | First parts | Before it can start |
 | --- | --- | --- |
 | dif (`AvandarLabs/avandar`) | `ratatui-mouse` with `vt100`, then the terminal guard and clipboard | Nothing: it is on the base versions already |
-| brain (`jpsyx/brain`) | The terminal guard (which fixes its mouse-mode bug), then the pane | Its move to ratatui 0.30 and crossterm 0.29 |
+| brain (`jpsyx/brain`) | The terminal guard, then the pane | Its move to ratatui 0.30 and crossterm 0.29 |
 | huckleberry-cli (`jpsyx/huckleberry-cli`) | Style, charts, tasks with `tokio` | It uses `jiff` 0.2, so the `jiff` feature waits for its upgrade |
 | quickstarter (`AvandarLabs/quickstarter`) | Its `rust-tui` template takes the palette, shortcuts and terminal guard | A later decision on timing |
 
@@ -850,15 +878,19 @@ directory, that follows the rules in `testing.md`:
 | --- | --- | --- | --- |
 | `ratatui-mouse` | 1 to 7 | `mouse_lab` | See the test plan in its spec |
 | `avandar-tui-term` | 1 to 7 | `capability_probe`, `term_lab` | The probe's answers match `terminals.md`. Every mode the guard set is reset after a clean exit, an error and a panic. Each clipboard route emits its bytes. The background reply is parsed and a late one is swallowed. |
-| `avandar-tui-pty` | 1 to 4, 6, 7 | `pane_lab`, with `echo_input` as its child | Keys, pastes and forwarded mouse events typed at the outer terminal arrive in the child as the expected bytes. A resize reaches the child. Killing the pane leaves no process behind. |
+| `avandar-tui-pty` | 1 to 7 | `pane_lab`, with `echo_input` as its child | Keys, pastes and forwarded mouse events typed at the outer terminal arrive in the child as the expected bytes. A resize reaches the child. A successful shutdown leaves neither the child nor an attached descendant alive, checked one by one. |
 | `avandar-tui-agent` | 1, 2, and 3 and 7 through `pane_lab` | A stub agent that records what it was sent and when | A prompt arrives as one paste, and the submit key as a later, separate write. No real agent runs in CI. |
 | `avandar-tui-widgets` | 1, 2, and 3 to 7 for key decoding | `widget_lab` | Chords, Option glyphs and Alt keys decode to the same motions in every configuration |
-| `avandar-tui-document` | 1, 2 (and keyboard harness if M9.b adds key paths beyond M10) | none in M9.a | The opener's command line is asserted per platform as a pure function, with nothing launched; M9.b asserts read-only gating plus nano and vim editing states. |
+| `avandar-tui-document` | 1, 2, and 3 to 7 for the keys M9.b adds | none in M9.a, its own key fixtures in M9.b | The opener's command line is asserted per platform as a pure function, with nothing launched; M9.b asserts read-only gating plus nano and vim editing states. |
 | `avandar-tui-charts` | 1, 2 | none | Buffers, and the glyph check from [Text width](#text-width) |
-| `avandar-tui-tasks` | 1, 2, 7 | none | Real threads and real children in `cargo test` on all three platforms. No child outlives its handle. |
+| `avandar-tui-tasks` | 1, 2, 7 | none | Real threads and real children in `cargo test` on all three platforms. No attached child outlives a cleanup that reported success. |
 | `avandar-tui-kit` | 1 | none | Every feature compiles alone and all together |
 
-A crate is not done until its row passes in every configuration. The test rig
+**Evidence lands with the behavior.** The first change in which a crate reads
+or writes the terminal brings the smallest example program that drives it and
+passes in every configuration that behavior applies to. Changes before it are
+pure and need layers 1 and 2. The change that completes the crate runs its whole
+row again, in every configuration. The test rig
 (the xterm.js harness, the tmux wrapper, the iTerm2 driver) lives outside the
 published crates and is the first milestone, with the capability probe.
 
@@ -887,14 +919,16 @@ Each has a recommendation. None blocks the mouse crate.
    simple.
 4. **How are agents launched on Windows when they are installed as `.cmd`
    shims?** The table above runs them through `cmd.exe`. *Recommendation:
-   keep that, and prove it on the Windows runners with a stub `.cmd` before
-   the agent crate's spec is final.*
+   keep that. Milestone 0 measured a form that keeps every argument. The pty
+   crate proves its own route on the Windows runners before the code that
+   needs it, and the agent crate proves it again with a stub `.cmd`.*
 5. **Does the background color reply cross the Windows pseudo-console, and
-   does a paste arrive as one burst?** Neither is measured.
-   *Recommendation: build both as designed and measure on the runners with
-   the probe. If no reply arrives, the unknown palette is the documented
-   Windows behavior. If a paste is not one burst, pasting into an input on
-   Windows is documented as arriving key by key.*
+   does a paste arrive as one burst?** *Measured in milestone 0:* no reply
+   within two seconds, and a paste of ten characters arrived as one burst of
+   key events. *Recommendation: the unknown palette is the expected Windows
+   result, and the lab asserts it. Long, multi-line and non-ASCII pastes are
+   measured with the change that joins them, and if they are not one burst the
+   joining rule changes until they are one paste.*
 6. **Is the answer inside tmux in iTerm2 late or missing?** `terminals.md`
    marks it to verify. *Recommendation: no design change either way.* The
    wait, the armed parser and the unknown palette cover both.

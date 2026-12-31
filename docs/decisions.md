@@ -714,15 +714,19 @@ in.
 **Decision.** A part whose layout is rows of text (a table, a listing, a menu,
 a document, most charts) returns those rows as ratatui `Line`s, for the size
 the caller names or at their natural width. Its widget draws exactly the same
-rows, and a test compares them cell by cell. The toolkit never writes ANSI
-codes.
+rows, and a test compares them cell by cell. These parts stop at `Line`: none
+of them writes ANSI codes.
 
 **Why.** One source app prints most of these parts into pipes and inline below
 a prompt. A part that can only draw itself into a frame cannot replace that
 code, and the app would keep a second renderer beside the toolkit's.
 
-**Consequences.** Apps own ANSI, plain output, the choice of stream and cursor
-movement. A part with two ways to draw is a bug the comparison test catches.
+**Consequences.** Apps own ANSI styling, plain output, the choice of stream and
+cursor movement for these rows. A part with two ways to draw is a bug the
+comparison test catches. At the natural width nothing is wrapped, cut or
+rewritten, so piped output keeps the app's own bytes. Crates whose job is the
+terminal itself (`avandar-tui-term`, `ratatui-mouse`, `avandar-tui-pty`) still
+write the control sequences their specs list.
 
 **Revisit when.** An app needs a form of output that lines cannot carry.
 
@@ -731,7 +735,7 @@ movement. A part with two ways to draw is a bug the comparison test catches.
 **Decision.** Until a published version holds every part an app uses, the app
 names one full commit SHA of `main` for all toolkit crates and commits its
 lockfile. This replaces depending on a tag. Each app's last adoption change
-moves it to one published version.
+moves it to one published version, and changes nothing else.
 
 **Why.** Publishing needs a person's authorization and a credential. Waiting
 for either would stop every adoption, and an extra tag per milestone would look
@@ -739,25 +743,32 @@ like releases that never happened.
 
 **Consequences.** A pinned commit has always landed and can be fetched by
 anyone. No app names a branch or an unlanded commit. Two crates pinned to
-different commits would not share types, so all move together.
+different commits would not share types, so all move together. Everything but
+the last switch can be built and checked with nothing published.
 
 **Revisit when.** The first release has every part the apps use.
 
 ## Only a verified merge of the release pull request publishes
 
-**Decision.** `release-plz` is configured and off until a person authorizes
-publishing, adds the credential and sets a repository variable. After that it
-keeps a release pull request open. Publishing runs only on the commit that
-merged that pull request, after CI passed on the same commit, and the job
-confirms the merge itself instead of trusting a branch name.
+**Decision.** Being ready to publish and publishing are two changes. The first
+configures `release-plz` with `release_always = false`, packages every
+publishable crate in CI and leaves the automation inactive. The second needs a
+person: they authorize publishing, add the credential and set a repository
+variable. From then on the publishing job runs only when all of this is true:
+the variable is set, CI succeeded on `main`, and that same commit is the merge
+commit of a merged release pull request, which the job checks itself. It
+packages and publishes from that commit and no other.
 
 **Why.** A published version is permanent. `release-plz` recognizes its own
 merge by a branch prefix, which anyone who can push a branch can imitate, and
 its default publishes on any push to `main`.
 
 **Consequences.** Merging the release pull request is the one act that
-publishes, so its reviewer checks the version against the diff. Packaging is
-checked in CI on every push, whether or not releases are on.
+publishes, so its reviewer checks the version against the diff, and any manual
+version bump is made inside it. The rule is a small script with tests for the
+cases that must publish nothing: automation off, an ordinary push, failed CI
+and a commit that is not the merge commit. `ratatui-mouse` keeps the workspace's
+one version.
 
 **Revisit when.** Releases become frequent enough that the review is a
 formality, or `release-plz` verifies the merge itself.
@@ -765,16 +776,19 @@ formality, or `release-plz` verifies the merge itself.
 ## A crate under construction cannot be published
 
 **Decision.** A new crate has `publish = false`, and the umbrella has no
-feature for it, until the change that completes it. That change removes the
-one and adds the other.
+feature for it, until its first complete capability passes every check. The
+change that gets there removes the one and adds the other. A crate that a later
+milestone extends may be published before it: `style` alone, and read-only
+documents alone, are complete, and later features do not change them.
 
 **Why.** A release may be cut between two changes. Without this it would
 publish a terminal guard with no way to read input, under a version that can
 never be withdrawn.
 
 **Consequences.** Feature checks cover every crate under `crates/`, whether it
-can be published or not. Packaging checks cover the publishable ones, and the
-umbrella can always be packaged.
+can be published or not. Packaging checks cover the publishable ones together
+with the workspace crates they depend on, and the umbrella can always be
+packaged. Being publishable is not permission to publish.
 
 **Revisit when.** Crates are versioned apart.
 
@@ -783,37 +797,75 @@ umbrella can always be packaged.
 **Decision.** `avandar-tui-pty` also owns four things the first crate map did
 not list: bounded answers to a child's cursor, device and color queries; an
 environment that inherits everything except named variables, beside the cleared
-one that stays the default; allowlist prefixes; and a shutdown that signals a
-process group in stages within a budget and can be retried.
+one that stays the default; allowlist prefixes; and a shutdown that stops a
+child and its attached descendants in stages within a budget and can be
+retried.
 
 **Why.** Two of the source apps cannot move without them. Some agents wait at
 startup for an answer their terminal would have given, and a child that ignores
 the first signal otherwise leaves its descendants running.
 
 **Consequences.** Query answers come only from the pane's own screen and from
-colors the app supplied. A shutdown that could not finish says so. Windows ends
-the same processes by closing the pseudo-console.
+colors the app supplied.
 
 **Revisit when.** A child relies on a query the crate does not answer.
 
-## Children outside a pane use `process-wrap` 11
+## A cleanup succeeds only on evidence
 
-**Decision.** `avandar-tui-tasks` uses `process-wrap` 11 behind its `process`
-feature, instead of version 10. `avandar-tui-pty` uses `nix` 0.28.
+**Decision.** A pane or a process handle reports a finished cleanup only when
+it has seen that the child and every descendant still attached to it are gone.
+A survivor, an answer the system will not give and a spent time budget are
+errors. They keep ownership, so the caller can try again. Dropping a handle
+waits a bounded time, claims nothing, and leaves the rest to a background
+reaper that follows the same rules.
 
-**Why.** Version 11.1 is the current one, and its minimum Rust version is the
-workspace's own 1.88. `portable-pty` 0.9 already brings `nix` 0.28.
+**Why.** A process id can be reused as soon as its owner is collected, so a
+signal sent on a guess can hit a stranger. A report of success that only means
+"we stopped looking" is how orphaned agents stay running unseen.
 
-**Consequences.** An app with both features compiles two versions of `nix`,
-which never meet, because neither crate shows its types.
+**Consequences.** Signaling, asking who is left and collecting the child never
+overlap. When something else collected the child, the handle says so and never
+signals again. Windows needs a job that can be asked whether it is empty, since
+closing a pseudo-console alone proves nothing. A pane counts its child's whole
+session, because an interactive shell gives every command a process group of its
+own. A process an app detaches on purpose goes through a different call and is
+never counted.
 
-**Revisit when.** `portable-pty` moves to a newer `nix`.
+**Revisit when.** A platform offers a handle to a process tree that cannot be
+reused.
+
+## Unix processes go through `rustix`, Windows children live in a job
+
+**Decision.** On Unix, `avandar-tui-pty` and `avandar-tui-tasks` call `rustix`
+1 with its `process` feature to see that a child ended without collecting it
+and to signal its group. Neither depends on `nix` directly. On Windows a
+job object holds the child: `avandar-tui-tasks` gets it from `process-wrap` 11,
+instead of version 10, and `avandar-tui-pty` from `win32job` 2.1, because
+`portable-pty` starts a pane's child itself.
+
+**Why.** The order "see the end, stop the group, collect" needs a wait that
+does not collect. `nix` 0.28, the version `portable-pty` brings, does not offer
+one on macOS, and adding it would put a second library beside the one the labs
+already use. On Unix the standard library already starts a child in a group of
+its own, and `process-wrap` collects a child while looking at it, which is the
+thing to avoid. On Windows it starts the child suspended inside the job, so
+nothing the child starts can miss it. Its minimum Rust version is the
+workspace's own 1.88.
+
+**Consequences.** `nix` stays in the tree through `portable-pty`, unused by
+toolkit code. Who is left in a group is read from the system's list of
+processes, because the answer to a signal cannot tell. No public signature shows
+a type of any of these crates. The Rust floor is checked with every feature on.
+
+**Revisit when.** `rustix` drops one of these calls on a supported platform.
 
 ## The portable form covers families, combining marks and control characters
 
 **Decision.** `text_to_portable` also cuts an emoji family to its first
-character, replaces a letter and its combining mark by the one-character form
-where there is one, and turns a control character into one space.
+person, replaces a letter and its combining mark by the one-character form
+where there is one, and turns a control character into one space. It decides
+what is drawn and nothing else: whatever a part stores, edits, returns or
+copies is the original text, in whole grapheme clusters.
 
 **Why.** The rule for families was written from the first measurements, where
 three terminals agreed on 2 cells. The full set does not: standalone xterm.js
@@ -823,6 +875,9 @@ them. ratatui leaves control characters out, so a tab would join two words.
 
 **Consequences.** A family is drawn as one person. Scripts that use the same
 joiner to shape letters are left alone, because the rule applies to emoji only.
-Stored and copied text keeps its characters, as before.
+Rows that were rewritten or wrapped no longer contain the text they came from,
+so a selection over them cannot copy what it covers. `style::wrap` therefore
+returns, for each row, where its cells come from, and copying takes a slice of
+the source. An embedded pane keeps the positions its emulator chose.
 
 **Revisit when.** The configurations agree on a cluster's width.

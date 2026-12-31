@@ -3,14 +3,13 @@
 Background work a terminal UI needs: one task that can be cancelled, the last
 good reading, a value kept fresh by a watcher, settling, queued jobs whose
 changes show before they are saved, input typed ahead of a question, and child
-processes that never outlive their handle.
+processes that stay owned until they are proved gone.
 
 It follows [`architecture.md`](architecture.md) for conventions and
 [`roadmap.md`](roadmap.md) for what crosses a crate boundary. Its first users
 are huckleberry-cli (`jpsyx/huckleberry-cli`) and dif (`AvandarLabs/avandar`,
-under `apps/difit-wrapper/`), then brain (`jpsyx/brain`). It is built in two
-slices: everything on threads in `m6-tasks-core`, then child processes and the
-async forms in `m6-tasks-process`.
+under `apps/difit-wrapper/`), then brain (`jpsyx/brain`). [Slices](#slices)
+says what is built when.
 
 ## Goals
 
@@ -18,9 +17,10 @@ async forms in `m6-tasks-process`.
    returns at once, whatever the background work is doing.
 2. **A result is always a value.** A panic, a thread that would not start, a
    child that ran too long: each comes back from the call that collects the
-   work. Nothing is lost and nothing takes the app down.
-3. **Work has an owner.** Dropping the owner ends the work, within a stated
-   time, and leaves no child process behind.
+   work. No request is lost, and nothing takes the app down.
+3. **Work has an owner.** Dropping the owner asks the work to end and returns
+   within a stated time. A child counts as gone only on evidence that it and
+   everything attached to it are gone. Anything less is reported as an error.
 4. **No work happens twice by accident.** A job whose worker died is checked,
    not repeated.
 5. **Plain threads by default.** An app with no async runtime compiles none.
@@ -33,7 +33,8 @@ async forms in `m6-tasks-process`.
   terminal for it. Embedded programs belong to `avandar-tui-pty`.
 - A polite shutdown for background children. They are ended at once. The pane
   has a staged shutdown, because people work inside it.
-- Detached processes. They are a [documented pattern](#detached-processes).
+- Detached processes. They go through another call, the standard library's, by
+  a [documented pattern](#detached-processes).
 - File watching, retries with growing delays, HTTP.
 - Drawing. The crate does not depend on ratatui or crossterm.
 
@@ -42,8 +43,8 @@ async forms in `m6-tasks-process`.
 | Dependency | When | Why |
 | --- | --- | --- |
 | none | always | Standard threads, channels and locks |
-| `process-wrap` 11.1 | `process` | A child in a process group on Unix and in a job object on Windows, behind one API. No default features: `std`, `process-group`, `job-object`, `kill-on-drop`, `creation-flags`. |
-| `rustix` 1 with `process` | `process`, Unix only | Seeing that a child exited without collecting its status. Already in the workspace for the mouse lab. |
+| `rustix` 1 with `process` | `process`, on Unix only | Seeing that a child ended without collecting it, and signaling its process group |
+| `process-wrap` 11.1 | `process`, on Windows only | The job object: starting the child inside it, ending it, and asking whether it is empty, all without `unsafe`. No default features: `std`, `job-object`, `kill-on-drop`, `creation-flags`. |
 | `tokio` 1 | `tokio` | `rt`, `sync` and `time` only |
 
 | Feature | Adds |
@@ -52,10 +53,13 @@ async forms in `m6-tasks-process`.
 | `tokio` | `AsyncTask`, `AsyncWatch` |
 | both | `AsyncProcess` |
 
-No default feature. `process` brings `nix` 0.32 on Unix through
-`process-wrap`, beside the `nix` 0.28 of the pty crate, and the `windows`
-crate on Windows. Neither type is public. Every dependency's own floor is at
-or below Rust 1.88 with every feature on, and CI's 1.88 build checks it.
+No default feature. On Unix the standard library starts a child as the leader
+of a new process group and collects it, and `rustix` does the rest.
+`process-wrap` would add nothing there but a copy of `nix` and the habit of
+collecting a child while looking at it, which [Process life](#process-life)
+forbids. So this crate has no `nix` in its tree. No type of either dependency
+is public. Every dependency's own floor is at or below Rust 1.88 with every
+feature on, and CI's 1.88 build checks it.
 
 ## Modules
 
@@ -77,6 +81,7 @@ src/
 ├── lib.rs                 re-exports, crate docs
 ├── cancel.rs
 ├── error.rs
+├── slot.rs                private: a value behind a lock, moved in and out
 ├── worker.rs              private: a named thread, its token, a finished latch
 ├── task.rs
 ├── last_good.rs
@@ -90,8 +95,10 @@ src/
 │   ├── decision.rs        pure: what to do next, from what is known
 │   ├── capture.rs         pure: limits and line splitting
 │   ├── streams.rs         reader and writer threads
+│   ├── keeper.rs          the thread that owns the child, later its reaper
 │   ├── run.rs             run_process
-│   └── group/             mod.rs, unix.rs, windows.rs
+│   └── group/             mod.rs, unix.rs, windows.rs,
+│                          table.rs (pure: reading a process table)
 └── asynchronous/          mod.rs, task.rs, watch.rs, process.rs
 examples/process_fixture.rs    the child the tests start
 tests/                         process_children.rs, async_process.rs
@@ -109,13 +116,32 @@ crate root, so an app writes `avandar_tui_kit::tasks::Task`.
   (`Watch`, `run_process`, the async forms). Their docs say so.
 - **Threads are named and counted.** Each constructor or start method says how
   many threads it starts: `Task` one per start, `Watch` one, `JobLanes` one
-  per running job, `Process` one per captured or streamed output and one while
-  it writes input.
+  per running job, `Process` one that owns the child, one per captured or
+  streamed output, and one while it writes input.
 - **Work and results are `Send + 'static`.** The app's own state never crosses
   a thread: the work takes what it needs by value.
-- **A poisoned lock is recovered**, not reported. Every shared value is
-  replaced whole and app code never runs while a lock is held, so a lock can
-  only be poisoned by the destructor of an old value.
+- **Nothing of the app's runs under a lock**: no closure, destructor, clone,
+  comparison or `Debug`. Under a lock a value is only moved in or out. What a
+  call replaces is dropped after the lock is free.
+- **A poisoned lock is recovered**, not reported. By the rule above nothing
+  can panic halfway through a change, so what is found there is whole.
+- **Nothing private is printed.** Text this crate did not write never appears
+  in a `Debug`, a `Display` or an error: typed input, a child's lines, output
+  and input, a command's arguments, directory and environment, the message of
+  a panic, an app's note about a failure. Its length does. An app that wants
+  the text reads the field. Types that share a value between threads say
+  whether they hold one, not what it is. A value of the app's own type inside
+  `TaskStatus`, `JobSettlement`, `LastGood` and the like prints through the
+  app's own `Debug`.
+- **Settings have constructible defaults.** Each is `#[non_exhaustive]` with
+  public fields and `Default`, so an app changes the fields of a default
+  value:
+
+  ```rust
+  let mut settings = WatchSettings::default();
+  settings.interval = Duration::from_secs(5);
+  ```
+
 - **A panic becomes a value after the panic hook has run.** See
   [what this crate needs from others](#what-this-crate-needs-from-others). In
   a build with `panic = "abort"` a panic ends the app, as it always does
@@ -148,7 +174,6 @@ impl CancelToken {
 
 /// Why background work gave no result.
 #[non_exhaustive]
-#[derive(Debug)]
 pub enum TaskError {
     /// The system would not start a thread.
     Start { source: std::io::Error },
@@ -160,7 +185,8 @@ pub enum TaskError {
     NoRuntime,
 }
 
-impl Display for TaskError;
+impl Debug for TaskError;   // the length of a panic's message, not the message
+impl Display for TaskError; // the same
 impl std::error::Error for TaskError; // source() is the io::Error of `Start`
 ```
 
@@ -200,7 +226,6 @@ pub enum TaskStatus<T> {
 }
 
 /// One cancellable piece of work on a thread of its own.
-#[derive(Debug)]
 pub struct Task<T> { /* private */ }
 
 impl<T: Send + 'static> Task<T> {
@@ -232,7 +257,8 @@ impl<T: Send + 'static> Task<T> {
     pub fn cancel(&mut self);
 }
 
-impl<T> Drop for Task<T>; // cancels, then waits within the drop wait
+impl<T> Drop for Task<T>;  // cancels, then waits within the drop wait
+impl<T> Debug for Task<T>; // whether work is pending
 ```
 
 - **Cancel, then start.** The old thread may still run when the new one
@@ -241,8 +267,8 @@ impl<T> Drop for Task<T>; // cancels, then waits within the drop wait
   belongs in a [job lane](#jobs).
 - **Drop** cancels everything this task started, including work cancelled
   earlier, and waits until those threads end or the drop wait is over. What is
-  left finishes unwatched. The wait is what lets a cancelled
-  `run_process` end its child before the app exits.
+  left finishes unwatched. The wait gives a cancelled `run_process` time to
+  signal its child before the app exits. It proves nothing about that child.
 - `Default` is `new()`.
 
 ## `last_good`
@@ -250,7 +276,7 @@ impl<T> Drop for Task<T>; // cancels, then waits within the drop wait
 ```rust
 /// The last successful reading, whether a new one is on its way, and what
 /// went wrong last time.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LastGood<T> { /* private */ }
 
 impl<T> LastGood<T> {
@@ -275,6 +301,8 @@ impl<T> LastGood<T> {
     /// A reading failed: the old one stays, with this note beside it.
     pub fn record_failure(&mut self, message: impl Into<String>);
 }
+
+impl<T: Debug> Debug for LastGood<T>; // the note as a length
 ```
 
 A failure never takes the reading away. The holder does no reading itself: the
@@ -297,9 +325,11 @@ pub struct WatchSettings {
     pub stop_wait: Duration,
 }
 
+impl Default for WatchSettings { /* the defaults above */ }
+
 /// Whether a watcher still runs.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum WatchStatus {
     Running,
     /// Stopped by the app.
@@ -308,8 +338,9 @@ pub enum WatchStatus {
     Panicked { message: Option<String> },
 }
 
+impl Debug for WatchStatus; // the length of a panic's message
+
 /// A thread that keeps one value fresh.
-#[derive(Debug)]
 pub struct Watch<T> { /* private */ }
 
 impl<T: Send + Sync + 'static> Watch<T> {
@@ -339,10 +370,10 @@ impl<T: Send + Sync + 'static> Watch<T> {
     pub fn stop(&mut self) -> bool;
 }
 
-impl<T> Drop for Watch<T>; // stop()
+impl<T> Drop for Watch<T>;  // stop()
+impl<T> Debug for Watch<T>; // its status
 
 /// A shared slot holding the latest value. Clones share it.
-#[derive(Debug)]
 pub struct LatestValue<T> { /* private */ }
 
 impl<T> LatestValue<T> {
@@ -355,9 +386,9 @@ impl<T> LatestValue<T> {
 }
 impl<T> Clone for LatestValue<T>; // no bound on T
 impl<T> Default for LatestValue<T>; // empty
+impl<T> Debug for LatestValue<T>; // whether it holds a value
 
 /// A request one thread leaves and another takes, once. Clones share it.
-#[derive(Debug)]
 pub struct TakeOnce<T> { /* private */ }
 
 impl<T> TakeOnce<T> {
@@ -365,16 +396,21 @@ impl<T> TakeOnce<T> {
     pub fn new() -> Self;
     /// Leaves a request. Returns the one it replaced, if nobody took it.
     pub fn put(&self, request: T) -> Option<T>;
-    /// Leaves a request joined with one that is still waiting. `join` gets
-    /// the waiting request first.
-    pub fn put_joined(&self, request: T, join: impl FnOnce(T, T) -> T);
     /// Takes the request, leaving the slot empty.
     pub fn take(&self) -> Option<T>;
     /// Whether a request is waiting.
     pub fn is_waiting(&self) -> bool;
 }
+
+/// A slot for requests that add up.
+impl<T> TakeOnce<Vec<T>> {
+    /// Adds `items` behind those still waiting, in one step. An empty batch
+    /// changes nothing.
+    pub fn append(&self, items: Vec<T>);
+}
 impl<T> Clone for TakeOnce<T>;
 impl<T> Default for TakeOnce<T>;
+impl<T> Debug for TakeOnce<T>; // whether a request is waiting
 ```
 
 - Values are handed out as `Arc<T>`, so reading a large one on every frame
@@ -382,8 +418,22 @@ impl<T> Default for TakeOnce<T>;
 - Runs never overlap. A slow run delays the next one.
 - Stopping wakes a watcher that is waiting between runs at once. A run in
   progress gets the token and `stop_wait` to finish, and is then left behind.
-- `put_joined` calls `join` after taking the waiting request out, so a panic
-  inside it cannot poison the slot. The request being joined is lost then.
+
+`append` holds these, however producers and takers interleave:
+
+- **Whole batches.** A take gets all of a batch or none of it, and every item
+  is returned by exactly one take.
+- **Order.** Items keep their order within a call, and calls keep their order
+  within a thread. Calls from different threads are in the order in which they
+  reached the slot.
+- **Panics.** The items exist before the call. A producer that panics while
+  making them has changed nothing, and one that panics later has left its
+  whole batch.
+- `put` on such a slot replaces everything that waits, and returns it.
+
+There is no call that joins two requests with a closure. The closure would run
+under the lock, or outside it while another producer or a taker gets in
+between, and then a request is lost.
 
 ## `debounce`
 
@@ -425,6 +475,8 @@ pub struct ValueDebounceSettings {
     /// How long to wait after a failed attempt. Default 3 s.
     pub retry_delay: Duration,
 }
+
+impl Default for ValueDebounceSettings { /* the defaults above */ }
 
 /// Waits for a value to hold still, then says when to act on it and when to
 /// try again.
@@ -517,6 +569,8 @@ pub struct JobSettings {
     pub drop_wait: Duration,
 }
 
+impl Default for JobSettings { /* the defaults above */ }
+
 /// Queues that each run one job at a time, side by side.
 pub struct JobLanes<L, K, R, S> { /* private */ }
 
@@ -543,6 +597,8 @@ where
     /// Of those, the ones that should finish before the app quits.
     pub fn num_holding_quit(&self) -> usize;
 }
+
+impl<L, K, R, S> Debug for JobLanes<L, K, R, S>; // the two counts
 ```
 
 - **Lanes.** A lane is any value of the app's own type and exists once a job
@@ -600,7 +656,7 @@ arrives late moves nothing backward. `Default` is `new()`.
 ```rust
 /// Input kept until a question is ready for it, with the last frame kept on
 /// screen between questions.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct InputQueue<I, F> { /* private */ }
 
 impl<I, F> InputQueue<I, F> {
@@ -619,6 +675,8 @@ impl<I, F> InputQueue<I, F> {
     /// Whether input is queued. An animation asks this before its next step.
     pub fn has_input(&self) -> bool;
 }
+
+impl<I, F> Debug for InputQueue<I, F>; // how many inputs wait, never what was typed
 ```
 
 One `show` allows one `take`, so an answer typed for the second question never
@@ -630,7 +688,7 @@ hosted output travels as text, ratatui lines from M9.a on. `Default` is
 ## `process`
 
 A child that belongs to the app: its output is read as it comes, it is ended
-when it runs too long, and its descendants go with it.
+when it runs too long, and whatever it started is ended with it.
 
 ```rust
 /// What the child reads.
@@ -643,6 +701,8 @@ pub enum ProcessInput {
     /// These bytes, then the end of its input.
     Bytes(Vec<u8>),
 }
+
+impl Debug for ProcessInput; // the number of bytes
 
 /// What happens to one of the child's output streams.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -666,14 +726,19 @@ pub enum OutputOverflow {
     Fail,
 }
 
+/// How a child is run. Change the fields of a default value.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessSettings {
+    /// Default: empty.
     pub stdin: ProcessInput,
+    /// Default: captured.
     pub stdout: StreamMode,
+    /// Default: captured.
     pub stderr: StreamMode,
     /// Bytes kept from each captured stream. Default 65,536.
     pub output_limit: usize,
+    /// Default: truncate.
     pub overflow: OutputOverflow,
     /// Bytes kept of one line. The rest of that line is dropped. Default
     /// 8,192.
@@ -683,39 +748,66 @@ pub struct ProcessSettings {
     pub num_lines_kept: usize,
     /// Time for the whole run. Default none.
     pub timeout: Option<Duration>,
-    /// How long a stream may stay open after the child itself exited, because
-    /// a descendant holds it. Default 2 s.
+    /// How long a stream may stay open after the child itself ended, because
+    /// something it started holds it. Default 2 s.
     pub stream_grace: Duration,
+    /// How long ending a run may take, until nothing attached to it is left.
+    /// Also the longest a drop waits. Default 1 s.
+    pub cleanup_budget: Duration,
 }
+
+impl Default for ProcessSettings { /* the defaults above */ }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProcessStream { Stdout, Stderr }
 
 /// One line, without its line ending. Bytes that are not UTF-8 are replaced.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ProcessLine { pub stream: ProcessStream, pub text: String }
+
+impl Debug for ProcessLine; // the stream and the length
 
 /// What a finished child left.
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct ProcessOutput {
-    /// How the child exited. A failing status is a result, not an error.
+    /// How the child ended. A failing status is a result, not an error.
     pub status: std::process::ExitStatus,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub is_stdout_truncated: bool,
     pub is_stderr_truncated: bool,
+    /// Something that left the child's group still held a stream when reading
+    /// was given up. That stream is marked truncated too.
+    pub has_stream_left_open: bool,
 }
 
-/// Why a child gave no output.
+impl Debug for ProcessOutput; // the status, the lengths and the flags
+
+/// What could not be proved gone.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessesLeft {
+    /// The child itself is still alive.
+    Child,
+    /// The child ended, and something attached to it is still alive.
+    Descendants,
+    /// The system gave no conclusive answer.
+    Unknown,
+}
+
+/// Why a run failed. No variant names the command, its arguments, its
+/// environment or its output.
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum ProcessError {
-    /// The child could not be started.
+    /// The child, or a thread for it, could not be started. No child is
+    /// running.
     Start { source: std::io::Error },
-    /// The system could not say whether the child ended.
+    /// The system could not say for a whole cleanup budget whether the child
+    /// still runs, so the run was ended.
     Wait { source: std::io::Error },
-    /// Reading the child's output failed.
+    /// Reading the child's output failed, so the run was ended.
     Read { stream: ProcessStream, source: std::io::Error },
     /// The child ran longer than this and was ended.
     TimedOut { timeout: Duration },
@@ -723,20 +815,45 @@ pub enum ProcessError {
     OutputLimitExceeded { stream: ProcessStream, limit: usize },
     /// The app ended the child.
     Cancelled,
+    /// Something else in the app collected the child. How it ended is not
+    /// known. Its id was not signaled after that, and what it started may
+    /// still run.
+    Lost,
+    /// The cleanup budget ended without evidence that everything is gone. The
+    /// processes are still owned.
+    CleanupIncomplete {
+        left: ProcessesLeft,
+        /// What the run itself came to. `None` when an earlier error of this
+        /// kind carried it.
+        run: Option<Box<Result<ProcessOutput, ProcessError>>>,
+    },
     /// The async form was used outside a tokio runtime.
     NoRuntime,
 }
+
+impl Display for ProcessError;
+impl std::error::Error for ProcessError; // source() is the io::Error, or the run's error
 
 #[must_use]
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum ProcessStatus {
+    /// The child runs, or what is left of the run is being read and ended.
     Running,
-    /// The child exited and its output is complete. Returned once.
+    /// The system gave no clear answer about the child. It is still owned and
+    /// may still be running. A later poll may know more.
+    Unknown,
+    /// The child ended, its output is complete, and nothing attached to it is
+    /// left. Returned once.
     Finished(ProcessOutput),
-    /// The child was ended or lost. Returned once.
+    /// The run failed. Returned once. Nothing attached is left, except after
+    /// `Lost` and `CleanupIncomplete`.
     Failed(ProcessError),
-    /// The result was already returned.
+    /// The run came back as [`ProcessError::CleanupIncomplete`], and there is
+    /// still no evidence that everything is gone.
+    CleanupPending,
+    /// The result was returned, and there is nothing more to do. Unless that
+    /// result was [`ProcessError::Lost`], nothing attached is left.
     Settled,
 }
 
@@ -751,50 +868,58 @@ pub struct ProcessReport {
     pub status: ProcessStatus,
 }
 
-/// A child process and everything it starts, owned by this value.
-#[derive(Debug)]
+/// A child process and everything attached to it, owned by this value.
 pub struct Process { /* private */ }
 
 impl Process {
     /// Starts `command` in a group of its own.
     ///
     /// The program, arguments, directory and environment are the command's.
-    /// Its three streams are set here, from the settings. `now` starts the
-    /// timeout.
+    /// Its three streams, its process group and its creation flags are set
+    /// here. `now` starts the timeout.
     ///
     /// # Errors
     ///
-    /// [`ProcessError::Start`] when the child or a reader thread would not
-    /// start. No child is left running then.
+    /// [`ProcessError::Start`]. Every thread is started before the child, so
+    /// no child is left running then.
     pub fn spawn(
         command: std::process::Command,
         settings: ProcessSettings,
         now: Instant,
     ) -> Result<Self, ProcessError>;
 
-    /// The child's process id.
-    pub const fn id(&self) -> u32;
-    /// New lines, and whether the child finished. Never waits. A timeout is
-    /// acted on here, so an app that stops polling has none.
+    /// The child's process id, until it has ended and been collected, or was
+    /// lost. For showing and logging: only this value may signal it.
+    pub fn child_pid(&self) -> Option<u32>;
+    /// New lines, and how the run stands. Never waits. The timeout, the grace
+    /// and the budget are acted on here, so an app that stops polling has
+    /// none of them.
     pub fn poll(&mut self, now: Instant) -> ProcessReport;
-    /// When the timeout or the stream grace ends.
+    /// When the timeout, the stream grace or the cleanup budget ends.
     pub fn next_deadline(&self) -> Option<Instant>;
-    /// Ends the child and its descendants. The next poll that sees them gone
-    /// reports [`ProcessError::Cancelled`].
-    pub fn kill(&mut self);
+    /// Asks for the end of the child and of everything attached to it. `now`
+    /// starts the cleanup budget. A run that had no result yet comes back as
+    /// [`ProcessError::Cancelled`].
+    ///
+    /// After [`ProcessError::CleanupIncomplete`] this tries again, with the
+    /// whole budget. Otherwise it does nothing once a result was returned.
+    pub fn kill(&mut self, now: Instant);
 }
 
-impl Drop for Process; // ends the child and its descendants, waits up to 1 s
+impl Drop for Process;  // asks for the end, waits at most the cleanup budget
+impl Debug for Process; // the id and the state
 
 /// Runs `command` to its end on the calling thread, which it blocks. For use
 /// inside a [`Task`], a job or a watcher.
 ///
-/// Reads the clock itself. `cancel` ends the child within 25 ms. Streams set
-/// to `Lines` are read and dropped: use [`Process`] to follow them.
+/// Reads the clock itself. A cancelled `cancel` starts the cleanup within
+/// 25 ms. Streams set to `Lines` are read and dropped: use [`Process`] to
+/// follow them.
 ///
 /// # Errors
 ///
-/// Every [`ProcessError`] except `NoRuntime`.
+/// Every [`ProcessError`] except `NoRuntime`. After `CleanupIncomplete` a
+/// reaper goes on with what is left.
 pub fn run_process(
     command: std::process::Command,
     settings: ProcessSettings,
@@ -804,9 +929,9 @@ pub fn run_process(
 
 ### Rules
 
-- **Finished means all of it.** A run is finished when the child exited and
-  every connected stream ended. The last lines are in the report that says
-  so, or in an earlier one.
+- **Finished means all of it**: the child ended, every connected stream ended,
+  and nothing attached is left. The last lines are in the report that says so,
+  or in an earlier one.
 - **The child is never held up.** Both outputs are read all the time, each on
   its own thread, also past the limit and when the app polls slowly. The order
   of lines from different streams is the order they were read, which is not
@@ -815,15 +940,6 @@ pub fn run_process(
   the app. A child that closes its input early is not an error: its exit
   status says what it thought.
 - **The timeout covers the run**, streams included.
-- **Descendants go too.** A run that finishes, fails, is killed or dropped
-  ends everything left in the child's group. When a descendant keeps a stream
-  open after the child exited, it has `stream_grace`, and is then ended. A
-  descendant that left the group (it made a session of its own) cannot be
-  ended this way. Its stream is given up after one more second and marked
-  truncated.
-- **Nothing private is printed.** `Debug` for `ProcessInput` and
-  `ProcessOutput` shows byte counts, and for `Process` the id and the state.
-  Errors never name the command, its arguments or its environment.
 - **Lines are the child's own text**, escape codes included. The app cleans
   them before it draws them.
 - **No shell.** `Command` starts a program directly. A child that wants to ask
@@ -831,29 +947,98 @@ pub fn run_process(
   system, so programs that may ask need their "never prompt" option or a
   timeout.
 
-### Groups and jobs
+### Process life
 
-| | macOS and Linux | Windows |
-| --- | --- | --- |
-| Started | As the leader of a new process group | In a new job object, with no console window |
-| Exit seen | With `waitid` and `WNOWAIT`, which leaves the status in place | From the child itself, below the job |
-| Ended | `SIGKILL` to the group, then the status is collected | The job is terminated |
-| The app itself is killed | Children live on until they write to a closed stream | The job ends with its last handle, and the children with it |
+These are the roadmap's rules for [process life](roadmap.md#process-life), in
+the same words as a pane's.
 
-The order on Unix is the point of the design. The system may give a process
-id, and so a group id, to a stranger once its status is collected and the
-group is empty. So the crate sees the exit without collecting it, signals the
-group while the leader still holds the id, and collects last. After that it
-never signals again. macOS answers "not permitted" for a group with only its
-ended leader left, and Linux answers success: both mean there is nothing more
-to end.
+**Attached** means in the child's process group on Unix, and in its job object
+on Windows. Everything the child starts is attached unless it leaves. On Unix
+a process leaves by making a group or a session of its own. It is then not
+counted and never signaled. On Windows nothing can leave this job. A pane
+counts its child's whole session, because the child leads one and is often an
+interactive shell, which gives every command a group. A child here is one
+program, started without a shell, and shares the app's session.
 
-`process-wrap` waits for the whole job before it reports an exit on Windows,
-and for the leader alone on Unix. The crate asks the inner child on both, so
-"exited" means the same on each platform.
+| Known about the child | Means | The crate | `poll` returns |
+| --- | --- | --- | --- |
+| Alive | It runs | Waits, or signals once the run has to end | `Running` |
+| Ended and still ours | It ended and nobody has collected it, so its id cannot be reused | Signals what is left of its group, then collects it | `Running`, until there is evidence |
+| Unknown | The system gave no clear answer. We still own it. | Asks again. Signals only when the run has to end. Never takes it for ended. | `Unknown` |
+| Lost | Something else collected it | Never signals its id again | `Failed(Lost)` |
 
-A drop that is not over after one second hands the child to a thread that
-waits for it, so an ended child is always collected.
+When the system gives no clear answer for a whole cleanup budget, the run is
+ended like one that timed out, with `Wait` as its result. That result too needs
+evidence before it is more than `CleanupIncomplete`.
+
+**One owner.** Signaling, asking who is left and the final collection are done
+by one thread, the keeper, which alone holds the child. That is the roadmap's
+one lock with nobody to share it: the three cannot overlap, and no signal can
+follow the collection. `kill` and `poll` only leave it a request and read what
+it found, so they never wait for the system.
+
+**From the end of the child to the end of the run:**
+
+1. The keeper sees the end and leaves the child uncollected. Its id, and with
+   it the id of its group, stays taken.
+2. Streams that are still open get `stream_grace`.
+3. Whatever is attached is ended, after a normal end as well as after a
+   timeout: `SIGKILL` to the group, or the end of the job. On Unix the keeper
+   asks `waitid` again right before every signal. "No such child" means lost,
+   and nothing is sent, now or later. An id of 0 or 1 is never signaled.
+4. The keeper looks who is left. While something is, or the answer is not
+   conclusive, it goes back to step 3 every 15 ms.
+5. On evidence that nobody is left it collects the child, and `poll` returns
+   the result.
+
+A stream that is open after step 5 is held by something that left. Reading it
+is given up after one more second, and `has_stream_left_open` says so.
+
+**The evidence:**
+
+| | macOS | Linux | Windows |
+| --- | --- | --- | --- |
+| Who is asked | `/bin/ps -A`, for the id, group and state of every process | `/proc/<id>/stat` of every process | The job, for the number of processes in it |
+| Nobody is left | The list has the ended child and no living member of its group, twice in a row at least 15 ms apart | The same | The child's end was seen, and the job is empty |
+| No conclusive answer | `ps` did not run, failed, took over 100 ms, or left out the ended child. Or the signal still reached somebody. | `/proc` is missing, hides the processes of other users, or has an entry that cannot be read | The query failed |
+
+The answer to a signal is not evidence. Linux reports success for as long as
+the ended child is uncollected, also when the one living member belongs to
+another user and survived the signal. macOS says "not permitted" when only the
+ended child is left, and says the same when what lives on belongs to another
+user. A process that ended and waits for its own parent to collect it counts
+as gone. The list is read twice because it is not read in one instant: a
+process can start another behind the reader's back and end.
+
+Reading it once takes about 10 ms on macOS, so both looks and the pause add
+less than 50 ms to a run. They happen on the keeper's thread, and only after a
+child ended.
+
+On Windows the child starts suspended, is put into the job, and only then runs,
+so nothing it starts can miss the job. The child's own end is asked below the
+job. `process-wrap` reports an end only once the whole job is empty, which
+would hide a stream held by a grandchild.
+
+**A spent budget is an error.** A survivor and an answer that is not conclusive
+come back as `CleanupIncomplete` when `cleanup_budget` ends, never as
+`Finished`. The error carries what the run itself came to, so no output is lost
+and the app decides what it is worth. The processes stay owned. The keeper goes
+on with steps 3 to 5, less and less often, down to once a second, and `kill`
+starts over with a whole budget. Once there is evidence, `poll` returns
+`Settled`.
+
+**Dropping** a `Process` asks for the end, waits at most the cleanup budget,
+and claims nothing. What is left keeps its keeper, which goes on as the reaper
+under the same rules until nobody is left, the child is lost, or the app
+exits. `run_process` leaves what it could not finish to its keeper in the same
+way.
+
+**When the app itself ends** without dropping, nothing runs any more that could
+clean up. On Windows the job's last handle closes, and the job ends with
+everything in it. On Unix children live on until they write to a closed stream.
+
+An app must not collect children it did not start, and must not ignore
+`SIGCHLD`: either loses the child.
 
 ## The async forms
 
@@ -862,7 +1047,6 @@ nothing of a runtime.
 
 ```rust
 /// [`Task`] for a future. Runs it on the current runtime.
-#[derive(Debug)]
 pub struct AsyncTask<T> { /* private */ }
 
 impl<T: Send + 'static> AsyncTask<T> {
@@ -876,10 +1060,10 @@ impl<T: Send + 'static> AsyncTask<T> {
     /// Aborts the future and forgets its result.
     pub fn cancel(&mut self);
 }
-impl<T> Drop for AsyncTask<T>; // aborts, never waits
+impl<T> Drop for AsyncTask<T>;  // aborts, never waits
+impl<T> Debug for AsyncTask<T>; // whether work is pending
 
 /// [`Watch`] for an async computation.
-#[derive(Debug)]
 pub struct AsyncWatch<T> { /* private */ }
 
 impl<T: Send + Sync + 'static> AsyncWatch<T> {
@@ -900,10 +1084,10 @@ impl<T: Send + Sync + 'static> AsyncWatch<T> {
     /// Aborts the computation. `stop_wait` is not used.
     pub fn stop(&mut self);
 }
-impl<T> Drop for AsyncWatch<T>; // stop()
+impl<T> Drop for AsyncWatch<T>;  // stop()
+impl<T> Debug for AsyncWatch<T>; // its status
 
 /// [`Process`] for async code. With both features.
-#[derive(Debug)]
 pub struct AsyncProcess { /* private */ }
 
 impl AsyncProcess {
@@ -915,7 +1099,8 @@ impl AsyncProcess {
         command: std::process::Command,
         settings: ProcessSettings,
     ) -> Result<Self, ProcessError>;
-    pub const fn id(&self) -> u32;
+    /// As [`Process::child_pid`].
+    pub fn child_pid(&self) -> Option<u32>;
     /// The next line, or `None` once every stream has ended. Dropping this
     /// future loses no line.
     pub async fn next_line(&mut self) -> Option<ProcessLine>;
@@ -923,10 +1108,11 @@ impl AsyncProcess {
     ///
     /// # Errors
     ///
-    /// As [`run_process`].
+    /// As [`run_process`]: after `CleanupIncomplete` a reaper goes on.
     pub async fn finish(self) -> Result<ProcessOutput, ProcessError>;
 }
-impl Drop for AsyncProcess; // cancels, never waits
+impl Drop for AsyncProcess;  // cancels, never waits, claims nothing
+impl Debug for AsyncProcess; // the id and the state
 ```
 
 - An aborted future is dropped at its next pause. A future that never pauses
@@ -934,21 +1120,27 @@ impl Drop for AsyncProcess; // cancels, never waits
 - `AsyncWatch` needs the runtime's timer. Without it the computation panics,
   and `status()` says so.
 - **`AsyncProcess` is `Process`**, driven on one thread of tokio's blocking
-  pool. Limits, groups, order and errors are the same code. Dropping it, or a
-  future that holds it, cancels the run, and the child is ended within 25 ms
-  by that thread.
-- A runtime that is dropped waits for its blocking threads, so the child is
-  gone before the app exits. `shutdown_background` does not wait. An app that
-  uses it stops its processes first.
+  pool. Limits, process life, order and errors are the same code. Dropping it,
+  or a future that holds it, cancels the run. That thread starts the cleanup
+  within 25 ms and waits at most the cleanup budget, and the reaper takes over
+  what is left.
+- A runtime that is dropped waits for its blocking threads, so for that budget
+  as well. `shutdown_background` does not wait. An app that uses it finishes
+  its processes first.
 
 ## Detached processes
 
-A child that should outlive the app is not a `Process`. The docs of the
-`process` module show the pattern, with no code behind it:
+A child that should outlive the app goes through another call: the standard
+library's `Command::spawn`. This crate never counts, signals or waits for such
+a process. `Process` in turn has no way to let its child go, so an owned child
+cannot turn into a detached one by accident. The docs of the `process` module
+show the pattern, with no code behind it:
 
 - Start it with `std::process::Command`: input from nothing, both outputs to a
   log file, `process_group(0)` on Unix, `DETACHED_PROCESS` and
   `CREATE_NEW_PROCESS_GROUP` as creation flags on Windows.
+- Start it from the app, not from a child the app owns. What an owned child
+  starts is attached to it, and on Windows it cannot leave.
 - An app that keeps running collects its status on a thread, or an ended child
   stays in the process table until the app exits.
 - The child writes its progress to a file with its process id and start time.
@@ -963,45 +1155,62 @@ What the marker says and where it lives is the app's.
   thread that panicked, before the panic becomes a value here. A hook that
   gives the terminal back must therefore not do so for a background thread,
   or the UI would go on drawing into a restored terminal. `avandar-tui-term`'s
-  hook has to act for the thread that borrowed the terminal and pass every
-  other panic on without restoring.
+  hook restores only for the thread that owns the terminal. The hook prints a
+  panic's message, which this crate never does.
 - **Nothing here is `ratatui`'s.** An app turns outcomes into frames.
 - The pty crate does not use this crate, and this crate does not use it. The
-  two keep separate child cleanup, because a pane's child has a terminal and a
-  staged shutdown.
+  two follow the same rules for process life and keep separate code for them,
+  because a pane's child has a terminal and a staged shutdown.
 
 ## Test plan
 
-Layers 1 and 2, and layer 7 on the Windows runner. Every test runs on macOS,
-Linux and Windows unless its row says otherwise. No test sleeps: threads meet
-through channels, time is an `Instant` the test makes up, and a wait on a real
-child waits for something the child does.
+Layers 1, 2 and 7. Nothing here reads or writes a terminal, so there is no lab
+program. Every test runs on macOS, Linux and Windows unless its row says
+otherwise. No test sleeps: threads meet through channels, time is an `Instant`
+the test makes up, and a wait on a real child waits for something the child
+does.
 
 `examples/process_fixture.rs` is the child on every platform, so no test
 needs a shell. Its first argument picks what it does: write given bytes, write
 a number of bytes to each stream, echo its input, exit with a code, hold until
 killed, or start itself as a grandchild. "Hold" connects to a socket the test
-listens on. The test knows the process is gone when that connection closes,
-which needs no process id and no timing. The fixture is found beside the test
-binary, and a missing one fails with the command that builds it.
+listens on. The fixture is found beside the test binary, and a missing one
+fails with the command that builds it.
+
+**The child and a grandchild are checked one by one.** Each holds a connection
+of its own, and a process is gone when its connection closes. That needs no
+process id and no timing, and a test can tell a dead child with a living
+grandchild from both being gone.
+
+**The keeper talks to the system through a private trait**: look at the child,
+signal, ask who is left, collect. A fake records the calls and plays any
+answer. A gate in front of the real one answers "not conclusive" until the test
+opens it, which makes an incomplete cleanup of real processes repeatable.
 
 | Layer | Subject | Cases |
 | --- | --- | --- |
 | 1 | `CancelToken` | Clones share it; a wait ends on cancel; a cancelled token does not wait |
-| 1 | `Task` | Starts once; refuses until collected; pending never blocks; a result is returned once; cancel then start never delivers the old result; a panic with text, with a `String` and with neither; a drop cancels and waits for work that notices; a drop gives up on work that does not; earlier cancelled work is waited for too |
+| 1 | `Task` | Starts once; refuses until collected; pending never blocks; a result is returned once; cancel then start never delivers the old result; a panic with text, with a `String` and with neither; a drop cancels and waits for work that notices; a drop gives up on work that does not; earlier cancelled work is waited for too; a result nobody takes whose destructor panics |
 | 1 | `LastGood` | A failure keeps the reading; a success clears the failure; a change in place; a cancelled refresh |
 | 1 | `Watch` | The initial value; `None` keeps the last one; no overlap; a stop between runs is immediate; a stop during a run; a panic keeps the value and shows in `status`; readers outlive the watcher |
-| 1 | `TakeOnce` | Taken once; replaced; joined in order; two threads, one taker; a panicking join |
+| 1 | `TakeOnce` | Taken once; replaced; appended in order; an empty batch; a producer that panics while making its batch; an item whose destructor panics leaves the lock clean |
+| 1 | `TakeOnce`, two producers and a taker | Each producer appends 20,000 numbered batches of three while a taker takes without pause. Both producers close a channel when they are done, and only a take after that may find the slot empty for good. Every id is there exactly once, every batch is whole, and each producer's ids are in order. |
 | 1 | `Debouncer`, `ValueDebouncer` | A burst settles once; the exact end of a window; a value that changes back is new work; a failed attempt retries after the delay; success finishes only that value; deadlines |
 | 1 | `JobLanes` | Order in a lane; lanes side by side; duplicate targets; the quit count; a panic reconciles once with the same request; two panics settle with an error and the lane goes on; a dead worker is never called twice with `Run`; a drop starts nothing queued |
 | 1 | `PendingChanges` | Confirm before and after a snapshot; roll back; uncertain; an independent reload keeps running jobs; a late old snapshot; order of application |
 | 1 | `InputQueue` | Typed ahead; one answer per question; the frame stays between questions; a frame type that is not text |
-| 1 | `process::decision`, `capture` | Every pair of exit and stream state against timeout, grace and kill, as a table; limits at, below and above a chunk border; long lines; a line split inside a character; no final line ending; `\r\n` |
-| 1, 7 | `Process` with the fixture | Status and output; a failing status; a program that does not exist; both streams far past the limit at once; both overflow modes; input larger than a pipe; a child that ignores its input; lines from both streams; dropped lines are counted; a timeout, by passing a later `now`; kill; drop |
-| 1, 7 | Descendants | Kill, drop, timeout and a normal finish each end a grandchild; a grandchild that holds a stream is ended after the grace, by passing a later `now` |
+| 1 | Nothing private is printed | A marker as typed input, a line, output, input, an argument, a directory, a variable's value, a panic's message and a failure note, in every type and error that can hold it, also inside `CleanupIncomplete`: neither `Debug` nor `Display` shows it |
+| 1 | Settings | From outside the crate, each settings type is made from its default and changed |
+| 1 | `process::decision`, `capture` | Every pair of what is known about the child and its streams against timeout, grace, budget and kill, as a table; limits at, below and above a chunk border; long lines; a line split inside a character; no final line ending; `\r\n` |
+| 1 | `process::group::table` | Recorded output of `ps` and of `/proc`: only the ended child; a living member; a member that ended too; the ended child missing; hidden processes; a name with spaces and brackets; text that cannot be read |
+| 1 | The keeper with a fake | Signal, two looks, collection, in that order; one clean look is not enough; nothing after the collection; unknown, then ended; unknown for a whole budget; lost before and after a signal, with no signal afterwards; a survivor and an answer that is not conclusive are errors that keep the child; a second `kill` succeeds; a drop at its bound, and a reaper that finishes later |
+| 1, 7 | `Process` with the fixture | Status and output; a failing status; a program that does not exist; both streams far past the limit at once; both overflow modes; input larger than a pipe; a child that ignores its input; lines from both streams; dropped lines are counted; a timeout, by passing a later `now` |
+| 1, 7 | Cleanup with the fixture | For a normal end, a timeout, `kill` and a drop: the child's connection closes, and so does the grandchild's. A normal end with a stream held by a grandchild: `Running` until a later `now` passes the grace, then `Finished` with the whole output. |
+| 1, 7 | Incomplete cleanup with the gate | `CleanupIncomplete` with the run's output, then `CleanupPending`; `kill` again with the gate open, then `Settled`; the same with a drop, where the reaper closes both connections |
 | 1, 7 | `run_process` | Output; cancelled from another thread; cancelled before it starts; a timeout in real time, checked by its error only |
-| 1 | macOS and Linux only | The group is signalled before the status is collected, seen through a fake group; both answers for an empty group |
-| 7 | Windows only | The app's own fixture is killed with a child running, and the child's connection closes |
+| 1 | macOS and Linux only | A child collected by the test: `Lost`, and the grandchild's connection stays open, because nothing signaled it. A descendant that made its own session keeps running and holds a stream: `has_stream_left_open`. |
+| 1 | macOS and Linux only, in CI | A grandchild that belongs to another user: `CleanupIncomplete` with `Descendants` |
+| 7 | Windows only | The fixture runs as the app, starts a child and a grandchild, and is killed itself: both connections close |
 | 1, 7 | Async forms | The `Task` and `Watch` cases; on a current-thread and a multi-thread runtime; no runtime; an aborted future that holds an `AsyncProcess`; a dropped runtime |
 | 2 | Both cross targets | `group` for each platform |
 
@@ -1011,7 +1220,21 @@ Compile-time checks: `Task<T>`, `Process` and `AsyncProcess` are `Send`, and
 
 Feature rows: none, `process`, `tokio`, every feature.
 `cargo tree -p avandar-tui-tasks -e normal --all-features` shows neither
-ratatui nor crossterm, and with no features shows this crate alone.
+ratatui nor crossterm, on Unix neither `nix` nor `process-wrap`, and with no
+features this crate alone.
+
+## Slices
+
+| Slice | Needs | Adds | Proved in |
+| --- | --- | --- | --- |
+| `m6-tasks-core` | `m2-publish-ready` | The crate with every module but `process` and `asynchronous`, and `docs/tasks.md`. The crate is `publish = false` and not in the umbrella. | Layers 1 and 2 |
+| `m6-tasks-process` | `m6-tasks-core` | `process`, the async forms, the fixture, the rest of `docs/tasks.md`, and the umbrella's `tasks`, `process` and `tokio`. Removes `publish = false`. | Layers 1, 2 and 7, with every [pending proof](#pending-proofs) |
+| `m6-dif-watchers` | `m6-tasks-process`, `m4-dif-theme` | dif's watchers, take-once slots and settling | dif's own tests |
+| `m6-huckleberry-tasks` | `m6-tasks-process`, `m5-huckleberry-data-table` | huckleberry-cli's check, reads, facts and input queue | huckleberry-cli's own tests |
+| `m13-brain-background` | `m6-tasks-process`, `m13-brain-documents` | brain's debouncer, job lanes, share worker and probe | brain's own tests |
+
+`m6-dif-watchers` uses nothing of `process`. It waits because no app adopts a
+crate before its first complete capability has passed.
 
 ## Adoptions
 
@@ -1026,12 +1249,11 @@ features.
 | `SignatureSource` | `LatestValue<String>`. `SignatureSource::fixed` becomes `LatestValue::new`. | |
 | The thread, stop flag and sleep loop in `src/difit/poller.rs` | `Watch<Snapshot>` | `PollerParts` and one tick, moved into the closure |
 | `src/tui/app/diff_settlement.rs` | `ValueDebouncer`, both settings at 3 s: `observe`, then `settled_value` where `observe` returned true, `is_due` for `needs_dismissal`, `record_attempt` for `record_dismissal` | The warning, its author and its wording, in `src/tui/app/llm.rs` and `src/tui/change_alert.rs` |
-| The "Send all" flag and the "send now" list in `src/inject/mode.rs`, the regenerate flag in `src/web/mod.rs` | `TakeOnce<()>`, and `TakeOnce<Vec<String>>` with `put_joined` | The delivery mode, the count and the JSON |
+| The "Send all" flag and the "send now" list in `src/inject/mode.rs`, the regenerate flag in `src/web/mod.rs` | `TakeOnce<()>` for the flags, and `TakeOnce<Vec<String>>` for the list: `append` per request, `take` per pass | The delivery mode, the count and the JSON |
 
-The files are `src/tui/app/diff_settlement.rs` and `src/inject/mode.rs`, not
-`src/tui/change_alert.rs` and `src/tui/control.rs` as the milestone's table
-says: dif moved them since. Leaving dif takes at most two seconds longer than
-the running pass, where it waited without a limit before.
+Two browser requests that arrive together, or while the app takes the list,
+lose no message id and deliver none twice. Leaving dif waits at most two
+seconds for a pass that is running, where it waited without a limit before.
 
 ### huckleberry-cli, in `m6-huckleberry-tasks`
 
@@ -1059,34 +1281,77 @@ Through the umbrella, with `tasks` and `process`.
 | The child, threads and cleanup in `src/tui/share/worker.rs` | `Process`, standard error as lines, `output_limit` 65,536. The last line that is not blank is the progress text. | Reading the result, the messages |
 | `src/agent/command_probe.rs` and the one-shot half of `src/agent/command_probe/io.rs` | `run_process` with `OutputOverflow::Fail` and the stage's timeout | The budget across stages, the cleaned environment, the private directory, and the interactive line protocol child |
 
-## Decisions made in this spec
+brain ignores a cleanup that fails today. With `CleanupIncomplete` it logs what
+is left, and answers the probe or the share from the `run` in the error.
+
+## Decisions
+
+### Made in this spec
 
 | Decision | Why | Rejected |
 | --- | --- | --- |
+| Requests that add up are appended to a list in the slot | The one step needs no code of the app's, so it can run under the lock whole | Joining with a closure, which loses a request to a second producer or a taker, or runs the app's code under the lock |
+| `append` belongs to `TakeOnce<Vec<T>>` | One slot type to learn, and `take` and `is_waiting` mean the same | A type of its own for lists |
 | A started child takes `std::process::Command` | Apps already build one, and it carries the environment and the directory. The toolkit owns only the streams and the group. | A command type of its own |
-| `rustix` sees an exit without collecting it, on Unix | Ending what is left of a group is safe only while its leader still holds the id. `process-wrap` collects as it looks. | Signalling after collecting, which can hit a stranger's group; a second `nix` as a direct dependency |
+| One thread owns the child, and later becomes its reaper | The order of signal, question and collection holds by construction, and nothing is handed over when a value is dropped | A lock shared by the app's thread and a waiting one; a second thread that takes over |
+| The process table decides who is left on Unix | The answer to a signal is the same with and without a survivor, on both systems | Trusting the signal's answer; collecting the child first and asking afterwards, which gives up its id |
+| `ps` reads the table on macOS | It is part of the system, and it runs only after a child ended | A new dependency for one call |
+| `process-wrap` only on Windows | The standard library and `rustix` do all of it on Unix, and `process-wrap` collects as it looks | Both on Unix |
+| An incomplete cleanup is an error with the run's result inside | A finished run must mean that everything is gone, and the output must not be lost | A finished run with a flag that nobody reads; an error without the output |
+| Detached processes stay with the standard library | Nothing about them needs this crate, and an owned child can never slip out | A `detach` method; a second kind of `Process` |
 | The async process is the thread process on tokio's blocking pool | One implementation of limits and cleanup, and no `process` or `signal` feature of tokio | `process-wrap`'s tokio side, whose drop ends only the child on Unix |
 | Past the limit, output is read and dropped by default | A child that is no longer read blocks, or dies of a closed pipe, and the reason is hard to see | Stopping to read; failing by default |
 | Old lines are dropped, never the child held up | A progress line is only useful when it is new | A bounded queue that blocks the child |
-| Cancelling a thread task never waits, dropping it waits up to 500 ms | The first happens on a key press, the second when the app leaves, and only then can a child be left behind | Waiting in both; waiting in neither |
+| A panic's message is a field and is not printed | A message can quote the value that caused it. The app's panic hook has printed it already. | Printing it in the error |
+| Cancelling a thread task never waits, dropping it waits up to 500 ms | The first happens on a key press, the second when the app leaves | Waiting in both; waiting in neither |
 | `start` returns an enum, and a thread that would not start is reported by `collect` | Every failure of the work arrives in one place | A `bool`; a `Result` as well as a status |
-| Watchers hand out `Arc<T>` | Reading happens on every pass | Cloning the value |
+| Watchers hand out `Arc<T>` | Reading happens on every pass | Cloning the value, which would also run under the lock |
 | Two debouncers | One reacts to events with no value, the other to a value and its retries. Joined, each would carry the other's empty half. | One type with options |
 | One thread per job, none while a lane is empty | An idle app has no idle threads | A standing thread per lane |
 | `collect` returns one settlement at a time | The app acts on each before the next, and a job started in reaction keeps its order | A list |
 | No polite stop for background children | No adopter needs one, and the pane has it | A grace period before every kill |
 
+### Made for the user, not by them
+
+| ID | What it settles here |
+| --- | --- |
+| [PX6](roadmap.md#made-for-the-user-not-by-them) | `InputQueue` is generic over its frame, so huckleberry-cli queues against strings now and against ratatui lines from M9.a on, with no change to this crate. |
+| [PX10](roadmap.md#made-for-the-user-not-by-them) | `process-wrap` stays at 11.1, whose floor is Rust 1.88. As amended by PX15, this crate has no direct `nix`. |
+| [PX14](roadmap.md#made-for-the-user-not-by-them) | The design was approved for drafting only: this crate and the other toolkit crates do not depend on each other, and its platform proofs stay pending. |
+| [PX15](roadmap.md#made-for-the-user-not-by-them) | On Unix, `rustix` 1 with `process` sees an exit without collecting the child and signals its group, and its types stay private. |
+| [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate is `publish = false` and out of the umbrella until `m6-tasks-process` has passed everything, and no app adopts it before that. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
+
 ## Pending proofs
 
-| Proof | Where | If it fails |
-| --- | --- | --- |
-| Terminating the job ends a grandchild on the hosted Windows runner, and the job ends with the app | First task of `m6-tasks-process`, on a pushed branch | The runner's own job is the likely cause. The case is run in a nested job, and the limit is documented. |
-| The exit is seen below the job on Windows while a grandchild still runs | The same | The exit is known only when the job is empty, and `stream_grace` cannot start there. The docs say so. |
-| `process-wrap` with these features builds at Rust 1.88 on all three platforms | The same, in CI | The version is held back to one that does |
+Each is among the first tasks of `m6-tasks-process`, on a pushed branch. If the
+design misses a criterion, the slice changes the design and measures again. If
+no design meets it, that requirement is held and the slice stops there until
+this spec is changed openly. Nothing claims the behavior before that.
 
-The Unix order (see the exit, signal the group, collect the status) was
-measured while this spec was written, on macOS and on Linux, with
-`process-wrap` 11.1 and `rustix` 1.1. The Windows calls type-check.
+| Proof | It has passed when |
+| --- | --- |
+| On the hosted Windows runner, ending the job ends the child and a grandchild | After a timeout, a `kill`, a drop and the death of the app, both connections close. In the first three, the job is also seen to be empty. |
+| On Windows, the child's own end is seen while a grandchild holds its stream | `stream_grace` starts at the child's end, the grandchild runs until the grace is over, and the run is `Finished` with the whole output |
+| A cleanup that came back incomplete succeeds when it is asked for again | With the gate in front of real processes, on all three platforms: an error first, then `Settled`, with both connections closed |
+| A survivor that belongs to another user is not taken for an empty group on macOS | On the hosted macOS runner, with a grandchild started as another user: `ps` shows it, and the run is `CleanupIncomplete` with `Descendants` |
+| The crate builds at Rust 1.88 with every feature on all three platforms | CI's 1.88 build is green |
+
+Measured while this spec was written, with `rustix` 1.1:
+
+- On macOS and Linux, a child that ended is seen without collecting it, its
+  living grandchild is found in the process table, one signal ends it, and the
+  child's status is still there to collect afterwards.
+- On Linux, a grandchild that belongs to root survives a signal to the group
+  that reports success. `/proc` shows it. With `/proc` set to hide other
+  users' processes, the answer is not conclusive, as it should be.
+- On both, a child collected by someone else is seen as lost while its
+  grandchild is still alive.
+- Two producers and a taker on the slot above, in 30 runs: no id lost, none
+  doubled.
+
+The Windows calls type-check. What they do there is read from the source of
+`process-wrap` 11.1, and is what the first two proofs are for.
 
 ## Open questions
 

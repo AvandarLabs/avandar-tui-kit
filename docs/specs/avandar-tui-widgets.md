@@ -18,7 +18,7 @@ The spec has five parts, one for the crate and one for each milestone:
 | --- | --- | --- |
 | [The crate](#the-crate) | all | |
 | [Style](#style) | M4 | `m4-style` |
-| [Layout and command](#layout-and-command) | M10 | `m10-layout`, `m10-command`, `m10-widget-lab` |
+| [Layout and command](#layout-and-command) | M10 | `m10-layout`, `m10-keys`, `m10-command`, `m10-widget-lab` |
 | [Pick and tree](#pick-and-tree) | M11 | `m11-pick`, `m11-fuzzy-tree` |
 | [Input](#input) | M12 | `m12-fields`, `m12-form` |
 
@@ -96,9 +96,10 @@ and this crate's `style` module.
   turns `fuzzy` on ships it.
 - `unicode-normalization` is a development dependency only. A test compares
   the crate's own table with it (see [Portable text](#portable-text)).
-- The crate can be published from `m4-style` on. That slice completes `style`
-  and gives the crate its umbrella feature, and later slices only add whole
-  families.
+- The crate can be published from `m4-style` on. That slice completes `style`,
+  which charts, document and pty use alone, and gives the crate its umbrella
+  feature. Each later slice adds parts that are whole and have passed their
+  checks.
 
 The umbrella re-exports the crate as `avandar_tui_kit::widgets`:
 
@@ -109,6 +110,7 @@ The umbrella re-exports the crate as `avandar_tui_kit::widgets`:
 | `clap` | `widgets`, `avandar-tui-widgets/clap` | `m11-pick` |
 | `fuzzy`, `tree`, `tree-walk` | `widgets` and the feature of the same name | `m11-fuzzy-tree` |
 | `jiff` | `widgets`, `avandar-tui-widgets/jiff` | `m12-fields` |
+| `full` | every feature of the umbrella | `m12-form`, with a test that reads the umbrella's manifest and fails when `full` leaves one out |
 
 ## Modules
 
@@ -120,8 +122,9 @@ below it. `style` imports from none.
 | crate root | `lib.rs`, `error.rs`, `draw.rs` (private: puts lines in a buffer) | `m4-style`, then `m10-layout` |
 | `style` | `mod.rs`, `theme.rs`, `palette.rs` (private values), `oklab.rs`, `width.rs`, `portable.rs` (private), `precompose.rs` (private table), `wrap.rs`, `fit.rs`, `elide.rs`, `glyph.rs` | `m4-style` |
 | `layout` | `mod.rs`, `rect.rs`, `scroll.rs`, `split.rs`, `tabs.rs`, `tabs/strip.rs`, `modal.rs`, `frame.rs`, `status.rs`, `banner.rs` | `m10-layout` |
-| `input` (first file) | `mod.rs`, `line.rs`, `line/keys.rs`, `line/view.rs` | `m10-command` |
-| `command` | `mod.rs`, `catalog.rs`, `palette.rs`, `palette/view.rs`, `shortcuts.rs`, `shortcuts/parity.rs`, `shortcuts/help.rs`, `motion.rs`, `motion/tables.rs`, `vim.rs`, `keys.rs`, `keys/option_glyph.rs`, `keys/layer.rs` | `m10-command` |
+| `input` (first file) | `mod.rs`, `line.rs`, `line/keys.rs`, `line/view.rs` | `m10-keys` |
+| `command` (keys) | `mod.rs`, `motion.rs`, `motion/tables.rs`, `motion/settings.rs`, `vim.rs`, `keys.rs`, `keys/option_glyph.rs`, `keys/layer.rs` | `m10-keys` |
+| `command` (the rest) | `catalog.rs`, `palette.rs`, `palette/view.rs`, `shortcuts.rs`, `shortcuts/parity.rs`, `shortcuts/help.rs` | `m10-command` |
 | `pick` | `mod.rs`, `menu.rs`, `menu/view.rs`, `clap_menu.rs`, `select.rs`, `listing.rs`, `listing/state.rs`, `listing/view.rs`, `list.rs`, `filter.rs`, `quick.rs`, `checklist.rs` | `m11-pick` |
 | `pick` (fuzzy) | `fuzzy.rs`, `fuzzy/matcher.rs`, `fuzzy/state.rs`, `fuzzy/view.rs` | `m11-fuzzy-tree` |
 | `tree` | `mod.rs`, `build.rs`, `state.rs`, `kind.rs`, `view.rs`, `walk.rs` | `m11-fuzzy-tree` |
@@ -135,7 +138,9 @@ below it. `style` imports from none.
 - Every family's `mod.rs` re-exports its public items, so `style::Theme` and
   `style::theme::Theme` are one type. The crate root re-exports `Theme`,
   `Role` and `Palette` only.
-- `input::line` lands with `command` because the palette types into it.
+- `input::line` lands with the key modules, before the palette that types into
+  it, so that every key is proven in the terminals by the slice that first
+  reads it.
 
 Two modules are not in the architecture spec's table: `layout::scroll`, the
 one rule for keeping a row in view, and `pick::clap_menu`, so that a feature
@@ -146,15 +151,15 @@ gates a whole file.
 | # | Rule |
 | --- | --- |
 | W1 | **Keys.** A handler acts on `Press` and `Repeat`. A `Release` is `Ignored`. A repeat moves and edits, but never confirms: `Enter`, a digit that applies and a button's letter answer `Consumed` when they repeat. A terminal that reports a held key as new presses cannot be told apart, and there it confirms. |
-| W2 | **Text.** Text from the app goes through `text_to_portable` before it is measured or drawn. What a part stores and returns is the original. |
+| W2 | **Text.** What a part draws in cells is made portable first, over a whole line at a time. What it stores, edits, returns and copies is the original text, with whole clusters. |
 | W3 | **Positions.** Every row, item or button position a part takes or returns is a position in the data the app gave, from zero. Numbers people see and type start at one. |
-| W4 | **Rows.** `to_lines(size, theme)` returns exactly `size.height` lines, none wider than `size.width`. `to_lines(WidthLimit::Cells(width), theme)` returns no line wider than `width`, and none at all when `width` is 0. `Natural` never truncates and never wraps. |
+| W4 | **Rows.** `to_lines(size, theme)` returns exactly `size.height` lines, none wider than `size.width`. `to_lines(WidthLimit::Cells(width), theme)` returns no line wider than `width`, and none at all when `width` is 0. `Natural` never truncates, wraps or rewrites: a pipe gets the app's text byte for byte. |
 | W5 | **A selected row** has a marker, takes `Theme::selected_over`, and is padded to the full width so the band has no ragged end. |
-| W6 | **Lists with a highlight** scroll by moving it, so the highlighted row is always on screen: `scroll_by` moves the highlight without wrapping and returns the rows it moved. |
+| W6 | **What has a highlight or a cursor** scrolls by moving it, so it is always on screen: `scroll_by` moves the highlight without wrapping and returns the rows it moved. A body without one scrolls its first row. |
 | W7 | **Spans.** Neighboring text with equal styles is one span, so an app that prints lines writes one code per run. |
 | W8 | **Nothing panics**: empty data, zero sizes, positions past the end, any text. |
 | W9 | **No clock.** A part that waits takes `now` and has `next_deadline` and `tick`. |
-| W10 | **Secrets.** A type that may hold a typed secret writes its length, never its text, in `Debug`. |
+| W10 | **Typed text** never appears in `Debug`, `Display` or an error, whether or not it is secret. See [What `Debug` shows](#what-debug-shows). |
 
 ### Drawing
 
@@ -168,33 +173,70 @@ pub fn to_widget<'a>(&'a self, theme: &'a Theme) -> impl Widget + 'a;
 // A part that remembers its last draw: areas, the visible row count, the
 // first row shown.
 pub fn to_widget_mut<'a>(&'a mut self, theme: &'a Theme) -> impl Widget + 'a;
+
+// The same record without a draw, for a host that only prints lines.
+pub fn record_size(&mut self, size: Size);
 ```
 
 ```rust
 frame.render_widget(menu.to_widget_mut(&theme), area);
 ```
 
-- `to_widget_mut` writes to nothing but the part's drawing record. It never
-  changes a highlight, a query or an answer.
+- Drawing writes to nothing but the part's drawing record. It never changes a
+  highlight, a query, a cursor, an open directory or an answer.
 - The record is in the part, not in a second value the app keeps, because the
   part needs it: `page_rows()`, Page Down and `register_hit_areas(&self)` are
   methods of the part.
-- Before the first draw a page is ten rows and no area is registered. Every
-  part can be used, tested and moved through without drawing it.
-- The widget draws the lines of `to_lines` and no others. A host with no frame
-  calls `to_lines` alone. The [tree](#the-tree) is the one part without lines.
+- Every part whose keys move by a page, or by rows that depend on the width,
+  has `record_size`. The widget calls it with the size of its area before it draws, so
+  an app with a frame never does. A host with no frame calls `record_size` when it
+  learns its size and `to_lines` when it prints.
+- Before the first draw or `record_size` a page is ten rows, no text is wrapped and no
+  area is registered. Every part can be used, tested and moved through without
+  drawing it. `record_size` registers no area, because lines have no place on a screen.
+- The widget draws the lines of `to_lines` and no others. The
+  [tree](#the-tree) is the one part without lines.
+
+What `record_size`, and so a draw, does:
+
+| Case | Page | First row shown |
+| --- | --- | --- |
+| The same size again, nothing else changed | The same | The same. Drawing twice gives the same cells. |
+| Another size | The rows the new size has for the list | Moved as little as possible for the highlighted row, or the cursor, to be on screen, with no blank rows after the last one. A body without a highlight keeps the text it had at the top, also when its lines wrap differently. |
+| A size without room for a row | 0, and Page Up and Page Down still move by one row | Kept for the next size |
+| The data was replaced since | As above | As above. Where the highlight goes is settled by the call that replaced the data, never by the draw. |
+
+`to_lines(&self, size, theme)` works out the same first row for the size it is
+given and records nothing, so it gives the same lines whether or not `record_size` ran
+for that size before it.
+
 - A part that is typed into has
   `cursor_position(&self, area: Rect) -> Option<Position>`: the cell for the
   terminal's own cursor when the part is drawn in `area`. No part draws a
   cursor. The app passes the answer to `Frame::set_cursor_position`, which
   also puts an input method's window in the right place.
 
-### Settings shared by lists
+### Settings and words
+
+A settings type or a table of words is `#[non_exhaustive]`, so that a field can
+be added later. Another crate cannot write such a type as a literal, so each of
+them has `Default` and a `with_*` method for every field. The fields are public
+to read.
+
+| Exception | Made by | Why it has no `Default` |
+| --- | --- | --- |
+| `ListSettings` | Each part's `default_settings()`, `PaletteSettings::default().list` for the palette, or `ListSettings::new(keys)` | Its defaults differ from part to part, and one that fits none would be used by mistake |
+| `Question` | `Question::new(subject, label)` | There is no question without a subject |
+
+`WidgetsError` and the outcome enums are made by the crate. The one an app
+makes too is `ControlOutcome`, in a control of its own: on an enum,
+`#[non_exhaustive]` asks for a last arm in a `match` and leaves the variants
+free to use.
 
 ```rust
 // command::motion
 /// How a list looks and which keys move it. Each list part has its own
-/// defaults, from its `default_settings()`.
+/// defaults.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct ListSettings {
@@ -208,6 +250,15 @@ pub struct ListSettings {
     pub should_wrap: bool,
     /// The last row, muted. `None` leaves the row to the list.
     pub hint: Option<String>,
+}
+impl ListSettings {
+    /// Marker `› `, no numbers, no wrapping, no hint.
+    pub const fn new(keys: MotionTable<Motion>) -> Self;
+    pub fn with_keys(self, keys: MotionTable<Motion>) -> Self;
+    pub const fn with_marker(self, marker: &'static str) -> Self;
+    pub const fn with_numbers(self, is_numbered: bool) -> Self;
+    pub const fn with_wrapping(self, should_wrap: bool) -> Self;
+    pub fn with_hint(self, hint: impl Into<String>) -> Self;
 }
 ```
 
@@ -225,21 +276,17 @@ pub struct ListSettings {
 
 ### Taking motions instead of keys
 
-Every list has the function its `handle_key` is built on:
-
-```rust
-pub fn apply(&mut self, motion: Motion) -> {Part}Outcome;
-```
-
-An app whose keys already become its own motions matches on those and calls
-`apply`. It never has to turn a motion back into a key.
+Every list has `apply`, the function its `handle_key` is built on, with the
+same outcome type. An app whose keys already become its own motions matches on
+those and calls `apply`. It never has to turn a motion back into a key. The
+signature is in [What every list part has](#what-every-list-part-has).
 
 ### Words the crate draws
 
 | Words | Where | Replaced by |
 | --- | --- | --- |
-| `{shown} of {total}`, `filter: {query}` | Listing, fuzzy picker | `ListingWords`, `FuzzyWords` |
-| `nothing matches` and the query | Listing, fuzzy picker, palette | the same, `PaletteSettings::no_match` |
+| `of` in `3 of 12`, `filter:` | Listing, fuzzy picker | `ListingWords`, `FuzzyWords` |
+| `nothing matches` | Listing, fuzzy picker, palette | the same, `PaletteSettings::no_match` |
 | `Yes`, `No` | `ConfirmState::yes_no` | `ConfirmState::new` with the app's buttons |
 | `Skip`, `Keep current value`, `Enter text`, `Clear value` | `Question::to_select` | `QuestionWords` |
 | `now`, `ago`, `h`, `m`, `am`, `pm` | Time dial | `TimeDialWords` |
@@ -248,37 +295,86 @@ An app whose keys already become its own motions matches on those and calls
 Hints under a list are the app's text through `ListSettings::hint`, and are
 empty by default.
 
+### What `Debug` shows
+
+These types can hold what someone typed. Each has a `Debug` written by hand,
+which needs nothing of the app's types and writes counts, never text. An error
+sentence may quote what was typed, so `Debug` says only that there is one.
+
+| Type | What `Debug` writes |
+| --- | --- |
+| `LineEditor`, `LineView` | Clusters, and where the cursor is |
+| `WrappedRow` | The two offsets and the width of the row |
+| `TextFieldState` | The label, clusters, whether it is masked, whether it shows an error |
+| `ComposeState` | Lines, clusters, where the cursor is |
+| `PaletteState`, `Listing`, `ListingState`, `FilterState`, `FuzzyState`, `ChecklistState` | Clusters of the query or the open field, rows, the highlighted position |
+| `FuzzyMatcher` | Its name: its scratch memory holds the last query |
+| `ChecklistOutcome` | The variant, and how many words or values it carries |
+| `Question` | The subject, the flag, the number of choices, whether there is a default |
+| `QuestionAnswer`, `QuestionReply` | The variant, and the clusters of its text |
+| `ControlOutcome`, `FormOutcome` | The variant only |
+| The controls, `FormState`, `PreparedForm`, `FormSession`, `WorkResult` | The name, and for a form its phase and the number of views asked |
+| `ResultHold` | The number of lines, and whether it is a failure |
+
+- No other type of the crate holds typed text. An app's own values, a palette's
+  action or a listing's key, print as the app wrote their `Debug`.
+- The lines a part returns are ratatui's and print their text, so an app does
+  not log them.
+- One test per type fills it with a marker string, formats it with `{:?}` and
+  `{:#?}`, and finds no marker. Types with `Display` or an error are formatted
+  that way as well. The cases are one list, in `tests/redacted_debug.rs`, and
+  a type joins it in the slice that adds the type.
+
 ## Mouse areas
 
-Under the `mouse` feature, a part that has something to click on has:
+Under the `mouse` feature, each part of the table has this method, where
+`Target` is the type in the same row:
 
 ```rust
+/// Adds the areas of the last draw, bottom first.
 pub fn register_hit_areas<T>(
     &self,
     hit_areas: &mut HitAreas<T>,
-    to_target: impl FnMut(PaletteTarget) -> T,
+    to_target: impl FnMut(Target) -> T,
 );
 ```
 
-| Part | Target |
-| --- | --- |
-| `TabsState<I>` | `TabsTarget::Tab(I)` |
-| `PaletteState<A>` | `PaletteTarget::Row(usize)` |
-| `MenuState<I, A>` | `MenuTarget::Row(usize)` |
-| `SelectState<V>` | `SelectTarget::Row(usize)` |
-| `ListingState<K>` | `ListingTarget::Row(usize)` |
-| `BlockListState` | `BlockListTarget::Item(usize)` |
-| `FuzzyState<T>` | `FuzzyTarget::Item(usize)` |
-| `QuickPickState<V>`, `ChecklistState<V>` | `QuickPickTarget::Row(usize)`, `ChecklistTarget::Row(usize)` |
-| `TreeState` | `TreeTarget::Row(PathBuf)` |
-| `ConfirmState<A>`, `ChoiceState<A>` | `ConfirmTarget::Button(usize)`, `ChoiceTarget::Choice(usize)` |
+| Part | `Target` | What a click calls |
+| --- | --- | --- |
+| `TabsState<I>` | `TabsTarget<I>` | `select(&id)` |
+| `PaletteState<A>` | `PaletteTarget` | `highlight_row(row)` |
+| `MenuState<I, A>` | `MenuTarget` | `highlight_row(row)` |
+| `SelectState<V>` | `SelectTarget` | `highlight_row(row)` |
+| `ListingState<K>` | `ListingTarget` | `highlight_row(row)` |
+| `BlockListState` | `BlockListTarget` | `highlight_row(item)` |
+| `FuzzyState<T>` | `FuzzyTarget` | `highlight_row(item)` |
+| `QuickPickState<V>` | `QuickPickTarget` | `highlight_row(row)` |
+| `ChecklistState<V>` | `ChecklistTarget` | `highlight_row(row)` |
+| `TreeState` | `TreeTarget` | `highlight_path(&path)` |
+| `ConfirmState<A>` | `ConfirmTarget` | `focus_button(button)` |
+| `ChoiceState<A>` | `ChoiceTarget` | `highlight_choice(choice)` |
 
-- Target enums are `#[non_exhaustive]` and derive `Debug`, `Clone`,
-  `PartialEq` and `Eq`.
-- A part handles no mouse event. Each list has
-  `highlight_row(&mut self, row: usize) -> bool`, so a click is
-  `highlight_row(row)` followed, when the app wants a click to choose, by
-  `apply(Motion::Open)`. The wheel is `scroll_by`.
+```rust
+// Each beside its part, `#[non_exhaustive]`, with
+// `Debug, Clone, PartialEq, Eq`.
+pub enum TabsTarget<I> { Tab(I) }
+pub enum PaletteTarget { Row(usize) }
+pub enum MenuTarget { Row(usize) }
+pub enum SelectTarget { Row(usize) }
+pub enum ListingTarget { Row(usize) }
+pub enum BlockListTarget { Item(usize) }
+pub enum FuzzyTarget { Item(usize) }
+pub enum QuickPickTarget { Row(usize) }
+pub enum ChecklistTarget { Row(usize) }
+/// The path of the row. For the `../` row, the directory it leads to.
+pub enum TreeTarget { Row(PathBuf) }
+pub enum ConfirmTarget { Button(usize) }
+pub enum ChoiceTarget { Choice(usize) }
+```
+
+- A part handles no mouse event. When the app wants a click to choose, it calls
+  `apply(Motion::Open)` after the call of the table, and for a confirmation it
+  takes `focused_answer()`. The wheel is `scroll_by`.
 - Areas are those of the last draw. A part that was not drawn this frame must
   not be registered, which is the app's to know.
 - `m10-widget-lab` adds the feature with the parts of `m10-layout` and
@@ -293,10 +389,11 @@ pub fn register_hit_areas<T>(
 pub enum WidgetsError {
     /// Every tab id has been given out.
     TabIdsExhausted,
-    /// The command definition has no subcommand at this path.
+    /// The command definition has no subcommand at this path. The words are
+    /// not repeated here, because someone may have typed them.
     CommandPathNotFound {
-        /// The words that were looked up, the program's name left out.
-        path: Vec<String>,
+        /// How many words led to a command before one did not.
+        num_words_found: usize,
     },
     /// A file or directory could not be read while walking.
     WalkFailed {
@@ -380,10 +477,12 @@ impl Theme {
     pub const fn palette(&self) -> Palette;
     pub fn style(&self, role: Role) -> Style;
 
-    /// `base` as it looks on a selected row, keeping its own text color.
+    /// `base` as it looks on a selected row, keeping its own text color
+    /// unless the app gave `Role::Selected` one.
     pub fn selected_over(&self, base: Style) -> Style;
 
-    /// This theme with one role drawn differently.
+    /// This theme with one role drawn differently. Every theme starts without
+    /// such changes, so an app makes them again with each theme it builds.
     #[must_use]
     pub fn with_role(self, role: Role, style: Style) -> Self;
 }
@@ -403,8 +502,44 @@ impl From<Role> for Paint;
 impl From<Style> for Paint;
 ```
 
-`Theme` is `Copy` and small. An app builds it once, passes it to every draw,
-and builds another when a late answer from the terminal arrives.
+`Theme` is `Copy` and small. An app builds it at start, passes it to every
+draw, and builds another when a late answer from the terminal arrives.
+
+### An app's own look, kept when the theme is rebuilt
+
+A late answer gives a new theme, not a change to the old one, so roles an app
+changed would be lost if they were set once at start. An app that changes any
+has one function that makes its theme, and calls it in both places:
+
+```rust
+/// The only place this app makes a theme.
+fn create_theme(background: Option<Color>, is_color_disabled: bool) -> Theme {
+    let theme = Theme::from_background(background, is_color_disabled);
+    if theme.palette() != Palette::Dark {
+        return theme;
+    }
+    let bold = Style::new().add_modifier(Modifier::BOLD);
+    theme
+        .with_role(Role::Selected, bold.fg(Color::White))
+        .with_role(Role::Warning, bold.fg(Color::LightYellow))
+}
+
+// At start, with the answer that came in time or with `None`.
+let mut theme = create_theme(background, is_color_disabled);
+// When the terminal answers later.
+theme = create_theme(Some(late_background), is_color_disabled);
+```
+
+- The changes apply to the palette they were chosen for. With no color, an
+  unknown background or a light one, the shared looks stay, so `NO_COLOR` is
+  never overridden by accident.
+- `with_role` itself does what it is told in any palette.
+- **Tests.** `m4-style` runs this function as a fixture. It starts from no
+  answer, rebuilds with a dark, a light and a disabled one, and checks
+  `style`, `selected_over` and a `Paint` of every role in all four palettes, as
+  the styles of a line and as the cells of a buffer the line is drawn in. The
+  test every part shares compares the part's widget with its lines in all four
+  palettes, with the plain themes and with the ones this function makes.
 
 ### The palettes
 
@@ -444,7 +579,8 @@ inherited. ratatui's own names differ from the usual ones, so both are given.
   else.
 - **`with_role`** is how an app keeps a look of its own while its parts ask
   for the shared roles. An app that wants its selected rows bold and bright
-  white replaces `Selected`, and `selected_over` follows.
+  white replaces `Selected`, and `selected_over` follows. A selected row keeps
+  its marker whatever the style is.
 - **An app's own roles** stay in the app, in a map beside the theme with a
   value per `theme.palette()`. It hands them to parts as `Paint::Style`.
 - **One theme per stream.** An app that colors standard output and standard
@@ -494,18 +630,25 @@ pub fn cell_width(text: &str) -> usize;
 /// there is nothing to rewrite.
 pub fn text_to_portable(text: &str) -> Cow<'_, str>;
 
-/// `line` with every span made portable and every span's style kept.
+/// `line` made portable as one text. A cluster split between spans is one
+/// cluster, in the style of the span that holds its first character. Spans
+/// left without text are dropped.
 pub fn line_to_portable(line: &Line<'_>) -> Line<'static>;
 
 /// How wide a part may lay its rows out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WidthLimit {
-    /// As wide as the content needs, for output that is not a screen.
+    /// As wide as the content needs, for output that is not a screen. The
+    /// app's text is written as it was given.
     Natural,
-    /// At most this many cells.
+    /// At most this many cells, with the text made portable.
     Cells(u16),
 }
 ```
+
+`Natural` is for a pipe or a file, where no terminal places the cells: nothing
+is cut, wrapped or rewritten, control characters included. A part still aligns
+its columns there, by the `cell_width` of the text as it is.
 
 `cell_width` measures and does not rewrite. ratatui leaves out a cluster that
 holds a control character, so it counts as 0 cells and is never handed to
@@ -513,21 +656,28 @@ ratatui's `CellWidth`, which asserts on one in debug builds.
 
 ### Portable text
 
-Rules, in this order, for each grapheme cluster. A string of printable ASCII
-is returned at once.
+Portable text is for drawing only. What an app or a part stores, edits,
+returns and copies is the original, with whole clusters. Text drawn by these
+rules cannot be turned back into the original, so a selection that is read off
+the drawn rows copies the rewritten text. Copying goes through
+[`WrappedRow`](#wrapping), which knows the source of every cell.
+
+Rules, in this order, for each grapheme cluster of the whole line, whichever
+spans it lies in. A string of printable ASCII is returned at once.
 
 | # | Cluster | Becomes | Measured |
 | --- | --- | --- | --- |
 | P1 | Holds a control character (a tab, a line break, an escape) | One space | Not drawn by ratatui at all without this |
-| P2 | An emoji joined to others by a zero-width joiner | Its first character | A family is 2 cells in iTerm2, Orca and tmux, 6 in standalone xterm.js and 8 through ConPTY. A rainbow flag is 1, 2, 3 or 5. |
+| P2 | An emoji joined to others by a zero-width joiner | Its first character, which in a family is the first person | A family is 2 cells in iTerm2, Orca and tmux, 6 in standalone xterm.js and 8 through ConPTY. A rainbow flag is 1, 2, 3 or 5. |
 | P3 | Has a variation selector, U+FE0E or U+FE0F | Without it | A heart is 1 or 2 cells with it, 1 without it |
 | P4 | An emoji with a skin tone | Without the tone | 2 or 4 cells with it, 2 without it |
 | P5 | Takes no cells after the rules above | Removed | A zero-width space is 1 cell in some terminals, 0 in others |
 | P6 | A letter and a combining mark with a one-character form | That character | `e` with U+0301 is 2 cells through ConPTY, and é is 1 everywhere |
 
-- **A family is cut too.** It is 2 cells wide in most terminals, but not in
-  standalone xterm.js or through the Windows console. Cut to its first person,
-  it is a plain emoji, which is 2 cells in every configuration.
+- **A family is drawn as its first person.** It is 2 cells wide in most
+  terminals, but not in standalone xterm.js or through the Windows console. Its
+  first person alone is a plain emoji. That it takes 2 cells in every
+  configuration is checked with a sample of its own, in the run below.
 - **P2 applies to emoji only**: the cluster's first character is U+00A9,
   U+00AE, in U+2190 to U+2BFF, U+3030, U+303D, U+3297, U+3299, or in U+1F000
   to U+1FAFF. Indic scripts use the same joiner to shape letters, and cutting
@@ -546,7 +696,33 @@ is returned at once.
 
 ```rust
 // style::wrap
-/// `line` as rows no wider than `width`, keeping styles and alignment.
+/// One drawn row and where its cells come from. Offsets are bytes into the
+/// line's spans joined together.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WrappedRow { /* private */ }
+
+impl WrappedRow {
+    pub fn line(&self) -> &Line<'static>;
+    pub fn into_line(self) -> Line<'static>;
+    /// The source this row draws. Clusters that draw nothing belong to the
+    /// cluster before them, or to the first one of the row.
+    pub fn source_range(&self) -> Range<usize>;
+    /// Where the next row starts. What lies between is whitespace the wrap
+    /// dropped.
+    pub fn next_start(&self) -> usize;
+    /// The whole cluster drawn at `column`. Past the last cell: the empty range
+    /// at the end of the row.
+    pub fn source_at(&self, column: u16) -> Range<usize>;
+    /// The column where the cluster holding `offset` starts. An offset before
+    /// the row gives 0, and one after it the column after its last cell.
+    pub fn column_of(&self, offset: usize) -> u16;
+}
+
+/// `line` as rows no wider than `width`, in portable text, each with the way
+/// back to the original.
+pub fn wrap_line_to_rows(line: &Line<'_>, width: u16) -> Vec<WrappedRow>;
+
+/// The lines of [`wrap_line_to_rows`], keeping styles and alignment.
 pub fn wrap_line(line: &Line<'_>, width: u16) -> Vec<Line<'static>>;
 
 /// `line` wrapped with `indent` spaces before every row but the first. The
@@ -557,8 +733,7 @@ pub fn wrap_line_with_indent(
     indent: u16,
 ) -> Vec<Line<'static>>;
 
-/// The byte range of `text` on each row, with exactly the breaks
-/// [`wrap_line`] makes.
+/// The source ranges of [`wrap_line_to_rows`] for `text` as one span.
 pub fn wrap_ranges(text: &str, width: u16) -> Vec<Range<usize>>;
 
 /// How many rows `lines` take.
@@ -571,14 +746,22 @@ pub fn wrapped_height(lines: &[Line<'_>], width: u16) -> usize;
 - A word longer than the width starts on its own row and is split at a
   grapheme boundary.
 - No row is wider than the width. A cluster wider than the whole width, a wide
-  character in one column, is left out.
-- An empty line is one empty row. A width of 0 gives no rows.
-- `wrap_ranges` measures each cluster as it will be drawn and returns ranges of
-  the text it was given, so a cursor, a click or an edit can be mapped to the
-  original. The ranges are in order and never overlap. A test runs both
-  functions over the same texts at widths 0 to 30 and compares every row.
-- A line break inside `text` is a control character like any other. Callers
-  split lines first.
+  character in one column, draws nothing.
+- An empty line is one empty row, and so is a line with nothing in it that can
+  be drawn, which then owns its whole source. A width of 0 gives no rows.
+- **Copying.** What lies between two cells is one slice of the source: from the
+  start of `source_at` for the first to the end of `source_at` for the last,
+  on whatever rows they are. Whitespace a break dropped, clusters that draw
+  nothing, clusters split between spans and joined emoji all come back exactly
+  as they were given.
+- The ranges of the rows are in order and never overlap, and with the dropped
+  whitespace between them they cover the whole line.
+- Everything else here is defined through `wrap_line_to_rows`, so there is one
+  set of breaks.
+- A line break inside the text is a control character like any other, drawn as
+  a space. Callers split lines first. ratatui's own `Line::raw` drops line
+  breaks, so offsets are counted in the spans of the line and not in the text
+  it was made from.
 - `wrap_line_with_indent` with an indent of `width` or more uses `width - 1`.
 
 ## Fitting
@@ -609,8 +792,9 @@ pub fn elide_file_name(name: &str, width: usize) -> String;
 pub fn elide_directory(path: &str, width: usize) -> String;
 ```
 
-- Every function returns portable text. `truncate_to_width` borrows when
-  nothing was rewritten or cut.
+- Every function returns portable text, worked out over the whole text or
+  line, and is for `Cells` and widgets only: no part calls one for `Natural`.
+  `truncate_to_width` borrows when nothing was rewritten or cut.
 - At width 0 the result is empty. At width 1 a longer text is `…`.
 - **Columns.** The narrowest column is served first. Each gets the smaller of
   its natural width and an equal share of what is left, at least 1, and what
@@ -645,10 +829,10 @@ one-cell sample in all 13 configurations of `rig/expected`.
 
 These are drawn by one of the crates and have no sample. `m4-style` adds their
 samples to the capability probe, runs it in all 13 configurations, records the
-answers in `rig/expected`, and only then puts a glyph on the measured list.
-One run covers every crate.
+answers in `rig/expected` and in the width table of `docs/terminals.md`, and
+only then puts a glyph on the measured list. One run covers every crate.
 
-| Glyph | Drawn by | If it is not one cell everywhere |
+| Glyph | Drawn by | Measured glyph to draw if it is not one cell everywhere |
 | --- | --- | --- |
 | U+258E, U+258B, U+2589 | charts: horizontal eighths | The nearest measured eighth: `▏`, `▌`, `▊` |
 | U+2581 to U+2587 | charts: vertical eighths | `█` at whole rows |
@@ -658,13 +842,30 @@ One run covers every crate.
 | U+25BE `▾` | widgets: an open tree node | `-` for open and `+` for closed |
 | U+2501 `━`, U+2503 `┃`, U+250F `┏`, U+2513 `┓`, U+2517 `┗`, U+251B `┛` | widgets: the focused panel's border | The plain border, in `Accent` and bold, with `›` before the title |
 
+The same run measures one more sample, `family_first_person`: U+1F468, the
+first person of the `family_zwj` sample. Its check has two halves. Its text is
+what `text_to_portable` makes of `family_zwj`, and it takes 2 cells in all 13
+configurations. Rule P2 for families rests on it.
+
 - The run needs the machine with the iTerm2 virtual machine and Orca, and CI
   for Windows. Until it passes, `find_unmeasured_glyph` reports these glyphs
   and the crates' glyph tests stay red, so nothing unproven can land.
-- `tests/measured_glyphs.rs`, left out of the published package, reads every
-  file of `rig/expected`. It checks every `char`: a character is covered
-  exactly when it is printable ASCII or has a one-cell sample in all 13 files.
-  A glyph cannot be listed by hand.
+- **What a failure means.** The requirement is that whatever is drawn is one
+  cell everywhere, and a glyph that is not does not meet it. The part then
+  draws the glyph of the last column, which has a sample of its own that
+  passed, and the table changes in the same slice. If the first person of a
+  family is not 2 cells everywhere, P2 is held for a change to this spec, and
+  `m4-style` does not land without one.
+- **The list is the only count.** 25 glyphs are pending today. No test and no
+  code writes a number: the probe's assertion on 17 glyph samples goes, and the
+  number is the length of the list.
+- `rig/width-samples.json` holds the name, category and code points of every
+  sample. A test beside the probe's table compares the two, and moves with the
+  table when the probe does.
+- `tests/measured_glyphs.rs`, left out of the published package, reads that file
+  and every file of `rig/expected`. It checks every `char`: a character is
+  covered exactly when it is printable ASCII or has a one-cell sample in all 13
+  files. A glyph cannot be listed by hand.
 - Toolkit text uses words where a symbol has no sample: `Up/Down` and not
   arrows, `[x]` and `[ ]` for checks.
 
@@ -682,19 +883,28 @@ direct dependencies.
 
 ## Slice `m4-style`
 
-It also creates the crate, `WidgetsError` with no family using it yet, the
-umbrella's `widgets` feature, `docs/style.md`, the crate README and the
-`clippy.toml` entries for the crates that draw. The umbrella test that compares
-the light and dark rule with the terminal crate's comes with `m3-term-labs`,
-which needs this slice.
+Needs `m2-publish-ready`. It creates the crate with the whole `style` family,
+`WidgetsError` with no family using it yet, the probe's new samples with their
+run, the widths in `docs/terminals.md`, the umbrella's `widgets` feature,
+`docs/widgets.md`, the crate README and the `clippy.toml` entries for the crates
+that draw. `docs/widgets.md` is the crate's one page of prose, and every later
+slice adds its own chapter to it.
+
+It lands when layers 1 and 2 pass and the measuring run has passed in layers 3
+to 7. `style` is then a complete capability, so the crate can be published and
+is in the umbrella from here on.
+
+The umbrella test that compares the light and dark rule with the terminal
+crate's comes with `m3-term-labs`, which needs this slice.
 
 ---
 
 # Layout and command
 
-Milestone M10. `m10-layout` adds the `layout` family. `m10-command` adds
-`command` and `input::line`. `m10-widget-lab` adds the `mouse` feature and
-proves the keys in every terminal.
+Milestone M10. `m10-layout` adds the `layout` family. `m10-keys` adds what reads
+keys, `command::{motion, vim, keys}` and `input::line`, and proves it in every
+terminal. `m10-command` adds the catalog, the palette, shortcuts and help.
+`m10-widget-lab` adds the `mouse` feature.
 
 ## Rectangles and scrolling
 
@@ -754,6 +964,14 @@ pub struct SplitSettings {
     pub gutter: u16,
     /// The side the primary pane starts on. Default: `Start`.
     pub primary_side: SplitSide,
+}
+impl Default for SplitSettings;
+impl SplitSettings {
+    pub const fn with_direction(self, direction: Direction) -> Self;
+    /// Kept between 1 and 99.
+    pub const fn with_primary_percent(self, primary_percent: u16) -> Self;
+    pub const fn with_gutter(self, gutter: u16) -> Self;
+    pub const fn with_primary_side(self, primary_side: SplitSide) -> Self;
 }
 
 /// Two panes, which one has the focus, and which side each is on.
@@ -863,6 +1081,12 @@ pub struct TabStripSettings {
     /// Before the first tab, muted. Default: none.
     pub prefix: Option<String>,
 }
+impl Default for TabStripSettings;
+impl TabStripSettings {
+    pub const fn with_numbers(self, is_numbered: bool) -> Self;
+    pub fn with_separator(self, separator: impl Into<String>) -> Self;
+    pub fn with_prefix(self, prefix: impl Into<String>) -> Self;
+}
 ```
 
 - The strip is one row: ` 1 Main  2 notes `. The active tab is `Accent` and
@@ -903,6 +1127,7 @@ impl<M> ModalHost<M> {
     /// state in hand and `replace` it afterwards.
     pub const fn close(&mut self) -> Option<M>;
 }
+impl<M> Default for ModalHost<M>;
 ```
 
 `M` is the app's enum of modals. Which layer a key goes to is
@@ -1066,6 +1291,11 @@ pub struct LineSettings {
     /// there. Default: no limit.
     pub max_clusters: Option<usize>,
 }
+impl Default for LineSettings;
+impl LineSettings {
+    pub const fn with_cursor_movable(self, is_cursor_movable: bool) -> Self;
+    pub const fn with_max_clusters(self, max_clusters: usize) -> Self;
+}
 
 impl LineEditor {
     pub fn new() -> Self;
@@ -1117,6 +1347,8 @@ pub struct LineView {
 - `view` shows the whole line when it and the cursor fit. Otherwise it shows
   the end of what is before the cursor, then as much after it as fits. It
   depends on nothing but its arguments and the text.
+- `view` is portable text. `text` is what was typed, with whole clusters, and
+  Backspace removes a joined emoji as one.
 - With a mask, each cluster is one mask character, so the width says how many
   were typed and nothing else.
 - `Debug` for `LineEditor` and `LineView` writes the number of clusters.
@@ -1276,6 +1508,7 @@ pub enum VimOutcome {
     Moved(Motion),
 }
 
+impl Default for VimGrammar;
 impl VimGrammar {
     /// `MotionTable::vim()`.
     pub fn new() -> Self;
@@ -1344,10 +1577,12 @@ The table:
 | e, a dead key | U+00B4 or U+0301 |
 
 - A dead key waits for the next one, and what a terminal sends for it alone is
-  not the same everywhere. `u` is known from an app's use. **Pending proof:**
-  `m10-widget-lab` presses Option+U and Option+E in iTerm2. If one of them
-  sends nothing until the next key, its row goes, the lab records that, and a
-  command on it needs a second key. The other dead keys (i, n and the
+  not the same everywhere. `u` is known from an app's use. **Pending proof, in
+  `m10-keys`:** the lab presses Option+U and Option+E in iTerm2 with its default
+  setting. The table is corrected to what arrives and the press is proved
+  again before the slice lands. If a terminal sends nothing until the next key,
+  no table can decode it: that row is then held for a change to this spec,
+  which says what its commands use instead. The other dead keys (i, n and the
   backtick) stay out until a part needs one.
 - Other layouts type other characters. An app documents its Alt keys together
   with iTerm2's setting that makes Option send Escape, which works for all.
@@ -1459,17 +1694,23 @@ impl<A> PaletteRow<A> {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct PaletteSettings {
-    pub title: String,
-    /// What the commands act on, under the title.
+    /// What the commands act on, under the title. Default: none.
     pub subtitle: Option<String>,
-    /// Shown when the filter leaves nothing.
+    /// Shown when the filter leaves nothing. Default: `nothing matches`.
     pub no_match: String,
+    /// Default: the palette's row of the table of list settings.
     pub list: ListSettings,
+}
+impl Default for PaletteSettings;
+impl PaletteSettings {
+    pub fn with_subtitle(self, subtitle: impl Into<String>) -> Self;
+    pub fn with_no_match(self, no_match: impl Into<String>) -> Self;
+    pub fn with_list(self, list: ListSettings) -> Self;
 }
 
 /// A filter field above numbered commands. Also the shape of every short
 /// "choose one of these" list an app filters by typing.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PaletteState<A> { /* private */ }
 
 #[must_use]
@@ -1487,8 +1728,8 @@ pub enum PaletteOutcome<A> {
 impl<A: Clone> PaletteState<A> {
     pub fn new(title: impl Into<String>, rows: Vec<PaletteRow<A>>) -> Self;
     pub fn with_settings(self, settings: PaletteSettings) -> Self;
-    pub fn default_settings() -> PaletteSettings;
 
+    pub fn title(&self) -> &str;
     pub fn query(&self) -> &str;
     pub fn rows(&self) -> &[PaletteRow<A>];
     /// The rows the filter keeps.
@@ -1504,6 +1745,7 @@ impl<A: Clone> PaletteState<A> {
     pub fn scroll_to_start(&mut self);
     pub fn scroll_to_end(&mut self);
     pub fn page_rows(&self) -> u16;
+    pub fn record_size(&mut self, size: Size);
 
     /// The size that shows everything, no larger than fits in `available`.
     pub fn wanted_size(&self, available: Size) -> Size;
@@ -1519,11 +1761,13 @@ pub fn has_every_word(text: &str, query: &str) -> bool;
 - **Order of keys.** The motion table first, then the line editor, then Esc
   and Ctrl+C. So Ctrl+K moves up here and does not delete, and Ctrl+U and
   Ctrl+W edit.
-- **Filter.** `has_every_word` over `"{number}. {label}"`, so typing `12` finds
-  row 12. A row keeps the number it had when the palette opened.
+- **Filter by words.** `has_every_word` over `"{number}. {label}"`: `pane new`
+  finds `New agent pane`, and typing `12` finds row 12. A row keeps the number
+  it had when the palette opened.
 - A change of the query highlights the first row that is left. The number of
   commands does not change while a palette is open: an app opens a new one.
-- Enter with no row left is `Consumed`. It does not close the palette.
+- **Enter with no row left is `Consumed`.** The palette stays open with its
+  query, so a mistyped letter can be taken back.
 - **Rows** are marker, number right-aligned, label, and the shortcut against
   the right edge. The label is cut before the shortcut is.
 - **`wanted_size`**: as wide as the widest row plus a gutter of 3, at least 55.
@@ -1615,6 +1859,7 @@ impl HelpState {
     pub fn scroll_to_start(&mut self);
     pub fn scroll_to_end(&mut self);
     pub fn page_rows(&self) -> u16;
+    pub fn record_size(&mut self, size: Size);
     pub fn wanted_size(&self, available: Size) -> Size;
     pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
     pub fn to_widget_mut<'a>(&'a mut self, theme: &'a Theme) -> impl Widget + 'a;
@@ -1662,11 +1907,17 @@ are not pressed.
 
 ## Slices of M10
 
-| Slice | Adds | Proves |
-| --- | --- | --- |
-| `m10-layout` | The `layout` family, `draw.rs`, `docs/layout.md` | Layers 1 and 2 |
-| `m10-command` | The `command` family, `input::line`, `docs/commands.md` | Layers 1 and 2 |
-| `m10-widget-lab` | `mouse` for tabs and palette, `examples/widget_lab.rs`, the umbrella's glue, terminal results in `docs/terminals.md` | Layers 3 to 7 |
+| Slice | Needs | Adds | Testing layers |
+| --- | --- | --- | --- |
+| `m10-layout` | `m4-style` | The `layout` family and `draw.rs` | 1 and 2: it reads no key and writes only cells |
+| `m10-keys` | `m10-layout`, `m7-pty-render` | `command::{motion, vim, keys}`, `input::line`, and a minimal `examples/widget_lab.rs` with the key fixtures | 1 and 2, and 3 to 7 for every key and paste it decodes |
+| `m10-command` | `m10-keys` | `command::{catalog, palette, shortcuts}` and the help window | 1 and 2: its keys are the ones `m10-keys` proved |
+| `m10-widget-lab` | `m10-command`, `m8-agent-control`, `m9a-document-open` | The `mouse` feature, areas for tabs and the palette, their scenes in `widget_lab`, the umbrella's `mouse` glue | The full matrix, 1 to 7 |
+
+`m10-keys` waits for `m7-pty-render`, and `m10-widget-lab` for
+`m8-agent-control` and `m9a-document-open`, because they share the terminal
+docs and the umbrella's `mouse` glue. The parts of this crate use nothing of
+theirs.
 
 ### `widget_lab`
 
@@ -1675,8 +1926,9 @@ line, `<path>.ready` once the modes are written, `Ctrl+Q` to leave and
 `Ctrl+X` to panic. The terminal is set up and given back by the guard of
 `avandar-tui-term`, a development dependency.
 
-It shows a tab strip, a palette, a line editor and a list, one of them
-focused, and logs for each event:
+In `m10-keys` it shows a line editor and a plain list of motions, one of them
+focused. `m10-widget-lab` adds a tab strip and a palette. It logs for each
+event:
 
 ```json
 {"event":"key","code":"Char('˙')","modifiers":"","kind":"Press"}
@@ -1685,17 +1937,19 @@ focused, and logs for each event:
 {"part":"tabs","did_change":true,"active":2}
 ```
 
-| Asserted in every one of the 13 configurations | How |
-| --- | --- |
-| Each chord of the three built-in tables gives its motion | The harness presses the real key |
-| Option and a letter gives the same `AltKey.character` as Alt and that letter | iTerm2 with its default and with Escape. xterm.js on Linux and Windows. On macOS xterm.js and Orca, the lab asserts that nothing arrives by default. |
-| Ctrl+J moves in a palette and Enter chooses | They are different bytes in raw mode |
-| Backspace and Ctrl+H are told apart | The line editor deletes on the first only |
-| Alt+Enter and Ctrl+J in a message | What arrives for each, for [compose](#compose) |
-| A two-line paste is one edit | Bracketed paste on |
-| A click on a tab and on a palette row reports that target | Through `HitAreas` |
+| Asserted in each of the 13 configurations | How | Slice |
+| --- | --- | --- |
+| Each chord of the three built-in tables gives its motion | The harness presses the real key | `m10-keys` |
+| Option and a letter gives the same `AltKey.character` as Alt and that letter | iTerm2 with its default and with Escape. xterm.js on Linux and Windows. On macOS xterm.js and Orca, the lab asserts that nothing arrives by default. | `m10-keys` |
+| Ctrl+J is `Down(1)` in the `typing()` table and Enter is `Open` | They are different bytes in raw mode | `m10-keys` |
+| Backspace and Ctrl+H | The line editor deletes on the first. Where a terminal sends one byte for both, the lab asserts what `docs/terminals.md` measured there. | `m10-keys` |
+| Alt+Enter and Ctrl+J | The key that arrives for each, as `docs/terminals.md` has it per configuration, for [compose](#compose) | `m10-keys` |
+| A two-line paste | One edit where bracketed paste reaches the program, and the measured key presses where it does not | `m10-keys` |
+| A click on a tab and on a palette row reports that target | Through `HitAreas` | `m10-widget-lab` |
 
-One file in the xterm harness describes the lab, so no shared list changes.
+`m10-keys` adds one descriptor file for the lab, which `m3-lab-files` made the
+only thing a new lab needs, and scenario files of its own. No list shared with
+another lab changes.
 
 ---
 
@@ -1706,10 +1960,13 @@ Milestone M11. `m11-pick` adds everything but the last two sections.
 
 ## What every list part has
 
-The parts below differ in what a row is and what choosing means. All of them
-have these methods, and the blocks that follow show only what is their own:
+The parts below differ in what a row is and what choosing means. The **list
+set** is one set of methods with one substitution: `Outcome` is the type in the
+part's row of the table. The blocks that follow show what is a part's own, and
+its `impl` has these as well:
 
 ```rust
+// The list set.
 pub fn default_settings() -> ListSettings;
 pub fn with_settings(self, settings: ListSettings) -> Self;
 
@@ -1718,24 +1975,47 @@ pub fn highlighted_row(&self) -> Option<usize>;
 /// `false` when there is no such row or it cannot be highlighted.
 pub fn highlight_row(&mut self, row: usize) -> bool;
 
-pub fn handle_key(&mut self, key: &KeyEvent) -> {Part}Outcome;
-pub fn apply(&mut self, motion: Motion) -> {Part}Outcome;
+pub fn handle_key(&mut self, key: &KeyEvent) -> Outcome;
+pub fn apply(&mut self, motion: Motion) -> Outcome;
 pub fn scroll_by(&mut self, rows: i32) -> i32;
 pub fn scroll_to_start(&mut self);
 pub fn scroll_to_end(&mut self);
 pub fn page_rows(&self) -> u16;
 
+pub fn record_size(&mut self, size: Size);
 pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
 pub fn to_widget_mut<'a>(&'a mut self, theme: &'a Theme) -> impl Widget + 'a;
 ```
 
+```rust
+// The typing set, for a part with a field in it.
+pub fn handle_paste(&mut self, text: &str) -> Outcome;
+/// `None` while the field is not being typed in.
+pub fn cursor_position(&self, area: Rect) -> Option<Position>;
+```
+
+| Part | `Outcome` | Sets | A row, in `highlighted_row` and `highlight_row` |
+| --- | --- | --- | --- |
+| `MenuState<I, A>` | `MenuOutcome<I, A>` | list | A row of the open menu |
+| `SelectState<V>` | `SelectOutcome<V>` | list | An answer |
+| `ListingState<K>` | `ListingOutcome<K>` | list, typing | A row of the listing, filter or not |
+| `BlockListState` | `BlockListOutcome` | list | An item, however many lines it has |
+| `QuickPickState<V>` | `QuickPickOutcome<V>` | list | A choice |
+| `ChecklistState<V>` | `ChecklistOutcome<V>` | list, typing | A row, checked or not |
+| `FuzzyState<T>` | `FuzzyOutcome` | list, typing | An item, in the order the app gave them |
+
+`PaletteState`, `HelpState`, `ChoiceState`, `ComposeState`, `ResultHold` and
+`TreeState` show all their methods where they are described.
+
 - Every outcome enum is `#[must_use]`, `#[non_exhaustive]`, derives `Debug`,
-  `Clone`, `PartialEq` and `Eq`, and has `Ignored` and `Consumed`.
+  `Clone`, `PartialEq` and `Eq`, and has `Ignored` and `Consumed`. Those named
+  in [What `Debug` shows](#what-debug-shows) have that `Debug` instead.
 - `Numbered(n)` highlights row `n` and does not choose it, except in the
   quick-pick. A number past the end is `Consumed` and changes nothing.
 - A motion a list has no use for (`Left`, the word motions) is `Ignored`.
 - Esc and Ctrl+C are read by every part that can be left, menus excepted.
-- A part that is typed into also has `handle_paste` and `cursor_position`.
+- Resizing and drawing again follow the table in [Drawing](#drawing): neither
+  moves the highlight or changes a filter.
 - The last row is `ListSettings::hint`, when the size leaves room for one row
   of the list as well.
 
@@ -1971,18 +2251,31 @@ impl<K> ListingRow<K> {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListingWords {
-    /// `entry` and `entries`, for the count. Defaults: `row`, `rows`.
+    /// What one row is called in the count, `entry` for one. Default: `row`.
     pub one: String,
+    /// What several are called, `entries`. Default: `rows`.
     pub many: String,
+    /// Between the two counts of a filter. Default: `of`.
+    pub of: String,
     /// Before the query of a filter that is kept. Default: `filter:`.
     pub filter: String,
     /// Before the query when nothing matches. Default: `nothing matches`.
     pub no_match: String,
-    /// Shown instead of rows when there are none at all.
+    /// Shown instead of rows when there are none at all. Default: `nothing
+    /// here`.
     pub empty: String,
 }
+impl Default for ListingWords;
+impl ListingWords {
+    pub fn with_one(self, one: impl Into<String>) -> Self;
+    pub fn with_many(self, many: impl Into<String>) -> Self;
+    pub fn with_of(self, of: impl Into<String>) -> Self;
+    pub fn with_filter(self, filter: impl Into<String>) -> Self;
+    pub fn with_no_match(self, no_match: impl Into<String>) -> Self;
+    pub fn with_empty(self, empty: impl Into<String>) -> Self;
+}
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Listing<K> {
     pub title: String,
     pub columns: Vec<ListingColumn>,
@@ -2004,7 +2297,7 @@ impl<K> Listing<K> {
     pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>>;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ListingState<K> { /* private */ }
 
 pub enum ListingOutcome<K> {
@@ -2055,8 +2348,9 @@ impl<K: Clone + PartialEq> ListingState<K> {
   is shown with it.
 - A refused row can be highlighted, like any other. Its reason takes the place
   of the hint, in `Warning`, until the next key.
-- `Natural` gives the same rows at full width. An app that turns them into
-  text without color has its piped output.
+- `Natural` gives the same rows at full width, every cell with the app's text
+  byte for byte: a family stays a family, and a tab stays a tab. An app that
+  turns them into text without color has its piped output.
 
 ## Rows of different heights
 
@@ -2065,7 +2359,8 @@ impl<K: Clone + PartialEq> ListingState<K> {
 /// One item: rows of text that belong together.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockItem {
-    /// Already wrapped by the app. Rows wider than the list are cut.
+    /// Already wrapped by the app, with `wrap_line` for one. Rows wider than
+    /// the list are cut.
     pub lines: Vec<Line<'static>>,
     /// A heading or a separator cannot be highlighted.
     pub is_selectable: bool,
@@ -2184,7 +2479,7 @@ pub struct ChecklistRow<V> {
     pub is_checked: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ChecklistState<V> { /* private */ }
 
 pub enum ChecklistOutcome<V> {
@@ -2243,8 +2538,8 @@ pub struct FuzzyMatch {
 }
 
 /// Scores texts against a query. Keeps its scratch memory between calls.
-#[derive(Debug)]
 pub struct FuzzyMatcher { /* private */ }
+impl Default for FuzzyMatcher;
 impl FuzzyMatcher {
     pub fn new() -> Self;
     /// `None` when a word of `query` is not in `text`. An empty query matches
@@ -2257,11 +2552,22 @@ impl FuzzyMatcher {
 pub struct FuzzyWords {
     /// Before the query. Default: ` › `.
     pub prompt: String,
+    /// Between the matches and all items. Default: `of`.
+    pub of: String,
+    /// Shown when there are no items. Default: `nothing here`.
     pub no_items: String,
+    /// Shown when no item matches. Default: `nothing matches`.
     pub no_match: String,
 }
+impl Default for FuzzyWords;
+impl FuzzyWords {
+    pub fn with_prompt(self, prompt: impl Into<String>) -> Self;
+    pub fn with_of(self, of: impl Into<String>) -> Self;
+    pub fn with_no_items(self, no_items: impl Into<String>) -> Self;
+    pub fn with_no_match(self, no_match: impl Into<String>) -> Self;
+}
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct FuzzyState<T> { /* private */ }
 
 pub enum FuzzyOutcome {
@@ -2352,6 +2658,13 @@ pub struct TreeSettings {
     /// Whether hidden entries show. Default: no.
     pub is_showing_hidden: bool,
 }
+/// The keys of the table below, no ceiling, hidden entries left out.
+impl Default for TreeSettings;
+impl TreeSettings {
+    pub fn with_keys(self, keys: MotionTable<TreeMotion>) -> Self;
+    pub fn with_ceiling(self, ceiling: impl Into<PathBuf>) -> Self;
+    pub const fn with_showing_hidden(self, is_showing_hidden: bool) -> Self;
+}
 
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2432,8 +2745,10 @@ impl TreeState {
   widget's defaults are characters terminals draw at two widths.
 - Styled rows are kept until the entries, the open directories or the theme
   change.
-- It has no `to_lines`: it is drawn by the widget it wraps, and no app prints
-  one. Toggling hidden files and re-reading the disk are the app's keys.
+- It has no `to_lines` and so no `record_size`: it is drawn by the widget it wraps, and
+  no app prints one. Drawing again and resizing follow the table in
+  [Drawing](#drawing): the open directories and the highlighted path stay.
+- Toggling hidden files and re-reading the disk are the app's keys.
 
 ### The walker
 
@@ -2446,7 +2761,13 @@ pub struct WalkSettings {
     pub should_include_hidden: bool,
     /// Directory names never entered, `target` for one.
     pub skipped_directories: Vec<String>,
+    /// Default: no limit.
     pub max_depth: Option<usize>,
+}
+impl WalkSettings {
+    pub const fn with_hidden(self, should_include_hidden: bool) -> Self;
+    pub fn with_skipped_directories(self, skipped_directories: Vec<String>) -> Self;
+    pub const fn with_max_depth(self, max_depth: usize) -> Self;
 }
 
 /// What a walk found, and what it could not read.
@@ -2468,12 +2789,14 @@ blocks, so an app with a large tree runs it in a task.
 
 ## Slices of M11
 
-| Slice | Adds |
-| --- | --- |
-| `m11-pick` | `menu`, `clap_menu`, `select`, `listing`, `list`, `filter`, `quick`, `checklist`, the `clap` feature here and in the umbrella, `docs/pickers.md`, a listing in `widget_lab` |
-| `m11-fuzzy-tree` | `fuzzy`, `tree`, `tree::walk`, their features here and in the umbrella, `docs/tree.md` |
+| Slice | Needs | Adds |
+| --- | --- | --- |
+| `m11-pick` | `m10-widget-lab` | `menu`, `clap_menu`, `select`, `listing`, `list`, `filter`, `quick`, `checklist`, the `clap` feature here and in the umbrella |
+| `m11-fuzzy-tree` | `m11-pick` | `fuzzy`, `tree`, `tree::walk`, their features here and in the umbrella |
 
-Both run layers 1 and 2. The keys they use were proven by `m10-widget-lab`.
+Both run layers 1 and 2. They read no key that `m10-keys` did not prove, draw no
+glyph that `m4-style` did not measure, and their clicks go through the areas
+that `m10-widget-lab` proved. They are in the completing run of `m12-form`.
 
 ---
 
@@ -2487,7 +2810,7 @@ the engine that asks several.
 ```rust
 // input::text
 /// A labelled line of text with an error below it.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TextFieldState { /* private */ }
 
 #[must_use]
@@ -2533,19 +2856,31 @@ impl TextFieldState {
 - `Submitted` closes nothing. The app checks the text, and either takes it or
   calls `set_error`, so a dialog closes on success only.
 - A text wider than the field scrolls by cells and keeps the cursor in view.
-- A masked field writes neither its text nor its placeholder in `Debug`. It
-  does not wipe its memory, and the docs say so.
+- A masked field draws only mask characters. No field, masked or not, writes
+  its text in `Debug`. A field does not wipe its memory, and the docs say so.
 
 ## Compose
 
 ```rust
 // input::compose
 /// A short message of several lines.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct ComposeState { /* private */ }
 
-/// The variants of [`TextFieldOutcome`], with the same meanings.
-pub enum ComposeOutcome { Ignored, Consumed, Edited, Submitted, Cancelled }
+#[must_use]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComposeOutcome {
+    Ignored,
+    /// The cursor moved, or could not move further.
+    Consumed,
+    /// The text changed.
+    Edited,
+    /// Enter. The message stays until the app takes it.
+    Submitted,
+    /// Esc, Ctrl+C or Ctrl+D.
+    Cancelled,
+}
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2553,17 +2888,37 @@ pub struct ComposeSettings {
     /// Rows it grows to before it scrolls. Default: 12.
     pub max_rows: u16,
 }
+impl Default for ComposeSettings;
+impl ComposeSettings {
+    pub const fn with_max_rows(self, max_rows: u16) -> Self;
+}
 
 impl ComposeState {
     pub fn new() -> Self;
     pub fn from_text(text: impl Into<String>) -> Self;
     pub fn with_settings(self, settings: ComposeSettings) -> Self;
     pub fn text(&self) -> &str;
+    pub fn into_text(self) -> String;
+    /// Replace the text and put the cursor at its end.
+    pub fn set_text(&mut self, text: impl Into<String>);
+    /// The cursor as a byte offset on a grapheme boundary.
     pub fn cursor(&self) -> usize;
+
+    pub fn handle_key(&mut self, key: &KeyEvent) -> ComposeOutcome;
+    pub fn handle_paste(&mut self, text: &str) -> ComposeOutcome;
+    /// Moves the cursor by drawn rows, and returns how many it moved.
+    pub fn scroll_by(&mut self, rows: i32) -> i32;
+    pub fn scroll_to_start(&mut self);
+    pub fn scroll_to_end(&mut self);
+    pub fn page_rows(&self) -> u16;
+
     /// Rows to give it at this width, 1 to `max_rows`.
     pub fn wanted_rows(&self, width: u16) -> u16;
-    // handle_key, handle_paste, cursor_position, scroll_by and its family,
-    // to_lines(size), to_widget_mut
+    /// Also records the width that Up and Down move in.
+    pub fn record_size(&mut self, size: Size);
+    pub fn cursor_position(&self, area: Rect) -> Option<Position>;
+    pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
+    pub fn to_widget_mut<'a>(&'a mut self, theme: &'a Theme) -> impl Widget + 'a;
 }
 ```
 
@@ -2574,8 +2929,10 @@ impl ComposeState {
   are the line editor's, within the line.
 - A paste keeps its line breaks, made into `\n`, and drops other control
   characters but tabs.
-- Rows are those of `wrap_ranges` at one cell less than the width, so a cursor
-  after a full row has a cell to stand in.
+- Rows are those of `wrap_line_to_rows` at one cell less than the width, so a
+  cursor after a full row has a cell to stand in. `column_of` places the
+  cursor, and `source_at` finds the character above or below it. The message
+  itself is never rewritten.
 
 ## Confirm and choice
 
@@ -2624,9 +2981,14 @@ impl<A: Clone> ConfirmState<A> {
     /// What the answer applies to, on a line of its own, cut in the middle.
     pub fn with_target(self, target: impl Into<String>) -> Self;
     pub fn focused_button(&self) -> usize;
+    /// The answer of the focused button, for a click that answers.
+    pub fn focused_answer(&self) -> &A;
+    /// `false` when there is no such button.
+    pub fn focus_button(&mut self, button: usize) -> bool;
     pub fn handle_key(&mut self, key: &KeyEvent) -> ConfirmOutcome<A>;
     pub fn wanted_size(&self, available: Size) -> Size;
-    // to_lines(size), to_widget_mut
+    pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
+    pub fn to_widget_mut<'a>(&'a mut self, theme: &'a Theme) -> impl Widget + 'a;
 }
 
 // input::choice
@@ -2634,25 +2996,60 @@ impl<A: Clone> ConfirmState<A> {
 #[derive(Debug, Clone)]
 pub struct ChoiceState<A> { /* private */ }
 
-/// The variants of [`ConfirmOutcome`], with the same meanings.
-pub enum ChoiceOutcome<A> { Ignored, Consumed, Answered(A), Cancelled }
+#[must_use]
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChoiceOutcome<A> {
+    Ignored,
+    Consumed,
+    /// Enter on a choice.
+    Answered(A),
+    /// Esc or Ctrl+C.
+    Cancelled,
+}
 
 impl<A: Clone> ChoiceState<A> {
     pub fn new(title: impl Into<String>, choices: Vec<(String, A)>) -> Self;
+    pub fn default_settings() -> ListSettings;
+    pub fn with_settings(self, settings: ListSettings) -> Self;
+    /// Another body, shown from its start.
     pub fn replace_body(&mut self, body: Vec<Line<'static>>);
-    /// Other choices, for a dialog that moves on while it is open.
+    /// Other choices, for a dialog that moves on while it is open. The first
+    /// one is highlighted.
     pub fn replace_choices(&mut self, choices: Vec<(String, A)>);
-    // the list methods, handle_key, wanted_size, to_lines(size), to_widget_mut
+    /// `None` when there is no choice.
+    pub fn highlighted_choice(&self) -> Option<usize>;
+    /// `false` when there is no such choice.
+    pub fn highlight_choice(&mut self, choice: usize) -> bool;
+
+    pub fn handle_key(&mut self, key: &KeyEvent) -> ChoiceOutcome<A>;
+    /// Moves between the choices, or takes one.
+    pub fn apply(&mut self, motion: Motion) -> ChoiceOutcome<A>;
+    /// Scrolls the body. The highlighted choice stays.
+    pub fn scroll_by(&mut self, rows: i32) -> i32;
+    pub fn scroll_to_start(&mut self);
+    pub fn scroll_to_end(&mut self);
+    /// Rows of the body at the last draw.
+    pub fn page_rows(&self) -> u16;
+
+    pub fn wanted_size(&self, available: Size) -> Size;
+    pub fn record_size(&mut self, size: Size);
+    pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
+    pub fn to_widget_mut<'a>(&'a mut self, theme: &'a Theme) -> impl Widget + 'a;
 }
 ```
 
 - **Confirm keys**, in this order: a button's own key, then Left, `h`,
-  BackTab and Right, `l`, Tab, in the order the buttons are drawn and
-  wrapping, then Enter. The focused button is in brackets and in `Selected`.
+  BackTab and Right, `l`, Tab, then Enter. The focused button is in brackets
+  and in `Selected`.
+- **The arrows match the buttons as drawn.** Right always goes to the next
+  button to the right and Left to the next one to the left, whatever order the
+  answers have in the app. Past the last one the focus wraps.
 - The target is text taken when the dialog opens, so an answer cannot apply to
   something that was selected later.
-- **Choice keys**: Up, Down, Left, Right and Tab move between choices and
-  wrap. Page Up and Page Down move the body by five rows.
+- **Choice keys**: Up, Down, Left, Right, Tab and BackTab move between choices
+  and wrap. Page Up and Page Down move the body by five rows. The other keys
+  are those of its table.
 - Neither dialog knows of any work. Closing one cancels nothing.
 
 ## Questions
@@ -2668,7 +3065,7 @@ pub struct QuestionChoice {
 
 /// Something a program needs to know, however it can ask.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Question {
     /// What is missing, in a sentence: `volume`.
     pub subject: String,
@@ -2683,7 +3080,7 @@ pub struct Question {
 }
 
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum QuestionAnswer {
     Value(String),
     /// Ask for text next, since no row holds the answer.
@@ -2694,7 +3091,7 @@ pub enum QuestionAnswer {
 
 /// What typed text means as an answer.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum QuestionReply {
     Accepted(String),
     /// Nothing was typed, and there is no default.
@@ -2704,7 +3101,14 @@ pub enum QuestionReply {
 }
 
 impl Question {
+    /// No help, no flag, no choices and no default, and it must be answered.
     pub fn new(subject: impl Into<String>, label: impl Into<String>) -> Self;
+    pub fn with_help(self, help: impl Into<String>) -> Self;
+    pub fn with_flag(self, flag: impl Into<String>) -> Self;
+    pub fn with_choices(self, choices: Vec<QuestionChoice>) -> Self;
+    pub fn with_default(self, default: impl Into<String>) -> Self;
+    pub const fn with_skipping(self, is_skippable: bool) -> Self;
+
     /// The numbered prompt for it, the default highlighted.
     pub fn to_select(&self, words: &QuestionWords) -> Select<QuestionAnswer>;
     /// The row of `to_select` to highlight first.
@@ -2725,10 +3129,21 @@ impl Question {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuestionWords {
+    /// Default: `Skip`.
     pub skip: String,
+    /// Default: `Keep current value`.
     pub keep: String,
+    /// Default: `Enter text`.
     pub enter_text: String,
+    /// Default: `Clear value`.
     pub clear: String,
+}
+impl Default for QuestionWords;
+impl QuestionWords {
+    pub fn with_skip(self, skip: impl Into<String>) -> Self;
+    pub fn with_keep(self, keep: impl Into<String>) -> Self;
+    pub fn with_enter_text(self, enter_text: impl Into<String>) -> Self;
+    pub fn with_clear(self, clear: impl Into<String>) -> Self;
 }
 ```
 
@@ -2811,7 +3226,9 @@ impl DialState {
     pub fn replace_wheel(&mut self, column: usize, wheel: Wheel) -> Option<Wheel>;
     pub fn column(&self) -> usize;
     pub fn handle_key(&mut self, key: &KeyEvent) -> DialOutcome;
-    // to_lines(width), to_widget
+    /// The label, the five rows of the wheels, the rule and the hints.
+    pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>>;
+    pub fn to_widget<'a>(&'a self, theme: &'a Theme) -> impl Widget + 'a;
 }
 ```
 
@@ -2828,7 +3245,8 @@ impl DialState {
 - Five rows show: the value and two at each side. The value is in `Value` and
   bold, neighbors in `Muted` and `Faint`. A `─` rule under the column marks
   the focus without color. Labels are right-aligned to the widest of a wheel.
-- A dial turns at once. There is no animation.
+- A dial turns at once. There is no animation, and the crate has no loop that
+  draws one.
 
 ```rust
 // input::amount_dial
@@ -2849,9 +3267,19 @@ pub struct AmountUnit {
 #[derive(Debug, Clone)]
 pub struct AmountDialState { /* private */ }
 
-/// `Ignored`, `Consumed`, `Submitted` and `Cancelled`, as for a dial, and
-/// `Changed` when the amount or the unit did.
-pub enum AmountDialOutcome { Ignored, Consumed, Changed, Submitted, Cancelled }
+#[must_use]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AmountDialOutcome {
+    Ignored,
+    Consumed,
+    /// The amount or the unit is another one.
+    Changed,
+    /// Enter.
+    Submitted,
+    /// Esc, Ctrl+C or Ctrl+D.
+    Cancelled,
+}
 
 impl AmountDialState {
     /// Starts in `units[unit]`, on the notch nearest to `amount`.
@@ -2863,7 +3291,8 @@ impl AmountDialState {
     pub fn unit(&self) -> usize;
     pub fn notch(&self) -> usize;
     pub fn handle_key(&mut self, key: &KeyEvent) -> AmountDialOutcome;
-    // to_lines(width), to_widget
+    pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>>;
+    pub fn to_widget<'a>(&'a self, theme: &'a Theme) -> impl Widget + 'a;
 }
 ```
 
@@ -2883,13 +3312,21 @@ pub enum TimeDialMode { Ago, Clock }
 pub struct TimeDialSettings {
     /// Default: `Ago`.
     pub mode: TimeDialMode,
-    /// The earliest time that can be chosen.
+    /// The earliest time that can be chosen. Default: none.
     pub not_before: Option<Timestamp>,
     /// Whether the clock has 12 hours. Default: yes.
     pub is_twelve_hour: bool,
     /// The most hours `Ago` goes back. Default: 23.
     pub max_hours_ago: u8,
     pub words: TimeDialWords,
+}
+impl Default for TimeDialSettings;
+impl TimeDialSettings {
+    pub const fn with_mode(self, mode: TimeDialMode) -> Self;
+    pub const fn with_not_before(self, not_before: Timestamp) -> Self;
+    pub const fn with_twelve_hours(self, is_twelve_hour: bool) -> Self;
+    pub const fn with_max_hours_ago(self, max_hours_ago: u8) -> Self;
+    pub fn with_words(self, words: TimeDialWords) -> Self;
 }
 
 /// The words of a time dial. Defaults: `now`, `ago`, `h`, `m`, `am`, `pm`.
@@ -2903,12 +3340,32 @@ pub struct TimeDialWords {
     pub morning: String,
     pub afternoon: String,
 }
+impl Default for TimeDialWords;
+impl TimeDialWords {
+    pub fn with_now(self, now: impl Into<String>) -> Self;
+    pub fn with_ago(self, ago: impl Into<String>) -> Self;
+    pub fn with_hours(self, hours: impl Into<String>) -> Self;
+    pub fn with_minutes(self, minutes: impl Into<String>) -> Self;
+    pub fn with_morning(self, morning: impl Into<String>) -> Self;
+    pub fn with_afternoon(self, afternoon: impl Into<String>) -> Self;
+}
 
 #[derive(Debug, Clone)]
 pub struct TimeDialState { /* private */ }
 
-/// The variants of [`AmountDialOutcome`], with the same meanings.
-pub enum TimeDialOutcome { Ignored, Consumed, Changed, Submitted, Cancelled }
+#[must_use]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeDialOutcome {
+    Ignored,
+    Consumed,
+    /// Another time, or the other way of asking.
+    Changed,
+    /// Enter.
+    Submitted,
+    /// Esc, Ctrl+C or Ctrl+D.
+    Cancelled,
+}
 
 impl TimeDialState {
     /// Stands on `now`.
@@ -2922,7 +3379,8 @@ impl TimeDialState {
     /// Whether it stands on now and moves with it.
     pub fn is_now(&self) -> bool;
     pub fn handle_key(&mut self, key: &KeyEvent) -> TimeDialOutcome;
-    // to_lines(width), to_widget
+    pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>>;
+    pub fn to_widget<'a>(&'a self, theme: &'a Theme) -> impl Widget + 'a;
 }
 ```
 
@@ -2970,8 +3428,13 @@ pub trait FormModel {
         value: Self::Value,
         context: &Self::Context,
     ) -> Result<(), String>;
-    /// The view after `view`. Default: the next one of the route.
-    fn view_after(&self, view: &Self::View) -> Option<Self::View> { /* route */ }
+    /// The view after `view`, or `None` when the form is done asking. By
+    /// default the next one of the route, and `None` for a view that left it.
+    fn view_after(&self, view: &Self::View) -> Option<Self::View> {
+        let mut later_views = self.route().into_iter().skip_while(|asked| asked != view);
+        later_views.next()?;
+        later_views.next()
+    }
     /// Called when no view is left.
     ///
     /// # Errors
@@ -2989,9 +3452,13 @@ pub trait Control<C, V> {
     /// Whether the control needs a key the form would take to leave: a letter
     /// while text is typed, Left while a cursor or a column can move.
     fn wants_key(&self, _key: &KeyEvent) -> bool { false }
-    /// Called when the view shows again, and before every draw and key when
-    /// the context may have changed. Keeps an unfinished answer.
+    /// Takes what the control shows from the context as it is now. Called
+    /// when the view shows again, before every key, and by
+    /// [`FormState::refresh`]. Keeps an unfinished answer.
     fn refresh(&mut self, _context: &C) {}
+    /// Records what a draw in `size` shows. Called by [`FormState::fit`] and
+    /// by the form's widget.
+    fn record_size(&mut self, _size: Size) {}
     /// Called after the model took the value, to keep it as the answer the
     /// view goes back to.
     fn answer_accepted(&mut self) {}
@@ -3005,7 +3472,7 @@ pub trait Control<C, V> {
 
 #[must_use]
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum ControlOutcome<V> {
     /// Not used. The form looks at its own keys next.
     Ignored,
@@ -3025,7 +3492,7 @@ pub struct FormState<M: FormModel> { /* private */ }
 
 #[must_use]
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum FormOutcome<O> {
     Ignored,
     Consumed,
@@ -3049,8 +3516,13 @@ pub struct FormSettings {
     /// Default: Left and BackTab go back, Esc goes home, Ctrl+C and Ctrl+D
     /// cancel.
     pub keys: MotionTable<FormMotion>,
-    /// The last row, muted.
+    /// The last row, muted. Default: none.
     pub hint: Option<String>,
+}
+impl Default for FormSettings;
+impl FormSettings {
+    pub fn with_keys(self, keys: MotionTable<FormMotion>) -> Self;
+    pub fn with_hint(self, hint: impl Into<String>) -> Self;
 }
 
 impl<M: FormModel> FormState<M> {
@@ -3067,10 +3539,28 @@ impl<M: FormModel> FormState<M> {
     pub fn handle_paste(&mut self, text: &str, context: &M::Context) -> FormOutcome<M::Output>;
     pub fn next_deadline(&self) -> Option<Instant>;
     pub fn tick(&mut self, now: Instant, context: &M::Context) -> FormOutcome<M::Output>;
+
+    /// Brings the shown view up to date with the app's context: a clock that
+    /// moved on, a list that finished loading. Call it before drawing, since
+    /// drawing sees no context. It changes no answer, no error and no view.
+    pub fn refresh(&mut self, context: &M::Context);
+    /// Records what a draw in `size` shows. The widget calls it.
+    pub fn record_size(&mut self, size: Size);
     pub fn cursor_position(&self, area: Rect) -> Option<Position>;
     pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
-    pub fn to_widget<'a>(&'a self, theme: &'a Theme) -> impl Widget + 'a;
+    pub fn to_widget_mut<'a>(&'a mut self, theme: &'a Theme) -> impl Widget + 'a;
 }
+```
+
+```rust
+// With a frame.
+form.refresh(&context);
+frame.render_widget(form.to_widget_mut(&theme), area);
+
+// With lines only: `record_size` when the size is known or changes.
+form.refresh(&context);
+form.record_size(size);
+let lines = form.to_lines(size, &theme);
 ```
 
 How a key travels: the form's table is asked first. When it has a motion for
@@ -3084,36 +3574,111 @@ the key, and a key the control answers `Ignored` to is `Ignored` by the form.
 - **Going back** follows the views that were shown, not the route, so it
   always returns where one came from.
 - **An error** shows under the control, in `Error`, until the next key.
-- **The context** is the app's: it is passed on every call and never kept, so
-  a view that shows "now" is never stale and no clock is read here.
+- **The context** is the app's: it is passed on every call and never kept, and
+  no clock is read here. Every handler refreshes the view first. An app whose
+  context changes without a key calls `refresh` before it draws, and drawing
+  stays a function of the form and the theme.
 - The handlers take one argument more than other parts do, for the context.
 
 ### Controls
 
+Each control wraps one part. `to_value` turns the part's answer into the
+form's, and `part` and `part_mut` reach what the wrapper does not cover.
+
 ```rust
 // input::form::controls
-/// Each wraps one part. `to_value` turns the part's answer into the form's.
 pub struct TextControl<V> { /* private */ }
 impl<V> TextControl<V> {
     pub fn new(field: TextFieldState, to_value: impl Fn(&str) -> V + 'static) -> Self;
+    pub const fn part(&self) -> &TextFieldState;
+    pub const fn part_mut(&mut self) -> &mut TextFieldState;
 }
-pub struct ComposeControl<V> { /* new(ComposeState, impl Fn(&str) -> V) */ }
-pub struct SelectControl<S, V> { /* new(SelectState<S>, impl Fn(&S) -> V) */ }
-pub struct ListingControl<K, V> { /* new(ListingState<K>, impl Fn(&K) -> V) */ }
-pub struct ConfirmControl<A, V> { /* new(ConfirmState<A>, impl Fn(&A) -> V) */ }
-pub struct DialControl<V> { /* new(DialState, impl Fn(&[Wheel]) -> V) */ }
-pub struct AmountControl<V> { /* new(AmountDialState, impl Fn(&AmountDialState) -> V) */ }
-/// Behind `jiff`.
-pub struct TimeControl<C, V> {
-    /* new(TimeDialState, impl Fn(&C) -> ZonedDateTime, impl Fn(&ZonedDateTime) -> V) */
+impl<C, V> Control<C, V> for TextControl<V>;
+
+pub struct ComposeControl<V> { /* private */ }
+impl<V> ComposeControl<V> {
+    pub fn new(compose: ComposeState, to_value: impl Fn(&str) -> V + 'static) -> Self;
+    pub const fn part(&self) -> &ComposeState;
+    pub const fn part_mut(&mut self) -> &mut ComposeState;
 }
+impl<C, V> Control<C, V> for ComposeControl<V>;
+
+pub struct SelectControl<S, V> { /* private */ }
+impl<S: Clone, V> SelectControl<S, V> {
+    pub fn new(select: SelectState<S>, to_value: impl Fn(&S) -> V + 'static) -> Self;
+    pub const fn part(&self) -> &SelectState<S>;
+    pub const fn part_mut(&mut self) -> &mut SelectState<S>;
+}
+impl<C, S: Clone, V> Control<C, V> for SelectControl<S, V>;
+
+pub struct ListingControl<K, V> { /* private */ }
+impl<K: Clone + PartialEq, V> ListingControl<K, V> {
+    pub fn new(listing: ListingState<K>, to_value: impl Fn(&K) -> V + 'static) -> Self;
+    pub const fn part(&self) -> &ListingState<K>;
+    pub const fn part_mut(&mut self) -> &mut ListingState<K>;
+}
+impl<C, K: Clone + PartialEq, V> Control<C, V> for ListingControl<K, V>;
+
+pub struct ConfirmControl<A, V> { /* private */ }
+impl<A: Clone, V> ConfirmControl<A, V> {
+    pub fn new(confirm: ConfirmState<A>, to_value: impl Fn(&A) -> V + 'static) -> Self;
+    pub const fn part(&self) -> &ConfirmState<A>;
+    pub const fn part_mut(&mut self) -> &mut ConfirmState<A>;
+}
+impl<C, A: Clone, V> Control<C, V> for ConfirmControl<A, V>;
+
+pub struct DialControl<V> { /* private */ }
+impl<V> DialControl<V> {
+    pub fn new(dial: DialState, to_value: impl Fn(&[Wheel]) -> V + 'static) -> Self;
+    pub const fn part(&self) -> &DialState;
+    pub const fn part_mut(&mut self) -> &mut DialState;
+}
+impl<C, V> Control<C, V> for DialControl<V>;
+
+pub struct AmountControl<V> { /* private */ }
+impl<V> AmountControl<V> {
+    pub fn new(
+        dial: AmountDialState,
+        to_value: impl Fn(&AmountDialState) -> V + 'static,
+    ) -> Self;
+    pub const fn part(&self) -> &AmountDialState;
+    pub const fn part_mut(&mut self) -> &mut AmountDialState;
+}
+impl<C, V> Control<C, V> for AmountControl<V>;
+
+/// Behind `jiff`. `to_now` reads the app's clock from the context, on every
+/// refresh.
+pub struct TimeControl<C, V> { /* private */ }
+impl<C, V> TimeControl<C, V> {
+    pub fn new(
+        dial: TimeDialState,
+        to_now: impl Fn(&C) -> ZonedDateTime + 'static,
+        to_value: impl Fn(&ZonedDateTime) -> V + 'static,
+    ) -> Self;
+    pub const fn part(&self) -> &TimeDialState;
+    pub const fn part_mut(&mut self) -> &mut TimeDialState;
+}
+impl<C, V> Control<C, V> for TimeControl<C, V>;
 ```
 
-Each implements `Control<C, V>` and has `part(&self)` and `part_mut(&mut self)`
-for what the wrapper does not cover. A control never asks its part to leave:
-Esc reaches the form first. A text control wants every character, and wants
-Left while its cursor is movable. A dial wants Left until it is on its first
-column. A listing wants everything but Esc while searching.
+| The part answers | The control answers |
+| --- | --- |
+| `Submitted`, `Chosen`, `Answered` | `Submitted`, with `to_value` of the answer |
+| `Cancelled`, for a key that is `Back` in the list's table | `Back` |
+| `Cancelled`, for any other key | `Cancelled` |
+| `Ignored` | `Ignored` |
+| Anything else | `Consumed` |
+
+| Control | Keys it wants before the form's own |
+| --- | --- |
+| Text, compose | Every key the editor uses, Left and Right only while the cursor is movable |
+| Listing | Every key but Esc while its search is open, none otherwise |
+| Select | None |
+| Confirm, dials | Left, while it is not on its first button or column |
+
+A dial whose columns depend on each other, or that has two forms, needs the app
+between `Turned` or `Switched` and the next draw. That is a control of the
+app's own around `DialState`.
 
 ### A form with its work
 
@@ -3155,10 +3720,29 @@ pub enum WorkResult<C, W> {
 /// One command being filled in and run. `K` is what the app knows it by.
 pub struct FormSession<K, C, W> { /* private */ }
 
-/// The variants of [`FormOutcome`], with `Ready` in the place of `Completed`.
-pub enum SessionOutcome { Ignored, Consumed, Moved, Suspended, WentHome, Cancelled, Ready }
+#[must_use]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionOutcome {
+    Ignored,
+    Consumed,
+    /// Another view shows.
+    Moved,
+    /// Back on the first view. The phase is `Suspended`.
+    Suspended,
+    /// The key for leaving to the app's first screen. The phase is `Finished`,
+    /// or still `Working` when the work was taken.
+    WentHome,
+    /// The phase is `Finished`.
+    Cancelled,
+    /// The answers are complete. The phase is `Ready`, and `take_work` has the
+    /// work.
+    Ready,
+}
 
 impl<K: PartialEq, C, W> FormSession<K, C, W> {
+    /// A form with nothing to ask is `Ready` at once. When its output cannot
+    /// be made either, the session is `Finished` and `error` says why.
     pub fn new(key: K, form: PreparedForm<C, W>, context: &C) -> Self;
     pub fn key(&self) -> &K;
     pub fn phase(&self) -> SessionPhase;
@@ -3172,15 +3756,30 @@ impl<K: PartialEq, C, W> FormSession<K, C, W> {
     /// Whether the app should go to its first screen: Home was asked for, or
     /// the work asked for it.
     pub fn should_go_home(&self) -> bool;
-    // handle_key, handle_paste, tick, next_deadline, cursor_position,
-    // to_lines, to_widget, as in `FormState`
+    pub fn error(&self) -> Option<&str>;
+
+    pub fn handle_key(&mut self, key: &KeyEvent, context: &C) -> SessionOutcome;
+    pub fn handle_paste(&mut self, text: &str, context: &C) -> SessionOutcome;
+    pub fn next_deadline(&self) -> Option<Instant>;
+    pub fn tick(&mut self, now: Instant, context: &C) -> SessionOutcome;
+
+    /// As [`FormState::refresh`], for the form that is being asked.
+    pub fn refresh(&mut self, context: &C);
+    pub fn record_size(&mut self, size: Size);
+    /// `None` in every phase but `Collecting`.
+    pub fn cursor_position(&self, area: Rect) -> Option<Position>;
+    /// The last view while `Collecting`, `Ready` and `Working`. Blank rows in
+    /// the other phases.
+    pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
+    pub fn to_widget_mut<'a>(&'a mut self, theme: &'a Theme) -> impl Widget + 'a;
 }
 ```
 
 - `W` is whatever the app runs: a future, a task, a closure. The crate calls
   `work` and hands the result over. It runs nothing.
-- While `Working`, keys are `Consumed`, and the Home key is remembered. The
-  work is not cancelled, because it may be writing.
+- While `Working`, keys are `Consumed`. The Home key answers `WentHome` and is
+  remembered for `should_go_home`. The work is not cancelled, because it may be
+  writing.
 - **Work is taken once.** After `take_work` the answers are gone, so nothing
   in the crate can run a write twice.
 
@@ -3198,7 +3797,7 @@ pub enum Retry {
 }
 
 /// A result on screen until it has been read.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ResultHold { /* private */ }
 
 #[must_use]
@@ -3219,13 +3818,27 @@ impl ResultHold {
     pub fn success(lines: Vec<Line<'static>>) -> Self;
     pub fn failure(lines: Vec<Line<'static>>, retry: Retry) -> Self;
     pub fn with_hint(self, hint: impl Into<String>) -> Self;
-    // handle_key, the scrolling methods, to_lines(size), to_widget_mut
+    pub const fn is_failure(&self) -> bool;
+
+    pub fn handle_key(&mut self, key: &KeyEvent) -> HoldOutcome;
+    /// Scrolls the lines, which are wrapped to the width.
+    pub fn scroll_by(&mut self, rows: i32) -> i32;
+    pub fn scroll_to_start(&mut self);
+    pub fn scroll_to_end(&mut self);
+    pub fn page_rows(&self) -> u16;
+    pub fn record_size(&mut self, size: Size);
+    pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
+    pub fn to_widget_mut<'a>(&'a mut self, theme: &'a Theme) -> impl Widget + 'a;
 }
 ```
 
+The keys of `one_handed()` that move by rows, by pages or to an end scroll it.
+Its other keys are the ones named in the outcomes, and anything else is
+`Ignored`.
+
 ### Patterns, documented and not built
 
-`docs/forms.md` in the crate, compiled as tests, shows:
+`docs/forms.md` in the crate's own directory, compiled as tests, shows:
 
 - **A hub**: a form whose first view is a list of fields with their current
   values. `view_after` of a field is the hub again, and one row finishes.
@@ -3236,10 +3849,29 @@ impl ResultHold {
 
 ## Slices of M12
 
-| Slice | Adds |
+| Slice | Needs | Adds | Testing layers |
+| --- | --- | --- | --- |
+| `m12-fields` | `m11-fuzzy-tree` | `text`, `compose`, `confirm`, `choice`, `question`, `dial`, `amount_dial`, `time_dial`, the `jiff` feature here and in the umbrella | 1 and 2 |
+| `m12-form` | `m12-fields`, `m5-charts-tables`, `m9a-document-open` | `form` and its files, the crate's `docs/forms.md`, the umbrella's `full` feature, the check below, and a form with a listing and a fuzzy picker in `widget_lab` | The full matrix, 1 to 7, for the whole crate |
+
+`m12-form` completes the crate, and this spec moves to `docs/archive/` with it.
+It waits for the last charts and document slices because `full` names their
+features. `m9b-document-editing` comes after it, and brings key fixtures of its
+own.
+
+### What must happen in order
+
+Slices that write to the same place land one after the other. The needs above
+already give these orders, and no slice outside the lists writes there.
+
+| Shared place | Order |
 | --- | --- |
-| `m12-fields` | `text`, `compose`, `confirm`, `choice`, `question`, `dial`, `amount_dial`, `time_dial`, the `jiff` feature here and in the umbrella, `docs/inputs.md` |
-| `m12-form` | `form` and its files, the crate's `docs/forms.md`, the check below. This spec moves to `docs/archive/`. |
+| The crate's `Cargo.toml` and `lib.rs` | `m4-style` creates them, `m10-layout` (`lib.rs` only), `m10-keys` (the terminal crate as a development dependency, for the lab), `m10-command` (`lib.rs` only), `m10-widget-lab` (`mouse`), `m11-pick` (`clap`), `m11-fuzzy-tree` (`fuzzy`, `tree`, `tree-walk`), `m12-fields` (`jiff`), `m12-form` (the features the finished lab needs) |
+| `widget_lab` and its scenario files | `m10-keys` creates them, `m10-widget-lab`, `m12-form` |
+| The probe's samples and `rig/expected` | `m4-style`, then `m3-term-labs`, which moves the probe |
+| `docs/terminals.md` | `m4-style`, `m3-term-guard`, `m3-term-input`, `m3-term-labs`, `m7-pty-pane`, `m7-pty-render`, `m10-keys`, `m8-agent-control`, `m10-widget-lab`, `m9b-document-editing` |
+| The umbrella's `mouse` feature | `m3-term-labs`, `m7-pty-render`, `m10-widget-lab` |
+| The umbrella's `full` feature | `m12-form` adds it, then `m9b-document-editing` if it brings a feature |
 
 ### The ninth-crate check
 
@@ -3256,16 +3888,19 @@ numbers, whether `style` becomes `avandar-tui-style`:
 3. No crate outside charts, document and pty needs a role or a width.
 
 It splits when 1 or 3 fails, or when the difference in 2 is more than two
-seconds or a tenth of the build. Then `style` moves to its own crate, and this
-one re-exports it at the same path, so no app changes. Either way the numbers
-and the answer go into `docs/decisions.md`.
+seconds or a tenth of the build. The numbers go into `docs/widgets.md` and the
+answer into `docs/decisions.md`. A split is a slice of its own after that:
+`style` moves to its own crate, and this one re-exports it at the same path, so
+no app changes.
 
 ---
 
-# How an app calls it
+# Use and proof
+
+## How an app calls it
 
 ```rust
-let theme = Theme::from_background(background, is_color_disabled);
+let theme = create_theme(background, is_color_disabled);
 
 // Keys: the first layer that takes the key gets it.
 let _ = status.clear_on_key();
@@ -3302,13 +3937,13 @@ for line in listing.to_lines(WidthLimit::Natural, &Theme::from_palette(Palette::
 }
 ```
 
-# Adoptions
+## Adoptions
 
 One table per slice of the roadmap. A slice deletes what it replaces, together
 with tests the crate now has. Tests of wording, order and precedence stay in
 the app.
 
-## dif
+### dif
 
 | Slice | Replaces | With |
 | --- | --- | --- |
@@ -3322,18 +3957,18 @@ the app.
 - `with_option_glyphs` stays off. dif does not read Option glyphs today, and
   with it on, a character someone types in the focused agent pane could run a
   command instead. Turning it on is a change for dif to choose later.
-- Changes on purpose: the palette filters by words, not by substring. Enter
-  with no row left keeps it open. Left and Right in the dialog follow the
-  buttons.
+- **Changes on purpose**, each with a test in the app that names it: the
+  palette filters by words, not by substring. Enter with no row left keeps it
+  open. Left and Right in the dialog follow the buttons.
 - The palette's two commands without a shortcut stay without one.
 
-## huckleberry-cli
+### huckleberry-cli
 
 | Slice | Replaces | With |
 | --- | --- | --- |
 | `m4-huckleberry-width` | `src/listing/layout.rs` (`widths`), and character counts and clipping in `src/listing/`, `src/prompt/select/draw.rs`, `src/prompt/text.rs`, `src/prompt/dial/`, `src/render/` and `src/tui/draw/` | `cell_width`, `allocate_column_widths`, `truncate_to_width`, `wrap_line_with_indent` |
-| `m4-huckleberry-theme` | The generic half of `src/theme.rs` | `Theme`. The other eleven roles become a map with a value per `Palette`, handed over as `Paint::Style`. |
-| `m4-huckleberry-background` | `Theme::from_palette(Palette::Dark)` | `Theme::from_background` with the terminal's answer |
+| `m4-huckleberry-theme` | The generic half of `src/theme.rs` | One function that makes the theme, as in [An app's own look](#an-apps-own-look-kept-when-the-theme-is-rebuilt), with a dark background passed in until detection is on. The other eleven roles become a map with a value per `Palette`, handed over as `Paint::Style`. |
+| `m4-huckleberry-background` | The dark background passed in | The terminal's answer, at start and again when it comes late |
 | `m10-huckleberry-keys` | `src/tui/keys.rs`, and the precedence in `src/tui/input.rs` | A `MotionTable` over the app's own motion enum, `with_press_only`, `find_key_layer` |
 | `m10-huckleberry-frame` | Frame, drawer, modal rectangles and borders in `src/tui/draw/mod.rs`, `draw/version.rs` and `src/dashboard/draw/`. Dashboard tabs. | `split_frame`, `split_drawer`, `split_columns`, `Panel`, `centered_rect`, `inset_rect`, `TabsState::replace_tabs` |
 | `m11-huckleberry-menus` | The menu stack in `src/tui/state.rs`, `src/tui/draw/menu.rs`, the walk in `src/interactive/catalog.rs` | `MenuState`, `clap_subcommands`, `clap_leaf_paths` in the coverage test |
@@ -3344,12 +3979,11 @@ the app.
 | `m12-huckleberry-forms` | `src/prompt/flow/model.rs`, `view.rs`, `fields.rs`, `listing.rs`, `volume.rs` | `FormModel`, `FormState`, the controls. `flow/time.rs` becomes the app's own `Control`. |
 | `m12-huckleberry-prepared` | `src/tui/forms.rs`, the prepared command, the hold in `src/interactive/operation.rs` | `PreparedForm`, `FormSession`, `ResultHold` |
 
-- **A dark terminal looks the same.** The app sets
-  `with_role(Selected, bright white and bold)` and
-  `with_role(Warning, bright yellow and bold)` for the dark palette, because
-  those are its values today and the shared ones differ. Every list keeps its
-  marker. The change to the shared look, if wanted, is judged with
-  `m4-huckleberry-background`.
+- **A dark terminal looks the same.** The app keeps a bold bright white
+  selection and bold bright yellow warnings in the dark palette, through
+  `with_role` in the function that makes its theme, so they survive a late
+  answer. Every list keeps its marker. Its tests check full-screen views and
+  printed lines in all four palettes, `NO_COLOR` included.
 - **The one-handed map** is `MotionTable::one_handed()` inside lists, and the
   app's own table around them. Ctrl+Q is a layer above every modal.
 - **The Back row** of a submenu stays a row of the app's, with its own action.
@@ -3357,8 +3991,9 @@ the app.
   keeps going back.
 - **Three hosts, one part.** Full screen and hosted use `to_lines(size)` or
   the widget. Inline prompts print `to_lines` and place the cursor from
-  `cursor_position`. A pipe gets `Listing::to_lines` with `Natural`, compared
-  byte for byte with today's output in the app's tests.
+  `cursor_position`, after `record_size` with the size they have. A pipe gets
+  `Listing::to_lines` with `Natural`, compared byte for byte with today's
+  output in the app's tests, with joined emoji among the entries.
 - **Numbers on screen, none in a pipe**, and a last column without padding, are
   the crate's defaults.
 - **The message without a terminal** and exit codes stay as they are.
@@ -3366,7 +4001,7 @@ the app.
   notches with a leap of 4, 60 ml first, and no zero notch where zero is not
   allowed. The list of notches is the app's.
 
-## brain
+### brain
 
 | Slice | Replaces | With |
 | --- | --- | --- |
@@ -3386,49 +4021,68 @@ the app.
   keys nothing binds (`WrongKeys`), characters counted as cells.
 - The task filter's second matcher stays in the app.
 
-# Test plan
+## Test plan
 
-| Layer | What runs |
-| --- | --- |
-| 1 | Everything below, in `cargo test`, red first |
-| 2 | The cross-target lint. No file of this crate has a `#[cfg(target_os)]`. |
-| 3, 4, 7 | `widget_lab` in xterm.js on the three platforms, and in tmux, stock and configured |
-| 5, 6 | `widget_lab` in Orca and in the iTerm2 virtual machine, once in `m10-widget-lab` |
-| 3 to 7 | The glyph run of `m4-style`, with the capability probe |
+The first slice that reads or writes the terminal in a new way proves it in
+every configuration before it lands. A slice of pure code stops at layer 2.
+
+| Layer | What runs | Slices |
+| --- | --- | --- |
+| 1 | Everything below, in `cargo test`, red first | all |
+| 2 | The cross-target lint. No file of this crate has a `#[cfg(target_os)]`. | all |
+| 3 to 7 | The glyph and first-person run, with the capability probe | `m4-style` |
+| 3 to 7 | Keys and pastes in `widget_lab`: xterm.js on the three platforms, tmux stock and configured, Orca, the iTerm2 virtual machine | `m10-keys` |
+| 3 to 7 | Clicks, tabs and the palette in `widget_lab`, and the key scenarios again | `m10-widget-lab` |
+| 3 to 7 | Every scenario of `widget_lab` with the finished form, for the whole crate | `m12-form` |
+
+A scenario that fails is fixed and run again, or its requirement is held for a
+change to this spec. A note about the failure is not a pass.
 
 | Family | Layer 1 cases |
 | --- | --- |
-| Every part | Widget and lines draw the same cells in all four palettes. Every size from 0 by 0 to 40 by 12. No rows, one row, thousands. Wide, combining and joined text in every app string. A release is `Ignored`. A repeated Enter chooses nothing. Every public method before the first draw. |
+| Every part | Widget and lines draw the same cells in all four palettes, with plain themes and with an app's own roles. Every size from 0 by 0 to 40 by 12. No rows, one row, thousands. Wide, combining and joined text in every app string, and the original back from every method that returns text. `Natural` holds the app's text byte for byte, joined emoji and zero-width characters included. A release is `Ignored`. A repeated Enter chooses nothing. Every public method before the first draw. |
+| Drawing record | Two draws at one size give the same cells and the same `page_rows`. Larger, smaller, to 0 and back: the highlight, the query and the answers are the same before and after, and the highlight is on screen. `record_size` and `to_lines` give what the widget draws. |
+| `Debug` | Each type of [What `Debug` shows](#what-debug-shows), filled with a marker string through typing, pasting and its constructors, shows no marker |
+| Settings | Each settings type and word table is built from outside the crate, in an integration test, with `Default` and every `with_*` method |
 | Lists | The highlighted row is on screen after every motion at every height. Positions are the app's with a filter on. Numbers past the end. Wrapping where it is on, and nowhere else. |
-| Theme | Every role in every palette, against the table. The unknown palette uses no black, white, bright color or blue. The no-color palette sets no color. The band's direction, black and white backgrounds, 0.179 from both sides. `with_role` and `selected_over`. |
-| Width | `cell_width` equals the cells of a buffer over a corpus of clusters. Each rule of [Portable text](#portable-text), the joiner in Devanagari untouched, borrowing for plain text, applying it twice changes nothing. The precompose table against `unicode-normalization`. |
-| Wrap and fit | `wrap_ranges` against `wrap_line` at widths 0 to 30. No row over the width. Styles across a break. Column widths: sums, one wide column, more columns than cells. |
+| Theme | Every role in every palette, against the table. An app's own roles after a rebuild from no answer to each palette, as lines and as drawn cells. No color anywhere when color is disabled. The unknown palette uses no black, white, bright color or blue. The no-color palette sets no color. The band's direction, black and white backgrounds, 0.179 from both sides. `with_role` and `selected_over`. |
+| Width | `cell_width` equals the cells of a buffer over a corpus of clusters. Each rule of [Portable text](#portable-text), a family as its first person, the joiner in Devanagari untouched, borrowing for plain text, applying it twice changes nothing. A family, a flag and a letter with its mark split over two and three spans: one cluster, the first span's style. The precompose table against `unicode-normalization`. |
+| Wrap | At widths 0 to 30, over every way to split the corpus into two spans: no row over the width, no rows at 0, ranges in order that cover the line with the dropped whitespace, and `wrap_line`, `wrap_ranges` and `wrapped_height` in agreement. |
+| Cells and source | For every pair of cells, on one row and across rows, the slice of the source is exact: dropped whitespace, zero-width clusters at the start, middle and end of a row, rewritten and split clusters. `source_at` then `column_of` comes back to the first column of the cluster. Columns past the end. |
+| Fit | Styles across a cut. Column widths: sums, one wide column, more columns than cells. |
 | Isolation, glyphs | The two test files named in [Style](#style) |
 | Layout | Frame, drawer and columns at every size from 0. Focus by side after a swap. Tab ids to exhaustion with a source started near its end. Closing the active, first, last and only tab. A strip one cell too narrow. A flash that ends by key and by time, `next_deadline` in each state. |
 | Line editor | Every key in the table, at both ends, over wide and joined clusters. A cursor never inside a cluster, over random edits with a fixed seed. The view at widths 1 to 10. AltGr. |
 | Motions | Every built-in binding, letters in both cases, Shift reported or not. Later bindings win. Counts at 0, 9999 and beyond, `0` first and later, `gg`, an operator through `take_count`. |
 | Keys | Every row of the glyph table, both forms of a dead key, layers as a table |
-| Palette, shortcuts | A row found by its number. Each kind of parity problem from a table built to have it. A footer that drops whole shortcuts. |
+| Palette, shortcuts | Words in any order find a row, and a run of letters across two words does not. Enter with nothing left is `Consumed` and the query is still there. A row found by its number. Each kind of parity problem from a table built to have it. A footer that drops whole shortcuts. |
 | Menu, `clap` | Levels remembered through home and back. Replaced menus. A definition with aliases, hidden and nested commands. |
 | Listing | The key table above, cell by cell. A heading above the first row. Refusals. Rows replaced while filtered. `Natural` golden text. |
 | Fuzzy | Highlights over text with separators, decomposed letters and emoji, checked against the text. Order across groups. |
 | Tree | Moves before any draw. Missing parents. Root and ceiling. Rebuilt with the highlighted row gone. The walker over a temporary directory with an unreadable part, on Unix. |
-| Inputs | Errors cleared by an edit only. A mask in `Debug`. Compose at every width with the cursor after a full row. Confirm focus by default and by kind. |
+| Inputs | Errors cleared by an edit only. Compose at every width with the cursor after a full row, after dropped whitespace and beside a joined emoji that is deleted as one. Confirm focus by default and by kind. With two, three and four buttons, Right reaches each from left to right as drawn, and Left goes back the same way. |
 | Dials | One, two and three labels. Ends and wrapping. A replaced wheel. An amount through ten changes of unit. Clock times over both changes of summer time in one zone, with `not_before`. |
-| Forms | An invented model with a route that grows and shrinks: back, forward, suspended, resumed. A stand-in control that records its calls. A failing step. Work taken twice gives `None`. |
+| Forms | An invented model with a route that grows and shrinks: back, forward, suspended, resumed. A stand-in control that records its calls. `refresh` shows a new clock and a longer list, and keeps a half-typed answer. A default `view_after` at the end of a route and off it. Each control over each answer and each wanted key of its tables. A failing step. A session through every phase, with nothing to ask as well. Work taken twice gives `None`. |
 
 Test data is invented. No text of an app is copied into the crate.
 
-# Decisions made in this spec
+## Decisions
+
+### Made in this spec
 
 | Decision | Alternative rejected | Why |
 | --- | --- | --- |
 | Parts that remember their last draw have `to_widget_mut(&mut self, &theme)`, a plain `Widget` | A `StatefulWidget` with the record in a second value | `page_rows`, Page Down and `register_hit_areas(&self)` belong to the part, so the record must be in it. One call shape for every part. |
+| `record_size(size)` records what a draw would, and is the only way besides drawing | A `set_page_rows` for the host | The host knows its size. How many rows of it are the list's is the part's to know. |
+| `refresh` is a call of its own, and drawing takes no context | A context argument on `to_lines` | Drawing stays a function of state and theme, and hosts that draw do not need to hold the context |
+| One `WrappedRow` holds a row and the way back to its source | Offsets worked out again by each part that needs them | One set of breaks, and one rule for whitespace and for clusters that draw nothing |
+| `ListSettings` has no `Default` | A neutral default | It would fit no part, and nothing would say so |
+| `Debug` writes counts for all typed text | Only for masked fields | A search, a message or a form answer is as private as a password, and logs outlive the screen |
 | Widgets are returned as `impl Widget` | A named type per part | Nobody stores one, and twenty names would be public for good |
 | `Theme::with_role` | Fixed roles, or a public field per role | An app has shared roles with another look today and must not change by adopting |
 | `Paint` is in `style` | In charts | Listings, trees and pickers need it too |
 | The band moves by an amount of lightness | By a factor | A factor does nothing on black |
-| A joined emoji is cut to its first character, families too | Leaving families alone | 6 and 8 cells in two first-class configurations |
+| A joined emoji is drawn as its first character, families too | Leaving families alone | A family takes 6 and 8 cells in two first-class configurations. Only the drawing changes. |
 | The table that joins letters and marks is checked in | `unicode-normalization` as a dependency | The crate without features stays at three dependencies |
 | No part draws a cursor | A reversed cell | Input methods follow the terminal's cursor, and people configure its look |
 | Lists take `Motion`, and `apply` is public | A key table of each list's own type | One table serves every list, and an app with its own motions needs no keys |
@@ -3444,7 +4098,22 @@ Test data is invented. No text of an app is copied into the crate.
 | `FormSession` hands the work out once | Running it, or keeping it for a retry | A write must never repeat, and running is the app's |
 | A validator is a plain function | A closure | It cannot reach app state. Checks that need it go through `set_error`. |
 
-# Open questions
+### Made for the user, not by them
+
+| ID | What it settles here |
+| --- | --- |
+| [PX5](roadmap.md#made-for-the-user-not-by-them) | Every part made of rows returns them as lines, for a width, a size or a pipe, and a test compares them with its widget cell by cell; ANSI codes, streams and moving the cursor stay in the app. |
+| [PX7](roadmap.md#made-for-the-user-not-by-them) | `Theme::from_background` gives huckleberry-cli its detected look, its eleven own roles reach parts as `Paint::Style` with a value per palette, the no-color palette covers everything a part draws, and a selected row keeps a marker besides its color. |
+| [PX8](roadmap.md#made-for-the-user-not-by-them) | `input::dial` turns at once and has no animation, so it replaces nothing of the dial loops that huckleberry-cli deletes. |
+| [PX10](roadmap.md#made-for-the-user-not-by-them) | The walker uses `walkdir` 2 with its types kept private, and the crate builds on Rust 1.88 with every feature on. |
+| [PX14](roadmap.md#made-for-the-user-not-by-them) | The crate's families, its place below charts, document and pty, and its own dependencies are the basis for writing this spec, while the glyph run and the two dead keys stay pending proofs. |
+| [PX16](roadmap.md#made-for-the-user-not-by-them) | `text_to_portable` draws a joined emoji family as its first person, joiners outside emoji stay, stored, edited and returned text keeps whole clusters, and `WrappedRow` copies the original across soft wraps and span boundaries. |
+| [PX17](roadmap.md#made-for-the-user-not-by-them) | The palette filters by words, Enter leaves an empty palette open, and the arrows of a confirmation follow its buttons as drawn, each held by a test here and in the app that adopts it. |
+| [PX18](roadmap.md#made-for-the-user-not-by-them) | `Theme::with_role` lets huckleberry-cli keep a bold bright white selection and bold bright yellow warnings in its dark palette, set again by the function that rebuilds its theme after a late answer, and tested as widgets and as lines in all four palettes. |
+| [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate can be published and is in the umbrella from `m4-style` on, because `style` alone is a complete capability, and no later slice adds a part that is not finished. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
+
+## Open questions
 
 1. **Should flags of two regional indicators be rewritten?** They are 2 cells
    everywhere but 4 through ConPTY, so a flag in a row shifts what follows it
@@ -3462,5 +4131,5 @@ Test data is invented. No text of an app is copied into the crate.
    its docs that no app uses it yet.*
 5. **How long may a fuzzy query take on the thread that draws?**
    *Recommendation: measure in `m11-fuzzy-tree` with 50,000 paths, and write
-   the number in `docs/pickers.md`.* An app past it uses `FuzzyMatcher` in a
+   the number in `docs/widgets.md`.* An app past it uses `FuzzyMatcher` in a
    task.

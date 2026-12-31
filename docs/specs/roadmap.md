@@ -34,8 +34,9 @@ everything else.
   the toolkit replaced, and its own tests pass.
 - brain is on ratatui 0.30 and crossterm 0.29.
 - The workspace can be published by one reviewed step, and nothing is
-  published before a person authorizes it. Once it is, every app depends on
-  one published version.
+  published before a person authorizes it. Everything above is finished and
+  checked without a release. Once there is one, every app moves to one
+  published version as its last change.
 
 ## Non-goals
 
@@ -60,14 +61,14 @@ everything else.
 | iTerm2, xterm.js, tmux in both, on macOS, Linux and Windows | A default never relies on something one of them lacks. |
 | Windows runs only on CI | Anything that touches Windows needs a pushed branch before it can be called done. |
 | dif takes pull requests into `develop` | Each dif slice is one pull request, merged only after the maintainer approves that pull request. |
-| huckleberry-cli publishes a release on every push to `main` | A push there is a release boundary. A judgment that applies to a change is made before the push. |
+| huckleberry-cli publishes a release on every push to `main` | A push there is a release. Until the maintainer decides how often it may release, its slices land on one pushed branch, `feat/toolkit`, and its `main` does not move. |
 | brain's milestone gate includes live session checks | They run after each brain slice, in that repository's own harness. |
-| Publishing is not authorized yet | No slice waits for a release except the ones that switch an app to the published crates. |
+| Publishing is not authorized | The first release, the switches to it and the closeout wait for that. No other slice does. |
 
 ## Architecture
 
 The crate map, dependency graph, module lists, feature lists and platform
-table in [`architecture.md`](architecture.md) stand. Four amendments come from
+table in [`architecture.md`](architecture.md) stand. Six amendments come from
 planning, and the architecture spec carries them:
 
 1. **Text rows are available as lines.** A part whose layout is rows of text
@@ -76,22 +77,29 @@ planning, and the architecture spec carries them:
 2. **The pty crate also owns** answers to a child's terminal queries, two
    environment modes, allowlist prefixes, and a staged shutdown that can be
    retried.
-3. **Dependency versions**: `process-wrap` 11 (its floor is 1.88), `nix` 0.28
-   for the pty crate on Unix, to match `portable-pty`.
-4. **Apps pin a commit until a release exists.** See
+3. **Process calls**: `rustix` 1 with `process` on Unix, in the pty and tasks
+   crates, with no direct `nix` dependency. On Windows a job object holds a
+   child: through `win32job` 2.1 for a pane, whose child `portable-pty` starts,
+   and through `process-wrap` 11 in the tasks crate, which starts its own.
+4. **A cleanup succeeds only on evidence.** See
+   [Process life](#process-life).
+5. **Drawn rows are not the text.** Copying goes through a mapping from cells
+   to source. See [Style](#style).
+6. **Apps pin a commit until a release exists.** See
    [How apps depend on the toolkit](#how-apps-depend-on-the-toolkit).
 
 How the workspace grows:
 
 | Step | What a slice does |
 | --- | --- |
-| Create a crate | Adds `crates/<name>` with `publish = false` unless the same slice completes it, its `[workspace.dependencies]` rows with one-line reasons in `docs/architecture.md`, and its row in the crate table. |
+| Create a crate | Adds `crates/<name>` with `publish = false` unless the same slice delivers a complete capability, its `[workspace.dependencies]` rows with one-line reasons in `docs/architecture.md`, its row in the crate table, and its own page `docs/<short name>.md`. |
 | Extend a crate | Adds modules, with the features they need. Items that exist never change behavior. |
-| Complete a crate | The slice that makes the crate's testing row pass removes `publish = false`, adds the umbrella feature with its pass-through features and glue, and moves the spec to `docs/archive/` when no later milestone extends the crate. |
+| Complete a first capability | The slice in which a part an app can use on its own passes every check removes `publish = false` and adds the umbrella feature with its pass-through features and glue. `style` alone and read-only documents alone are such parts. |
+| Complete a crate | The slice that makes the crate's whole testing row pass runs the full matrix, and moves the spec to `docs/archive/` when no later milestone extends the crate. |
 
-`publish = false` is what keeps a half-built crate out of a release that
-happens between two slices. The umbrella never depends on such a crate, so the
-umbrella can always be packaged.
+`publish = false` is what keeps half a capability out of a release that happens
+between two slices. The umbrella never depends on such a crate, so the umbrella
+can always be packaged. Being publishable is not permission to publish.
 
 ## Data flow
 
@@ -118,9 +126,12 @@ work      tasks::* threads or futures ---> collected without waiting, per pass
 
 agent     adapter: intent ---> InputSequence ---> transport ---> pane writer,
           which waits each write's settle time before it writes
+          pane writer ---> written, not sent or partly sent ---> prompt queue
+
+copy      selected cells ---> source ranges ---> a slice of the original text
 
 stop      term::guard restores in reverse order, on every path
-          the pane stops its process group, tasks stop their children
+          panes and tasks stop their children and say what they saw
 ```
 
 Three flows cross repositories:
@@ -153,28 +164,47 @@ avandar-tui-kit = { git = "https://github.com/AvandarLabs/avandar-tui-kit", rev 
   It uses the single crates until the pane arrives, then moves to the
   umbrella.
 - The last slice in each app replaces the pin with one published version that
-  has every API the app uses, and checks a locked build.
+  has every API the app uses, runs a locked build and the app's tests, and
+  changes nothing else. Leftovers, inventories and architecture checks are done
+  before it, so an app is finished in every other way with nothing published.
 
 ### Release flow
 
-release-plz is configured in M2 and stays off until a person turns it on.
+`m2-publish-ready` builds all of this and leaves it inactive. Three things turn
+it on, and each is a person's act: the decision to publish, the registry
+credential as a repository secret, and the repository variable
+`RELEASES_ENABLED` set to `true`.
 
-1. A push to `main` runs CI. Packaging checks run on every push, released or
-   not.
-2. When the repository variable `RELEASES_ENABLED` is `true` and CI passed on
-   that exact commit, release-plz opens or updates a release pull request with
-   the next version and the changelog.
-3. A person reviews the version, does the release checklist in
-   [`../testing.md`](../testing.md), and merges.
-4. CI runs on the merge commit. Only after it passes, a second job confirms
-   that the commit came from the release pull request, by asking GitHub which
-   merged pull request it belongs to and checking the branch, the base and the
-   author. It then publishes in dependency order and makes one tag and one
-   GitHub release for the workspace.
+1. A push to `main` runs CI. It packages every publishable crate together with
+   the workspace crates it depends on
+   (`cargo publish --workspace --dry-run` on stable), which works before any of
+   them is in the registry. This runs on every push, released or not.
+2. With releases enabled and CI successful on that commit, release-plz opens or
+   updates one release pull request with the next version and the changelog.
+   `release_always` is `false`.
+3. A person does the release checklist in [`../testing.md`](../testing.md),
+   reviews the version against the diff, and merges. A manual version bump, if
+   one is needed, is made inside this pull request and nowhere else.
+4. CI runs on the merge commit. Only after it succeeds does the publishing job
+   ask GitHub for the merged pull request behind the commit, and go on if its
+   branch, base and author are the release pull request's and its merge commit
+   is the exact commit CI ran on. It checks that commit out, packages it and
+   publishes from it in dependency order, with one tag and one GitHub release
+   for the workspace.
 
-No other push publishes. The first version is a candidate, not a promise: tag
-`v0.1.0` exists, so a first release without a breaking change is 0.1.1. The
-release pull request's own diff decides, and any manual bump is made there.
+The decision in step 4 is one script that takes the facts as arguments and
+prints whether to publish. Its tests cover the automation being off, an ordinary
+push, a failed CI run, a commit that is not the merge commit, a first release
+and a later one. Dry runs show the order for the last two. None of them
+publishes.
+
+The first version is a candidate, not a promise: tag `v0.1.0` exists, so a
+first release without a breaking change would be 0.1.1. The release pull
+request's own diff decides.
+
+A late release delays nothing but the switches. `m2-first-release` comes after
+the last toolkit slice in the plan, and if it is authorized sooner it runs
+between two waves, while no other slice has the manifests open.
 
 ## Shared interfaces and invariants
 
@@ -252,11 +282,13 @@ impl Theme {
     pub const fn palette(&self) -> Palette;
     pub fn style(&self, role: Role) -> Style;
 
-    /// `base` as it looks on a selected row, keeping its own text color.
+    /// `base` as it looks on a selected row, keeping its own text color
+    /// unless the app gave `Role::Selected` one.
     pub fn selected_over(&self, base: Style) -> Style;
 
     /// This theme with one role drawn differently, for an app that keeps a
-    /// look of its own.
+    /// look of its own. Every theme starts without such changes, so an app has
+    /// one function that makes its theme and calls it again on a late answer.
     #[must_use]
     pub fn with_role(self, role: Role, style: Style) -> Self;
 }
@@ -267,19 +299,26 @@ pub enum Paint { Role(Role), Style(Style) }
 impl Paint {
     pub fn to_style(self, theme: &Theme) -> Style;
 }
+impl From<Role> for Paint;
+impl From<Style> for Paint;
 
 // style::width
 /// The cells `text` takes, grapheme cluster by grapheme cluster, as ratatui
 /// places them.
 pub fn cell_width(text: &str) -> usize;
-/// `text` with the clusters terminals disagree on rewritten. Borrows when
-/// there is nothing to rewrite.
+/// `text` with the clusters terminals disagree on rewritten, for drawing only.
+/// A joined emoji family becomes its first person. Borrows when there is
+/// nothing to rewrite.
 pub fn text_to_portable(text: &str) -> Cow<'_, str>;
+/// The same for a styled line. Clusters are found over the whole line, so one
+/// that is split between two spans is still one.
+pub fn line_to_portable(line: &Line<'_>) -> Line<'static>;
 
 /// How wide a part may lay its rows out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WidthLimit {
-    /// As wide as the content needs, for output that is not a screen.
+    /// As wide as the content needs, for output that is not a screen. Nothing
+    /// is wrapped, cut or rewritten.
     Natural,
     /// At most this many cells.
     Cells(u16),
@@ -291,6 +330,29 @@ pub enum WidthLimit {
 pub fn wrap_line(line: &Line<'_>, width: u16) -> Vec<Line<'static>>;
 /// The byte range of each row `wrap_line` makes from the same text.
 pub fn wrap_ranges(text: &str, width: u16) -> Vec<Range<usize>>;
+/// The rows of `wrap_line`, each with where its cells come from.
+pub fn wrap_line_to_rows(line: &Line<'_>, width: u16) -> Vec<WrappedRow>;
+
+/// One drawn row and its source. Offsets are bytes into the line's spans
+/// joined together.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WrappedRow { /* private */ }
+impl WrappedRow {
+    pub fn line(&self) -> &Line<'static>;
+    pub fn into_line(self) -> Line<'static>;
+    /// The source this row draws. A cluster that draws nothing belongs to the
+    /// one before it, or to the first one of the row.
+    pub fn source_range(&self) -> Range<usize>;
+    /// Where the next row starts. What lies between is whitespace the wrap
+    /// dropped.
+    pub fn next_start(&self) -> usize;
+    /// The whole cluster drawn at `column`. Past the last cell: the empty range
+    /// at the end of the row.
+    pub fn source_at(&self, column: u16) -> Range<usize>;
+    /// The column where the cluster holding `offset` starts.
+    pub fn column_of(&self, offset: usize) -> u16;
+}
+
 pub fn wrapped_height(lines: &[Line<'_>], width: u16) -> usize;
 
 // style::fit
@@ -305,7 +367,15 @@ pub fn find_unmeasured_glyph(text: &str) -> Option<char>;
 
 - `cell_width(text)` always equals the cells ratatui uses to draw `text`.
 - Text that came from the app goes through `text_to_portable` before it is
-  measured or drawn. What the app stores is never rewritten.
+  measured or drawn on a screen. What the app stores, edits and gets back is
+  never rewritten.
+- **Drawn rows are not the text.** Wrapping drops whitespace and the portable
+  form drops characters, so nothing copies from drawn cells. A copy between two
+  cells is one slice of the source, from `source_at` of the first to the end of
+  `source_at` of the last, and gives back whole clusters and the whitespace
+  between rows. This is the only mapping, and `document`, `compose` and every
+  other part that wraps selectable text uses it.
+- A width of 0 gives no rows.
 - Every drawing crate runs `find_unmeasured_glyph` over its own glyph
   constants in a test.
 
@@ -331,10 +401,19 @@ pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
 - The widget draws these rows and no others. A test in each crate renders the
   widget into a buffer, renders the lines into another, and compares every
   cell.
-- No line is wider than the limit, by `cell_width`.
+- No line is wider than the limit, by `cell_width`. `Cells(0)` gives no lines.
 - The toolkit stops at `Line`. Turning lines into ANSI codes, choosing a
   stream, plain output, moving the cursor and clearing rows are the app's.
-- `Natural` never truncates.
+- `Natural` never wraps, truncates or rewrites, so what an app pipes today
+  comes out byte for byte the same.
+- An app that uses only the lines tells a part that pages its size, with
+  `record_size(&mut self, size: Size)`. The widget calls the same method when it
+  draws. A document does it in `lay_out`, together with its layout. None of
+  them changes a selection, an answer or a query, at the same size or at another
+  one.
+- A form and any part whose rows depend on the app's context has
+  `refresh(&mut self, context)`, which the app calls before it draws. Drawing
+  itself then only reads.
 
 ### Mouse areas
 
@@ -383,7 +462,8 @@ agree.
 ### Editing and motions
 
 ```rust
-// avandar_tui_widgets::input::line, shared by fields, palette and pickers
+// avandar_tui_widgets::input::line, shared by fields, palette and pickers.
+// `Debug` shows the length and the cursor, never the text.
 pub struct LineEditor { /* private */ }
 impl LineEditor {
     pub fn new() -> Self;
@@ -409,6 +489,64 @@ A cursor moves by grapheme cluster and never lands inside one. Selection
 indexes a part returns are positions in the data the app gave it, never in
 the filtered or grouped view.
 
+### Terminal guard
+
+```rust
+// avandar_tui_term::guard
+/// Writes a step's bytes. A plain function, because it also runs in a panic
+/// hook, and one that may run twice.
+pub type AppStepFunction = fn(&mut dyn Write) -> io::Result<()>;
+
+impl TerminalSettings {
+    /// A step the app brings: taken last, undone first, also after a panic.
+    pub const fn with_app_step(self, enter: AppStepFunction, leave: AppStepFunction) -> Self;
+}
+impl TerminalGuard {
+    /// Turns whole pastes on or off while the guard is held. It undoes them.
+    pub fn set_paste_enabled(&mut self, is_enabled: bool) -> Result<(), TermError>;
+}
+```
+
+An app whose panes cannot forward a paste yet starts without the paste step and
+turns it on when they can. brain does, between `m13-brain-guard` and
+`m13-brain-pane`. Its present mouse setup is an app step until U1 is answered.
+
+### Process life
+
+The pty crate's panes and the tasks crate's processes follow the same rules and
+use the same words.
+
+| Known about a child | Means | What may be done |
+| --- | --- | --- |
+| Alive | It runs | Signal it, wait |
+| Ended and still ours | It ended and nobody has collected it, so its id cannot be reused | Signal what is left of its group, then collect it |
+| Unknown | The system gave no clear answer. We still own it. | Ask again. Never report it as ended. |
+| Lost | Something else collected it | Never signal its id again. Report it. |
+
+- **Attached** means: for a process of the tasks crate, in the child's process
+  group on Unix. For a pane, in the child's whole session, because an
+  interactive shell gives every command a group of its own. On Windows, in the
+  container that holds the child, in both crates. What left on its own is not
+  attached.
+- Signaling, asking who is left and the final collection never overlap: they
+  share one lock, or one thread does all three. So no signal can follow the
+  collection.
+- **Success needs evidence** that the child and every attached descendant are
+  gone. A survivor (`StillRunning` in a pane), an unclear answer
+  (`CleanupUncertain`) and a spent budget are errors. They keep ownership, and
+  the call can be made again. The tasks crate reports all of them as
+  `CleanupIncomplete` and says which it was.
+- The answer to a signal is not evidence. Linux reports success as long as the
+  ended child is uncollected, and macOS says "not permitted" both when nobody is
+  left and when a survivor belongs to another user. The system's list of
+  processes is asked instead.
+- A drop returns within its bound and claims nothing. A background reaper takes
+  over what is left and follows the same rules.
+- On Windows the evidence is an empty job that held the child before it ran
+  anything. A closed pseudo-console alone proves nothing.
+- A process that an app detaches on purpose goes through another call. It is
+  never counted, signaled or waited for.
+
 ### Pane and agent
 
 The agent crate's core does not depend on the pty crate. Its `pty` feature
@@ -429,6 +567,39 @@ pub enum PaneStatus {
     Exited(PaneExit),
     /// The system could not say. The child may still be running.
     Unknown,
+    /// Something else collected the child. How it ended is not known.
+    Lost,
+}
+
+/// Names one tracked sequence of writes within its pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WriteId(/* private */);
+
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteOutcome {
+    /// The pseudo-terminal took every byte. Not that the child read them.
+    Written,
+    /// Not one byte left.
+    NotSent,
+    /// Some bytes left. Never send it again without asking.
+    PartlySent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteResult { pub id: WriteId, pub outcome: WriteOutcome }
+
+impl Pane {
+    /// Queues a sequence whose result nobody waits for.
+    pub fn write(&mut self, writes: &[PaneWrite]) -> Result<(), PtyError>;
+    /// Queues a sequence and names it.
+    pub fn write_tracked(&mut self, writes: &[PaneWrite]) -> Result<WriteId, PtyError>;
+    /// The results since the last call, in the order the sequences were queued,
+    /// also those of an earlier child.
+    pub fn take_write_results(&mut self) -> Vec<WriteResult>;
+    /// Ends the pane as a drop does and returns what became of its writes.
+    /// Says nothing about processes: `shutdown` does.
+    pub fn close(self) -> Vec<WriteResult>;
 }
 
 // avandar_tui_agent
@@ -443,18 +614,69 @@ pub struct InputSequence { /* private */ }
 impl InputSequence {
     pub fn writes(&self) -> &[InputWrite];
 }
+
+/// The agent crate's own form of a pane's write results, for any transport.
+/// Never used twice within one transport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SendId(/* private */);
+impl SendId {
+    pub const fn new(number: u64) -> Self;
+}
+
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendOutcome { Written, NotSent, PartlySent }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SendResult { pub id: SendId, pub outcome: SendOutcome }
+
+pub trait AgentTransport: Send {
+    /// Queues a sequence and names it.
+    fn send(&mut self, input: InputSequence) -> Result<SendId, AgentError>;
+    /// Queues a sequence that nobody waits for, such as a key.
+    fn forward(&mut self, input: InputSequence) -> Result<(), AgentError>;
+    /// The results since the last call, also those of an earlier agent.
+    fn take_send_results(&mut self) -> Vec<SendResult>;
+    // Its other methods are in the crate spec.
+}
+
+pub struct LaunchSpec {
+    /// Whether the command carries a first prompt.
+    pub has_first_prompt: bool,
+    // Its other fields are in the crate spec.
+}
 ```
 
+- **Queued, written and processed are three facts.** The toolkit reports the
+  first two and never claims the third.
+- Every tracked sequence gets exactly one result, also when the child dies
+  while a write waits for its settle time and when the pane is shut down. A
+  dropped pane has nobody left to tell, so an app that wants its last results
+  calls `close`. `WriteId` counts on across the children of one pane.
+- The prompt queue holds the items of a prompt back while its result is
+  pending, marks them sent on `Written`, puts them back on `NotSent`, and hands
+  `PartlySent` to the app without sending again. It promises no exactly-once
+  receipt.
+- A launch says whether it carried a first prompt, from the launch spec to the
+  pane, for a direct start and for one through a shell. Nothing reads the
+  command text to find out.
+- Text waits a bounded time for a child to ask for bracketed paste, and then
+  goes out in the plain form.
 - Writes reach the child in order, each after its settle time, and two
   sequences never interleave.
-- Submitting is its own write, later than the text it submits.
+- Submitting is its own write, 400 ms after the text it submits unless an
+  adapter says otherwise.
 - Text for a child is one bracketed paste, when the child asked for bracketed
   paste, with control characters removed. A paste can never end itself early.
 - `vt100` types stay out of every public signature except
   `ratatui-mouse`'s `vt100` feature.
-- Dropping a pane, a task or a child leaves no process behind.
-- A child's environment, an agent's launch values and typed text never appear
-  in `Debug` output or errors.
+- Typed and pasted text, prompts, a child's arguments and environment, resume
+  facts and the text of a refusal never appear in `Debug` output, `Display` or
+  errors. Counts, lengths, ids and names may. Every such type has a test that
+  formats it with a marker inside and looks for the marker. A dependency that
+  writes such text to the `log` crate by itself (`portable-pty` does, on Windows)
+  is named in the crate's docs with the target an app turns off, and the
+  adopting slice turns it off.
 - No default launch skips an agent's permission prompts.
 - Only a panic on the thread that owns the terminal gives it back. A worker's
   panic that a task turns into a value leaves the screen alone.
@@ -464,13 +686,28 @@ impl InputSequence {
 | Shared version | Held at | Because |
 | --- | --- | --- |
 | `vt100` | 0.16 | `tui-term` 0.3 and `ratatui-mouse` share its types |
-| `nix` | 0.28 for pty | `portable-pty` 0.9 uses it. `process-wrap` brings its own newer copy only with the optional `process` feature. |
 | `jiff`, `clap` | 1, 4 | An app shares their types with the feature that needs them |
 | `ratatui` | 0.30, no default features | Only `ratatui-mouse` moves to `ratatui-core` |
-| `rustix` | 1 | The labs use it already, and `process` sees an exit with it before the child is collected |
+| `rustix` | 1, with `process`, on Unix | The labs use it already. The pty and tasks crates see an exit with it before the child is collected, and signal groups with it. |
 
-These types stay private: `portable-pty`, `nix`, `process-wrap`, `tui-term`,
-`nucleo-matcher`, `tui-tree-widget`, `walkdir`, `pulldown-cmark` and `open`.
+`nix` is no direct dependency of any crate. `portable-pty` brings 0.28.
+
+These types stay private: `portable-pty`, `rustix`, `process-wrap`, `win32job`,
+`tui-term`, `nucleo-matcher`, `tui-tree-widget`, `walkdir`, `pulldown-cmark` and `open`.
+
+Each crate depends on what this table and its own spec name and nothing else.
+The graph between the crates:
+
+| Crate | Needs always | Needs with a feature |
+| --- | --- | --- |
+| `ratatui-mouse` | `ratatui-core`, `crossterm`, `unicode-segmentation` | `vt100`: the emulator, whose screen type is public there and nowhere else |
+| `avandar-tui-term` | `ratatui`, `crossterm` | `mouse`: `ratatui-mouse` |
+| `avandar-tui-widgets` | `ratatui`, `crossterm`, `unicode-segmentation` | `mouse`: `ratatui-mouse`. `fuzzy`, `tree`, `tree-walk`, `clap`, `jiff`: one library each. |
+| `avandar-tui-charts` | `ratatui`, `avandar-tui-widgets` with no features | |
+| `avandar-tui-document` | `ratatui`, `crossterm`, `unicode-segmentation`, `open`, `avandar-tui-widgets` with no features | `markdown`: `pulldown-cmark`. `mouse`: `ratatui-mouse`. |
+| `avandar-tui-tasks` | the standard library | `process`: `rustix` on Unix, `process-wrap` on Windows. `tokio`: `tokio`. |
+| `avandar-tui-pty` | `ratatui`, `crossterm`, `unicode-segmentation`, `portable-pty`, `vt100`, `tui-term`, `rustix` on Unix, `win32job` on Windows, `avandar-tui-widgets` with no features | `mouse`: `ratatui-mouse` with `vt100` |
+| `avandar-tui-agent` | the standard library | `pty`: `avandar-tui-pty`. `resume-evidence`: `serde_json`. `uuid`: `uuid`. |
 
 ## Error cases
 
@@ -482,16 +719,22 @@ Every crate spec lists its own errors. These cross crates or repositories:
 | Restoring fails | Every remaining step still runs. `restore()` reports the failures, and a drop ignores them. |
 | No answer to the background query | The unknown palette. A late answer is swallowed and reported as a color. |
 | A kitty flag push on Windows | Skipped, and listed as skipped in the guard's report |
-| A child dies while a write is waiting | The write is dropped and the pane reports an error value, never a panic |
-| A child ignores the first shutdown signal | The next stage runs. If members of the group are still alive at the end of the budget, shutdown says so and can be called again. |
-| The system cannot say whether a child ended | `Unknown`, which no caller may treat as exited |
+| A child dies while a write is waiting | Every queued sequence gets a result: not sent, or partly sent. The pane reports it as a value, never a panic. |
+| Part of a prompt was written and then the pane ended | The app is told. The prompt is not sent again on its own, because the agent may have read it. |
+| A child ignores the first shutdown signal | The next stage runs. If an attached descendant is still alive at the end of the budget, shutdown is an error, keeps ownership and can be called again. |
+| The system cannot say whether a child ended, or whether a group is empty | Unknown. No caller may treat it as ended, and shutdown does not succeed on it. |
+| Something else collected the child | The handle says the child was lost and never signals its id again |
+| A handle is dropped before its processes ended | The drop returns within its bound and claims nothing. A background reaper goes on under the same rules. |
+| Two producers add to the send-now list while the app takes it | Both batches arrive, whole and once |
+| No clipboard route over SSH, or text over 74,000 bytes | Refused with a message before the first byte is written. What is sent is reported as sent and unconfirmed. |
 | An agent refuses to resume | Remembered only on proof: the child ended early and its output names the refusal. Otherwise the session is kept. |
 | A file an agent owns changed format | No evidence, so the session starts fresh |
 | A plan's assumption about earlier code is wrong when the slice starts | The plan is corrected against the landed code before any implementation |
 | An adoption needs something the toolkit lacks | A toolkit slice first, then the pin moves |
 | A toolkit change breaks an app that pins an older commit | Nothing breaks until that app moves its pin, and its slice deals with it |
-| A release job runs on a commit that is not a merged release pull request | It stops and publishes nothing |
-| Part of a release publishes and the rest fails | A published version is permanent, so the job is rerun and continues with what is missing. Nothing is yanked automatically. |
+| A required behavior fails its proof on a platform | The slice fixes it and proves it again. If it cannot, that one requirement is held and this spec is changed openly first. A written fallback is not a pass. |
+| A release job runs on a commit that is not the merge commit of a merged release pull request, or on one CI did not pass | It stops and publishes nothing |
+| Part of a release publishes and the rest fails | A published version is permanent, so the job is rerun on the same commit and continues with what is missing. Nothing is yanked automatically. |
 
 ## Verification
 
@@ -512,15 +755,36 @@ table says which crate needs which. In addition:
 
 - **CI on the pushed branch** passes on all three platforms before a slice
   lands. Windows evidence comes from there only.
-- **Layers 5 and 6** run in the slice that completes a crate's terminal
-  behavior, from the machine that has them, never on its desktop.
-- **Harness programs are found, not listed.** From M3 on, a lab program is
-  described by one file in the xterm harness, which the harness and CI read.
-  Adding a lab edits no shared list.
+- **Evidence lands with the behavior.** The first slice that reads or writes
+  the terminal in a new way proves it in every configuration it applies to,
+  before it lands: layers 3 to 7, with the smallest lab that drives it. Layers 5
+  and 6 run from the machine that has them, never on its desktop. A slice of
+  pure functions needs layers 1 and 2. The table below says which slice proves
+  what first, and the slice that completes a crate runs its full matrix again.
+- **An assertion follows what was measured.** A lab expects the answer
+  [`../terminals.md`](../terminals.md) records for that configuration (no color
+  reply through the Windows console, for one), not one answer everywhere.
+- **Labs are found, not listed.** `m3-lab-files` makes the harnesses and CI read
+  one descriptor file per lab. A later slice adds a descriptor and its own
+  scenario files, and edits no shared list.
 - **An adoption runs the app's whole suite**, with the commands that app's own
   docs give, and its own terminal checks where it has them.
 - **No flaky test.** A failure is explained and fixed. Nothing is retried
   until it passes, and nothing sleeps for a fixed time.
+
+Which slice first proves each behavior in the terminal:
+
+| Behavior | First proved in | Lab |
+| --- | --- | --- |
+| Every mode is set and given back after a clean exit, an error, a panic and a partial start | `m3-term-guard` | `term_lab` |
+| Pastes, drained input, the background color and the clipboard | `m3-term-input` | `term_lab` |
+| Glyphs, the portable forms and the first person of a family are as wide as claimed | `m4-style` | `capability_probe` |
+| A child gets keys, pastes and resizes, answers its queries, and is gone after a successful shutdown. A `.cmd` child keeps every argument. | `m7-pty-pane` | `pane_lab` |
+| A pane is drawn, selected, copied and scrolled, and gets mouse events | `m7-pty-render` | `pane_lab` |
+| Chords, Option glyphs and Alt keys decode to the same motions | `m10-keys` | `widget_lab` |
+| A prompt is one paste, then a separate submit. A `.cmd` agent keeps every argument. | `m8-agent-control` | `pane_lab` with a stub agent |
+| Clicks and the wheel reach the right widget | `m10-widget-lab` | `widget_lab` |
+| The keys editing adds | `m9b-document-editing` | its own fixtures |
 
 | Repository | Checks before a slice lands |
 | --- | --- |
@@ -535,50 +799,63 @@ The deliverable is done when all of these hold, each shown by a command or a
 recorded run:
 
 1. All eight crates and the umbrella are publishable. Each passes its layers,
-   and the packaging check passes for each.
+   and the packaging check passes for all of them together, with nothing
+   published.
 2. An app that turns on only `charts` compiles no terminal emulator,
    pseudo-terminal library, markdown parser, async runtime or command-line
    parser, as `cargo tree` shows. An app with `mouse` alone compiles no
    terminal emulator.
 3. Every feature compiles alone and all compile together, on three platforms,
    at Rust 1.88.
-4. `term_lab`, `pane_lab`, `widget_lab` and `mouse_lab` pass in xterm.js on
-   three platforms, in stock and full tmux, and in iTerm2 alone and in tmux.
-5. No lab leaves a terminal mode set after a clean exit, an error or a panic,
-   and no pane, task or agent leaves a process behind, on three platforms.
-6. dif, huckleberry-cli and brain each build from one toolkit version. No
-   local copy of a replaced module is left, which each app's last slice
-   checks file by file against the adoption tables in the milestones.
+4. `mouse_lab`, `term_lab`, `pane_lab`, `widget_lab` and `document_lab` pass in
+   xterm.js on three platforms, in stock and full tmux, in Orca, and in iTerm2
+   alone and in tmux.
+5. No lab leaves a terminal mode set after a clean exit, an error or a panic.
+   Every cleanup of a pane, a task or an agent that reports success has left
+   neither the child nor an attached descendant alive, each checked by itself,
+   on three platforms. A survivor, an unclear answer and a spent budget are
+   reported as errors, can be retried, and after a drop the reaper finishes
+   them. Processes an app detached on purpose are not counted.
+6. dif, huckleberry-cli and brain each build from one toolkit commit. No local
+   copy of a replaced module is left, which the last engineering slice of each
+   app checks file by file against the adoption tables in the milestones and
+   that app's inventory page: `m12-dif-confirm`, `m4-huckleberry-background` and
+   `m13-brain-cleanup`. brain's architecture guards pass on its new boundaries.
 7. The brain bugs listed under M13 are each covered by a test that failed
-   before its slice.
+   before its slice. The iTerm2 wheel is on that list only if the maintainer
+   lets brain see drags.
 8. The same key, paste or wheel movement gives the same outcome in each app as
    before its adoption, except for the changes listed under
    [Behavior that changes on purpose](#behavior-that-changes-on-purpose).
 9. After authorization, one release holds every API the three apps use, and a
    locked build of each app from crates.io passes its tests.
 
-Items 1 to 8 need no release. Item 9 waits for the maintainer.
+`roadmap-acceptance` checks items 1 to 8, which need no release. Item 9 waits
+for the maintainer, and `roadmap-closeout` checks it.
 
 ### Behavior that changes on purpose
+
+Each of these has a test that names the difference. Nothing else changes for a
+person using an app.
 
 | App | Change | Milestone |
 | --- | --- | --- |
 | dif | Colors follow the terminal's background and `NO_COLOR` | M4 |
-| dif | Copying over SSH fills the clipboard of the machine in front of the person, not the remote one. Text too long for that route is refused with a message and not cut. | M3 |
+| dif | Copying over a detected SSH session uses only OSC 52, which reaches the machine in front of the person, and says it cannot confirm the copy. With no such route, or over 74,000 bytes, it refuses with a message and sends nothing. | M3 |
 | dif | A multi-line paste reaches the agent as one paste, function keys and modified arrows work in it, and closing dif ends programs that ignored a hang-up | M7 |
-| dif | A queued prompt is submitted by a separate key press, 400 ms after its text instead of 200 ms | M8 |
-| dif | Links and files open on Linux and Windows too, and `file:12:5` opens line 12 | M9.a |
+| dif | A prompt is submitted by a separate key press 400 ms after its text, instead of 200 ms | M8 |
+| dif | `file.rs:12:5` opens line 12 in an editor that takes a line. The opener itself works on every platform the toolkit supports. dif's own list of supported systems does not grow. | M9.a |
 | dif | Markdown: quotes get a bar, blank lines in code blocks stay, wide tables share the width, a copied paragraph is one line, and moving up or down keeps the column | M9.a |
 | dif | The palette filters by words, not by substring, and Enter with no row left keeps it open | M10 |
 | dif | Arrow keys in the start-review dialog follow the order of the buttons | M12 |
-| huckleberry-cli | Colors follow the terminal's background, and `NO_COLOR` also covers the full-screen interface | M4 |
-| huckleberry-cli | Hours beside dashboard stripes align right, summary notes wrap at spaces, separators take their row's color, and one misaligned plot axis row is fixed | M5 |
-| brain | Dragging is reported to brain, so the wheel works in iTerm2 | M13 |
+| huckleberry-cli | Colors follow the terminal's background, and `NO_COLOR` also covers the full-screen interface. On a dark terminal a selected row stays bold bright white and a warning bold bright yellow. | M4 |
+| huckleberry-cli | Hours beside dashboard stripes align right, summary notes wrap at spaces, separators take their row's color, and one misaligned plot axis row is fixed. For that, a plot with a maximum of 5,000 is one column narrower, also in a pipe: the only piped bytes that change. | M5 |
+| brain | A crash restores the terminal before its message prints | M13 |
 | brain | A paste reaches the agent as one bracketed paste | M13 |
 | brain | A pane whose child's state the system cannot tell stays open, where it closes today | M13 |
-| brain | A crash restores the terminal before its message prints | M13 |
 | brain | Colors that a shared role covers follow the terminal's background. Its priority, due and status colors stay its own. | M13 |
-| All three | Emoji sequences the terminals disagree on are drawn in a plainer form. Stored and copied text keeps them. | M4 on |
+| brain | Dragging is reported to brain, so the wheel works in iTerm2. Only if the maintainer agrees (U1). | M13 |
+| All three | A joined emoji is drawn as its first person or character, and other sequences the terminals disagree on in a plainer form. What is stored, edited and copied keeps them whole, also across a soft wrap. Piped output is not rewritten. | M4 on |
 
 ## Slices
 
@@ -596,63 +873,84 @@ outcome and interfaces stay the same.
   version, lockfile and docs, so each needs the one before it.
 - **Rows are not a dependency.** Two toolkit slices may run at the same time
   when the only files both touch are the root manifest, the lockfile, the
-  umbrella's manifest and `lib.rs`, and the tables of `docs/architecture.md`,
-  and each only adds its own rows. Anything else in common gives them an
-  order: a shared feature key, glue between two blocks, shared code, or a
-  test that needs both.
+  umbrella's manifest and `lib.rs`, the README's crate table and the tables of
+  `docs/architecture.md`, and each only adds its own rows. Anything else in
+  common gives them an order.
+- **Shared content has an order.** These are edited by more than one slice, and
+  the "Needs" columns keep every two of them apart:
+
+  | Shared content | Edited by, in this order |
+  | --- | --- |
+  | `.github/workflows/ci.yml` and `docs/testing.md` | `m2-publish-ready`, `m3-lab-files`, `m3-term-labs`, `m8-agent-control` |
+  | The harness scripts under `rig/` | `m3-lab-files`, then `m3-term-labs`. Later slices only add files. |
+  | `docs/terminals.md` | `m4-style`, `m3-term-guard`, `m3-term-input`, `m3-term-labs`, `m7-pty-pane`, `m7-pty-render`, `m10-keys`, `m8-agent-control`, `m10-widget-lab`, `m12-form`, `m9b-document-editing` |
+  | The probe and its expected answers | `m4-style`, then `m3-term-labs`, which moves it |
+  | The widgets crate's manifest and root module | `m4-style`, `m10-layout`, `m10-keys`, `m10-command`, `m10-widget-lab`, `m11-pick`, `m11-fuzzy-tree`, `m12-fields`, `m12-form` |
+  | `widget_lab` | `m10-keys`, `m10-widget-lab`, `m12-form`. M9.b has its own lab, `document_lab`. |
+  | `pane_lab` | `m7-pty-pane`, `m7-pty-render`, `m8-agent-control` |
+  | Glue rows of the umbrella's `mouse` feature | `m3-term-labs`, `m7-pty-render`, `m10-widget-lab` |
+  | The umbrella's `full` feature | `m12-form` adds it once, with a test that it lists every feature, then `m9b-document-editing` if it adds one |
+  | `docs/decisions.md` | `m2-publish-ready`, `m9a-document-view`, `m12-form`, `m9b-document-editing`, `m2-first-release`, `roadmap-closeout` |
+  | Versions in the root manifest | `m2-first-release` only, inside the release pull request |
+
+- **Everything else is its own file.** A crate's prose is in
+  `docs/<short name>.md`, its umbrella test in its own file, and its lab in its
+  own descriptor. `docs/milestones.md` changes when a milestone ends, in
+  `roadmap-acceptance` and `roadmap-closeout`.
 - **Each slice passes alone** on the base it started from.
 - **The second one to land** rebases onto the first, keeps both sets of rows,
   regenerates the lockfile and reads its diff, and runs every check again on
   the result.
+- **A slice that waits for a person gives up its place.** If the answer has not
+  come when the slice is next in its repository, the ones after it go ahead from
+  the same base.
+- **In huckleberry-cli, landing means landing on `feat/toolkit`**, one pushed
+  branch, until the maintainer has decided how often its `main` may publish.
 - **Plans** are in `docs/plans/`, one per slice, with an index. The
   change that finishes a toolkit slice deletes its plan. The plan of a slice
   in an app is deleted here by a docs change once the slice has landed there.
 
-### M2: publishing
+### M2: ready to publish
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m2-publish-ready` | `ratatui-mouse` builds on `ratatui-core`. Both crates have metadata, READMEs and docs.rs settings. CI packages every publishable crate, and checks the features of every crate, published or not. release-plz is configured and does nothing. | No publish, no version bump, no tag | none |
-| `m2-first-release` | The workspace is on crates.io, and the docs say how to depend on it | Starts only when the maintainer authorizes publishing and adds the credential | `m2-publish-ready` |
-| `dif-published-crates` | dif builds from one published version | The dependency switch only | `m2-first-release`, `m12-dif-confirm` |
-| `huckleberry-published-crates` | huckleberry-cli builds from one published version | The dependency switch only | `m2-first-release`, `m4-huckleberry-background` |
+| `m2-publish-ready` | `ratatui-mouse` builds on `ratatui-core`. Both crates have metadata, READMEs and docs.rs settings. CI packages every publishable crate together and checks the features of every crate under `crates/`. release-plz is configured and inactive, the release rule has its tests, and the release checklist lists every judgment. | No publish, no version bump, no tag | none |
 
-brain's switch is part of `m13-brain-closeout`. Each switch needs a release
-that already holds every API the app uses, which may be a later one than the
-first.
+The release itself is under [Releases](#releases), after the engineering.
 
 ### M3: `avandar-tui-term`
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m3-term-guard` | The crate exists with `error`, `environment`, `screen`, `keyboard`, `guard` and `panic`, and the guard's mouse step | No input reading, no color query, no lab | `m2-publish-ready` |
-| `m3-term-input` | `input`, `colors` and `clipboard` | Pure parts and thin shells, layer 1 and CI | `m3-term-guard` |
-| `m3-term-labs` | `capability_probe` lives in the crate, `term_lab` passes layers 3 to 7, `rig/probe` is gone, the harness finds labs from files, the umbrella has `term` and its `mouse` glue | Completes the crate | `m3-term-input`, `m4-style` |
+| `m3-lab-files` | The xterm harness, the tmux runs, the iTerm2 driver and CI find labs from descriptor files. `mouse_lab` and `capability_probe` are the first two, and every scenario they had still runs. | No new lab, no new scenario | `m2-publish-ready` |
+| `m3-term-guard` | The crate exists with `error`, `environment`, `screen`, `keyboard`, `guard` and `panic`, steps the app brings, and the guard's mouse step. A minimal `term_lab` proves setup and restore in layers 3 to 7. | No input reading, no color query. Not in the umbrella yet. | `m3-lab-files`, `m4-style` |
+| `m3-term-input` | `input`, `colors` and `clipboard`, with their `term_lab` scenarios in layers 3 to 7 | Not in the umbrella yet | `m3-term-guard` |
+| `m3-term-labs` | `capability_probe` lives in the crate and `rig/probe` is gone. The full matrix passes in all thirteen configurations. The umbrella has `term` and its `mouse` glue, and its test compares the two crates' idea of a dark background. | Completes the crate | `m3-term-input` |
 | `m3-dif-term` | dif's setup, teardown, panic hook and clipboard are the toolkit's | Bracketed paste stays off until M7 | `m3-term-labs` |
 | `m3-huckleberry-term` | The session owner, the inline prompts' raw mode, key-or-paste waits and the panic hook are the toolkit's. The declared Rust version is 1.88. | No drawing change | `m3-term-labs` |
+
+`m3-term-guard` needs `m4-style` because both record measurements in
+`docs/terminals.md`.
 
 ### M4: widgets, style
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m4-style` | `avandar-tui-widgets` with the whole `style` family, the isolation test, the glyph check with every glyph the later crates draw measured in all thirteen configurations, the umbrella's `widgets` | No other module family | `m2-publish-ready` |
-| `m4-dif-theme` | dif draws through roles, asks for the background and honors `NO_COLOR` | Color and width only. The maintainer judges the colors in the pull request. | `m4-style`, `m3-dif-term` |
+| `m4-style` | `avandar-tui-widgets` with the whole `style` family, the mapping from cells to source, the isolation test, and the umbrella's `widgets`. Every glyph the later crates draw, and the first person of a family, is measured in all thirteen configurations. | No other module family. `style` alone is a complete capability. | `m2-publish-ready` |
+| `m4-dif-theme` | dif draws through roles, asks for the background and honors `NO_COLOR` | Color and width only | `m4-style`, `m3-dif-term` |
 | `m4-huckleberry-width` | Column fitting, wrapping, truncation and every character count use `style` | No color change | `m4-style`, `m3-huckleberry-term` |
-| `m4-huckleberry-theme` | The eleven generic roles come from the toolkit. The app's eleven own roles have a value in all four palettes. `NO_COLOR` covers the full-screen interface. | A dark terminal looks the same. Detection stays off. | `m4-huckleberry-width` |
-| `m4-huckleberry-background` | The background is asked for, and the app's docs drop the rule that assumes a dark terminal | Pushed only after the maintainer has judged the palettes | `m12-huckleberry-prepared` |
+| `m4-huckleberry-theme` | The eleven generic roles come from the toolkit, with this app's own selected and warning styles in the dark palette. Its eleven own roles have a value in all four palettes. `NO_COLOR` covers the full-screen interface. | A dark terminal looks the same. Detection stays off. | `m4-huckleberry-width` |
+| `m4-huckleberry-background` | The background is asked for, a late answer rebuilds the theme with the app's own styles kept, and the docs drop the rule that assumes a dark terminal. Ends the app's engineering: leftovers and its inventory are checked. | A person judges the palettes before any push that publishes this | `m12-huckleberry-prepared` |
 
-`m3-term-labs` needs `m4-style` because both change the probe: the first moves
-it, the second adds width samples to it. It also compares the two crates' idea
-of a dark background.
-
-`m4-huckleberry-background` is last in its app on purpose. Its judgment needs
-a person, and a push there publishes, so nothing else may wait behind it.
+`m4-huckleberry-background` is last in its app on purpose, so that nothing in
+the app waits for that judgment whichever way the question of its releases is
+answered.
 
 ### M5: `avandar-tui-charts`
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m5-charts-series` | The crate with `format`, `bar`, `sparkline`, `stripes` and `columns` | No plot, no tables | `m4-style` |
+| `m5-charts-series` | The crate with `format`, `bar`, `sparkline`, `stripes` and `columns` | No plot, no tables. Not in the umbrella yet. | `m4-style` |
 | `m5-charts-tables` | `plot` and `table`, the dashboard and version recipes, the umbrella's `charts` | Completes the crate | `m5-charts-series` |
 | `m5-huckleberry-text-charts` | Format helpers, trends, stripes and the receipt table | Output that is not a terminal stays byte for byte the same | `m5-charts-tables`, `m4-huckleberry-theme` |
 | `m5-huckleberry-plots` | The daily columns, the comparison line plot and the curve smoothing under it | The metric catalog stays | `m5-huckleberry-text-charts` |
@@ -662,61 +960,71 @@ a person, and a push there publishes, so nothing else may wait behind it.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m6-tasks-core` | The crate with `task`, `last_good`, `watch`, `debounce`, `jobs` and `input_queue` on threads | No child processes, no async | `m2-publish-ready` |
-| `m6-tasks-process` | `process` and the `tokio` forms, proved with real children on three platforms, the umbrella's `tasks` | Completes the crate | `m6-tasks-core` |
-| `m6-dif-watchers` | The git watcher, the review-server poller, the take-once slot and the settle debounce | The wording of alerts stays dif's | `m6-tasks-core`, `m4-dif-theme` |
+| `m6-tasks-core` | The crate with `task`, `last_good`, `watch` and its slots, `debounce`, `jobs` and `input_queue` on threads | No child processes, no async. Not in the umbrella yet. | `m2-publish-ready` |
+| `m6-tasks-process` | `process` and the `tokio` forms, proved with real children and grandchildren on three platforms, the umbrella's `tasks` | Completes the crate | `m6-tasks-core` |
+| `m6-dif-watchers` | The git watcher, the review-server poller, the take-once slot and the settle debounce | The wording of alerts stays dif's | `m6-tasks-process`, `m4-dif-theme` |
 | `m6-huckleberry-tasks` | The version check, the facts and data holders and the input queue | The hosted output still travels as strings until M9.a | `m6-tasks-process`, `m5-huckleberry-data-table` |
 
 ### M7: `avandar-tui-pty`
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m7-pty-pane` | The crate with `pane`, `env`, `keys`, `paste`, `screen`, `queries`, `shutdown` and `supervise`, proved with real children. A `.cmd` shim starts on the Windows runner. | No drawing, no lab | `m2-publish-ready` |
-| `m7-pty-render` | `render`, the `mouse` feature, `pane_lab` through layers 3, 4, 6 and 7, the umbrella's `pty` and its `mouse` glue | Completes the crate | `m7-pty-pane`, `m4-style`, `m3-term-labs` |
-| `m7-dif-panes` | dif's agent pane and log pane are the toolkit's, pastes are forwarded, and dif depends on the umbrella | Prompt typing stays until M8 | `m7-pty-render`, `m6-dif-watchers` |
+| `m7-pty-encoding` | The crate with `error`, `env`, `keys`, `paste`, `screen`, `queries`, `supervise` and the program lookup | Pure: no child is started and nothing is written. Not in the umbrella yet. | `m4-style` |
+| `m7-pty-pane` | The Windows proofs first, then `pane` and `shutdown` with their threads, and a minimal `pane_lab` that proves input, resize, queries, tracked writes and cleanup in layers 3 to 7 | Only what the lab needs is drawn. Not in the umbrella yet. | `m7-pty-encoding`, `m3-term-labs` |
+| `m7-pty-render` | `render`, the `mouse` feature, the remaining `pane_lab` scenarios and the full matrix, the umbrella's `pty` and its `mouse` glue | Completes the crate | `m7-pty-pane` |
+| `m7-dif-panes` | dif's agent pane and log pane are the toolkit's, bracketed paste is on and pastes are forwarded, and dif depends on the umbrella | Prompt typing stays until M8 | `m7-pty-render`, `m6-dif-watchers` |
 
 ### M8: `avandar-tui-agent`
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m8-agent-core` | The crate with `input`, `quote`, `launch`, `adapter`, `adapters`, `resume` and `registry` | Pure parts, no transport | `m2-publish-ready` |
-| `m8-agent-control` | `transport`, `controller`, `queue`, the `pty` feature, the stub agent, a `.cmd` agent launched with every argument intact, the umbrella's `agent` | Completes the crate | `m8-agent-core`, `m7-pty-render` |
+| `m8-agent-core` | The crate with `input`, `quote`, `launch`, `adapter`, `adapters`, `resume` and `registry` | Pure parts on the standard library, no transport. Not in the umbrella yet. | `m7-pty-render` |
+| `m8-agent-control` | `transport`, `controller`, `queue`, the `pty` feature, the stub agent in `pane_lab`, a `.cmd` agent launched with every argument intact, the umbrella's `agent` | Completes the crate | `m8-agent-core`, `m10-keys` |
 | `m8-dif-agent` | dif launches, resumes, types and queues through the toolkit | The prompt wording and the comment snapshot stay dif's | `m8-agent-control`, `m7-dif-panes` |
+
+`m8-agent-control` needs `m10-keys` only because both record measurements in
+`docs/terminals.md`.
 
 ### M9.a: `avandar-tui-document`, viewing and opening
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m9a-document-view` | A survey of ratatui viewer and editor crates, recorded with the choice it leads to. Then the crate with `markdown` and `document`. | The survey is the first task and may change the buffer, cursor and settings contracts before any code | `m4-style` |
-| `m9a-document-open` | `log`, `target` and `open`, the umbrella's `document` | Read-only. Completes the first release of the crate. | `m9a-document-view` |
-| `m9a-dif-documents` | dif's markdown, guide view and opener | dif keeps reading its files itself | `m9a-document-open`, `m8-dif-agent` |
+| `m9a-document-view` | A survey of ratatui viewer and editor crates, recorded with the choice it leads to. Then the crate with `markdown` and `document`, copying from the source. | The survey is the first task and may change the buffer, cursor and settings contracts before any code. Not in the umbrella yet. | `m4-style` |
+| `m9a-document-open` | `log`, `target` and `open`, the umbrella's `document` | Read-only, which is a complete capability | `m9a-document-view` |
+| `m9a-dif-documents` | dif's markdown, guide view and opener, and copying from them | dif keeps reading its files itself | `m9a-document-open`, `m10-widget-lab`, `m8-dif-agent` |
 | `m9a-huckleberry-pager` | The pager is `document` without a cursor. Hosted frames, output, notices and summaries travel as ratatui lines. | Old ANSI producers are converted at one boundary | `m9a-document-open`, `m6-huckleberry-tasks` |
+
+`m9a-dif-documents` needs `m10-widget-lab` because that slice turns on selection
+in documents through the umbrella. It delays nothing: dif reaches this slice
+no sooner.
 
 ### M9.b: `avandar-tui-document`, editing
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m9b-document-editing` | Opt-in nano and vim editing, undo, dirty state, save and cancel reported to the app | Nothing waits for it. Saving is the caller's. | `m9a-document-open`, `m10-widget-lab` |
+| `m9b-document-editing` | Opt-in nano and vim editing, undo, dirty state, save and cancel reported to the app, with key fixtures of its own in layers 3 to 7 | Nothing in M10 to M13 waits for it. Saving is the caller's. | `m9a-document-open`, `m12-form` |
 
 Its plan assumes a small private text buffer. If the survey in
 `m9a-document-view` picks an upstream crate, this plan is rewritten before the
-slice starts.
+slice starts. It comes after `m12-form` because both edit the umbrella's `full`
+feature and the terminal docs.
 
 ### M10: widgets, layout and command
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m10-layout` | `layout::{rect, split, tabs, modal, frame, status}` | No keys beyond what tabs and splits name | `m4-style` |
-| `m10-command` | `command::{catalog, palette, shortcuts, motion, keys}` and `input::line` | Layers 1 and 2 | `m10-layout` |
-| `m10-widget-lab` | Hit-area registration behind `mouse`, `widget_lab` through layers 3 to 7, the umbrella's `mouse` with `widgets` glue | No new widget | `m10-command`, `m3-term-labs`, `m7-pty-render` |
-| `m10-dif-commands` | dif's palette, shortcuts, help, vim motions and capture order, with the parity checks in its tests | No layout change | `m10-widget-lab`, `m9a-dif-documents` |
+| `m10-keys` | `command::{motion, vim, keys}` and `input::line`, and a minimal `widget_lab` that proves chords, Option glyphs and Alt keys in layers 3 to 7 | No palette, no shortcuts table | `m10-layout`, `m7-pty-render` |
+| `m10-command` | `command::{catalog, palette, shortcuts}` with the help modal | Layers 1 and 2: its keys are already proved | `m10-keys` |
+| `m10-widget-lab` | Hit-area registration behind `mouse`, clicks and wheel through `widget_lab` and the full matrix, the umbrella's `mouse` glue for `widgets` and for `document` | No new widget | `m10-command`, `m8-agent-control`, `m9a-document-open` |
+| `m10-dif-commands` | dif's palette, shortcuts, help, vim motions and capture order, with the parity checks in its tests | No layout change | `m9a-dif-documents` |
 | `m10-dif-layout` | dif's split, tabs, status line and modal rectangles | Tabs become clickable | `m10-dif-commands` |
 | `m10-huckleberry-keys` | The key table, chord classifiers and modal precedence | The one-handed key map keeps every binding | `m10-widget-lab`, `m9a-huckleberry-pager` |
 | `m10-huckleberry-frame` | The shell frame, drawer, modal rectangles and dashboard tabs | No menu change | `m10-huckleberry-keys` |
 
-`m10-widget-lab` needs `m7-pty-render` only because both add glue to the
-umbrella's `mouse` feature, and `m9b-document-editing` reuses its key
-fixtures.
+`m10-keys` needs `m7-pty-render`, and `m10-widget-lab` needs
+`m8-agent-control` and `m9a-document-open`, for the terminal docs and the
+umbrella's `mouse` glue they share.
 
 ### M11: widgets, pick and tree
 
@@ -732,9 +1040,9 @@ fixtures.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m12-fields` | `input::{text, compose, confirm, choice, question, dial}` and the time dial behind `jiff` | No form engine | `m11-pick` |
-| `m12-form` | `input::form` with open controls and result hold, the hub and gate patterns in the docs, the ninth-crate check | Completes the widgets crate | `m12-fields`, `m11-fuzzy-tree`, `m5-charts-tables` |
-| `m12-dif-confirm` | The start-review dialog | Its three answers and their keys stay | `m12-fields`, `m10-dif-layout` |
+| `m12-fields` | `input::{text, compose, confirm, choice, question, dial}` and the time dial behind `jiff` | No form engine | `m11-fuzzy-tree` |
+| `m12-form` | `input::form` with open controls and result hold, the hub and gate patterns in the docs, the ninth-crate check, the umbrella's `full`, and the crate's full matrix in layers 1 to 7 | Completes the widgets crate | `m12-fields`, `m5-charts-tables`, `m9a-document-open` |
+| `m12-dif-confirm` | The start-review dialog. Ends dif's engineering: leftovers and its inventory are checked. | Its three answers and their keys stay | `m12-fields`, `m10-dif-layout` |
 | `m12-huckleberry-fields` | Text, secret and question prompts, and typed cancel and home outcomes | Error markers stay at the command boundary, for scripts that read exit codes | `m12-fields`, `m11-huckleberry-listing` |
 | `m12-huckleberry-dials` | The dial core and the amount dial. Dead loops go, and docs that describe them are corrected. | Hosted and inline forms still turn at once. The time dial, typed time flags and local calendar rules stay. | `m12-huckleberry-fields` |
 | `m12-huckleberry-forms` | The form engine and its control adapters | The time step is the app's own control inside the engine | `m12-form`, `m12-huckleberry-dials` |
@@ -744,26 +1052,35 @@ fixtures.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `brain-ratatui-030` | ratatui 0.30, crossterm 0.29, `tui-tree-widget` 0.24, `tui-term` 0.3 and `vt100` 0.16, in one change | No toolkit crate, no change a person would see | none |
-| `m13-brain-guard` | The guard with its mouse step, the panic hook, drawing on the controlling terminal | Fixes the dead iTerm2 wheel and the missing restore after a crash | `brain-ratatui-030`, `m3-term-labs` |
-| `m13-brain-pane` | The pane with its environment, keys, paste, drawing, supervision and shutdown | brain's agent controller keeps its shape around it. Fixes the unbracketed paste. | `m13-brain-guard`, `m7-pty-render` |
+| `brain-ratatui-030` | ratatui 0.30, crossterm 0.29, `tui-tree-widget` 0.24, `tui-term` 0.3 and `vt100` 0.16, in one change. Both manifests, `Cargo.toml` and `crates/brain-sync/Cargo.toml`, declare Rust 1.88. | No toolkit crate, no change a person would see | none |
+| `m13-brain-guard` | The guard, the panic hook, drawing on the controlling terminal. brain's present mouse setup, which leaves drags to the terminal, is a guard step of its own. | Fixes the missing restore after a crash. Bracketed paste stays off. | `brain-ratatui-030`, `m7-pty-render` |
+| `m13-brain-pane` | The pane with its environment, keys, paste, drawing, supervision and shutdown. The guard's bracketed paste step is turned on. | brain's agent controller keeps its shape around it. Fixes the unbracketed paste. | `m13-brain-guard` |
 | `m13-brain-agent-input` | Input sequences, quoting, launch specs, adapters and resume evidence | Whichever agents the app has at that point keep their saved names and launch rules | `m13-brain-pane`, `m8-agent-control` |
 | `m13-brain-agent-control` | The controller, transport and registry | Two-phase launch with its checks stays possible | `m13-brain-agent-input` |
-| `m13-brain-style` | Roles, Oklab, wrapping, truncation and width math | Fixes width math | `m13-brain-agent-control`, `m4-style` |
+| `m13-brain-style` | Roles, Oklab, wrapping, truncation and width math | Fixes width math | `m13-brain-agent-control` |
 | `m13-brain-layout` | Splits, tabs, modal host, status line and frame helpers | Fixes the help modal's scroll limit | `m13-brain-style`, `m10-widget-lab` |
 | `m13-brain-commands` | Catalog, palette, shortcuts, help, motions and key decoding | Fixes footer hints that name the wrong keys | `m13-brain-layout` |
 | `m13-brain-pickers` | The fuzzy picker, filter, quick-pick, checklist and variable-height list | The second matcher stays out of the toolkit | `m13-brain-commands`, `m11-fuzzy-tree` |
 | `m13-brain-tree` | The file tree and its walker | The tree only | `m13-brain-pickers` |
 | `m13-brain-inputs` | Inputs, compose, confirms, choice dialog and the wizard as a form | Input dialogs only | `m13-brain-tree`, `m12-form` |
-| `m13-brain-documents` | Log viewer, log tail, links, openers and clipboard | Fixes the log modal's stuck `k` | `m13-brain-inputs`, `m9a-document-open` |
+| `m13-brain-documents` | Log viewer, log tail, links, openers and clipboard | Fixes the log modal's stuck `k`. The clipboard keeps preferring tmux's own route inside tmux, as brain does today. | `m13-brain-inputs`, `m9a-document-open` |
 | `m13-brain-background` | The debouncer, job lanes and process worker | A lane whose worker died restarts by checking what was done, never by repeating it | `m13-brain-documents`, `m6-tasks-process` |
-| `m13-brain-closeout` | brain on one published version, leftovers deleted, architecture guards on the new boundaries, every listed bug covered | Needs a release with every API it uses | `m13-brain-background`, `m2-first-release` |
+| `m13-brain-cleanup` | Leftovers deleted, architecture guards on the new boundaries, the inventory checked, and a test for every listed bug that is fixed. Ends brain's engineering. | No release needed | `m13-brain-background` |
+| `m13-brain-mouse` | The toolkit's full mouse step replaces brain's own, so brain sees drags and the iTerm2 wheel works | Starts only after the maintainer agrees to reverse the recorded choice. Dropped if they decline. | `m13-brain-cleanup` |
 
-### Closing
+### Releases
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `roadmap-closeout` | The integrated acceptance criteria are checked and recorded, the milestones are closed, this spec and the architecture spec move to `docs/archive/` | Documentation only, in this repository | `m13-brain-closeout`, `dif-published-crates`, `huckleberry-published-crates`, `m9b-document-editing` |
+| `roadmap-acceptance` | Acceptance items 1 to 8 are checked and recorded, and the milestones say what is done | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
+| `m2-first-release` | The workspace is on crates.io, and the docs say how to depend on it | Starts only when the maintainer has authorized publishing, added the credential and turned it on. May run earlier, between two waves. | `roadmap-acceptance` |
+| `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
+| `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |
+| `brain-published-crates` | brain builds from one published version | The same | `m2-first-release`, `m13-brain-mouse` |
+| `roadmap-closeout` | Acceptance item 9 is checked and recorded, and this spec and the architecture spec move to `docs/archive/` | Documentation only, in this repository. The maintainer decides that the work is closed. Moving the files is the technical part. | `dif-published-crates`, `huckleberry-published-crates`, `brain-published-crates` |
+
+Each switch needs a release that holds every API the app uses. If the first
+release was early, that is a later one.
 
 ### Tentative waves
 
@@ -774,28 +1091,51 @@ version of this table, and this one only shows the shape.
 | Wave | Slices |
 | --- | --- |
 | 1 | `m2-publish-ready`, `brain-ratatui-030` |
-| 2 | `m2-first-release`, `m3-term-guard`, `m4-style`, `m6-tasks-core`, `m7-pty-pane`, `m8-agent-core` |
-| 3 | `m3-term-input`, `m5-charts-series`, `m6-tasks-process`, `m9a-document-view`, `m10-layout` |
-| 4 | `m3-term-labs`, `m5-charts-tables`, `m9a-document-open`, `m10-command` |
-| 5 | `m7-pty-render`, `m3-dif-term`, `m3-huckleberry-term`, `m13-brain-guard` |
-| 6 | `m8-agent-control`, `m10-widget-lab`, `m4-dif-theme`, `m4-huckleberry-width`, `m13-brain-pane` |
-| 7 | `m11-pick`, `m9b-document-editing`, `m6-dif-watchers`, `m4-huckleberry-theme`, `m13-brain-agent-input` |
-| 8 | `m11-fuzzy-tree`, `m12-fields`, `m7-dif-panes`, `m5-huckleberry-text-charts`, `m13-brain-agent-control` |
-| 9 | `m12-form`, `m8-dif-agent`, `m5-huckleberry-plots`, `m13-brain-style` |
-| 10 and later | One slice per app at a time, in the order of the tables above, then `roadmap-closeout` |
+| 2 | `m3-lab-files`, `m4-style`, `m6-tasks-core` |
+| 3 | `m3-term-guard`, `m5-charts-series`, `m6-tasks-process`, `m7-pty-encoding`, `m9a-document-view`, `m10-layout` |
+| 4 | `m3-term-input`, `m5-charts-tables`, `m9a-document-open` |
+| 5 | `m3-term-labs` |
+| 6 | `m3-dif-term`, `m3-huckleberry-term`, `m7-pty-pane` |
+| 7 | `m4-dif-theme`, `m4-huckleberry-width`, `m7-pty-render` |
+| 8 | `m4-huckleberry-theme`, `m6-dif-watchers`, `m8-agent-core`, `m10-keys`, `m13-brain-guard` |
+| 9 | `m5-huckleberry-text-charts`, `m7-dif-panes`, `m8-agent-control`, `m10-command`, `m13-brain-pane` |
+| 10 | `m5-huckleberry-plots`, `m8-dif-agent`, `m10-widget-lab`, `m13-brain-agent-input` |
+| 11 | `m5-huckleberry-data-table`, `m9a-dif-documents`, `m11-pick`, `m13-brain-agent-control` |
+| 12 | `m6-huckleberry-tasks`, `m10-dif-commands`, `m11-fuzzy-tree`, `m13-brain-style` |
+| 13 | `m9a-huckleberry-pager`, `m10-dif-layout`, `m12-fields`, `m13-brain-layout` |
+| 14 | `m10-huckleberry-keys`, `m12-form`, `m12-dif-confirm`, `m13-brain-commands` |
+| 15 | `m9b-document-editing`, `m10-huckleberry-frame`, `m13-brain-pickers` |
+| 16 | `m11-huckleberry-menus`, `m13-brain-tree` |
+| 17 | `m11-huckleberry-select`, `m13-brain-inputs` |
+| 18 | `m11-huckleberry-listing`, `m13-brain-documents` |
+| 19 | `m12-huckleberry-fields`, `m13-brain-background` |
+| 20 | `m12-huckleberry-dials`, `m13-brain-cleanup` |
+| 21 | `m12-huckleberry-forms`, `m13-brain-mouse` |
+| 22 | `m12-huckleberry-prepared` |
+| 23 | `m4-huckleberry-background` |
+| 24 | `roadmap-acceptance` |
+| 25 | `m2-first-release` |
+| 26 | `dif-published-crates`, `huckleberry-published-crates`, `brain-published-crates` |
+| 27 | `roadmap-closeout` |
 
 ## Steps that need a person
 
-Everything not in this table is done without one.
+Everything not in this table is done without one. Until a person answers, the
+plans go ahead on the default named under [Open](#open-with-the-default-the-plans-use),
+and nothing in the last column is done.
 
 | Step | Slice | What waits for it |
 | --- | --- | --- |
-| Authorize publishing, create the registry credential, store it as a repository secret, set `RELEASES_ENABLED` | `m2-first-release` | The first release and the slices that switch an app to it |
-| Review and merge each release pull request, after the release checklist | `m2-first-release` and later releases | The same |
-| Judge how the light, dark and unknown palettes read | `m4-dif-theme` (in its pull request), `m4-huckleberry-background` (before its push), and the release that first carries `style` | Those two landings and that release |
+| Decide to publish, create the registry credential and store it as a repository secret, set `RELEASES_ENABLED` | `m2-first-release` | The first release, the three switches and the closeout |
+| Do the release checklist, review and merge each release pull request | `m2-first-release` and every later release | That release |
+| Judge how the light, dark and unknown palettes read | The first release that carries `style`, and the first push to huckleberry-cli's `main` that carries `m4-huckleberry-background` | That release and that push, and no landing. dif's palettes can be looked at in the pull request of `m4-dif-theme`, which does not wait for a verdict on them. |
 | Judge how scrolling feels in panes and lists | Any release that changes it | That release |
 | Approve each dif pull request | Every dif slice | That merge. Later dif slices build on the open branch. |
-| Check the signed-in brain app once after a launch change | `m13-brain-pane`, `m13-brain-agent-input`, `m13-brain-agent-control` | Nothing |
+| Decide how often huckleberry-cli may publish | None. Its slices land on `feat/toolkit`. | Every push to its `main` |
+| Agree that brain may see drags, against its recorded choice | `m13-brain-mouse` | That slice only |
+| Open the signed-in brain app once after a launch change | `m13-brain-pane`, `m13-brain-agent-input`, `m13-brain-agent-control` | Nothing. No slice opens a signed-in session itself. |
+| Check two slash commands in a signed-in agent session, if wanted | `m8-dif-agent` | Nothing |
+| Decide that the roadmap is closed | `roadmap-closeout` | Calling it closed |
 
 ## Decisions
 
@@ -803,56 +1143,88 @@ Everything not in this table is done without one.
 
 | ID and scope | Question and options | Recommended and why | User chose | Rejected | Followed recommendation? | Rationale and impact |
 | --- | --- | --- | --- | --- | --- | --- |
-| Scope | Which milestones, and a stop point | Every remaining milestone | Every remaining milestone in order, plus brain's move to ratatui 0.30, with no stop point | A shorter scope | Yes | This spec covers M2 to M13 and one added prerequisite. |
-| A1, delivery | How changes land | Direct landing except where the repository requires review | Pull requests in `AvandarLabs/avandar` only | Pull requests everywhere | Yes | Other repositories land by fast-forward onto `main`. |
-| A3, pushing | Whether slices may push | Yes, or Windows cannot be tested | Pushing `main` and branches in the other three repositories | Local work only | Yes | CI on a pushed branch is part of every toolkit slice. |
+| Scope | Which milestones | M2 to M13, with brain's own upgrade as a prerequisite | M2 to M8, M9.a, M9.b and M10 to M13, plus brain's move to ratatui 0.30, with no stop point | None recorded | Yes | ATK-15, ATK-17, quickstarter's template and huckleberry-cli's `jiff` 1 move are excluded. |
+| A1, delivery | How changes land in `AvandarLabs/avandar`, which requires pull requests | Open pull requests there, and only there | Pull requests for that repository only | Pushing branches for the user to open; deferring dif's adoptions | Yes | Each of those pull requests is merged only after the user approves it. The other repositories take fast-forward merges. |
+| A3, pushing | Whether slices may push | Yes, or Windows cannot be tested | Pushing `main` and branches | Local merges only | Yes | CI on a pushed branch is part of every toolkit slice. It does not answer B8: a push that publishes needs its own decision. |
 
 ### Made for the user, not by them
 
 These were settled on the user's behalf during planning. The user has not
-confirmed them one by one and may reverse any of them.
+confirmed them one by one and may reverse any of them. None of them approves
+this spec.
 
 | ID and scope | Question and options | Recommended and why | Chosen for the user | Rejected alternatives | Followed recommendation? | Rationale and impact |
 | --- | --- | --- | --- | --- | --- | --- |
 | PX1, slices | About 60 slices, one per milestone and repository (33), or all crates before any adoption | About 60: each can be reviewed alone | About 60. Large crates split by module family, first callers move early, one slice at a time in each app. | 33 large ones; adoption at the end | Yes | API mistakes surface while they are cheap. The count is an estimate. |
-| PX2, parallel work | Registration rows are not a dependency, or they are | Not a dependency, or the toolkit is one long chain | Not a dependency when the rows are disjoint. Shared feature keys, glue, code and tests get an explicit order. | One serial chain | Yes, narrowed | The second to land regenerates the lockfile and reruns everything. |
+| PX2, parallel work | Registration rows are not a dependency, or they are | Not a dependency, or the toolkit is one long chain | Not a dependency when the rows are disjoint. Shared feature keys, glue, code and tests get an explicit order. | One serial chain | Yes, narrowed | The second to land regenerates the lockfile and reruns everything. The order is in [Rules for slices](#rules-for-slices). |
 | PX3, pins | A commit, a release, or a tag per milestone | One commit for all toolkit crates | One full SHA already on `main`, lockfile committed. The umbrella, except in dif until M7. One switch to a published version at the end. | Waiting for releases; extra tags | Yes, narrowed | Adoption does not wait for publishing. |
-| PX4, releases | Set up but off, publish on every push, or by hand | Set up but off | Off until enabled with a credential. Then only a verified merge of the release pull request on a green commit publishes. 0.1.1 is a candidate. | Publishing on push; no automation | Yes, narrowed | The version is rechecked against the release diff. |
+| PX4, releases | Set up but off, publish on every push, or by hand | Set up but off, then on by itself | Off until authorized, enabled and credentialed. Then only the verified merge commit of the release pull request, green in CI, publishes. 0.1.1 is a candidate. | Publishing on push; no automation | In part | The recommendation trusted the tool's own merge check. The version is rechecked against the release diff, and a manual bump is made inside it. |
 | PX5, rows as lines | Return lines, widgets only, or emit ANSI | Return lines: one app prints most of these parts | Lines at a requested width, natural width for piped output, and a test that the widget draws the same cells | Widgets only; ANSI from the toolkit | Yes, narrowed | The app keeps ANSI, streams and cursor movement. |
 | PX6, hosted output | Lines from M9.a on, or keep ANSI | Lines, converted at one boundary | Lines, with the queue generic over its frame. Notices, output, summaries and temporary dial steps are part of the move. The parser goes in M12. | ANSI in the channel for good | Yes, extended | The round trip through ANSI ends. |
 | PX7, huckleberry-cli's colors | Detect the background, or pin dark | Detect: terminals do report it | Detect. All eleven app roles get four mappings. `NO_COLOR` covers the whole interface. Selection, bars and averages keep a cue besides color. | Pinned dark | Yes, extended | Replaces that app's dark-only rule, tests and docs. |
 | PX8, old dial loops | Correct the docs and delete, or restore | Delete what nothing reaches | Delete after tracing callers and exported names. Hosted and inline forms keep turning at once. | Restoring the animation | Yes, narrowed | `input::dial` has no animation. |
 | PX9, M7's scope | Four additions, or leave them in the apps | Add them: neither app can move without them | Added: bounded query replies, two environment modes with the cleared one as default, prefixes, staged and retryable shutdown that keeps an ended leader until its group is empty | Two copies of the hardest code | Yes, extended | Windows cleanup must be equivalent, and each is tested with real children. |
-| PX10, versions | `nix` 0.28 and `process-wrap` 11, or `process-wrap` 10 | The current one, whose floor matches | `vt100` 0.16, `walkdir` 2, `nix` 0.28, `process-wrap` 11.1 | `process-wrap` 10 | Yes | Their types stay private, and the Rust floor is checked with every feature. |
+| PX10, versions | `nix` 0.28 and `process-wrap` 11, or `process-wrap` 10 | The current one, whose floor matches | `vt100` 0.16, `walkdir` 2, `process-wrap` 11.1, and `nix` 0.28. **Amended by PX15**: no direct `nix`. The tasks spec uses `process-wrap` on Windows only, since Unix needs nothing from it. | `process-wrap` 10 | Yes | Their types stay private, except that `ratatui-mouse`'s existing `vt100` feature shows the emulator's screen type. The Rust floor is checked with every feature. |
 | PX11, editing | A small private buffer, `ratatui-textarea`, or `edtui` | Plan on our own, survey first | Our own is only a planning assumption. The survey decides before the contracts are final. | Choosing now | Yes, narrowed | The plan for M9.b may be rewritten. Source text is never altered. |
 | PX12, brain's agents | Work with what is there, or merge or remove agents first | What is there | Four reference adapters. brain adopts the agents it has when the slice starts, through an open registry, and keeps saved names. | Waiting for either pending change | Yes | Neither pending change in brain is a prerequisite. |
-| PX13, judgments by eye | On the release checklist, or holding each slice | The checklist | The checklist. A push that publishes is a release, so its judgments come first. | Holding every slice | Yes, narrowed | Shapes `m4-huckleberry-background`. |
-| PX14, the design | Approve, or change | Approve | Approved for drafting, with the dependencies between crates, a Rust floor of 1.88 in each app, and the survey and platform proofs marked as pending | | Yes | The written specs need their own approval. |
+| PX13, judgments by eye | On the release checklist, or holding each slice | The checklist | The checklist. A push that publishes is a release, so its judgments come first. | Holding every slice | Yes, narrowed | No landing waits for a judgment. Any push that publishes does. |
+| PX14, the design | Approve, or change | Approve | Approved for drafting, with the [dependencies between crates](#dependencies-between-crates) written out, a Rust floor of 1.88 in each app, and the survey and platform proofs marked as pending | None | Yes | The written specs need their own approval. |
+| PX15, Unix process calls | `rustix` alone in the pane, or `nix` beside it | `rustix` alone: `nix` 0.28 has no wait on macOS that leaves the child uncollected | `rustix` 1 with `process` for seeing an exit, asking about a group and signaling it. Transitive copies of `nix` stay. | A direct `nix` dependency | Yes | Amends PX10. The Rust floor, group shutdown, retry and reaping are proved on macOS and Linux. |
+| PX16, joined emoji | Draw a family as its first person, or leave it as it is | First person: the same family is 2, 6 or 8 cells | First person, in drawing only. Stored, edited and copied text keeps the whole cluster, across soft wraps and span boundaries. Joiners outside emoji stay, and a pane keeps its cells. | Drawing the family as sent | Yes | Checked in the terminal matrix, with exact copy tests. |
+| PX17, visible changes | Adopt the listed changes, or keep each app's old behavior | Adopt | All changes in [Behavior that changes on purpose](#behavior-that-changes-on-purpose), each with a test. Over SSH dif sends only OSC 52 and says it is unconfirmed. | Keeping the old behavior behind settings | Yes, narrowed | No app gains a supported system through it. Drag reporting in brain is not part of it and stays open (U1). |
+| PX18, huckleberry-cli's dark styles | Its own selected and warning styles, or the shared ones | Its own, through `Theme::with_role` | Bold bright white selection and bold bright yellow warnings in the dark palette, applied again when a late answer rebuilds the theme | The shared defaults | Yes | Complements PX7. Tested on the widget and the line path, in all four palettes. |
+| PX19, unfinished crates | Publishable at the first complete capability, or only when the crate is finished | The first complete capability | `publish = false` and out of the umbrella until then. Feature checks cover every crate, packaging every publishable one with what it depends on. Style alone and read-only documents alone stay usable as features are added. | Publishing partial crates | Yes | Complements PX3 and PX4. Publishing still needs its own authorization. |
+| PX20, the written specs | Approve the first version, or change it | Approve | Not approved. Ten required changes, made in this version. | Approving the first version | No | Dependencies, release boundaries, terminal evidence, process life, prompts and text contracts were corrected. The new version needs its own approval. |
 
 ### Open, with the default the plans use
 
-| ID | Question | Default | If the answer differs |
+These are the user's to answer. A default is a planning assumption, never an
+answer: the step it stands for is not done before they decide.
+
+| ID | Question | Default the plans use | When there is an answer |
 | --- | --- | --- | --- |
-| A2 | Who publishes, when, and with which credential | Nothing is published. Everything else goes ahead. | `m2-first-release` starts, or is dropped along with the switches |
-| B8 | Whether huckleberry-cli may publish one release per slice | Yes, as patch versions, with a `feat:` commit only where users see a change | Its slices gather on a branch and land together |
-| U1 | Whether drag reporting may be on in brain, which reverses its recorded choice to leave dragging to the terminal | On. The wheel fix needs the full mouse setup. | `m13-brain-guard` keeps the guard without its mouse step, and the wheel bug stays |
-| U2 | Who opens the signed-in brain app after a launch change | The user, afterwards. It holds nothing. | The slice does it itself, sending no prompt |
+| A2 | Who publishes, when, and with which credential | Nothing is published. All engineering goes ahead. | `m2-first-release` starts, or is dropped together with the switches |
+| B8 | Whether huckleberry-cli may publish one release per slice | Its slices land on `feat/toolkit`, and its `main` does not move | Its `main` moves as often as the answer allows, after the palettes were judged if that push carries detection |
+| U1 | Whether brain may see drags, which reverses its recorded choice to leave dragging to the terminal | brain keeps the mouse setup it has, as a guard step of its own, and the iTerm2 wheel stays as it is | `m13-brain-mouse` starts, or is dropped |
+| U2 | Who opens the signed-in brain app after a launch change | A person, if they want to. It holds nothing. | An agent does it only if the user says so, and sends no prompt |
+
+### Proposed, waiting for an answer
+
+Visible changes that planning found after PX17 was settled. Each is written into
+its crate's spec and is not adopted until it is answered. The slice named can
+start either way.
+
+| ID and slice | Today | Proposed and why | If declined |
+| --- | --- | --- | --- |
+| V1, `m9a-dif-documents` | Copying a table in dif copies its drawn borders, copying code copies the indent the view adds, and the cursor stops on borders | Cells with tabs between them, code without the added indent, and a cursor that passes over borders. All three follow from copying the text and not the drawing (PX16). | Those rows get text of their own that keeps today's result |
+| V2, `m13-brain-documents` | Inside tmux with its default settings brain says it copied, and tmux was measured to drop the copy | Refuse, and say which setting to turn on. A false success is worse. | brain passes its own list of routes and keeps today's message |
 
 ## Pending proofs
 
 Designs that a measurement can still change. Each is the first task of its
-slice, so a surprise arrives before the code that depends on it.
+slice, so a surprise arrives before the code that depends on it. A proof has a
+criterion. If the first design misses it, the slice changes the design and
+measures again. If no design meets it, that requirement is held: the slice
+stops there, this spec is changed openly, and until then nothing claims the
+behavior works.
 
-| Proof | Slice | If it fails |
+| Proof | Slice | It has passed when |
 | --- | --- | --- |
-| A `.cmd` shim keeps every argument when it is started inside a pseudo-console | `m7-pty-pane` | The pty crate returns `Unsupported` for such arguments, and the agent spec says which |
-| A Windows child's request for bracketed paste reaches the pane | `m7-pty-pane` | Text is typed there instead of pasted |
-| The end of the Windows console's output means no attached process is left | `m7-pty-pane` | The child is terminated as well, and what may survive is documented |
-| Ending a job on the Windows runner ends a grandchild | `m6-tasks-process` | The limit is documented |
-| A background reply crosses the Windows pseudo-console through crossterm's events. It did not in M0's measurement. | `m3-term-labs` | The unknown palette stays the documented result there |
-| Long, multi-line and non-ASCII pastes on Windows arrive as one burst. One short line did in M0. | `m3-term-labs` | Such a paste is documented as arriving key by key |
-| Glyphs the charts and documents draw and the probe never measured are one cell wide everywhere | `m4-style` | The spec that draws the glyph names its replacement |
-| crossterm's raw mode works while drawing goes to `CONOUT$` | `m3-term-guard` | `screen` reports `Unsupported` for that choice on Windows |
-| Which viewer or editor crate fits, if any | `m9a-document-view` | The document spec and M9.b's plan change before code |
-| What release-plz does with a crate that was never published while its tag exists | `m2-publish-ready` | The release configuration names the first version itself |
-| The clean build cost of `style` for a charts-only app | `m12-form` | `style` becomes its own crate, re-exported at the same path |
+| release-plz proposes the right crates in the right order when some were never published and the tag `v0.1.0` exists | `m2-publish-ready` | A dry run lists every publishable crate in dependency order, for a first release and for a later one |
+| Every glyph the later crates draw, and the first person of a family | `m4-style` | Each of the 25 glyphs is one cell and the person is two, in all thirteen configurations. A glyph that is not is replaced in the spec that draws it. |
+| crossterm's raw mode holds, and text outside ASCII is whole, while drawing goes to `CONOUT$` | `m3-term-guard` | The lab's scenario passes on the Windows runner |
+| Text another thread prints during a frame leaves nothing behind | `m3-term-guard` | The screen is clean after the next repaint, in every configuration |
+| Long, multi-line and non-ASCII pastes on Windows. One short line arrived as one burst in M0. | `m3-term-input` | Each arrives as one paste, whole |
+| `clip.exe` reads UTF-16 without a mark | `m3-term-input` | Text outside ASCII, down to one character, comes back whole |
+| Ending a job on the Windows runner ends the child and a grandchild, and the child's own end is seen while the grandchild holds a stream | `m6-tasks-process` | Both connections close and the job is empty after a timeout, a kill and a drop |
+| A survivor of another user is not taken for an empty group on macOS | `m6-tasks-process` | The run reports an incomplete cleanup that names a descendant |
+| A Windows child is in its job before it runs anything | `m7-pty-pane` | 400 starts in a row, half of them on a busy runner, and with the assignment held back on purpose |
+| The Windows child and a grandchild, attached or detached, are gone after a normal exit, a kill, a drop, a retry and the end of the app | `m7-pty-pane` | Each connection ends by itself and the job counts no process |
+| A Windows child's request for bracketed paste reaches the pane, and a child that never asks gets its text after the wait | `m7-pty-pane` | Both forms arrive whole |
+| A `.cmd` child started in a pseudo-console keeps every argument | `m7-pty-pane` | Every row of the pty spec's argument table, through a one-line shim and one npm wrote |
+| Mouse events, arrow keys and copied families pass the Windows console | `m7-pty-render` | The child logs what the pty spec lists, and three exact copies come back |
+| Each reference adapter's flags and keys | `m8-agent-core` | Every cell of the adapter tables was read from that agent's current version |
+| A `.cmd` agent gets every argument, and a prompt arrives whole on Windows | `m8-agent-control` | The agent spec's points for each |
+| Explorer selects the file it is told to reveal | `m9a-document-open` | Shown on the hosted Windows runner, or revealing on Windows is held |
+| Which viewer or editor crate fits, if any | `m9a-document-view` | The choice and its reasons are recorded, and the document spec and M9.b's plan match it |
+| The clean build cost of `style` for a charts-only app | `m12-form` | It is measured. If it is a real cost, `style` becomes its own crate, re-exported at the same path. |

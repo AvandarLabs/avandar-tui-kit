@@ -21,7 +21,7 @@ person.
 | --- | --- | --- | --- | --- | --- |
 | 0 | Test rig | The test layers, the capability probe, CI | none: it measures terminals | Large | none |
 | 1 | `ratatui-mouse` | `ratatui-mouse` | dif | Large | M0 |
-| 2 | Publishing to crates.io | release-plz, the `ratatui-core` switch | dif moves to the published crate | Small | M1 |
+| 2 | Ready to publish, then publishing | release-plz, inactive; the `ratatui-core` switch; the first release once a person authorizes it | every app, in its last change | Small | M1 |
 | 3 | `avandar-tui-term` | `avandar-tui-term`, the probe's permanent home | dif, huckleberry-cli | Large | M2 |
 | 4 | Widgets: style | `avandar-tui-widgets` with `style` | huckleberry-cli, dif | Medium | M3 |
 | 5 | `avandar-tui-charts` | `avandar-tui-charts` | huckleberry-cli | Medium | M4 |
@@ -29,7 +29,7 @@ person.
 | 7 | `avandar-tui-pty` | `avandar-tui-pty` | dif | Large | M3, M4 |
 | 8 | `avandar-tui-agent` | `avandar-tui-agent` | dif | Large | M7 |
 | 9.a | `avandar-tui-document`: viewing and opener | `avandar-tui-document` (read-only parity and editor research) | dif, huckleberry-cli | Medium | M4 |
-| 9.b | `avandar-tui-document`: editing | Opt-in nano- and vim-style document editing | none required for parity | Large | M9.a, M10 |
+| 9.b | `avandar-tui-document`: editing | Opt-in nano- and vim-style document editing | none required for parity | Large | M9.a, M10, and after M12's shared files |
 | 10 | Widgets: layout and command | `layout`, `command`, `input::line` | dif, huckleberry-cli | Large | M4 |
 | 11 | Widgets: pick and tree | `pick`, `tree` | huckleberry-cli | Large | M10 |
 | 12 | Widgets: input | the rest of `input` | huckleberry-cli, dif | Large | M11 |
@@ -37,8 +37,9 @@ person.
 
 Every one of the eight crates has an adopting app by the end of M12. M13
 brings in the last source app, and M9.b adds opt-in document editing after
-M9.a and M10 without blocking M10 to M13. Releases move from git tags to crates.io in
-**M2** (see [Releases](#releases)).
+M9.a and M10 without blocking M10 to M13. **M2** makes the workspace ready for
+crates.io. The first release happens when a person authorizes it, and no
+adoption waits for it (see [Releases](#releases)).
 
 ## The source apps
 
@@ -72,7 +73,7 @@ These apply to M1 and M3 to M12, and are not repeated in each.
    layers in `testing.md`, how the first app adopts it, and open questions
    with recommendations. The crate is created after its spec is committed.
    Every open question has an answer, in the spec or in `decisions.md`, before
-   the release that carries the crate. M1's spec exists already.
+   the crate can be published. M1's spec exists already.
 2. **The crate's layers pass.** The layers the architecture spec's testing
    table gives the crate pass, run by whoever made the change: layers 5 and 6
    locally, layer 7 on the Windows runners.
@@ -371,16 +372,19 @@ M0.
 **Size: large.** Fifteen modules, the full seven-layer plan with fourteen
 scenarios in five places, and an adoption in another repository.
 
-## Milestone 2: Publishing to crates.io
+## Milestone 2: Ready to publish, then publishing
 
 **Why here.** `decisions.md` ("Git tags first, crates.io later") says
 publishing starts when the first building block has a real user, which is
-exactly how M1 ends.
+exactly how M1 ends. Getting ready is engineering. Publishing is a person's
+decision, and nothing else in this document waits for it.
 
-**Goal.** Publish the workspace to crates.io through release-plz and move
-dif from the git tag to the published crate.
+**Goal.** Make the workspace publishable through release-plz with the
+automation inactive. When a person authorizes it, publish.
 
 ### Scope
+
+Engineering, which needs nobody:
 
 - `ratatui-mouse` depends on `ratatui-core` instead of `ratatui`, declared once
   in the root manifest. `mouse_lab` keeps `ratatui` as a dev-dependency.
@@ -391,10 +395,24 @@ dif from the git tag to the published crate.
   rules in `decisions.md`.
 - release-plz configuration and its workflow: one version for the workspace,
   changelogs from Conventional Commits (taking over steps 3 and 4 of the
-  release in the architecture spec), and publishing in dependency order.
-- A packaging check (`cargo publish --dry-run`) for each crate in CI.
-- The first publish: `ratatui-mouse` and `avandar-tui-kit`.
-- dif depends on the published version.
+  release in the architecture spec), publishing in dependency order,
+  `release_always = false`, and a job that does nothing until a person enables
+  it.
+- The rule that decides whether a commit may publish, as a script with tests:
+  automation off, an ordinary push, failed CI and a commit that is not the
+  release pull request's merge commit all publish nothing.
+- A packaging check in CI that packages every publishable crate together with
+  the workspace crates it depends on, before any of them is in the registry.
+- Feature checks for every crate under `crates/`, published or not.
+- The release checklist in `testing.md`, with the judgments the later
+  milestones add: how each palette reads, and how scrolling feels in panes and
+  lists.
+
+After a person authorizes publishing:
+
+- The first release, in dependency order.
+- Each app's switch from a pinned commit to one published version, as its last
+  change.
 
 ### Out of scope
 
@@ -404,24 +422,33 @@ dif from the git tag to the published crate.
 
 ### Depends on
 
-M1. A person adds the registry token as a repository secret and merges the
-first release pull request.
+M1 for the engineering. For the release: a person's authorization, the registry
+credential as a repository secret, the repository variable that turns the job
+on, and their review of the release pull request.
 
 ### Exit criteria
 
-- Both crates are on crates.io at the workspace's one version, and docs.rs has
-  built both with the `vt100` and `mouse` feature labels.
+Engineering:
+
 - `cargo tree -p ratatui-mouse` shows `ratatui-core` and not `ratatui` among
   its normal dependencies.
 - Layers 1, 2, 3 and 7 pass after the switch. It changes no terminal
   behavior, so layers 4 to 6 are not rerun.
-- The packaging check passes in CI for each crate.
-- dif builds from crates.io and its tests pass.
-- Docs: the architecture spec's release section and "How an app adopts a
-  crate" use crates.io versions instead of tags, `decisions.md` records that
-  publishing started and that `ratatui-mouse` keeps the workspace version,
-  the README tells an app how to depend on the published crates, and
-  `testing.md`'s release steps name release-plz.
+- The packaging check passes in CI for both crates with nothing published.
+- Dry runs show the order of a first release and of a later one, and the
+  release rule's tests pass.
+- Docs: the architecture spec's release section, `decisions.md` with
+  `ratatui-mouse` on the workspace version, and `testing.md`'s release steps
+  name release-plz.
+
+After the release:
+
+- Every publishable crate is on crates.io at the workspace's one version, and
+  docs.rs has built each with its feature labels.
+- Each app builds from one published version with a locked build, and its tests
+  pass.
+- The README tells an app how to depend on the published crates, and
+  `decisions.md` records that publishing started.
 
 ### Risks and open questions
 
@@ -430,8 +457,8 @@ first release pull request.
 | Mouse question 5: depend on `ratatui-core` | Here. If a type the crate uses is not in `ratatui-core`, the crate keeps `ratatui` for it and its spec says why. |
 | Architecture question 3: does `ratatui-mouse` keep the workspace version on crates.io | Here: yes, until it has users outside the toolkit. Recorded in `decisions.md`. |
 | A crate name is taken on crates.io | Checked before anything else. A rename is the maintainer's decision, recorded in `decisions.md`. |
-| A published version is permanent | Publish only a commit whose layers are green |
-| The first published version, given the existing `v0.1.0` tag | Chosen by release-plz from the commits since that tag, by the semver rules |
+| A published version is permanent | Publish only the merge commit of the release pull request, and only if CI passed on it |
+| The first published version, given the existing `v0.1.0` tag | release-plz proposes one from the commits since that tag, by the semver rules. 0.1.1 is the candidate if nothing breaking landed. The release pull request decides. |
 
 **Size: small.** Configuration, metadata and one dependency swap, with no new
 behavior.
@@ -516,7 +543,7 @@ M2. M1 for the `mouse` feature.
 
 | Item | Settled where |
 | --- | --- |
-| Architecture question 5 (the color reply and paste on Windows) | Built as designed and asserted on the runner. No reply means the unknown palette is the documented Windows behavior. A paste that is not one burst is documented as arriving key by key. |
+| Architecture question 5 (the color reply and paste on Windows) | M0 measured no reply and a short paste as one burst. The lab asserts both on the runner. Longer pastes are measured with the change that joins them, and the joining rule is fixed until each is one paste. |
 | Architecture question 6 (tmux inside iTerm2) | No design change. `term_lab` in layer 6 asserts that a late reply never reaches the app as keys. |
 | Linux CI has no clipboard tool or display | The choice of route is a pure function tested on all three platforms. The real command runs where its tool exists. |
 | crossterm's raw mode and events with the console output handle on Windows | Proved on the runner before the screen module is final |
@@ -530,7 +557,7 @@ apps adopt it.
 
 **Why here.** Three crates (charts, pty and document) need the `style` module
 before they can start, it is huckleberry-cli's first part, and with
-`avandar-tui-term` released the theme can detect the background.
+`avandar-tui-term` on `main` the theme can detect the background.
 
 **Goal.** Create `avandar-tui-widgets` with its `style` module, the one width
 function and the theme, and have huckleberry-cli and dif draw through it.
@@ -578,9 +605,9 @@ M3, for background detection in the adopting apps.
 - Layers 1 and 2. Every portable-text rule has a probe sample, and each
   sample's measured width matches the rule.
 - Feature checks: no features, every feature.
-- The release checklist gains whether each palette reads well, and a person
-  has judged them in a fresh iTerm2 (light), in Orca (dark), and with the
-  unknown palette on both.
+- Whether each palette reads well is on the release checklist. A person judges
+  it in a fresh iTerm2 (light), in Orca (dark), and with the unknown palette on
+  both, before a release that carries `style`. It does not hold a landing.
 - huckleberry-cli and dif adoptions merged, with their tests passing.
 - Docs: the spec's first parts, `architecture.md`.
 
@@ -662,7 +689,8 @@ their background work through it.
 
 - `docs/specs/avandar-tui-tasks.md`, then the crate's `task`, `last_good`,
   `watch` (with the take-once slot), `debounce`, `jobs`, `input_queue`, and
-  `process` behind the feature of that name (`process-wrap`).
+  `process` behind the feature of that name (`rustix` on Unix, `process-wrap` on
+  Windows).
 - The `tokio` feature: async forms of `task`, `watch` and `process`.
 - The detached-process pattern documented beside `process`.
 - The umbrella's `tasks`, `process` and `tokio` features.
@@ -693,8 +721,9 @@ M2.
 ### Exit criteria
 
 - Layers 1, 2 and 7: real threads and real children in `cargo test` on all
-  three platforms, and no child outlives its handle (a process group on Unix,
-  a job object on Windows).
+  three platforms. A cleanup reports success only when the child and every
+  attached descendant are gone (a process group on Unix, a job object on
+  Windows), and a dropped handle's leftovers are stopped by a reaper.
 - `cargo tree -p avandar-tui-tasks` shows no ratatui.
 - Feature checks: no features, `process`, `tokio`, every feature.
 - huckleberry-cli and dif adoptions merged, with their tests passing.
@@ -724,8 +753,8 @@ adopts it now, and brain once it is on ratatui 0.30.
   writer and waiter threads, a writer paced by each write's settle delay,
   resize that does nothing when unchanged, scrollback, the app's own lines
   written into the screen, respawn into the same screen, kill on drop),
-  `env`, `keys`, `paste`, `screen` (the trait that keeps `vt100` out of other
-  crates' signatures), `render` (the screen drawn cell by cell with the
+  `env`, `keys`, `paste`, `queries`, `shutdown`, `screen` (the trait that keeps
+  `vt100` out of other crates' signatures), `render` (the screen drawn cell by cell with the
   portable-text rewrite, the cursor, the exited-child placeholder) and
   `supervise`.
 - The pane reports when output arrived, so an app can clear a selection when
@@ -733,8 +762,8 @@ adopts it now, and brain once it is on ratatui 0.30.
 - The `mouse` feature: a `ratatui-mouse` surface for a pane, and forwarding
   the bytes the mouse crate returns.
 - `pane_lab`, with `echo_input` as its child.
-- `tui-term` 0.3, `portable-pty` 0.9 and `nix` (Unix only) in the root
-  manifest. The umbrella's `pty` feature and its `mouse` with `pty` glue.
+- `tui-term` 0.3, `portable-pty` 0.9, `rustix` 1 with `process` on Unix and
+  `win32job` 2.1 on Windows in the root manifest. The umbrella's `pty` feature and its `mouse` with `pty` glue.
 
 Inventory elements: brain's embedded terminal pane, environment allowlist,
 key events to bytes, crash-on-arrival detector, pane supervision, the
@@ -763,13 +792,13 @@ M3 (dif's paste step) and M4 (`style`). M1 for the `mouse` feature.
 
 ### Exit criteria
 
-- Layers 1 to 4, 6 and 7, as the architecture spec's testing table says:
-  keys, pastes and forwarded mouse events typed at the outer terminal arrive
-  in `echo_input` as the expected bytes, a resize reaches the child, and
-  killing the pane leaves no process behind on any platform.
+- Layers 1 to 7, as the architecture spec's testing table says: keys, pastes and forwarded mouse events typed at the outer terminal arrive
+  in `echo_input` as the expected bytes, a resize reaches the child, and a
+  shutdown that reports success has left neither the child nor an attached
+  descendant alive on any platform.
 - The platform rows for this crate are proved: a Unix pseudo-terminal and
-  ConPTY, the process group signalled and then killed, the pseudo-console
-  closed, the default environment allowlists, and a program found through
+  ConPTY, the child's session signalled and then killed, the Windows job seen
+  empty, the default environment allowlists, and a program found through
   `PATH` and `PATHEXT` with a `.cmd` run through `cmd.exe`.
 - Feature checks: no features, `mouse`, every feature.
 - dif's adoption merged, with its tests passing.
@@ -785,8 +814,8 @@ M3 (dif's paste step) and M4 (`style`). M1 for the `mouse` feature.
 | Late output from a replaced child can interleave (dif's lesson) | The spec's respawn rule, with a layer 1 test |
 | brain swallows reader and writer errors today | The spec gives them a typed error |
 
-**Size: large.** Threads, a pseudo-terminal on three platforms, every layer
-but Orca, and an adoption.
+**Size: large.** Threads, a pseudo-terminal on three platforms, every layer,
+and an adoption.
 
 ## Milestone 8: `avandar-tui-agent`
 
@@ -906,8 +935,9 @@ Adoptions:
 | dif | `src/tui/open_target.rs` | `target` and `open`, which open on all three platforms |
 | huckleberry-cli | The pager in `src/interactive/mod.rs` and `src/prompt/host.rs` | `document` with no cursor |
 
-dif's own selectable surface for its markdown views, from M1, keeps working
-over the document's rendered lines.
+dif's own selectable surface for its markdown views, from M1, now takes its
+text from the document's source mapping and not from the drawn rows, because
+wrapping and the portable rewrite change what those rows hold.
 
 ### Out of scope
 
@@ -916,7 +946,7 @@ brain's adoption (M13).
 
 ### Depends on
 
-M4.
+M4. dif's selection in documents also needs the umbrella's glue from M10.
 
 ### Exit criteria
 
@@ -926,7 +956,7 @@ M4.
 - Layers 1 and 2: rendering asserted on `TestBackend` with CJK and emoji, the
   glyph check, and each opener's command line asserted per platform as a pure
   function, with nothing launched.
-- Feature checks: no features, `markdown`, every feature.
+- Feature checks: no features, `markdown`, `mouse`, every feature.
 - dif and huckleberry-cli adoptions merged, with their tests passing.
 - Docs: the spec, `architecture.md`, and a crate README that credits wrapped
   crates honestly without naming personal source apps.
@@ -980,12 +1010,14 @@ parity).
 
 ### Depends on
 
-M9.a, and M10 for shared motion and key-decoding conventions.
+M9.a, and M10 for shared motion and key-decoding conventions. It lands after
+M12's last toolkit change, because both edit the widgets crate's shared files.
+Nothing waits for it.
 
 ### Exit criteria
 
-- Layers 1 and 2 (plus keyboard harness layers 3 to 7 if editing introduces
-  key sequences not already covered by M10's `widget_lab`): tests covering
+- Layers 1 and 2, and layers 3 to 7 for the keys editing adds, with key
+  fixtures of its own beside M10's: tests covering
   read-only enforcement, nano-style editing, vim `Normal`/`Insert` transitions
   and motions, undo/redo, multi-line paste, and CJK/emoji cursor columns.
 - Feature checks: no features, `markdown`, every feature.
@@ -1000,7 +1032,7 @@ M9.a, and M10 for shared motion and key-decoding conventions.
 | Item | Settled where |
 | --- | --- |
 | Wrapping an upstream ratatui editor crate vs owning the buffer and key modes | Researched in M9.a and finalized in `docs/specs/avandar-tui-document.md` before M9.b code |
-| `Esc` timing and chord handling in vim and nano modes across terminals and tmux | Tested through the pure key handlers and M10's keyboard layers |
+| `Esc` timing and chord handling in vim and nano modes across terminals and tmux | Tested through the pure key handlers and this milestone's own key fixtures |
 
 **Size: large.** Two editing styles (nano and modal vim), undo/paste/cursor
 invariants across wide characters, and full test coverage.
@@ -1226,16 +1258,16 @@ adoptions.
 
 **Why here.** brain is the largest source app, and its adoption waits on its
 own move to ratatui 0.30. Its first two steps, the guard and the pane, can
-start as soon as that move is done and M3 and M7 are released, without
-waiting for M8, M9.a or M10 to M12.
+start as soon as that move is done and M3 and M7 are on `main`, without
+waiting for a release, or for M8, M9.a or M10 to M12.
 
 **Goal.** Move brain onto the toolkit, starting with the terminal guard and
 the pane.
 
 ### Scope
 
-In brain's repository, in this order: the guard with the mouse step (which
-fixes its iTerm2 wheel bug), the panic hook and drawing on the controlling
+In brain's repository, in this order: the guard with brain's present mouse
+setup as a step of its own, the panic hook and drawing on the controlling
 terminal; the pane with its environment, keys, paste, renderer and
 supervision; the agent crate with all four reference adapters, the
 controller over the pane, the registry and resume evidence; the theme and
@@ -1243,7 +1275,10 @@ Oklab; layout, the palette, the catalog, shortcuts, help, motions and key
 decoding; the fuzzy picker, filter, quick-pick, variable-height list and the
 tree; the input family and the captive wizard as a form; the log viewer,
 links and opener; and the debouncer, the job coordinator and the process
-worker.
+worker. Then the leftovers are deleted. Letting brain see drags, which fixes
+its iTerm2 wheel bug and reverses a choice recorded there, is a change of its
+own that waits for the maintainer's answer. The switch to a published version
+is the last change.
 
 In this repository: only the changes brain's adoption shows are needed, each
 with its tests, in the crate that owns it.
@@ -1258,21 +1293,22 @@ the command-line theme.
 ### Depends on
 
 brain's move to ratatui 0.30 (see
-[Work in other repositories](#work-in-other-repositories)), M3 and M7 to
-start, and M8, M9.a and M10 to M12 to finish (M9.b does not block brain).
+[Work in other repositories](#work-in-other-repositories)), M3 and M7 on
+`main` to start, and M8, M9.a and M10 to M12 to finish (M9.b does not block brain).
 
 ### Exit criteria
 
-- brain depends on the toolkit from crates.io at one version through the
-  umbrella, and every step above is merged in brain.
+- Every step above is merged in brain, on one pinned toolkit commit through the
+  umbrella. The switch to one published version follows the release that carries
+  every part brain uses.
 - brain's local copies and the tests the toolkit now owns are deleted. Its
   own tests pass, and its source-parsing architecture guards are updated to
   the new boundaries and pass.
-- The bugs brain's inventory page lists are gone: the iTerm2 wheel, the
-  missing panic hook, the unbracketed paste, the help modal's scroll limit,
-  the log modal's stuck `k`, footer hints naming the wrong keys, and width
-  math.
-- Every toolkit change it needed is released and tested in the layers it
+- The bugs brain's inventory page lists are gone: the missing panic hook, the
+  unbracketed paste, the help modal's scroll limit, the log modal's stuck `k`,
+  footer hints naming the wrong keys, and width math. The iTerm2 wheel is
+  fixed too, unless the maintainer keeps drags with the terminal.
+- Every toolkit change it needed is on `main` and tested in the layers it
   touches.
 - Docs: `architecture.md` and the affected specs, for whatever changed.
 
@@ -1291,14 +1327,16 @@ start, and M8, M9.a and M10 to M12 to finish (M9.b does not block brain).
 `decisions.md` ("Git tags first, crates.io later") says apps depend on a git
 tag until the first building block has a real user, and that publishing to
 crates.io starts then. dif using `ratatui-mouse` at the end of M1 is that
-user, so **M2 moves releases from git tags to crates.io**. The git-tag phase
-is one release long.
+user, so **M2 makes the workspace ready to publish**. Whether and when the
+first release happens is a person's decision, and apps pin landed commits
+until then.
 
 | Milestone | Release | Done by |
 | --- | --- | --- |
 | M1 | Tag `v0.1.0` on `main`, covering every crate, with `CHANGELOG.md` kept by hand. dif depends on the tag. | A person, or an agent with their explicit say-so |
-| M2 | The first publish to crates.io, through release-plz. dif moves to the published version. | A person adds the registry token and merges the release pull request |
-| M3 to M13 | A release-plz release whenever a person merges its pull request, at the end of a milestone by preference. Adoptions do not wait for it: an app pins a landed commit, and one last change per app moves it to a published version. | A person merges the release pull request |
+| M2, engineering | None. Packaging is checked in CI and release-plz is inactive. | Nobody has to act |
+| The first release | crates.io, through release-plz, from the merge commit of its release pull request | A person authorizes publishing, adds the registry credential, turns the job on and merges the release pull request |
+| Later ones | A release whenever a person merges the next release pull request, at the end of a milestone by preference. Adoptions do not wait for it: an app pins a landed commit, and one last change per app moves it to a published version. | A person does the release checklist and merges the release pull request |
 
 The rules do not change: one version for every crate, a breaking change in
 any crate bumps the minor version of all of them before 1.0, a new ratatui or
@@ -1326,7 +1364,7 @@ in a release that is breaking anyway.
 
 | Repository | Work | What waits for it |
 | --- | --- | --- |
-| `jpsyx/brain` | Move to ratatui 0.30 and crossterm 0.29, with `tui-tree-widget` 0.24, a `tui-term` release built on ratatui 0.30, and `vt100` 0.16, keeping the `unstable-rendered-line-info` feature. This happens in brain's own repository before brain adopts any crate. | M13 |
+| `jpsyx/brain` | Move to ratatui 0.30 and crossterm 0.29, with `tui-tree-widget` 0.24, a `tui-term` release built on ratatui 0.30, and `vt100` 0.16, keeping the `unstable-rendered-line-info` feature. Both of its manifests declare Rust 1.88. This happens in brain's own repository before brain adopts any crate, and may start at once. | M13 |
 | `jpsyx/huckleberry-cli` | Move from `jiff` 0.2 to `jiff` 1 | Its use of the time dial behind the `jiff` feature. Nothing in M12's exit. |
 | `AvandarLabs/quickstarter` | Its `rust-tui` template adopts the toolkit later: the terminal guard from M3, and the palette and shortcuts from M10. When is a later decision, and this plan has no milestone for it. | Nothing here |
 

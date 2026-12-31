@@ -1,7 +1,7 @@
 # `avandar-tui-pty` spec
 
 A child program in a pane of a ratatui app: start it, type to it, draw it,
-scroll it, select in it, and end it with nothing left behind.
+scroll it, select in it, and end it with nothing left behind unnoticed.
 
 It follows [`architecture.md`](architecture.md) for conventions and
 [`roadmap.md`](roadmap.md) for the signatures crates share.
@@ -14,12 +14,14 @@ the `pty` feature of [`avandar-tui-agent.md`](avandar-tui-agent.md).
 
 1. **A child sees a real terminal.** Keys, pastes, sizes, colors and answers
    to its questions arrive as a terminal would send them.
-2. **Input is never mixed up.** Two sequences never interleave, and each write
-   waits its own settle time.
-3. **Nothing is left behind.** Ending a pane ends the child and what it
-   started. A shutdown that could not finish says so and can be called again.
+2. **Input is never mixed up, and its fate is known.** Two sequences never
+   interleave, each write waits its own settle time, and a tracked sequence
+   always gets a result.
+3. **Nothing is left behind unnoticed.** Ending a pane ends the child and what
+   it started on its terminal. Success needs evidence. Anything else is an
+   error that can be tried again.
 4. **Nothing leaks.** By default a child gets a short list of variables.
-   Arguments and values never show in `Debug` or in an error.
+   Arguments, values and typed text never show in `Debug` or in an error.
 5. **Failures are values.** A failed read or write reaches the app, and the
    library never panics on a child's output.
 6. **Parts, not a framework.** The app keeps its loop, focus and wording.
@@ -35,12 +37,16 @@ the `pty` feature of [`avandar-tui-agent.md`](avandar-tui-agent.md).
   child. `vt100` does not track them.
 - Rewrapping old lines when the pane changes width.
 - Children without a terminal. Those are the tasks crate's.
+- Starting a process that should outlive the app. That is
+  [another pattern](avandar-tui-tasks.md#detached-processes), and a pane never
+  counts or signals such a process.
+- Unix systems other than macOS and Linux. `spawn` returns `Unsupported` there.
 
 ## What makes it different
 
 | Alternative | What it covers | What is missing for this job |
 | --- | --- | --- |
-| `portable-pty` | Opens a pseudo-terminal and starts a child on every platform | No screen, no pacing, no group shutdown, and a missing directory silently becomes the home directory |
+| `portable-pty` | Opens a pseudo-terminal and starts a child on every platform | No screen, no pacing, no cleanup beyond the child, and a missing directory silently becomes the home directory |
 | `vt100` | Turns output into a screen | No process, no answers to queries, and it panics on some zero sizes |
 | `tui-term` | Draws a `vt100` screen in ratatui | Drawing only |
 | `ratatui-mouse` | Selection and mouse forwarding | Needs a surface to work on |
@@ -53,21 +59,30 @@ output needs `avandar-tui-tasks`, not this crate.
 | Dependency | When | Why |
 | --- | --- | --- |
 | `ratatui`, `crossterm` | always | Cells, styles, text and the key event |
+| `avandar-tui-widgets`, no features | always | `style`: widths and the portable-text rewrite |
+| `unicode-segmentation` | always, private | Finds the characters that take several cells |
 | `vt100` 0.16 | always, private | The emulator |
-| `portable-pty` 0.9 | always, private | Pseudo-terminals and ConPTY |
-| `nix` 0.28 with `signal` | always on Unix, private | Signals a process group without `unsafe` |
-| `rustix` 1 with `process` | always on Unix, private | `waitid`, which sees an exit without collecting it. `nix` 0.28 does not offer it on macOS. Already in the workspace. |
+| `portable-pty` 0.9 | always, private, from `m7-pty-pane` | Pseudo-terminals and ConPTY |
+| `rustix` 1 with `process` | Unix, private, from `m7-pty-pane` | Every direct system call: seeing an exit without collecting it, a process's session, testing and signalling a group |
+| `win32job` 2.1 | Windows, private, from `m7-pty-pane` | A job object, with no `unsafe` in this repository |
 | `tui-term` 0.3 | always, private, from `m7-pty-render` | Draws the screen |
-| `avandar-tui-widgets`, no features | always, from `m7-pty-render` | `style`: widths and the portable-text rewrite |
 | `ratatui-mouse` with `vt100` | `mouse` | The surface |
 
-One feature, `mouse`, and no default. The umbrella re-exports the crate as
-`avandar_tui_kit::pty` behind `pty`, and `mouse` with `pty` turns on
-`avandar-tui-pty/mouse`. `m7-pty-pane` creates the crate with
-`publish = false`, and `m7-pty-render` removes that line.
+- `nix` is no direct dependency. Version 0.28, which `portable-pty` brings,
+  cannot see an exit without collecting it on macOS.
+- `win32job` is under MIT or Apache-2.0 and names no minimum Rust version. The
+  `windows` crate below it, 0.62, names 1.82. `rustix` names 1.65 and `tui-term`
+  1.86. CI builds the crate at the workspace's 1.88 with every feature.
+- The labs also use `avandar-tui-term` for the outer terminal, and on Windows
+  `crossterm_winapi`, which crossterm already brings.
 
-No public signature names a type of `vt100`, `portable-pty`, `nix`, `rustix`
-or `tui-term`.
+One feature, `mouse`, and no default. No public signature names a type of
+`vt100`, `portable-pty`, `rustix`, `win32job` or `tui-term`.
+
+The crate has `publish = false` and is not in the umbrella until
+`m7-pty-render` has passed the full matrix. That slice then adds
+`avandar_tui_kit::pty` behind `pty`, and lets `mouse` with `pty` turn on
+`avandar-tui-pty/mouse`.
 
 ## Modules
 
@@ -78,46 +93,53 @@ functions under 45.
 crates/avandar-tui-pty/
 ├── src/
 │   ├── lib.rs             docs, re-exports
-│   ├── error.rs           PtyError
+│   ├── error.rs           PtyError                                  encoding
+│   ├── env.rs             PaneEnvironment                           encoding
+│   ├── env/defaults.rs    the lists per platform                    encoding
+│   ├── keys.rs            key_to_bytes                              encoding
+│   ├── paste.rs           paste_to_bytes                            encoding
+│   ├── screen.rs          PaneScreen, PaneCell, PaneModes           encoding
+│   ├── screen/emulator.rs the only file that feeds vt100            encoding
+│   ├── screen/clusters.rs characters that take several cells        encoding
+│   ├── queries.rs         the output scanner and the replies        encoding
+│   ├── supervise.rs       PaneSupervisor                            encoding
+│   ├── lookup.rs          PATH, PATHEXT, a program's kind           encoding
+│   ├── lookup/cmd_shim.rs the cmd.exe line                          encoding
 │   ├── pane/
-│   │   ├── mod.rs         Pane: state, spawn, status, errors
-│   │   ├── input.rs       Pane: write, write_key, write_paste
-│   │   ├── view.rs        Pane: size, scrolling, screen access, app text
-│   │   ├── settings.rs    PaneSettings, PaneColors
-│   │   ├── command.rs     PaneCommand
-│   │   ├── lookup.rs      PATH and PATHEXT, pure
-│   │   ├── cmd_shim.rs    the cmd.exe line, pure
-│   │   ├── child.rs       the only file that calls portable-pty
-│   │   ├── reader.rs      reader thread
-│   │   ├── writer.rs      the queue, pure, and its thread
-│   │   └── observer.rs    PaneStatus, PaneExit, the waiting thread
-│   ├── env.rs             PaneEnvironment
-│   ├── env/defaults.rs    the lists per platform
-│   ├── keys.rs            key_to_bytes
-│   ├── paste.rs           paste_to_bytes
-│   ├── queries.rs         the output scanner and the replies, private
-│   ├── screen.rs          PaneScreen, PaneCell, PaneModes
-│   ├── screen/emulator.rs the only file that calls vt100, besides render
-│   ├── shutdown.rs        settings, report, the stage plan, pure
-│   ├── shutdown/unix.rs   signals and the group check
-│   ├── shutdown/windows.rs closing the pseudo-console
-│   ├── supervise.rs       PaneSupervisor
-│   ├── render.rs          PaneView
-│   └── surface.rs         PaneSurface, behind `mouse`
+│   │   ├── mod.rs         Pane: state, spawn, status, errors        pane
+│   │   ├── input.rs       Pane: writes, results, write_key, _paste  pane
+│   │   ├── view.rs        Pane: size, scrolling, screen, app text   pane
+│   │   ├── settings.rs    PaneSettings, PaneColors                  pane
+│   │   ├── command.rs     PaneCommand                               pane
+│   │   ├── child.rs       the only file that calls portable-pty     pane
+│   │   ├── reader.rs      reader thread                             pane
+│   │   ├── queue.rs       what the writer does next, pure           pane
+│   │   ├── writer.rs      writer thread                             pane
+│   │   └── observer.rs    PaneStatus, PaneExit, the observer thread pane
+│   ├── shutdown.rs        settings, report, the stage plan, pure    pane
+│   ├── shutdown/ownership.rs  the one lock                          pane
+│   ├── shutdown/unix.rs   signals, sessions, the process list       pane
+│   ├── shutdown/windows.rs    the jobs and the console              pane
+│   ├── render.rs          PaneView                                  render
+│   └── surface.rs         PaneSurface, behind `mouse`               render
 ├── examples/
-│   ├── echo_input.rs      the child used by the tests and the lab
-│   ├── pane_lab.rs
-│   └── pane_lab/          args.rs, app.rs, draw.rs, log.rs, session.rs
-└── tests/                 lifecycle.rs, input.rs, shutdown.rs, windows.rs, support/
+│   ├── echo_input/        the child of the tests and the lab        pane
+│   └── pane_lab/          main, args, app, draw, log, session       pane, render
+└── tests/                 lifecycle, input, shutdown, windows, support/
 ```
 
-| Slice | Lands |
-| --- | --- |
-| `m7-pty-pane` | Everything except the row below, with `echo_input` as the child its tests start |
-| `m7-pty-render` | `render.rs`, `surface.rs`, `pane_lab`, the widgets dependency and the umbrella's features |
+The crate's prose is `docs/pty.md`, and each slice writes its part. What the
+Windows proofs measure about the console goes into
+[`../terminals.md`](../terminals.md), in the order the roadmap gives.
 
-`m7-pty-pane` does not depend on the widgets crate: the two slices that
-create them run side by side.
+## Slices
+
+| Slice | Lands | Needs | Proved in |
+| --- | --- | --- | --- |
+| `m7-pty-encoding` | The crate, with the files marked `encoding`. No child is started and nothing is written to a terminal. | `m4-style` | Layers 1 and 2 |
+| `m7-pty-pane` | [The Windows proofs](#windows-proofs), then the files marked `pane`, `echo_input`, and a minimal `pane_lab` that shows the screen as plain rows | `m7-pty-encoding`, `m3-term-labs` | Layers 1, 2, and its [scenarios](#scenarios) in every configuration they name |
+| `m7-pty-render` | `PaneView`, `PaneSurface`, the remaining scenarios, the umbrella's features. The crate can be published from here on. | `m7-pty-pane` | The full matrix: every scenario again |
+| `m7-dif-panes`, `m13-brain-pane` | [The adoptions](#first-adoptions) | `m7-pty-render` and each app's slice before it | The app's own suite |
 
 ## The pane
 
@@ -144,20 +166,24 @@ impl Pane {
     ///
     /// # Errors
     ///
-    /// Nothing is started, and the screen is unchanged, on any of these:
+    /// No program is left running, and the screen is unchanged, on any of
+    /// these:
     ///
-    /// - [`PtyError::StillRunning`] while an earlier child, or anything left in
-    ///   its process group, may be alive. Call [`Pane::shutdown`] first.
+    /// - [`PtyError::StillRunning`] while an earlier child, or anything it left
+    ///   on its terminal, is alive, and [`PtyError::CleanupUncertain`] while
+    ///   the system does not say. Call [`Pane::shutdown`] first. After a lost
+    ///   child there is nothing to wait for, and the new one starts.
     /// - [`PtyError::MissingDirectory`] and [`PtyError::ProgramNotFound`].
-    /// - [`PtyError::Unsupported`] for arguments this platform cannot pass.
-    /// - [`PtyError::OpenTerminal`] and [`PtyError::Spawn`].
+    /// - [`PtyError::Unsupported`] for what this platform cannot start.
+    /// - [`PtyError::OpenTerminal`], [`PtyError::Spawn`] and
+    ///   [`PtyError::Contain`].
     pub fn spawn(&mut self, command: &PaneCommand) -> Result<(), PtyError>;
 
     /// What is known about the latest child. `None` before the first one.
     #[must_use]
     pub fn status(&self) -> Option<PaneStatus>;
 
-    /// The latest child's process id, until it has ended and been collected.
+    /// The latest child's process id, for as long as the pane owns it.
     #[must_use]
     pub fn child_pid(&self) -> Option<u32>;
 
@@ -165,15 +191,24 @@ impl Pane {
     /// At most one of each kind is kept per child.
     pub fn take_error(&mut self) -> Option<PtyError>;
 
-    /// Ends the child and everything in its process group, in stages, and
-    /// confirms it. Blocks for at most the budget in [`ShutdownSettings`].
-    /// `Ok` at once when there is nothing to end.
+    /// Ends the child and everything it left on its terminal, in stages, and
+    /// confirms it. Blocks for at most the budget in [`ShutdownSettings`] and
+    /// 100 ms. `Ok` at once when there is nothing to end.
     ///
     /// # Errors
     ///
-    /// [`PtyError::ShutdownIncomplete`] when a process may still be alive.
-    /// The pane keeps what it needs to try again: call it again.
+    /// - [`PtyError::StillRunning`] when a process is still alive after the
+    ///   last stage. The pane still owns the child: call this again.
+    /// - [`PtyError::CleanupUncertain`] when the system gave no clear answer.
+    ///   The same holds.
+    /// - [`PtyError::ChildLost`] when something else collected the child.
+    ///   Calling again changes nothing.
     pub fn shutdown(&mut self) -> Result<ShutdownReport, PtyError>;
+
+    /// Ends the pane as a drop does, for a caller that still wants to know
+    /// what became of its writes. Says nothing about processes: for that, call
+    /// [`Pane::shutdown`] first.
+    pub fn close(self) -> Vec<WriteResult>;
 }
 
 /// How a pane is made. Change the fields of a default value.
@@ -186,6 +221,9 @@ pub struct PaneSettings {
     pub scrollback_rows: usize,
     /// The colors a child is told about when it asks. Default: none.
     pub colors: PaneColors,
+    /// How long after its start a child may still ask for bracketed paste
+    /// before a paste is typed without it. Default: 5 s.
+    pub bracketed_paste_wait: Duration,
     /// How a child is ended.
     pub shutdown: ShutdownSettings,
 }
@@ -212,6 +250,9 @@ pub enum PaneStatus {
     Exited(PaneExit),
     /// The system could not say. The child may still be running.
     Unknown,
+    /// Something else collected the child. How it ended is not known, and the
+    /// pane never signals it again.
+    Lost,
 }
 
 /// How a child ended.
@@ -270,15 +311,18 @@ impl PaneCommand {
 There is no shell mode. A shell is a program like any other: dif starts
 `$SHELL` with `-ic` and its line, and `launch` in the agent crate decides that
 for agents. This crate's share of the
-[platform row](architecture.md#platform-policy) is finding the program and running a
-`.cmd`.
+[platform row](architecture.md#platform-policy) is finding the program and
+running a `.cmd`.
 
 `spawn` checks the directory and finds the program itself, because
 `portable-pty` replaces a missing directory with the home directory and
 reports a missing program only as text. The search reads the `PATH` the child
 will have, skips empty and relative entries, and hands an absolute path on. On
 Windows it tries the name as given when it has an extension, then each
-extension in `PATHEXT` (`.COM;.EXE;.BAT;.CMD` when unset).
+extension in `PATHEXT` (`.COM;.EXE;.BAT;.CMD` when unset). There it also reads
+in the file's header whether the program is one for a console. One that is not,
+or whose header cannot be read, is `Unsupported`:
+[containment](#windows-a-job-before-the-first-instruction) depends on it.
 
 ### Launching in two phases
 
@@ -296,22 +340,19 @@ nothing the app cannot see:
 | Thread | Does | Ends when |
 | --- | --- | --- |
 | Reader | Reads output, updates the screen, queues query replies | The output ends, or its child was replaced |
-| Writer | Waits out each settle time, then writes | The group is confirmed empty |
-| Observer | Waits for the exit without collecting it, then for the group to empty, then collects | The child is collected |
+| Writer | Waits out each settle time, then writes | Nothing the child left is alive |
+| Observer | Sees the exit without collecting it, then waits until nothing is left, then collects. After a drop it goes on as the [reaper](#dropping-a-pane). | The child is collected or lost |
 
-- Each child has its own three threads and its own channel. Nothing is shared
+- Each child has its own three threads and its own queue. Nothing is shared
   between two children but the screen.
 - The reader checks, under the screen's lock, that its child is still the
   latest one. A replaced child's reader drops what it read and ends.
-- No call joins a thread without a time limit. A process that moved to its own
-  session can hold the terminal open for as long as it likes, and the reader
-  then ends whenever that process does.
-- The writer is kept until the group is empty. On Unix, `portable-pty` types a
+- No call joins a thread without a time limit.
+- The writer is kept until nothing is left. On Unix, `portable-pty` types a
   newline and an end-of-file when its writer is dropped, and a program that is
   still alive would take that newline as the user's Enter.
 - An app must not collect children it did not start. If something else collects
-  a pane's child, its group id is no longer safe to signal: the status is
-  `Unknown`, and shutdown reports `ShutdownIncomplete`.
+  a pane's child, that child is `Lost`.
 
 ## Input
 
@@ -327,18 +368,47 @@ pub struct PaneWrite {
     pub bytes: Vec<u8>,
 }
 
+impl fmt::Debug for PaneWrite { /* ... */ }
+
 impl PaneWrite {
     /// A write with no wait.
     #[must_use]
     pub fn new(bytes: impl Into<Vec<u8>>) -> Self;
 }
 
+/// Names one tracked sequence. Counts up within one pane, across all its
+/// children: a new child never brings an old number back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WriteId(/* private */);
+
+/// What became of a sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WriteOutcome {
+    /// Every byte was accepted by the pseudo-terminal. Not that the child read
+    /// it.
+    Written,
+    /// Not one byte of the sequence left.
+    NotSent,
+    /// Some bytes left, or may have. Never replay it.
+    PartlySent,
+}
+
+/// The result of one tracked sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteResult {
+    /// Which sequence.
+    pub id: WriteId,
+    /// What became of it.
+    pub outcome: WriteOutcome,
+}
+
 /// When a write reached the child's terminal.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PaneWriteRecord {
-    /// Counts the app's writes to this child, from 0.
-    pub index: u64,
+    /// The sequence, when it is tracked.
+    pub id: Option<WriteId>,
     /// When the write finished.
     pub at: Instant,
     /// How many bytes it had.
@@ -346,14 +416,25 @@ pub struct PaneWriteRecord {
 }
 
 impl Pane {
-    /// Queues `writes` as one sequence and returns at once. Nothing written
-    /// later lands between them. Does not move the view.
+    /// Queues writes that nobody waits for, as one sequence, and returns at
+    /// once. Nothing written later lands between them. Does not move the view.
     ///
     /// # Errors
     ///
     /// [`PtyError::NotRunning`] when there is no child to write to. Nothing
     /// was queued.
-    pub fn write(&self, writes: impl IntoIterator<Item = PaneWrite>) -> Result<(), PtyError>;
+    pub fn write(&mut self, writes: &[PaneWrite]) -> Result<(), PtyError>;
+
+    /// Queues one sequence and names it, so its result can be told apart.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Pane::write`]. Then there is no result to wait for.
+    pub fn write_tracked(&mut self, writes: &[PaneWrite]) -> Result<WriteId, PtyError>;
+
+    /// Results since the last call, in the order they were queued. Those of
+    /// earlier children are among them until they are taken.
+    pub fn take_write_results(&mut self) -> Vec<WriteResult>;
 
     /// Writes a key as the child expects it now, and moves the view to the
     /// live screen. `false` for a key that has no bytes: see [`key_to_bytes`].
@@ -363,13 +444,18 @@ impl Pane {
     /// Those of [`Pane::write`].
     pub fn write_key(&mut self, key: &KeyEvent) -> Result<bool, PtyError>;
 
-    /// Writes a paste as the child expects it now, and moves the view to the
-    /// live screen. See [`paste_to_bytes`].
+    /// Queues a paste, and moves the view to the live screen. Its form is
+    /// chosen when its turn comes: see [Paste](#paste).
     ///
     /// # Errors
     ///
     /// Those of [`Pane::write`].
     pub fn write_paste(&mut self, text: &str) -> Result<(), PtyError>;
+
+    /// Until when a paste waits for the child to ask for bracketed paste.
+    /// `None` once it asked, once the wait is over, and without a child.
+    #[must_use]
+    pub fn bracketed_paste_deadline(&self, now: Instant) -> Option<Instant>;
 
     /// The latest writes to this child, oldest first, at most 64. Query
     /// replies are not among them.
@@ -381,15 +467,36 @@ impl Pane {
 | # | Rule |
 | --- | --- |
 | W1 | The queue holds sequences, not bytes. The writer finishes one before it looks at the next. |
-| W2 | A key, a paste, a forwarded mouse event and a query reply are each a sequence of one write with no wait. Typed during a sequence, they arrive after it. |
-| W3 | Settle time is waited in the writer's thread, never in the caller's. A shutdown or an exit interrupts it. |
-| W4 | An empty sequence does nothing. An empty write still waits its settle time. |
-| W5 | When the child ends with writes waiting, they are dropped and `take_error` returns `WritesDropped`. |
-| W6 | A failed write drops the rest of the queue. `take_error` returns `Write` with the cause. |
-| W7 | The queue has no limit in the crate. A child that stops reading blocks only the writer's thread. |
+| W2 | A key, a paste, a forwarded mouse event and a query reply are each a sequence of one write with no settle time. Typed during a sequence, they arrive after it. |
+| W3 | Settle time is waited in the writer's thread, never in the caller's. The child's end, a shutdown and a drop interrupt it at once. |
+| W4 | An empty tracked sequence is `Written` when its turn comes. An empty write still waits its settle time. |
+| W5 | Every tracked sequence gets exactly one result, whatever happens to the child or the pane. |
+| W6 | A failed write settles its own sequence, and every sequence behind it as `NotSent`. `take_error` returns `Write` with the cause. |
+| W7 | Untracked sequences that did not get through are counted, and `take_error` returns `WritesDropped`. |
+| W8 | The queue has no limit in the crate. A child that stops reading blocks only the writer's thread. |
 
-What the writer does next is a pure function of the queue and `now`, so
-pacing is tested with made-up times.
+Queued, written and read are three different facts. The crate reports the
+first two. It never claims the third.
+
+| When the child ends, or a shutdown, a close or a drop begins | Result |
+| --- | --- |
+| The sequence is still in the queue | `NotSent` |
+| It waits for its first settle time | `NotSent` |
+| It waits for a later one | `PartlySent` |
+| A write was handed to the system and has not come back | `PartlySent`: nobody can say how much was taken |
+| Its last write came back complete | `Written` |
+
+A result waits until it is taken: after the child has ended, after a shutdown,
+and after the next child was started. After a drop nobody can ask, so an app
+that needs the results calls `close`, which settles every sequence and returns
+them.
+
+What the writer does next is a pure function of the queue, the child's modes
+and `now`, so pacing is tested with made-up times.
+
+The pane has no settle time of its own. How long a prompt and the key that
+submits it are kept apart, 400 ms in both apps, is a value its caller puts in
+the second `PaneWrite`.
 
 ### Keys
 
@@ -457,10 +564,23 @@ pub fn paste_to_bytes(text: &str, modes: PaneModes) -> Vec<u8>;
 ```
 
 Removing the escape character is what keeps a paste closed: a marker inside
-the text arrives as the harmless characters `[201~`. Without bracketed paste a
-line break is the Enter key, as in any terminal. For a coding agent, where that
-would submit each line, the agent crate types a line break the agent's
-composer accepts.
+the text arrives as the harmless characters `[201~`.
+
+A program asks for bracketed paste when its input line is ready, which can be a
+while after its start. So a paste that comes to the front of the queue:
+
+| The child | The paste |
+| --- | --- |
+| Has asked | Goes out marked, at once |
+| Has not asked, and started less than `bracketed_paste_wait` ago | Waits. What was typed after it waits behind it. |
+| Asks during that wait | Goes out marked, at that moment |
+| Has not asked when the wait ends, or any time later | Is typed: no markers, and a line break is the Enter key, as in any terminal |
+
+The wait is counted once, from the child's start, so a program that never asks
+delays only pastes made in its first seconds. An app whose child is a coding
+agent, where typed line breaks would submit each line, sends the text through
+the agent crate, which has a line break the agent's input accepts.
+`bracketed_paste_deadline` and `modes` tell such a caller the same facts.
 
 ## Environment
 
@@ -538,8 +658,8 @@ pub const DEFAULT_ENVIRONMENT_PREFIXES: &[&str];
 - `TERM` describes the pane, not the terminal the app runs in, so the app's
   own value never reaches the child in either mode. `with_variable` can still
   change it.
-- `portable-pty` adds `SHELL` on Unix even when it was left out. That is
-  documented, not fought.
+- `portable-pty` adds `SHELL` on Unix even when it was left out. The
+  docs say so.
 - The child gets exactly the resolved list. On Windows the crate clears what
   `portable-pty` would add from the registry.
 - `NUL` in a name, a value or an argument is `Unsupported`. So is `=` in a
@@ -572,9 +692,10 @@ pub trait PaneScreen {
     fn modes(&self) -> PaneModes;
 }
 
-/// One cell of a screen.
+/// One cell of a screen. `Debug` shows its style and its columns, never its
+/// text.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PaneCell<'a> {
     /// Its text. Empty for a blank cell.
     pub text: &'a str,
@@ -584,6 +705,8 @@ pub struct PaneCell<'a> {
     /// half of one.
     pub columns: u16,
 }
+
+impl fmt::Debug for PaneCell<'_> { /* ... */ }
 
 impl<'a> PaneCell<'a> {
     #[must_use]
@@ -660,6 +783,35 @@ impl Pane {
 - **A poisoned lock is used as it is.** The screen holds text, and showing
   slightly wrong text is better than ending the app.
 
+### Characters that take several cells
+
+`vt100` gives every code point its own cells and adds what takes no cell to the
+cell before. What a reader sees as one character can therefore cover several
+cells:
+
+| Printed in 12 columns | Cells |
+| --- | --- |
+| `a👨‍👩‍👧b` | `a`, the man with a joiner (2), the woman with a joiner (2), the girl (2), `b` |
+| `👍🏽x` | the thumb (2), the skin tone (2), `x` |
+| `🏳️‍🌈x` | the flag with its joiner (1), the rainbow (2), `x` |
+| `🇺🇸x` | two letters (1 each), `x` |
+
+The child laid out its line for these cells or for others: that is between the
+child and its terminal, and the pane never moves one. `clusters.rs` reads a row
+as one line, across styles, and says which cells form one character. It goes on
+to the next row when the first is wrapped into it, and also when a row ends in
+a joiner and the next begins with an emoji. Drawing and copying both use it.
+
+**Soft wraps.** `vt100` marks a row as wrapped only when its last cell is
+filled. When a wide character does not fit in the last column, the column
+stays empty and the mark is missing, so a copy would get a line break in the
+middle of the text. The emulator file closes this gap: just before such a
+character it puts U+10FFFE, which Unicode reserves as never being text, into
+the empty column. That sets the mark, and the filler scrolls and disappears
+with its row. A filler is blank in `PaneScreen`, in drawing and in every copied
+text, and one printed by a child is dropped. Measured with `vt100` 0.16.2: with
+the filler, the examples in [Copying](#copying) come back whole.
+
 ### Queries
 
 Some programs ask their terminal a question at startup and wait. The pane is
@@ -680,11 +832,140 @@ their terminal, so it answers.
   answer is built, so the position is the right one.
 - At most 64 answers wait to be written. A child that asks without reading
   gets no more.
-- Position reports cannot be turned off: the Windows console asks one when it
-  starts and shows nothing until it is answered.
+- Position and device reports cannot be turned off: the Windows console asks
+  for both when it starts and holds the child until they are answered. The pane
+  [uses that](#windows-a-job-before-the-first-instruction).
 - On Windows, questions about colors stay in the console and are never seen.
 
-## Shutdown
+## Process life
+
+### What is known
+
+| Knowledge | `PaneStatus` | The pane owns the child | Signals | `shutdown` |
+| --- | --- | --- | --- | --- |
+| Alive | `Running` | Yes | Allowed | Ends it |
+| Ended and still ours: seen to exit, not collected | `Exited` | Yes | Allowed for what it left | Ends what it left |
+| Uncertain: the system gave no answer | `Unknown` | Yes | Allowed | Tries. It succeeds only on new evidence. |
+| Collected by the pane, with nothing left | `Exited` | No longer needed | Never again | `Ok` at once |
+| Lost: something else collected it | `Lost` | No | Never again | `ChildLost` |
+
+`Unknown` is never treated as an exit by any code in the crate. A lost child
+has ended, but how, and what it left behind, cannot be found out any more:
+its id may belong to a stranger. The pane then only closes its own end of the
+terminal.
+
+### What belongs to a pane
+
+**macOS and Linux: every process in the child's session.** `portable-pty`
+starts the child as the leader of a new session, whose id is the child's id.
+The process group alone is not enough. An interactive shell gives each command
+its own group, and dif starts its agent through one. Measured on macOS with
+`zsh -ic` and `bash -ic` and on Linux with `bash -ic`: after a kill of the
+shell's group, the group check says that nothing is left, while a command that
+ignores the hang-up is still running.
+
+**Windows: every process in the pane's job.** Nothing the child starts can
+leave it, also not by detaching from the console. What a system service starts
+on request, such as the task scheduler, was never the child's.
+
+On Unix a process that starts a session of its own has left the pane on
+purpose. It is not counted and not signalled, and the docs say so.
+
+### One lock
+
+One value holds what the pane owns: the child, whether it was seen to end, and
+on Windows the jobs. It is behind one lock, and three things happen only while
+holding it:
+
+- sending a signal, or ending the job,
+- looking for what is left,
+- collecting the child, which gives the ownership up.
+
+So a signal can never follow the collection. The observer waits for the exit
+without the lock, since that wait collects nothing.
+
+### macOS and Linux
+
+A process id, and so a session and a group id, can be given to a new process
+once the old one is collected and nothing uses the id. The order prevents a
+signal to a stranger:
+
+1. The observer sees the exit with `waitid` and `NOWAIT`, which leaves the ended
+   child in place. Its id stays taken.
+2. Before every signal, `waitid` is asked again without waiting. "No such
+   child" means lost: nothing is sent, now or later.
+3. A signal goes to the child's group and to every other group with a live
+   member in the session. Such a group is checked against the session
+   immediately before its signal. Between that check and the signal lies one
+   system call: this is the only id the child's own does not protect.
+4. The child is collected only on evidence that nothing is left.
+
+A **look** answers "what is left?" with two sources:
+
+| Source | macOS | Linux |
+| --- | --- | --- |
+| The process list | `/bin/ps -A -o pid=,pgid=,stat=` with an empty environment, and `getsid` for each process | `/proc/<pid>/stat`: state, group and session |
+| The group test, signal 0 to the child's group | "Not permitted" means that no member can be signalled: only the ended child is left, or members of another user | Succeeds for an ended child alone, so it proves nothing |
+
+| What a look finds, once the child was seen to end | Means |
+| --- | --- |
+| The list has a live process in the session | Something is left |
+| The list has none, twice in a row at least 15 ms apart, and the group test does not contradict it (on macOS, success would) | Nothing is left |
+| The list cannot be read, cannot be understood, or takes over 100 ms. Or list and group test contradict each other. | Uncertain |
+
+- So neither the "not permitted" of macOS nor the success of Linux is ever
+  enough alone. The list also shows processes of other users.
+- An ended process that nobody collected yet is not a live one.
+- Two looks, because a list is not read in one instant: a process can start
+  another one behind the reader's back and end.
+- A look costs about 25 ms on macOS, measured, because of `ps`. The observer
+  looks every 15 ms during a shutdown. Otherwise it looks less and less often,
+  down to once in 5 seconds, and stops when the child is collected.
+- An id of 0 or 1 is never signalled.
+
+### Windows: a job before the first instruction
+
+`portable-pty` starts the child itself, running, and cannot put it into a job at
+birth. A process that the child starts before it is in the job would never be
+in it. The time between is short, but a busy machine can stretch it, so it is
+closed instead of hoped away:
+
+1. `spawn` makes two jobs, an outer one with no limits and an inner one that
+   ends its processes when its last handle closes.
+2. `portable-pty` starts the child. The child connects to its console before
+   any of its own code runs, and the console answers the first connection only
+   after its terminal has answered two startup questions: the cursor position
+   and the device attributes. `portable-pty` asks for that behavior.
+3. The pane is that terminal, and it holds both answers back. It puts the child
+   into the outer job, then into the inner one, and only then starts its reader,
+   which answers.
+4. If this was not done 500 ms after `spawn` began, or a job refuses, the child
+   is ended and `spawn` returns `Contain`.
+
+From then on everything the child starts is in both jobs, also what detaches
+from the console.
+
+The evidence for step 2 is the console's published source
+(`microsoft/terminal`, `src/host/VtIo.cpp` and `src/server/IoDispatchers.cpp`):
+up to 1.21 it waits without a limit, 1.22 waits up to 3 seconds and the current
+one up to 1 second. The limit in step 4 stays below all of them. A program that
+is not for a console never connects, and [lookup](#what-to-start) refuses it.
+It is source, not a measurement: [Windows proof 1](#windows-proofs) measures it
+on the runner, before any other code of that slice.
+
+- **Nothing is left** means: the outer job counts no active process, and the
+  child's exit was seen. The end of the console's output proves neither and is
+  not used.
+- The inner job exists because `win32job` has no call that ends a job.
+  Closing its only handle does that, and the outer one can still be asked.
+- If the app dies in any way, both handles close and the child ends with it. On
+  Unix the terminal hangs up instead, and a process that ignores that lives on.
+- Closing the console can wait until all output has been read, so it happens
+  on a thread of its own while the reader keeps reading.
+- `portable-pty` reports success and failure of a kill the wrong way round. The
+  crate does not use that call.
+
+### Stages
 
 ```rust
 /// How long each stage of a shutdown may take. The budget is their sum.
@@ -702,7 +983,7 @@ pub struct ShutdownSettings {
 impl Default for ShutdownSettings { /* the defaults above */ }
 
 impl ShutdownSettings {
-    /// The longest a shutdown can block.
+    /// The sum of the three.
     #[must_use]
     pub const fn budget(&self) -> Duration;
 }
@@ -732,67 +1013,35 @@ pub enum ShutdownStage {
 
 | Stage | macOS and Linux | Windows |
 | --- | --- | --- |
-| Hang up | `SIGHUP` to the process group | The pseudo-console is closed, which tells every attached process to end |
-| Terminate | `SIGTERM` to the group | Nothing more is sent. The time is the console's. |
-| Kill | `SIGKILL` to the group | The child is terminated |
-| Finished when | The child's exit was seen, and no live member of its group is left | The child's exit was seen, and the console's output ended |
+| Hang up | `SIGHUP` to every group in the session | The pseudo-console is closed, which tells every attached process to end |
+| Terminate | `SIGTERM` to every group that is left | Nothing more is sent. The time is the processes'. |
+| Kill | `SIGKILL` to every group that is left, repeated at each look | The inner job is closed, which ends every process in it |
 
-A stage ends as soon as everything is finished. A second call after
-`ShutdownIncomplete` starts again at the first stage with the whole budget.
-Writes that still wait when it starts are dropped (rule W5).
-
-### Unix: never signal a stranger
-
-A process id, and so a group id, can be given to a new process once the old
-one is collected and its group is empty. The order prevents that:
-
-1. The observer sees the exit with `waitid` and `WNOWAIT`, which leaves the
-   ended child in place. Its id stays taken.
-2. While any member of its group is alive, the child stays uncollected and the
-   group can be signalled safely. The observer looks again every 15 ms during a
-   shutdown, and otherwise less and less often, down to once a second.
-3. Only when the group is empty is the child collected. After that the crate
-   never signals that id again.
-
-The check, once the child's exit was seen:
-
-| Signal 0 to the group | macOS | Linux |
-| --- | --- | --- |
-| Says "no such process" | Empty | Empty |
-| Says "not permitted" | Empty: only the ended child is left | Not empty: a member belongs to another user |
-| Succeeds | Not empty | Undecided: Linux says so for an ended child too. `/proc` decides: empty when no process in the group is alive. |
-
-Before the exit was seen, no answer counts as empty. Any other failure of the
-check is not an empty group either. A group id of 0 or 1 is never signalled. On
-macOS a last member that runs as another user looks like an empty group, and
-the docs say so.
-
-### `Unknown`
-
-`Unknown` means the observer could not learn the state. A shutdown from there
-still sends its signals, since the child is still uncollected, but it succeeds
-only on the evidence in the table above, never because `Unknown` was the last
-answer. No code in the crate treats it as an exit.
-
-### Windows
-
-- Closing the console can wait until all output has been read, so it happens
-  on a thread of its own while the reader keeps reading.
-- The console reports its end by ending the output. That is the evidence that
-  no attached process is left, since Windows has no group to ask.
-- `portable-pty` reports success and failure of a kill the wrong way round.
-  The crate ignores that answer and waits for the exit.
+- A stage ends as soon as the child was seen to end and nothing is left.
+- After the last stage there are two answers besides success. A live process
+  is `StillRunning`. No usable answer is `CleanupUncertain`. Both keep the
+  ownership, the writer and the observer.
+- A second call starts again at the first stage with the whole budget. On
+  Windows a closed console and a closed job stay closed, and the call waits for
+  the evidence.
+- Sequences that still wait when a shutdown starts are settled first
+  ([Input](#input)).
 
 ### Dropping a pane
 
-A drop does the same with less patience: hang up, wait up to 50 ms, kill the
-group. It never blocks longer than that. Collecting is left to the observer's
-thread. On Windows the console is closed on its thread, and the child is
-terminated after the same 50 ms.
+A drop is bounded: 250 ms at most. It makes no claim about success.
 
-A process that started its own session, or detached from the console, has left
-the pane on purpose. Neither a shutdown nor a drop looks for it, and the docs
-say so.
+1. It settles the queue and closes the screen to the reader.
+2. It hangs up, and waits up to 50 ms for the child and what it left.
+3. It kills what is left. On Windows it closes the inner job. This happens
+   before the drop returns, so it also holds for an app that exits next.
+4. What cannot be confirmed by then goes to the reaper: the pane's observer,
+   which keeps the ownership and the lock and goes on by the same rules. It
+   looks, kills again what is still there, and collects at the end. It stops
+   without a signal if the child is lost.
+
+`close` does the same and returns the results of the writes. An app that wants
+to know that nothing is left calls `shutdown` before either.
 
 ## Supervision
 
@@ -869,6 +1118,9 @@ pub enum PaneEnding<Id> {
     },
     /// It never got going. Starting it again would likely fail again.
     StartupFailed,
+    /// Something else collected it, so how it ended is not known. Tell the
+    /// user, and do not start it again by itself.
+    Lost,
 }
 ```
 
@@ -879,7 +1131,8 @@ pub enum PaneEnding<Id> {
 | Starting | Failed, was resuming, refusal proven, nothing submitted | `RelaunchFresh` |
 | Starting | Failed, anything else | `StartupFailed` |
 | Started | Ended | `Relaunch` or `Close`, by the setting |
-| Any | `Unknown`, or no child | None |
+| Any | `Lost` | `Lost` |
+| Any | `Unknown`, or no child | None: the pane stays open |
 
 An early failure alone never means a refusal, or a broken installation would
 throw away every saved conversation. A child that fails at startup is never
@@ -889,8 +1142,11 @@ started again by itself, so nothing loops.
 
 ```rust
 /// Draws a pane's screen. The state receives where the cursor goes.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PaneView<'a> { /* private */ }
+
+/// Shows the pane and whether it is focused, without any text.
+impl fmt::Debug for PaneView<'_> { /* ... */ }
 
 impl<'a> PaneView<'a> {
     #[must_use]
@@ -931,13 +1187,18 @@ impl PaneViewState {
   part of the screen that fits the area is drawn.
 - `tui-term` draws with its own cursor turned off. Both apps draw that block
   and the real cursor today, on top of each other.
-- **Every cell goes through `text_to_portable`**, one cell at a time: a cluster
-  that `vt100` spread over several cells, such as a flag, is rewritten in its
-  parts.
-- **A cell never changes its width.** A rewrite narrower than the cell is
-  padded with a space, and a wider one is replaced by spaces. The cell behind a
-  wide character is left blank. A wide character cut by the area's right edge
-  is drawn as a space.
+- **Every cell stays where the child put it.** A character in one cell is
+  drawn as `text_to_portable` makes it. If that is narrower than the cell, a
+  space fills up. If it is wider, spaces replace it.
+- **A joined family is drawn as its first person**, in that person's cells.
+  The cells of the others are blank, in their own background color, also on the
+  next row after a wrap. The same holds for every
+  [character over several cells](#characters-that-take-several-cells) that
+  `text_to_portable` changes: a technologist becomes the person, a skin tone and
+  a rainbow become blank cells.
+- Such a character that `text_to_portable` leaves alone is drawn cell by cell.
+  That covers flags, and scripts whose letters use a joiner.
+- A wide character cut by the area's right edge is drawn as a space.
 - The child's colors are drawn as they are. Themes and `NO_COLOR` apply to the
   app's own text, which arrives styled.
 - Placeholders are wrapped to the area from its top left, and are never shown
@@ -945,7 +1206,7 @@ impl PaneViewState {
 - Drawing does not resize. An app calls `Pane::resize` with the pane's area
   before it draws.
 
-## Mouse
+## Mouse and copying
 
 Behind `mouse`.
 
@@ -972,17 +1233,41 @@ impl PaneSurface<'_> {
 impl SelectableSurface for PaneSurface<'_> { /* over Vt100Surface */ }
 ```
 
-- It wraps `ratatui_mouse::Vt100Surface` and adds two rules: `pane_request` is
-  `None` while no child runs, so an ended pane can still be selected in, and
-  `None` for `selection_only`.
+- `pane_request` is `None` while no child runs, so an ended pane can still be
+  selected in, and `None` for `selection_only`.
 - `MouseOutcome::Forward { bytes, .. }` goes to the child with
-  `pane.write([PaneWrite::new(bytes)])`. It does not move the view.
+  `pane.write(&[PaneWrite::new(bytes)])`. It does not move the view.
 - After `spawn`, an app calls `MouseController::forget_target` for the pane: a
   gesture meant for the old child must not reach the new one.
 - `surface` borrows the pane mutably, so the compiler rules out using the pane
   while its screen is held.
 - When output should clear a selection is the app's choice, made with
   `output_count`.
+
+### Copying
+
+Copied text comes from the screen, never from what was drawn. The surface wraps
+`ratatui_mouse::Vt100Surface` and changes two answers: `character_at` returns
+the whole character, over all its cells and rows, and `text` widens its range
+to whole characters and leaves out fillers.
+
+| # | Child prints | Columns | Selected | Copied, exactly |
+| --- | --- | --- | --- | --- |
+| C1 | `a👨‍👩‍👧b` | 12 | The row | `a👨‍👩‍👧b` |
+| C2 | `a👨‍👩‍👧b` | 12 | Each one of the family's six cells, one at a time | `👨‍👩‍👧` |
+| C3 | `a👨‍👩‍👧b` | 12 | From the girl's cell to `b` | `👨‍👩‍👧b` |
+| C4 | `abc👨‍👩‍👧b` | 6, wrapping inside the family | Both rows | `abc👨‍👩‍👧b` |
+| C5 | `abc👨‍👩‍👧b` | 6 | The first cell of the second row, which is blank | `👨‍👩‍👧` |
+| C6 | `abcde👨‍👩‍👧z` | 6, wrapping before the family | All rows | `abcde👨‍👩‍👧z` |
+| C7 | `abc中文字z` | 6 | Both rows | `abc中文字z` |
+| C8 | `abcde`, a line break, `中z` | 6 | Both rows | Two lines, as printed |
+| C9 | `a👨‍👩‍👧b` with another color for each person | 12 | The row | `a👨‍👩‍👧b` |
+| C10 | `👨‍👩‍👧👨‍👩‍👧` | 14 | The first cell | One family |
+| C11 | `👩‍💻x`, `🏳️‍🌈x`, `👍🏽x`, `🇺🇸x`, `क्‍षx` | 12 | The row | Each as printed |
+| C12 | C4 and ten more lines, scrolled back to it | 6 | Both rows | `abc👨‍👩‍👧b` |
+
+These run at layer 1 on every platform, with the text fed to the emulator, and
+C1, C4 and C6 again with a real child in the terminals.
 
 ## A `.cmd` or `.bat` on Windows
 
@@ -1010,13 +1295,13 @@ even where the registry turned delayed expansion on.
 
 | Argument | Result |
 | --- | --- |
-| Empty, spaces, quotes, `%NAME%`, `!`, `^`, `&`, `\|`, `<`, `>`, parentheses, a trailing backslash | Arrives as given |
+| Empty, spaces, `say "hello & world"`, `a\"b`, a trailing backslash, `%PATH%`, `100%`, `%1`, `!PATH!`, `^`, `&`, `\|`, `<`, `>`, `(`, `)`, CJK and emoji text, and one with all of them | Arrives as given |
 | A line break or a `NUL` | `Unsupported`. `cmd.exe` cannot carry one, and dropping it would change the text silently. |
 | Text that is not valid Unicode | `Unsupported` |
 | A line over 8,191 UTF-16 units | `Unsupported`: that is where `cmd.exe` stops |
 
 The variable is visible to the child, which already has the same text as its
-arguments. This route is the first [pending proof](#pending-proofs).
+arguments. This route is [Windows proof 4](#windows-proofs).
 
 ## Errors
 
@@ -1034,13 +1319,23 @@ pub enum PtyError {
     ProgramNotFound,
     /// The program was found and could not be started.
     Spawn { source: Option<io::Error> },
-    /// An earlier child, or something it started, may still be alive.
-    StillRunning,
+    /// The child could not be put under the pane's control in time. It was
+    /// ended before it ran.
+    Contain { source: Option<io::Error> },
+    /// The child, or something it left on its terminal, is alive.
+    StillRunning {
+        /// How many processes were seen alive, at least.
+        live_count: usize,
+    },
+    /// The system gave no clear answer whether anything is still alive.
+    CleanupUncertain,
+    /// Something else collected the child. What it left cannot be found.
+    ChildLost,
     /// There is no child to write to.
     NotRunning,
-    /// The child ended while writes were waiting.
+    /// Untracked sequences did not get through before the child ended.
     WritesDropped {
-        /// How many never reached it.
+        /// How many.
         count: usize,
     },
     /// Reading the child's output failed.
@@ -1049,8 +1344,6 @@ pub enum PtyError {
     Write { source: io::Error },
     /// The child could not be told its new size.
     Resize { source: Option<io::Error> },
-    /// The budget ended and a process may still be alive.
-    ShutdownIncomplete,
     /// This platform cannot do it.
     Unsupported {
         /// What, in a few words.
@@ -1062,12 +1355,39 @@ impl fmt::Display for PtyError { /* one sentence each */ }
 impl std::error::Error for PtyError { /* `source` where there is one */ }
 ```
 
+| Returned by | Variants |
+| --- | --- |
+| `spawn` | The first five, `StillRunning`, `CleanupUncertain`, `Unsupported` |
+| `shutdown` | `StillRunning`, `CleanupUncertain`, `ChildLost` |
+| `write`, `write_tracked`, `write_key`, `write_paste` | `NotRunning` |
+| `resize` | `Resize` |
+| `take_error` | `Read`, `Write`, `WritesDropped` |
+
 `portable-pty` reports failures as text, and on Windows that text contains the
 whole command line. The crate keeps the system's error when there is one
-underneath, and drops the text. That is why some sources are optional.
+underneath, and drops the text. That is why some sources are optional. The end
+of a child's output is not an error.
 
-`take_error` returns `Read`, `Write` and `WritesDropped`. The end of a child's
-output is not an error.
+### What is never printed
+
+| Type | `Debug` shows |
+| --- | --- |
+| `Pane` | Status, size, counts of rows, output and waiting sequences |
+| `PaneCommand` | How many arguments and variables |
+| `PaneEnvironment` | Its kind, and how many names, prefixes and variables |
+| `PaneWrite` | Its wait and its length |
+| `PaneCell` | Its style and its columns |
+| `PaneView` | Its pane, and whether it is focused |
+| `PtyError`, also `Display` | The variant, its counts and the system's error |
+
+Each has a test that puts a marker in every text it holds, formats it, and
+finds no marker. The other types hold no text, except that a supervisor and its
+`RelaunchFresh` show the app's own `Id` as that type shows itself.
+
+`portable-pty` itself writes the command line to the `log` crate when Windows
+refuses to start a program, and registry variables at the lowest level. This
+crate cannot take that back. Its docs tell an app with a logger to turn the
+target `portable_pty` off, and `pane_lab` shows how.
 
 ## Example programs
 
@@ -1077,56 +1397,68 @@ written, a documented key to exit and one to panic, and no clock in decisions.
 
 ### `echo_input`
 
-A child that records what reaches it. It lands in `m7-pty-pane`, because the
-real-child tests need it.
+A child that records what reaches it, for the tests and the lab.
 
 | Option | Does |
 | --- | --- |
 | `--modes <list>` | Asks for any of `bracketed-paste`, `application-cursor`, `mouse`, `alternate` before `ready` |
 | `--ask` | Sends each query, one of them in two writes, and logs the answers |
-| `--connect <address>` | Holds a connection open for as long as it lives, so a test sees the moment it ends |
-| `--spawn-child` | Starts a second `echo_input` in the same group, with the same address |
-| `--exit <code>` | Ends at once |
+| `--connect <address>` | Holds a connection open for as long as it lives, after sending its role and its process id. A test so sees the end of each process by itself. |
+| `--spawn-child <how>` | First of all, starts a second `echo_input` with a connection of its own: `attached`, in its `own-group`, or `detached` from the console (Windows) |
+| `--print <path>` | Prints a file |
+| `--deaf` | Never reads |
+| `--exit <code>` | Ends at once, or after its first read with `--exit-on-input` |
 
 - Its log holds its arguments, the names of its variables, its size at the
   start and after each change, and every read as hexadecimal.
 - It shows the last bytes on its screen too, for a person.
 - Ctrl+D ends it. Ctrl+\ panics.
-- On Windows a program gets key and mouse records from the console, not bytes.
-  There it logs the crossterm events, and tests compare those.
+- On Windows it reads the way it was asked to: with `--modes` as a program that
+  takes escape sequences, and otherwise as one that takes key events. It logs
+  the bytes or the events.
 
 ### `pane_lab`
 
-One pane in a frame with a status line, and `echo_input` beside the lab's own
-file as the default child.
+One pane and a status line, with `echo_input` beside the lab's own file as the
+default child. It uses the terminal crate for the outer terminal, so a paste
+arrives as one there on every platform.
 
 | Option | Does |
 | --- | --- |
 | `--log <path>` | The log |
 | `--writes <path>` | A file of writes. One JSON object per line: `{"settle_ms":400,"hex":"0d"}` |
-| `--child <program> [arguments]` | The child. Everything after it belongs to the child. |
+| `--paste-wait <ms>` | `bracketed_paste_wait` |
 | `--inherit` | Gives the child the lab's whole environment |
+| `--child <program> [arguments]` | The child. Everything after it belongs to the child. |
 
 Every key goes to the child except Ctrl+], which makes the next key a command.
 On macOS and Linux crossterm reports it as Control with `5`, so the lab takes
 both.
 
-| Key | Command |
-| --- | --- |
-| `q` | Shut down, log the report, exit |
-| `!` | Panic |
-| `w` | Queue the file of writes as one sequence |
-| `r` | Shut down and start the child again in the same screen |
-| `k` | Shut down and stay |
-| `t` | Write a line of app text into the screen |
-| `m` | Switch between the full surface and `selection_only` |
-| PageUp, PageDown, Home, End | Scroll |
-| Ctrl+] | Send Ctrl+] itself |
+| Key | Command | From |
+| --- | --- | --- |
+| `q` | Shut down, log the report, exit | pane |
+| `!` | Panic | pane |
+| `w` | Queue the file of writes as one tracked sequence | pane |
+| `r` | Shut down and start the child again in the same screen | pane |
+| `s` | Start the child again without a shutdown, and log the answer | pane |
+| `k` | Shut down and stay | pane |
+| `d` | Drop the pane and make a new one | pane |
+| `t` | Write a line of app text into the screen | pane |
+| Ctrl+] | Send Ctrl+] itself | pane |
+| `m` | Switch between the full surface and `selection_only` | render |
+| `c` | Copy all visible rows into the log | render |
+| PageUp, PageDown, Home, End | Scroll | render |
 
-It logs each outer event, the bytes made from it, every sequence it queued,
-every `PaneWriteRecord` with its milliseconds since the log began, status
-changes with the process id, sizes, errors and shutdown reports. In the harness
-the lab is one file, `rig/xterm/src/labs/pane_lab.mjs`.
+It logs each outer event, the bytes made from it, every queued sequence with
+its id, every `PaneWriteRecord` with its milliseconds since the log began, every
+`WriteResult`, status changes with the process id, sizes, errors and shutdown
+reports. In `m7-pty-pane` it shows `PaneScreen::text` as plain rows.
+`m7-pty-render` puts `PaneView` in that place.
+
+The lab is described by `rig/xterm/src/labs/pane_lab.mjs`,
+`rig/iterm2/driver/labs/pane_lab.py` and `rig/orca/labs/pane_lab.mjs`. No shared
+list changes.
 
 ## Test plan
 
@@ -1134,74 +1466,126 @@ Every wait is for a log line, a status, an output count or the end of a
 connection, with a time limit that only means failure. Tests find `echo_input`
 in the build's `examples` directory.
 
-### Layer 1: `cargo test` on macOS, Linux and Windows
+### Layer 1, pure
 
-| Area | Proves |
-| --- | --- |
-| Keys | Every row of the table, every modifier, both cursor modes, releases, Super, AltGr on and off. |
-| Paste | Three kinds of line break, tabs, C0, C1 and `DEL`, a marker inside the text in both forms, empty text, no marker without the mode |
-| Environment | Both kinds, names, prefixes, exclusions, variables that win, Windows casing, `TERM`, sorted output |
-| Lookup | A map of files: separators, relative entries, extensions in `PATHEXT` order, a name that already has one, a directory with the program's name |
-| Command line for `cmd.exe` | Each row of its table through a simulated double pass, the length limit |
-| Queries | Each question split at every byte, two in one read, one after a cursor move, a sequence of 1 MB that never ends, more than 64 unanswered |
-| Queue | With made-up times: order, waits, an interrupted wait, keys behind a sequence, W1 to W7 |
-| Screen | 0 by 0, 1 by 1 and wide characters at the edge never panic. Random bytes and random sizes never panic. App text held back behind half a sequence. |
-| Respawn | A reader of a replaced child, fed late output by the test, changes nothing |
-| Drawing | `TestBackend` buffers: wide characters, each cluster in `terminals.md` whose width differs, an area smaller and larger than the screen, both placeholders, the cursor in each state |
-| Supervision | Every row of its table, each end reported once |
-| Redaction | A marker as every argument, value and typed byte never shows in the `Debug` of a pane, a command or an environment, nor in the `Debug` of a `PaneWrite`, nor in the `Debug` or `Display` of any error |
-| Shutdown plan | The stage for every combination of exit, group check and elapsed time. `Unknown` never finishes one. |
+| Area | Proves | Slice |
+| --- | --- | --- |
+| Keys | Every row of the table, every modifier, both cursor modes, releases, Super, AltGr on and off | encoding |
+| Paste | Three kinds of line break, tabs, C0, C1 and `DEL`, a marker inside the text in both forms, empty text, no marker without the mode | encoding |
+| Environment | Both kinds, names, prefixes, exclusions, variables that win, Windows casing, `TERM`, sorted output | encoding |
+| Lookup | A map of files: separators, relative entries, extensions in `PATHEXT` order, a name that already has one, a directory with the program's name. File headers: console, not console, cut short, not a program. | encoding |
+| Command line for `cmd.exe` | Each row of its table through a simulated double pass, the length limit | encoding |
+| Queries | Each question split at every byte, two in one read, one after a cursor move, a sequence of 1 MB that never ends, more than 64 unanswered | encoding |
+| Screen | 0 by 0, 1 by 1 and wide characters at the edge never panic. Random bytes and random sizes never panic. App text held back behind half a sequence. Fillers: set, scrolled away, printed by a child, never in any text. | encoding |
+| Characters over cells | Each row of their table, a wrap at each cell of a family, two families side by side, a cluster in several colors, scripts that use a joiner | encoding |
+| Supervision | Every row of its table, each end reported once | encoding |
+| Redaction | The marker test of each type in [the table](#what-is-never-printed) | with the type |
+| Queue | With made-up times: order, waits, W1 to W8, each row of the result table, two overlapping tracked sequences with keys and a reply between them, each settled once and in order | pane |
+| Paste wait | With made-up times: the child has asked, asks during the wait, never asks. Exactly at the end. Keys behind a waiting paste. The end of the child during the wait. | pane |
+| Ownership | A scripted system: every combination of exit, list and group test. `Unknown` never ends a shutdown. Two looks are needed. After a loss or a collection no signal is sent, also when both race with a shutdown on another thread. `StillRunning`, `CleanupUncertain` and `ChildLost`, each followed by a second call. | pane |
+| Drawing | `TestBackend` buffers: the characters over several cells with a neighbor on each side, an area smaller and larger than the screen, both placeholders, the cursor in each state | render |
+| Copying | C1 to C12 | render |
 
-With real children, on all three platforms:
+### Layer 1, with real children on macOS, Linux and Windows
+
+All in `m7-pty-pane`. "Root" and "grandchild" are always two connections, each
+asserted by itself.
 
 | Area | Proves |
 | --- | --- |
 | Lifecycle | A start, an exit code, a second child in the same screen with the first one's rows above it, `StillRunning`, a missing directory, a missing program |
-| Input | A sequence with a wait and a key typed during it arrive in order. The wait is checked on `recent_writes`. A child that ends early gives `WritesDropped`, then `NotRunning`. |
+| Writes | A sequence with a wait and a key typed during it arrive in order, and the wait shows in `recent_writes`. The child ends during the first settle time (`NotSent`) and during the second (`PartlySent`). The same for a shutdown and for `close`. A `--deaf` child and a write larger than its buffer: `PartlySent`. |
+| Results over children | Results of the first child are still there after a shutdown and a second start. No id comes twice. |
+| Paste wait | With 200 ms: a child that never asks gets the plain form, one that asks late gets the marked one from then on |
 | Size | `echo_input` logs the new size. An unchanged size returns `false` and logs nothing. |
-| Shutdown | Every connection ends: the child, and one it started. The report names the stage. |
-| Drop | The same connections end after a plain drop |
+| Normal exit, something left | The root ends, the grandchild keeps the terminal: `Exited`, then `StillRunning` from `spawn`, then a shutdown ends the grandchild |
+| Terminate, drop, close | Root and grandchild end after each. After a drop the test only waits for the connections. |
+| Retry | The first call's looks are made to find something left, so it returns `StillRunning`. The second call is real and succeeds. |
 
-Only on Unix: a child started through `sh` with the hang-up and terminate
-signals ignored (`trap "" HUP TERM; exec "$0" "$@"`) reaches the kill stage. A
-child that ended while its own child lives stays uncollected, checked with
-`waitid`. A child ended by a signal reports it. `ShutdownIncomplete` and the
-second call that succeeds are tested with scripted group checks: with a real
-child they would be a race.
-
-Only on Windows: the pending proofs, and a `.cmd` in a directory with a space
-in its name that passes `%*` to `echo_input`, with each row of the table.
+| Only on | Proves |
+| --- | --- |
+| macOS and Linux | `sh -ic` and `bash -ic` with a command that ignores the hang-up: it is in a group of its own, and ends. The same through `$SHELL -ic`, as dif starts it. |
+| macOS and Linux | A child started with the hang-up and terminate signals ignored reaches the kill stage. One that ended by a signal reports it. An ended child stays uncollected while a grandchild lives, checked with `waitid`. A child the test collects itself is `Lost`, and nothing is signalled. |
+| macOS | A look with only the ended child left: the group test answers "not permitted", and it is not taken as proof alone |
+| Windows | The [proofs](#windows-proofs), and each row of the `.cmd` table |
 
 ### Layer 2: cross-target lint
 
-Both platform branches of `child`, `observer`, `shutdown` and `cmd_shim` lint
-for the Windows and Linux targets. CI checks no features, `mouse`, and all.
+Both platform branches of `child`, `observer`, `shutdown` and `lookup` lint for
+the Windows and Linux targets. CI checks no features, `mouse`, and all.
 
-### Layers 3, 4, 6 and 7: `pane_lab`
+### Scenarios
 
-Layer 3 runs all of these, layer 4 runs them through tmux with both
-configurations, layer 6 through iTerm2, and layer 7 on Windows.
+| Set | Configurations |
+| --- | --- |
+| X | xterm.js on macOS and on Linux (layer 3) |
+| T | The same through tmux, with its stock and its full configuration (layer 4) |
+| O | Orca (layer 5) |
+| I | iTerm2, alone and through tmux with both configurations (layer 6) |
+| W | Windows, xterm.js through the console (layers 3 and 7) |
 
-| # | Scenario | Asserts |
-| --- | --- | --- |
-| P1 | Letters, Ctrl+C, arrows, Home, F5, Ctrl+Right | `echo_input` logs the bytes in the table |
-| P2 | Arrows with `application-cursor` | `SS3` forms |
-| P3 | A paste of two lines, with and without `bracketed-paste` | One marked paste, or two lines typed |
-| P4 | `--ask` | Each answer arrives, the split one too |
-| P5 | The window changes size | The child logs the new size, once |
-| P6 | Clicks, a drag and the wheel with `mouse` | The child logs forwarded bytes at the pane's own coordinates |
-| P7 | A drag without `mouse`, and with the lab's `m` | A selection, and nothing in the child's log |
-| P8 | `--writes` with a 400 ms wait, and a key typed meanwhile | Two records at least 400 ms apart, then the key |
-| P9 | `r` | The first child's rows are still there, the second logs `ready` |
-| P10 | `q` and `!` | Every connection ends, and the outer terminal's modes are back |
+| # | Slice | Scenario | Asserts | Sets |
+| --- | --- | --- | --- | --- |
+| P1 | pane | Letters, Ctrl+C, arrows, Home, F5, Ctrl+Right | `echo_input` logs the bytes in the table | X T O I W |
+| P2 | pane | Arrows with `application-cursor` | `SS3` forms | X T I W |
+| P3 | pane | A paste of two lines, with `bracketed-paste` | One marked paste with both lines, and nothing outside the markers | X T O I W |
+| P4 | pane | The same with a child that never asks, and `--paste-wait 200` | Nothing until the wait is over, then both lines typed | X T O I W |
+| P5 | pane | `--ask` | Each answer arrives, the split one too. On Windows only position and device: the console keeps the color questions. | X W |
+| P6 | pane | The window changes size | The child logs the new size, once | X T I W |
+| P7 | pane | `w` with a 400 ms wait, `w` again and a key typed meanwhile | The records of each sequence at least 400 ms apart, the second sequence after the first, the key last, two results `Written` | X W |
+| P8 | pane | `w`, and the child ends during the wait | One `PartlySent`, one `NotSent` for the sequence behind it | X W |
+| P9 | pane | `r` | The first child's rows are still there, the second logs `ready` | X W |
+| P10 | pane | `q` and `!`, with a grandchild | Both connections end, and the outer terminal's modes are back | X T O I W |
+| P11 | pane | The child exits, its grandchild stays. `s`, then `k`. | `StillRunning`, then a report, and the grandchild's connection ends | X W |
+| P12 | pane | `d`, with a grandchild | Both connections end, and the lab goes on | X W |
+| P13 | pane | Both shims of [proof 4](#windows-proofs), with every argument of the table | `echo_input` logs exactly those arguments | W |
+| P14 | render | `--print` of families, wide text, flags and skin tones between marks | Every mark is in the column the emulator gives it, and a family shows as its first person | X T O I W |
+| P15 | render | Focus on and off, a hidden cursor, scrolled back | The real cursor is where the child's is, or off | X T O I W |
+| P16 | render | Clicks, a drag and the wheel with `mouse` | The child logs forwarded bytes at the pane's own coordinates | X T I W |
+| P17 | render | A drag without `mouse`, and with the lab's `m` | A selection, and nothing in the child's log | X T I W |
+| P18 | render | `c` over a printed family: in a row, wrapped inside, wrapped before it | C1, C4 and C6, exactly | X T O I W |
+| P19 | render | Page keys while output goes on | The view stays, and typing returns it | X T I W |
 
-- On Windows P1, P2, P3 and P6 compare events, as `echo_input` logs them, and
-  the bytes are asserted in the lab's log.
-- The outer terminal may keep some keys and mouse gestures to itself.
-  [`../terminals.md`](../terminals.md) lists them, and those cases are left out
-  there.
-- The agent crate drives the same lab with its own child and file of writes.
+- Every scenario passes in all its sets before its slice lands.
+  `m7-pty-render` runs P1 to P19 again.
+- Where a terminal keeps a key or a gesture to itself, or a console does not
+  pass an answer on, the scenario asserts what
+  [`../terminals.md`](../terminals.md) measured for that configuration.
+- On Windows P1 and P2 compare events, as `echo_input` logs them, and the bytes
+  are asserted in the lab's log.
+- Orca's command line sends keys and reads the screen but moves no pointer.
+- The agent crate drives the same lab with its own child and files.
 - Whether scrolling feels right is a person's check before a release.
+
+## Windows proofs
+
+Nothing here has run yet. Proofs 1 to 5 are the first tasks of `m7-pty-pane`,
+in this order, and 6 and 7 the first of `m7-pty-render`, all on the Windows
+runner. A proof that fails is answered with the next route, which is proved by
+the same criterion. If no route meets it, that requirement is held: the slice
+stops there, this spec is changed openly, and nothing claims the behavior.
+
+| # | It has passed when | The next route |
+| --- | --- | --- |
+| 1, containment | `echo_input --spawn-child` starts its grandchild as its first act. In 200 starts in a row, and 200 more on a runner kept busy, both are in the outer job every time. With the assignment held back for 300 ms by the test, the child has run nothing until then. Held back for 600 ms, `spawn` returns `Contain` and no process is left. | The pane starts `cmd.exe`, which waits for a key (`pause`) before it starts the program. The pane presses it once the job holds `cmd.exe`. |
+| 2, lifetime | Root and grandchild, each by its own connection, are gone and the outer job counts none, after: a normal exit of the root while an attached grandchild holds the console's stream, the same with a detached grandchild, a shutdown that needs the kill stage, a drop, a retried shutdown, and an abort of the app | The job of another library, or a small crate of our own with a reviewed safe interface |
+| 3, paste | A child that asks for bracketed paste makes `modes` say so, and gets a paste of two lines as one start marker, both lines and one end marker. A child that never asks gets the lines typed after the wait. | The markers are sent as the key records the console asks for |
+| 4, `.cmd` | Every row of the [table](#a-cmd-or-bat-on-windows) comes out as it says, through a one-line shim and through one that npm itself wrote, each found by its bare name and by its path, in a directory with a space in its name. After a shutdown neither `cmd.exe` nor the program below it is alive. | One variable per argument in the line |
+| 5, variables | The default names are enough to start a `.cmd` that runs a program from `PATH` | The missing name joins the list here and in `architecture.md` |
+| 6, modes | A child that asked for the mouse gets clicks, a drag and the wheel at its own coordinates. Arrow keys arrive as arrows with and without application cursor mode. | Mouse events are sent as the console's own records |
+| 7, copying | C1, C4 and C6 come back exactly from what the console sends for a joined family | Rows the console broke by itself are joined when a joiner stands at the break |
+
+What is known before the runner: the console's published source passes on a
+request for bracketed paste, and hands sequences it does not know to a program
+that reads escape sequences. Step 2 of
+[containment](#windows-a-job-before-the-first-instruction) rests on the same
+source.
+
+Measured for this spec, on macOS 15 and on Linux, with `rustix` 1.1 and
+`portable-pty` 0.9: an exit is seen without being collected, with its code. The
+group test answers as in the table of sources. A job of an interactive shell
+survives a kill of the shell's group and is found and ended through the
+session. A child collected elsewhere answers "no such child".
 
 ## First adoptions
 
@@ -1220,11 +1604,13 @@ configurations, layer 6 through iTerm2, and layer 7 on Windows.
 
 It also turns on the terminal guard's paste step and forwards pastes with
 `write_paste`. `send_prompt_to_pty` stays until `m8-dif-agent` and writes a
-`PaneWrite` sequence in place of its thread.
+`PaneWrite` sequence in place of its thread, with the wait it has today.
+`m8-dif-agent` makes that 400 ms.
 
 What changes for a user of dif: a pasted text of several lines no longer
-submits at each one, function keys and modified arrows work, and closing dif
-ends programs that ignored a hang-up.
+submits at each one, function keys and modified arrows work, an emoji family
+no longer moves what follows it, copying one returns it whole, and closing dif
+ends programs that ignored a hang-up, also those in a group of their own.
 
 ### `m13-brain-pane`
 
@@ -1236,63 +1622,72 @@ ends programs that ignored a hang-up.
 | `src/tui/app_brain/launch/arrival.rs` | `PaneSupervisor`, with the proof brain already computes |
 | The terminal part of `src/tui/draw/brain_panel.rs` | `PaneView`. "Starting…" and "unavailable" stay brain's. |
 
+This slice turns on the guard's paste step, which `m13-brain-guard` left off,
+because only now something can take a paste.
+
 brain's agent controller, its grants and its checks around a start keep their
 shape. What changes: a multi-line paste arrives as one, a started session whose
-state is `Unknown` no longer closes its pane, dropping a pane ends its whole
-group, and failed reads and writes are reported.
+state is `Unknown` no longer closes its pane, dropping a pane ends everything
+in its session, and failed reads and writes are reported.
 
 ### The agent crate's `pty` feature
 
 | Its need | Met by |
 | --- | --- |
-| P1 write type and status | `PaneWrite`, `PaneStatus`, `PaneExit::is_success`, `PaneExit::code` |
-| P2 a sized pane before and between children | `PaneSettings::size`, `Pane::new`, `Pane::spawn` |
+| P1 write type and status | `PaneWrite`, the four `PaneStatus` values, `PaneExit::is_success`, `PaneExit::code` |
+| P2 a sized pane before and between children | `PaneSettings::size`, `Pane::new`, `Pane::spawn`, also after a lost child |
 | P3 program, arguments, directory, environment, `Send` | `PaneCommand`. A test asserts that `Pane` is `Send`. |
 | P4 lookup and `.cmd` | `Pane::spawn` and `PtyError::Unsupported` |
 | P5 both environments | `PaneEnvironment` and its `with_` methods |
-| P6 one unit per call | `Pane::write`, `PtyError::NotRunning` |
-| P7 shutdown | `Pane::shutdown`, `PtyError::ShutdownIncomplete` |
+| P6 one unit per call, one result per tracked one | `Pane::write`, `write_tracked`, `take_write_results`, `PtyError::NotRunning`. Ids and results carry on across children. |
+| P7 shutdown, and a start that comes too early | `Pane::shutdown`. `StillRunning` and `CleanupUncertain` from it and from `spawn` mean that a shutdown is due. `ChildLost` means that there is nothing left to wait for. |
 | P8 the rest of its trait | `resize`, the four scroll methods, `live_text`, `child_pid` |
-| P9 bracketed paste | `Pane::modes().is_bracketed_paste`. On Windows it depends on a pending proof. |
+| P9 bracketed paste | `Pane::modes().is_bracketed_paste` |
 | P10 the lab | `--child`, `--writes`, and write times from `recent_writes` |
 
-## Pending proofs
+## Decisions
 
-In this order, the first tasks of `m7-pty-pane`, on the Windows runner. Each
-answer goes into [`../terminals.md`](../terminals.md).
-
-| # | Proof | If it fails |
-| --- | --- | --- |
-| 1 | A child's request for bracketed paste reaches the pane through the Windows console, and the markers reach the child | `is_bracketed_paste` stays `false` there. A paste is typed, a line break as Enter. The agent crate types its prompts by its own rule for that case. |
-| 2 | A `.cmd` started through the environment variable gets every argument in the table | Arguments with white space, quotes or any of ``% ! ^ & \| < > ( )`` are `Unsupported` for a `.cmd`. The rest still work, and the agent spec lists the failing ones. |
-| 3 | After the console is closed, the end of its output means that no attached process is left | The child is terminated as well before a shutdown reports success, and a process it started is documented as possibly surviving. The tasks crate's job object is the design to look at next. |
-| 4 | A child's requests for the mouse and for application cursor keys reach the pane | Without the first, the mouse selects and is never forwarded. The second has no effect there: the console translates arrow keys itself. |
-| 5 | The default Windows names are enough to start a `.cmd` that runs a program from `PATH` | The missing name joins the list here and in `architecture.md` |
-
-Proof 1 uses `echo_input --modes`, which writes the request itself, because
-crossterm refuses to on Windows. Measured before this spec, on macOS and
-Linux: `waitid` with `WNOWAIT` sees an exit without collecting it, and the
-answers in the group table for a group with only its ended child left.
-
-## Decisions made in this spec
+### Made in this spec
 
 | Decision | Rejected | Why |
 | --- | --- | --- |
-| `status` is an `Option` | A `NotStarted` variant | The shared enum has three variants, and "never started" is a fact about the pane |
+| A pane is a session on Unix | The child's process group | Measured: a job of an interactive shell is outside the group, and a group check then reports success with it alive |
+| macOS asks `ps` | A crate for the process list | The one that offers it, `libproc`, generates its bindings at build time and needs a C toolchain for that. `ps` is always there and sees every user's processes. |
+| The console's startup questions hold the child until its job does | Assigning first and looking for stray processes afterwards | A process that started another and ended cannot be traced back. Holding the child leaves no such time. |
+| Two jobs, one inside the other | Closing one job and trusting it | Success needs an answer, and a closed job cannot be asked |
+| A program that is not for a console is refused on Windows | Starting it uncontained | It never connects to the console, so it cannot be held |
+| A lost child does not block the pane | Refusing the next start | The pane owns nothing any more, and nothing would ever change that |
+| `close` returns results | A result nobody can read | After a drop there is nobody to ask |
+| A write that has not come back is `PartlySent` | `NotSent` | A wrong "not sent" would send a prompt twice |
+| A paste waits in the queue | An error while the child starts | Its place among the keys is kept, and the app needs no second path |
+| A filler marks a wrap the emulator leaves unmarked | Copying a line break into the text | Measured for families and for any wide text |
+| `status` is an `Option` | A `NotStarted` variant | "Never started" is a fact about the pane, not about a child |
 | One `spawn`, no resolved launch type | A public `prepare` step | Everything an app must check is in the command it built. A resolved type would show its values. |
 | No shell mode | `PaneCommand::from_shell_line` | Two crates would then choose shell flags |
-| Shutdown blocks within its budget | A state to poll | `Pane` is `Send`, so an app that must keep drawing runs it on a thread. A half-finished shutdown is one more state to get wrong. |
+| Shutdown blocks within its budget | A state to poll | `Pane` is `Send`, so an app that must keep drawing runs it on a thread |
 | `write_key` and `write_paste`, not `handle_` | The handler names | A handler never sends to a child. Here sending is the point, and the name says so. |
 | Output is a counter | A flag that reading clears, or a callback | Redrawing and clearing a selection both ask, and neither may use up the other's answer |
 | App text is ratatui `Text` | A string of escape codes | It cannot turn on a mode or move the cursor in the child's screen |
 | A key without bytes returns `None` | Sending the bare letter | Cmd+C must not type a `c` |
-| Shift+Enter is Enter | `ESC CR` | A terminal does that, and which line break a composer takes is the agent crate's knowledge |
+| Shift+Enter is Enter | `ESC CR` | A terminal does that, and which line break an agent takes is the agent crate's knowledge |
 | Write times are kept for the last 64 writes | A log callback | Pacing is checked on the writer's own clock, and bytes stay out of it |
 | Query replies wait their turn in the queue | Overtaking a waiting sequence | An answer in the middle of a paste would corrupt it |
-| `rustix` watches, `nix` signals | `kqueue` through `nix` on macOS | A child that ended before the watch began would lose its exit code |
 | The `.cmd` line travels in the child's environment | A temporary script file | Nothing to write, protect or delete |
 | The directory is not in the error | Naming it | The app knows what it asked for, and errors end up in logs |
 | Colors without a value go unanswered | White on black | A wrong answer makes a child unreadable, and brain can still pass those two |
+
+### Made for the user, not by them
+
+| ID | What it settles here |
+| --- | --- |
+| [PX9](roadmap.md#made-for-the-user-not-by-them) | This crate has bounded query replies, a cleared and an inherited environment with name prefixes, and a staged shutdown that can be tried again and keeps an ended child uncollected until nothing it left is alive. |
+| [PX10](roadmap.md#made-for-the-user-not-by-them) | `vt100` stays at 0.16, and the direct `nix` 0.28 it named for this crate is replaced by PX15. |
+| [PX14](roadmap.md#made-for-the-user-not-by-them) | This crate's borders and its Rust floor of 1.88 are the basis for writing this spec, and its Windows proofs stay pending. |
+| [PX15](roadmap.md#made-for-the-user-not-by-them) | Every direct Unix call goes through `rustix` 1: seeing an exit without collecting it, finding a session's processes, testing a group and signalling it. |
+| [PX16](roadmap.md#made-for-the-user-not-by-them) | A joined family is drawn as its first person with the other cells blank, no cell moves, and copying returns the whole original, also across soft wraps. |
+| [PX17](roadmap.md#made-for-the-user-not-by-them) | The 400 ms between a prompt and its submission are a settle time the caller passes, a paste of several lines arrives as one, and a pane whose child is `Unknown` stays open. |
+| [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate has `publish = false` and stays out of the umbrella until `m7-pty-render` has passed the full matrix. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
 
 ## Open questions
 

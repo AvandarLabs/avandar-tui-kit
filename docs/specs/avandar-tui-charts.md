@@ -59,9 +59,26 @@ these should use ratatui's widgets.
 | `ratatui` | always | `Line`, `Style`, `Size`, `Buffer`, the widget traits |
 | `avandar-tui-widgets` | always, no features | `style`: theme, width, wrapping, truncation, the glyph check |
 
-No features. No crossterm. The umbrella's `charts` feature re-exports the
-crate as `avandar_tui_kit::charts` in the slice that completes it. Until then
-the crate has `publish = false`.
+No features. No crossterm.
+
+The crate never writes to the terminal, reads from it or asks it anything. It
+returns lines and fills buffers, so layers 1 and 2 cover all of its behavior.
+The one thing about it a terminal decides is how wide its glyphs are, and
+`m4-style` proves that for every crate at once. See [Glyphs](#glyphs).
+
+## Slices
+
+| Slice | Outcome | Needs | Proof |
+| --- | --- | --- | --- |
+| `m5-charts-series` | The crate with `format`, `bar`, `sparkline`, `stripes` and `columns`. It has `publish = false` and the umbrella does not mention it. | `m4-style` | Layers 1 and 2, the glyph check |
+| `m5-charts-tables` | `plot`, `table` and the recipes. Removes `publish = false` and adds the umbrella's `charts` feature, which re-exports the crate as `avandar_tui_kit::charts`. | `m5-charts-series` | Layers 1 and 2, the glyph check, packaging |
+
+The crate's first complete capability is the whole of it, since the one app
+that waits for it needs both the charts and the tables. So no release can carry
+half of it.
+
+Both slices write `docs/charts.md`, the crate's prose. The three adoption
+slices are under [First adoption](#first-adoption-huckleberry-cli).
 
 ## Modules
 
@@ -92,13 +109,17 @@ and from the crate root.
 | --- | --- |
 | C1 | A value that is not finite is a missing value, everywhere. |
 | C2 | A negative value is drawn as zero. Its text, which the app wrote, is untouched. |
-| C3 | Text from the app goes through `text_to_portable`, which also turns each control character into a space, before it is measured or drawn. Widths are `cell_width`. |
+| C3 | On a screen, which is `Cells`, a `Size` and every widget, text from the app goes through `text_to_portable` before it is measured or drawn. That covers labels, headings, cells, figures, notes and ticks. It runs over whole lines, so a character cluster split between two spans is still one cluster. Only the drawing changes: text a part gives back is the app's original. |
 | C4 | `to_lines(size, theme)` returns exactly `size.height` lines, none wider than `size.width`. `to_lines(WidthLimit::Cells(width), theme)` returns lines no wider than `width`, and none at all when `width` is 0. |
-| C5 | `WidthLimit::Natural` never truncates and never wraps. |
+| C5 | `WidthLimit::Natural` is for output that is not a screen. It never truncates, wraps or rewrites: every text the app passed comes out byte for byte, with the part's own padding and glyphs around it. Two exceptions are what the first app prints today: the [record table](#record-table) turns control characters into spaces, and a [ruler](#stripes) label is cut where its strip ends. |
 | C6 | When a fixed-size part cannot draw, it returns blank lines. `fit(size)` says why, and the app chooses the words. |
 | C7 | Neighboring pieces of a line with equal styles are one `Span`, so an app that turns lines into ANSI writes one code per run. |
 | C8 | Nothing panics on any input: empty data, zero sizes, unequal row lengths, out-of-range indexes. |
 | C9 | No fallible function, so no error type. |
+| C10 | Widths are `cell_width`, of the text as it will be drawn. |
+
+For C5, lines are built from `Span`s holding the app's text. ratatui's
+`Line::raw` and `Line::from` drop line breaks, so they are not used on it.
 
 ### Shared types
 
@@ -119,8 +140,9 @@ pub enum ChartFit {
 /// the app made, for apps with roles of their own.
 pub use avandar_tui_widgets::style::theme::Paint;
 
-/// A part and the theme to draw it with. Made by each part's `to_widget`.
-#[derive(Debug, Clone, Copy)]
+/// A part and a copy of the theme to draw it with. Made by each part's
+/// `to_widget`.
+#[derive(Debug)]
 pub struct ChartWidget<'a, Part> { /* private */ }
 ```
 
@@ -133,6 +155,32 @@ larger panel would not help.
 An app role that must differ per palette is resolved by the app before it is
 passed as `Paint::Style`. The crate never overrides a `Paint::Style`, so an
 app honors `NO_COLOR` in its own roles.
+
+### Settings and defaults
+
+`BarChartSettings`, `StripeSettings` and `ColumnChartSettings` are
+`#[non_exhaustive]`, so a field can be added without breaking an app. Rust
+then allows no struct literal outside the crate, not even with
+`..Default::default()`. Each one implements `Default`, with the values its
+fields name, and an app changes what it needs:
+
+```rust
+let mut settings = BarChartSettings::default();
+settings.minimum_label_width = 11;
+let chart = BarChart::new(rows).with_settings(settings);
+```
+
+- The crate draws no words, so it has no word table. The only text of its own
+  is [`MISSING`](#format).
+- **Exceptions, on purpose.** `StripeMark`, `StripeGlyph`, `StripeTick`,
+  `ColumnLabel`, `PlotPoint`, `PlotMarker`, `PlotTick` and `TableChartSplit`
+  are plain values: public fields, not `#[non_exhaustive]`, and no default,
+  since a caller always has every value.
+- Rows, series and charts hold the app's data. They start from `new` and have
+  no default either.
+- `ChartFit`, `DataTableMotion` and `DataTableOutcome` are `#[non_exhaustive]`
+  enums. An app can still name every variant. Only its `match` needs a
+  catch-all arm.
 
 ## Format
 
@@ -152,7 +200,8 @@ pub fn number_to_text(value: Option<f64>, num_decimals: usize) -> String;
 pub fn quantity_to_text(value: f64) -> String;
 
 /// `text` padded with spaces to `width` cells. Text at least that wide is
-/// returned as it is. Centering puts an odd spare cell on the right.
+/// returned as it is, and none is rewritten. Centering puts an odd spare cell
+/// on the right.
 pub fn pad_to_width(text: &str, width: usize, alignment: HorizontalAlignment) -> String;
 ```
 
@@ -192,6 +241,7 @@ pub struct BarChartSettings {
     /// The figure column is at least this wide. Default 0.
     pub minimum_figure_width: u16,
 }
+impl Default for BarChartSettings;
 
 /// One labelled bar per row, all on one scale from zero to the largest value.
 #[derive(Debug, Clone, PartialEq)]
@@ -225,7 +275,8 @@ on the right to the label column and figures on the left to the figure column,
 where a column is the wider of its setting and its widest text. The space
 before the bar is written even when the bar is empty.
 
-With `Cells(width)`, the bars get
+With `Natural`, bars get `bar_width` cells and lines are as long as their
+text. With `Cells(width)`, the bars get
 `min(bar_width, width - labels - figures - 2)` cells. Below 4 cells there are
 no bars. Then each line, note included, is cut with `truncate_line`.
 
@@ -320,6 +371,7 @@ pub struct StripeSettings {
     /// The character on each side of a strip. Default U+2502.
     pub border: char,
 }
+impl Default for StripeSettings;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct StripeChart { /* private */ }
@@ -362,8 +414,10 @@ Layout:
 - With `Cells(width)`: use `num_cells` when the whole row fits. Otherwise the
   strip is the largest multiple of `cell_multiple` that fits. When that is
   zero the figures go, then the lines are cut.
-- A symbol that is not one cell wide is drawn as `?`, so the strip keeps its
-  length and a test catches it.
+- Figures are aligned right in their column, so hours and minutes line up from
+  row to row.
+- On a screen, a symbol that is not one cell wide is drawn as `?`, so the strip
+  keeps its length.
 
 The legend is the app's line, since it names the app's marks.
 
@@ -390,6 +444,7 @@ pub struct ColumnChartSettings {
     /// The scale's numbers and line. Default `Role::Accent`.
     pub scale_paint: Paint,
 }
+impl Default for ColumnChartSettings;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColumnChart { /* private */ }
@@ -491,8 +546,8 @@ impl LinePlot {
     /// Text in a column of its own at the right, on the row where the last
     /// drawn point of `series_index` falls, in that series' paint.
     pub fn with_end_label(self, series_index: usize, text: impl Into<String>) -> Self;
-    /// The columns the lines get out of `width`. An app asks before it picks
-    /// how many ticks to make.
+    /// The columns the lines get out of `width`, whatever the height. Ticks
+    /// do not change it, so an app asks before it picks how many to make.
     pub fn plot_width(&self, width: u16) -> u16;
     pub fn fit(&self, size: Size) -> ChartFit;
     pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
@@ -500,7 +555,7 @@ impl LinePlot {
 }
 
 /// The next 1, 2, 5 or 10 times a power of ten at or above `largest`, which
-/// counts as at least 0.1.
+/// counts as at least 0.1 and at most 1e300.
 pub fn axis_maximum_for(largest: f64) -> f64;
 
 /// A curve through every sample that never passes above or below the two
@@ -518,12 +573,50 @@ then the tick rows. Axes and ticks are `Muted`.
   series, where points past a cutoff do not count.
 - The first, middle (`rows / 2`) and last grid rows have a value,
   `maximum * (rows - row - 1) / (rows - 1)`, written with `quantity_to_text`.
-- The value column is the widest of those three, at least 4, plus one.
-- The end label's column is its text plus one leading space, and is blank on
+- The value column's width follows from the maximum alone: the width of the
+  maximum's text plus one, and at least 5 cells, or 6 for a maximum of 5,000
+  and up. See [The plot's width](#the-plots-width).
+- The end label's column is its text as drawn plus one leading space, and is blank on
   other rows. It keeps the number readable where curves lie on each other.
 - The grid has `size.height - 1 - tick rows` rows.
 - `fit` is `TooSmall` below 3 grid rows or 8 plot columns, and `NoData` when no
   series has a finite point at or before its cutoff.
+
+### The plot's width
+
+`plot_width(width)` is `width` less the value column, the `|` and the end
+label's column, or 0 when nothing is left. It is exactly the width of every
+grid row at every height, because the layout is settled in one direction:
+
+1. The series and their cutoffs give the maximum, and the maximum gives the
+   value column.
+2. The value column and the end label give the plot's width.
+3. The plot's width and the ticks give the tick rows, and those and the height
+   give the grid rows.
+4. The grid rows give the middle value, which can no longer change a width.
+
+The middle value is between a third and a half of the maximum, and it can be
+longer than the maximum's own text: 5,000 over 28 rows has 2407.4 in the
+middle. The value column reserves for that:
+
+| Maximum | Its text | Longest middle text | Value column |
+| --- | --- | --- | --- |
+| up to 200 | up to 3 | 4 | 5 |
+| 500, 1,000, 2,000 | up to 4 | 5 | 5 |
+| 5,000 | 4 | 6 | 6 |
+| 10,000 and 20,000 | 5 | 6 | 6 |
+| 50,000 and up | 5 or more | no longer than the maximum's | its text plus one |
+
+A middle value that still did not fit would be left blank, never pushed into
+the plot. That takes more than 20,000 grid rows.
+
+The test draws plots with a largest value of 0, 0.1, just under and at each
+maximum above, and 1e300, with and without an end label, and with 0, 2, 5 and
+25 ticks, at every width from 0 to 120 and every height from 0 to 60. For each
+one that fits, every grid row has its `|` in one column and exactly
+`plot_width(width)` cells after it. A second test takes every row count a `u16`
+allows and checks that no middle value is wider than its column up to 20,000
+rows.
 
 ### Lines
 
@@ -585,6 +678,8 @@ impl TableColumn {
     pub fn with_group(self, group: impl Into<String>) -> Self;
     /// A second level inside a group.
     pub fn with_subgroup(self, subgroup: impl Into<String>) -> Self;
+    /// The heading as the app gave it.
+    pub fn heading(&self) -> &str;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -597,6 +692,11 @@ impl TableRow {
     pub fn with_paint(self, paint: impl Into<Paint>) -> Self;
     /// This row's cell in the selected column. Default `Role::Accent`.
     pub fn with_selected_paint(self, paint: impl Into<Paint>) -> Self;
+    /// The label as the app gave it, whatever was drawn.
+    pub fn label(&self) -> &str;
+    /// A cell's text as the app gave it. `None` for a missing value and for a
+    /// column the row does not have.
+    pub fn cell(&self, column: usize) -> Option<&str>;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -608,12 +708,15 @@ impl DataTable {
     pub fn with_label_column(self, heading: impl Into<String>, minimum_width: u16) -> Self;
     /// Lines below the rows, wrapped to the width, that scroll with them.
     pub fn with_notes(self, notes: Vec<Line<'static>>) -> Self;
+    pub fn columns(&self) -> &[TableColumn];
+    pub fn rows(&self) -> &[TableRow];
     /// The whole table with nothing selected. `Cells` shows the columns that
     /// fit, from the first. Notes are left out.
     pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>>;
     /// The table as it is being browsed.
     pub fn browse<'a>(&'a self, state: &'a DataTableState) -> BrowsedTable<'a>;
-    /// A stateful widget that fits its state and then draws `browse`.
+    /// A stateful widget that records the size in its state and then draws
+    /// `browse`.
     pub fn to_widget(&self, theme: &Theme) -> ChartWidget<'_, Self>;
 }
 
@@ -624,6 +727,10 @@ impl BrowsedTable<'_> {
     pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>>;
 }
 ```
+
+Labels and cells follow rule C3: a joined emoji family in a label is drawn as
+its first person, and `label` and `cell` return the family. An app that copies
+the selected cell reads it from the row, never from the drawn line.
 
 ### State and motions
 
@@ -646,7 +753,7 @@ pub enum DataTableMotion {
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataTableOutcome {
-    /// The table has no cells.
+    /// The table has no cells, or none was recorded yet.
     Ignored,
     Consumed,
     /// `Activate` on a cell: positions in the rows and columns the app gave.
@@ -655,19 +762,26 @@ pub enum DataTableOutcome {
 
 impl DataTableState {
     pub fn new() -> Self;
+    /// Moves, starting from the cell drawn as selected, in the table and page
+    /// recorded last. `Ignored` before the first record.
     pub fn apply(&mut self, motion: DataTableMotion) -> DataTableOutcome;
-    /// Fits the state to the table and size about to be drawn. The widget
-    /// does it. An app that prints lines itself calls it before each draw.
-    pub fn fit(&mut self, table: &DataTable, size: Size);
-    pub fn selected_row(&self) -> usize;
-    pub fn selected_column(&self) -> usize;
-    /// The columns of the last fit.
+    /// Records what is about to be drawn, for the next motion: the counts of
+    /// rows and columns, the page, the visible columns and the scroll limit.
+    /// Never changes the selection. The widget calls it. An app that uses the
+    /// lines alone calls it with the size it draws them at.
+    pub fn record_size(&mut self, table: &DataTable, size: Size);
+    /// The row `table` draws as selected, or `None` when it has no rows.
+    pub fn selected_row(&self, table: &DataTable) -> Option<usize>;
+    /// The column `table` draws as selected, or `None` when it has none.
+    pub fn selected_column(&self, table: &DataTable) -> Option<usize>;
+    /// The columns of the last record.
     pub fn visible_columns(&self) -> Range<usize>;
     /// The first body line shown, and the largest it can be.
     pub fn scroll_position(&self) -> (usize, usize);
     pub fn scroll_by(&mut self, rows: i32) -> i32;
     pub fn scroll_to_start(&mut self);
     pub fn scroll_to_end(&mut self);
+    /// Body lines on one page, from the last record.
     pub fn page_rows(&self) -> u16;
 }
 ```
@@ -679,19 +793,53 @@ impl DataTableState {
   to show the selected row.
 - `PageUp`, `PageDown` and `scroll_by` move the view and not the selection.
 - `FirstRow` and `LastRow` also scroll to the start and the end.
-- `BrowsedTable::to_lines` fits a copy of the state, so it is a function of its
-  arguments and draws the same with or without a `fit` before it. `fit` is what
-  remembers the window for the next motion.
 
-`fit`, in order: clamp the selection to the table, find the column window,
-count body lines (rows plus wrapped notes), set the page, and clamp the scroll.
-When the page changed since the last fit and the selected row was not scrolled
-past, it is brought back into view.
+### What a draw changes
+
+The state holds two things. The **selection** is a row and a column, and only
+`apply` changes it. The **view** is the first visible column, the scroll offset
+and the page, and `record_size` keeps it fitting.
+
+| What happens | Selection | First visible column | Scroll offset |
+| --- | --- | --- | --- |
+| A draw at the same size | stays | stays | stays |
+| A draw after a motion | stays | moves only as far as shows the selected column | stays: the motion already moved it |
+| A new width | stays | stays while the selected column fits, else moves right just enough. A wider panel adds columns on the right. | stays, up to the new limit when notes wrap differently |
+| A new height | stays | stays | moves just enough to show the selected row. It stays when the reader has scrolled past that row, to read the notes. Never past the limit. |
+| Fewer rows or columns than the selection | stays, and the last row or column is drawn as selected until a motion settles it there | as for a new width | as for a new height, for the row now drawn as selected |
+| Those rows come back | stays, and is drawn where it was | as for a new width | the same |
+| Any other change of the data | stays | as for a new width | stays, up to the new limit |
+
+- So data that loses rows for a moment does not lose the reader's place.
+  `selected_row` and `selected_column` take the table for this reason: their
+  answer always exists in it.
+- `Activated` is a position in the table recorded last. An app that replaced
+  its data since then looks the row up with `rows().get(row)`.
+- `BrowsedTable::to_lines` records into a copy. It is a function of its
+  arguments, and draws the same rows whether or not `record_size` came first.
+- A host that uses lines alone and never calls `record_size` draws correctly,
+  but its motions are `Ignored`.
+
+```rust
+// A host with no frame. The widget does the same two steps.
+state.record_size(&table, size);
+let lines = table.browse(&state).to_lines(size, &theme);
+```
+
+`record_size`, in order:
+
+1. Take the counts and find the column window.
+2. Set the page to the height left under the header.
+3. When the page or the row drawn as selected is not the one recorded last,
+   bring that row into view. Skip this when the offset was past the row
+   recorded last.
+4. Clamp the offset to the body's lines (rows plus wrapped notes) less the
+   page.
 
 ### Column window
 
 The label column's width is the wider of its minimum and its widest label.
-`first` is the first visible column of the last fit.
+`first` is the first visible column of the last record.
 
 1. Start at `min(first, selected)`.
 2. While the columns from start through the selected one do not fit, move the
@@ -717,9 +865,13 @@ the window, and has a width of 3 or 2:
 - Up to three header rows: groups, subgroups, leaf headings. A level nobody
   uses has no row. Neighbors with the same text at a level, inside one group,
   become one heading centered over their columns and gaps, cut to that width.
+  With `Natural` a longer heading is not cut: the last column under it grows.
 - Headings and cells are aligned right, labels left. A missing cell, or one the
   row does not have, is `MISSING`. Extra cells are ignored.
 - Header rows are `Heading`, and the selected leaf heading is `Prompt`.
+- Separators and gaps take the paint of their own row: a row's paint in a data
+  row, `Heading` in the header. The selected paint covers the cell alone.
+- Notes wrap at spaces, with `wrap_line`.
 - The selected cell and the selected heading are in brackets, which is the cue
   without color. Row markers, such as one for an unfinished day, are part of
   the app's label.
@@ -734,7 +886,8 @@ the window, and has a width of 3 or 2:
 pub struct TableChartSplit { pub num_body_rows: u16, pub num_gap_rows: u16, pub num_chart_rows: u16 }
 
 /// `num_fixed_rows` is everything else in the panel: titles, table headers
-/// and hints. `num_body_lines` is what the table would show if it could.
+/// and hints. `num_body_lines` is what the table would show if it could: its
+/// rows, and `wrapped_height` of its notes.
 pub fn split_table_and_chart(
     panel_height: u16,
     num_fixed_rows: u16,
@@ -783,6 +936,10 @@ both sides and is padded to its column's widest text. The title is `Heading`,
 borders are `Muted`, the header line `Accent`, rows `Value`, each line in one
 paint. Missing cells are blank and extra ones ignored.
 
+A control character in a title, header, cell or empty text is one space in both
+forms, also with `Natural`: a line break inside a cell would break the box, and
+the table this one replaces did the same.
+
 **Stacked** when any boxed line, the title included, is wider than the limit.
 `Natural` is always boxed. The title is wrapped, then each row is a blank line
 followed by its labelled values, each wrapped with `wrap_line`. A row's missing
@@ -804,19 +961,25 @@ No text is lost in either form: a value wraps, and is never cut.
 | U+2014 | A missing value | **No** |
 | ASCII | The plot | Yes |
 
-Seventeen code points have no width sample yet. They get one in the capability
-probe, and a value in every file of `rig/expected`, before this crate draws
-them. A glyph that turns out not to be one cell everywhere is replaced here
-first: vertical eighths by U+2588 at whole rows, a tee or corner by the
-measured ones, the missing value by `-`.
+Seventeen code points have no width sample yet. This crate cannot prove them,
+since it never touches a terminal. `m4-style` does: it adds them to the
+capability probe, runs it in all 13 configurations and records the answers in
+`rig/expected`. A test here runs `find_unmeasured_glyph` over every constant in
+`glyph.rs`, so `m5-charts-series` and `m5-charts-tables` cannot land with a
+glyph that has no one-cell sample everywhere.
 
-A test runs `find_unmeasured_glyph` over every constant in `glyph.rs`. Symbols
-an app passes to stripes and markers are the app's to check with the same
-function.
+A glyph that fails is not drawn. This spec changes first, to a glyph that was
+measured: the nearest measured eighth for a horizontal one, U+2588 at whole
+rows for the vertical ones, U+2500 or U+2502 for a tee or corner, and `-` for
+the missing value.
+
+Symbols an app passes to stripes and markers are the app's to check with the
+same function.
 
 ## Recipes
 
-`docs/recipes.md` in the crate, included as rustdoc and compiled as tests.
+`docs/recipes.md` in the crate's own directory, included as rustdoc and
+compiled as tests.
 Documentation, not parts, because each is a few lines and all wording.
 
 | Recipe | Shows |
@@ -837,6 +1000,20 @@ volumes, durations, clocks, dates and ages, DST wording, which days an average
 covers, every title, legend, note and hint, and the choice between the
 terminal text and the machine payload.
 
+### What a reader will notice
+
+Four things change on purpose, each with a test in the slice that makes the
+change. Everything else looks as it did. Piped output keeps its bytes too, but
+for one case of the fourth change, under
+[`m5-huckleberry-plots`](#m5-huckleberry-plots).
+
+| Change | Slice | Test |
+| --- | --- | --- |
+| The hours beside the dashboard's stripes are aligned right | `m5-huckleberry-text-charts` | Figures of 1 to 5 characters end in one column |
+| Notes under the summary table wrap at spaces | `m5-huckleberry-data-table` | At 32, 60 and 80 columns no word that fits a row is split |
+| Separators in the summary table take their row's color | `m5-huckleberry-data-table` | Today's row and a past row, in all four palettes |
+| The plot's axis stays in one column | `m5-huckleberry-plots` | A maximum of 5,000, whose middle number used to push its row out by a cell |
+
 ### `m5-huckleberry-text-charts`
 
 | Replaces | With |
@@ -849,22 +1026,23 @@ terminal text and the machine payload.
 Functions `tests/public_api.rs` names stay as thin wrappers. `Cell` keeps its
 glyphs and colors and becomes the marks' kind.
 
-Output that is not a terminal stays the same byte for byte, given plain lines
-from `Natural`:
+Output that is not a terminal stays the same byte for byte. The app prints the
+plain text of the `Natural` lines, and a test compares it with output recorded
+before the change:
 
 | Output | Settings that keep it |
 | --- | --- |
 | `h trends` | `bar_width` 34, label 11, figure 8. The app's note carries its two leading spaces. The space before an empty bar stays. |
 | `h stripes` | 48 cells, label 11, figure 8, the default border. Ticks at `rem_euclid(hour - opening hour, 24) / 24`, in the order 0, 6, 12, 18. |
-| Receipts | Headers as they are, `with_empty_text("Nothing to show.")`, and `FirstColumn` for Detail and Value tables |
 
-The one exception is text with a character cluster that terminals disagree on,
-which the text width policy rewrites. Marks for one stripe row, in order: the
-two night bands, sleep blocks, diaper ticks, feed ticks, then `with_elapsed` for
-an unfinished day.
+Marks for one stripe row, in order: the two night bands, sleep blocks, diaper
+ticks, feed ticks, then `with_elapsed` for an unfinished day. The dashboard
+uses the same chart with a blank border and a paint per mark.
 
-The dashboard uses the same chart with a blank border and a paint per mark. Its
-hours are now aligned to the right, and nothing else moves.
+A receipt in a pipe is the app's machine payload, which this crate never sees.
+On a terminal it is a `RecordTable` with `Cells` and the terminal's width, the
+headers as they are, `with_empty_text("Nothing to show.")`, and `FirstColumn`
+for Detail and Value tables.
 
 ### `m5-huckleberry-plots`
 
@@ -877,21 +1055,22 @@ hours are now aligned to the right, and nothing else moves.
 The app asks `plot_width` and then makes its ticks: every hour for a day or
 night period, otherwise 4 divisions from 48 columns up and 2 below. Its own
 rule that a comparison needs 28 columns stays. `h summary --curve` prints the
-plot at 100 by 28 as before. One thing changes: a middle axis number wider than
-the top one used to push its row out by a cell, and no longer does.
+plot at 100 by 28, in a pipe too. Its labels are plain ASCII, so nothing in it
+is rewritten, and its bytes stay the same except when the maximum is 5,000: the
+plot is then one column narrower, which is what keeps its axis straight.
 
 ### `m5-huckleberry-data-table`
 
 | Replaces | With |
 | --- | --- |
 | Header, separator and joining code in `src/render/summary/columns.rs` | `DataTable`, built from `COLUMNS` |
-| Window, clipping and body code in `src/render/summary/view.rs` | `browse`, `fit`, `split_table_and_chart` |
+| Window, clipping and body code in `src/render/summary/view.rs` | `browse`, `record_size`, `split_table_and_chart` |
 | Movement in `src/render/summary/view/state.rs` | `DataTableState`. The app keeps its key map, which now yields motions, and its comparison overlay, opened by `Activated`. |
 
 `h summary` without a terminal prints `to_lines(Natural)` and stays the same
 byte for byte: label column 11 with the heading `day`, minimum widths of 8 for
-durations and 5 for the rest. In a narrow panel, notes now wrap at spaces, and
-separators take their row's color.
+durations and 5 for the rest. In the shell the app draws lines and has no
+frame, so it calls `record_size` before each draw.
 
 Tests for helpers the crate now owns move here with their cases. Tests of
 wording, catalog, tones and panel composition stay in the app.
@@ -903,21 +1082,26 @@ terminal.
 
 | Area | Cases |
 | --- | --- |
-| Every part | Widget and lines draw the same cells, in all four palettes. Every size from 0 by 0 to 40 by 12 stays inside its box and does not panic. No data, one value, all missing, NaN and both infinities. CJK, combining marks and emoji in labels. Equal styles share a span. |
+| Every part | The widget and the lines draw the same cells, every cell compared, in all four palettes. Every size from 0 by 0 to 40 by 12 stays inside its box and does not panic. No data, one value, all missing, NaN and both infinities. CJK, combining marks and emoji in labels. Equal styles share a span. `Cells(0)` gives no lines. |
+| Original text | Each part with a `Natural` form takes texts with a joined emoji family, a skin tone, a variation selector, a zero-width space, a decomposed accent, CJK, a tab and a line break. With `Natural`, every text is found byte for byte in the joined spans, except for a ruler label past its strip and the record table's control characters. With `Cells` and in the widget, the same texts are portable. `label`, `cell` and `heading` return the originals after a draw. |
+| Settings | From a crate outside, each settings type is made from its default, changed and passed on. The defaults equal the documented values. |
 | Bars | Full, half, sliver, over the maximum, zero value, zero maximum, zero width, floating remainders |
 | Sparkline | From zero and not from the minimum, a flat zero floor, a gap, the last values when narrow |
 | Stripes | Every span kind at both edges, precedence by order, elapsed at 0, inside a cell and 1, a ruler that opens at 20:00, a cut label, narrow steps |
 | Columns | Slots never touch, a missing slot, the average on every column, at both edges of the scale and over a partial cell, label forms by slot width |
-| Plot | Vertical steps stay vertical, a cutoff between points, falling strokes, each pattern without color, markers over lines, coinciding series with a readable end label, maxima at 0, 0.1, 1, 2, 5, 10 and just above each, hourly ticks that stagger, both ends on the first row |
+| Plot | Vertical steps stay vertical, a cutoff between points, falling strokes, each pattern without color, markers over lines, coinciding series with a readable end label, the width rule of [The plot's width](#the-plots-width), maxima at 0, 0.1, 1, 2, 5, 10 and just above each, hourly ticks that stagger, both ends on the first row |
 | Smoothing | Passes through samples, stays between neighbors when rising, falling and flat, uneven spacing, repeated `x` |
-| Data table | Every column reachable at 32, 80 and 120 cells, the window still when the selection turns back, visible-edge motions, one oversized column, header levels at every window edge, a shrinking panel, scrolling into notes and back, the height split at 6 to 40 rows |
+| Data table | Every column reachable at 32, 80 and 120 cells, the window still when the selection turns back, visible-edge motions, one oversized column, header levels at every window edge, a shrinking panel, scrolling into notes and back, separators in their row's paint, the height split at 6 to 40 rows |
+| Data table state | After random motions, a draw at any size, of the same table, a shorter one or an empty one, leaves the selection as it was. Recording one size twice gives equal states. Lines are the same with and without a record first. Each row of [What a draw changes](#what-a-draw-changes). |
 | Record table | Alignment with wide text, a title that forces stacking, both label forms, long words, uneven rows, control characters |
 | Glyphs | Every constant passes the glyph check |
 | Dependencies | `cargo tree` shows no crossterm among the crate's direct dependencies, and no emulator, async runtime or parser anywhere |
 
 Golden text in the crate's tests uses invented data, never an app's.
 
-## Decisions made in this spec
+## Decisions
+
+### Made in this spec
 
 | Decision | Alternative rejected | Why |
 | --- | --- | --- |
@@ -930,7 +1114,23 @@ Golden text in the crate's tests uses invented data, never an app's.
 | Ticks and end labels are the app's text | Time axes in the crate | Days of 23 and 25 hours need the app's calendar |
 | The plot is ASCII | Braille | A plot is pasted into messages, and patterns must survive without color |
 | Smoothing lives here | In the app's domain code | It shapes a drawing. The means it starts from are the domain's. |
+| The plot reserves its value column from the maximum alone | `plot_width` with a height, or the widest of the three numbers drawn | The app needs the width to make its ticks, and ticks change the grid's height. A height in the signature would go round in a circle. |
+| Drawing never moves the selection. The table is passed to `selected_row` instead. | Clamping the stored selection in each draw | A short reading would lose the reader's place, and a redraw would have a side effect |
+| `record_size` is public | Only the widget records | The first app draws lines in a host without a frame |
+| `Natural` leaves text alone | Rewriting everywhere | Rewriting is for terminals that disagree on widths. A file or another program must get what the app passed. |
 | `StackedLabels` instead of recognizing headers named Detail and Value | The app's string comparison | Wording must not steer layout |
+
+### Made for the user, not by them
+
+| ID | What it settles here |
+| --- | --- |
+| [PX5](roadmap.md#made-for-the-user-not-by-them) | Every part returns its rows as `Line`s, its widget draws those rows and no others, and a test compares every cell. |
+| [PX7](roadmap.md#made-for-the-user-not-by-them) | Selection, bars and averages keep a cue besides color (brackets, block glyphs, a dotted row with its number), and an app's own role arrives as a `Paint::Style` the app already resolved for the palette and `NO_COLOR`. |
+| [PX14](roadmap.md#made-for-the-user-not-by-them) | The design was approved for drafting with `ratatui` and `avandar-tui-widgets` as this crate's only dependencies, and with the width of its seventeen unmeasured glyphs as a pending proof. |
+| [PX16](roadmap.md#made-for-the-user-not-by-them) | On a screen a joined emoji family in a label or cell is drawn as its first person, while `label` and `cell` return the original. |
+| [PX17](roadmap.md#made-for-the-user-not-by-them) | In huckleberry-cli, hours beside stripes align right, notes wrap at spaces, separators take their row's color and the plot's axis stays in one column, each protected by a test. |
+| [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate keeps `publish = false` and stays out of the umbrella until `m5-charts-tables` completes it. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
 
 ## Open questions
 
@@ -938,7 +1138,5 @@ Golden text in the crate's tests uses invented data, never an app's.
    guarantees one eighth, and columns round to nothing below a sixteenth of a
    row. *Recommendation: keep the app's rounding for its adoption.* Changing it
    later touches one line and one test.
-2. **When are the seventeen glyphs measured?** *Recommendation: with the glyph
-   allowlist in `m4-style`*, so this crate never waits for a terminal run.
-3. **Does the data table need mouse areas?** No app clicks in it today.
+2. **Does the data table need mouse areas?** No app clicks in it today.
    *Recommendation: wait for one.* A `mouse` feature only adds items.

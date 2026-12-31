@@ -9,14 +9,15 @@ which flag resumes a session.
 It follows [`architecture.md`](architecture.md) for conventions and
 [`roadmap.md`](roadmap.md) for the signatures shared with other crates. Its
 users are `dif` (`AvandarLabs/avandar`, in M8) and `brain` (`jpsyx/brain`, in
-M13). Slices: `m8-agent-core`, then `m8-agent-control`.
+M13). [Slices](#slices) lists the work in order.
 
 ## Goals
 
 1. **One vocabulary for every agent.** An intent (type, submit, send a prompt,
    run a command, start over) becomes the bytes and pauses that agent needs.
-2. **A prompt is never sent half-typed.** Text arrives as one paste, the
-   submit key as a separate, later write, and two prompts never mix.
+2. **A prompt goes out whole, and the app learns when it did not.** Text is one
+   paste, the submit key a separate, later write, and two prompts never mix.
+   Each prompt gets a result: written, not sent, or partly sent.
 3. **Launching is data.** A launch is a value the app can read, change, check
    and hand over, with the app's own checks right before and right after the
    start.
@@ -45,18 +46,23 @@ M13). Slices: `m8-agent-core`, then `m8-agent-control`.
 
 ## Dependencies and features
 
-No default feature. The core uses the standard library only.
-
 | Feature | Brings in | Adds |
 | --- | --- | --- |
+| None: the core | Nothing. The standard library only. | Everything not named below |
 | `pty` | `avandar-tui-pty` | `PaneTransport`, and `InputWrite` to `PaneWrite` |
 | `resume-evidence` | `serde_json` | `resume::evidence`: reading each agent's session storage |
 | `uuid` | `uuid` with `v4` | `SessionId::new_random` |
 
-The core does not depend on ratatui or crossterm: no signature needs a key
-event or a color. An app encodes keys with the pty crate and hands this crate
-the bytes. Dev-dependencies: `serde`, `serde_json`, and `crossterm` for the
-stub agent's raw mode.
+There is no default feature. No signature needs a key event or a color, so the
+core takes neither ratatui nor crossterm: an app encodes keys with the pty
+crate and hands this crate the bytes. Dev-dependencies: `serde`, `serde_json`,
+and `crossterm` for the stub agent.
+
+A test keeps the core that way. `tests/core_dependencies.rs` runs
+`cargo metadata --no-deps --offline` and fails when a dependency that is not a
+dev-dependency is not optional, for any target, or when a `default` feature
+turns something on. The feature check builds and tests the crate without
+features.
 
 The README says what the crate is not: an app that only wants to run one agent
 in a pane, with a command line it writes itself, needs the pty crate and not
@@ -69,21 +75,34 @@ this one.
 | `error` | `error.rs` | `AgentError` | core |
 | `input` | `input.rs` | `InputWrite`, `InputSequence`, `PasteMode` | core |
 | `quote` | `quote/{mod,posix,windows}.rs` | Quoting for POSIX shells and for Windows | core |
-| `launch` | `launch/{mod,request,spec,shape}.rs` | `LaunchRequest`, `LaunchSpec`, building one from the other, the plain-command check | core |
+| `launch` | `launch/{mod,request,spec,shape,redact}.rs` | `LaunchRequest`, `LaunchSpec`, building one from the other, the plain-command check | core |
 | `adapter` | `adapter.rs` | `AgentAdapter`, `AgentIntent`, `CompletionSignal`, `AgentEnvironment` | core |
 | `adapters` | `adapters/{mod,claude_code,codex,opencode,pi}.rs` | The four reference adapters | core |
 | `resume` | `resume/{mod,session,plan,refusal}.rs` | `SessionId`, `SessionPlan`, the plan, the proof of a refusal | core |
 | `resume::evidence` | `resume/evidence/{mod,claude_code,codex,opencode,pi}.rs` | Evidence per agent, behind `resume-evidence` | core |
 | `registry` | `registry.rs` | `AgentRegistry<T>` | core |
 | `status` | `status.rs` | `AgentStatus`, `AgentExit` | core |
-| `transport` | `transport.rs` | `AgentTransport` | control |
-| `controller` | `controller.rs` | `AgentController<T>` | control |
+| `transport` | `transport.rs` | `AgentTransport`, `SendId`, `SendResult`, `SendOutcome` | control |
+| `controller` | `controller/{mod,readiness}.rs` | `AgentController<T>`, and when text can be sent | control |
 | `queue` | `queue/{mod,reply_watcher}.rs` | `PromptQueue`, `ReplyWatcher` | control |
-| `pane` | `pane.rs` | `PaneTransport`, behind `pty` | control |
+| `pane` | `pane.rs` | `PaneTransport` and `PaneLaunch`, behind `pty` | control |
 
 The crate root re-exports every public type. Each file stays under 400 lines
 of production code and each function under 45 lines. Tests of one agent sit
 beside that agent.
+
+## Slices
+
+| Slice | Needs | Adds | Proved in |
+| --- | --- | --- | --- |
+| `m8-agent-core` | `m7-pty-render` | The modules marked core, their features, and `docs/agent.md`. The crate is `publish = false` and not in the umbrella. | Layers 1 and 2. Nothing in it reads or writes a terminal. |
+| `m8-agent-control` | `m8-agent-core`, `m10-keys` | The modules marked control, the stub agent, its scenarios, the umbrella's `agent`, `resume-evidence` and `uuid`, and `agent` with `pty`. Removes `publish = false`. | Layers 1, 2, 3, 4, 6 and 7, all of them, with both Windows proofs |
+| `m8-dif-agent` | `m8-agent-control`, `m7-dif-panes` | dif launches, resumes, types and queues through the toolkit | dif's own tests |
+| `m13-brain-agent-input` | `m13-brain-pane`, `m8-agent-control` | brain's input, quoting, launch specs, adapters and evidence | brain's own tests |
+| `m13-brain-agent-control` | `m13-brain-agent-input` | brain's controller, transport and registry | brain's own tests |
+
+`m8-agent-control` uses nothing of `m10-keys`. The need only orders their edits
+to `docs/testing.md`, `docs/terminals.md` and `ci.yml`.
 
 ## Input
 
@@ -99,8 +118,9 @@ and both fixed it with a pause.
 | I2 | A line break becomes `CR` inside the paste | That is what a terminal sends for a pasted line break. `CRLF` and a lone `CR` count as one line break. |
 | I3 | Every other control character is removed, except a tab | An escape inside the text could end the paste early, and the rest would run as keys |
 | I4 | The key that acts on the text is its own write, 400 ms later | Measured against a real agent: one write loses the submit, and a separate later one lands |
-| I5 | When the agent has not asked for bracketed paste, text is typed: I3 applies, and a line break is `ESC CR` | Without the mode, the paste markers would show up as text. `ESC CR` inserts a line in the composers dif uses today. |
-| I6 | Blank text is an error, never an empty paste followed by a submit | Otherwise whatever the user had typed would be submitted |
+| I5 | When the agent does not ask for bracketed paste, text is typed: one write without markers, I3 applies, and a line break is `LF` | Without the mode, the markers would show up as text. `LF` is Ctrl+J, which all four agents bind to "insert a line" by default. It holds no escape, so it cannot take a vim-style composer out of insert mode. |
+| I6 | Text that is blank, or blank after I3, is an error, never an empty paste followed by a submit | Otherwise whatever the user had typed would be submitted |
+| I7 | The wait for the agent to ask is bounded: see [When text can be sent](#when-text-can-be-sent) | An agent or a console that never asks would hold a prompt back forever |
 
 ```rust
 /// How long an agent gets to apply a paste before the key that acts on it.
@@ -116,12 +136,12 @@ pub struct InputWrite {
     pub bytes: Vec<u8>,
 }
 
-/// Whether the agent asked its terminal for bracketed paste.
+/// How text is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteMode {
-    /// It did: text is one paste.
+    /// The agent asked for bracketed paste: text is one marked paste.
     Bracketed,
-    /// It did not: text is typed.
+    /// It did not: text is typed, without markers.
     Typed,
 }
 
@@ -200,9 +220,15 @@ impl SessionId {
 pub enum SessionPlan {
     /// Start a new one. An agent that takes a chosen id gets `session_id`.
     /// The others ignore it, and the launch says so.
-    Fresh { session_id: Option<SessionId> },
+    Fresh {
+        /// The id to give it, when the app wants to know it beforehand.
+        session_id: Option<SessionId>,
+    },
     /// Continue this one.
-    Resume { session_id: SessionId },
+    Resume {
+        /// The conversation's id.
+        session_id: SessionId,
+    },
 }
 ```
 
@@ -221,7 +247,12 @@ pub enum LaunchMethod {
     #[default]
     Shell,
     /// The user's `$SHELL -c`, so aliases and shell functions work.
-    UserShell { is_login: bool, is_interactive: bool },
+    UserShell {
+        /// Adds `-l`.
+        is_login: bool,
+        /// Adds `-i`, which most shells need to read aliases.
+        is_interactive: bool,
+    },
     /// The program itself, without a shell. The command must be plain.
     Direct,
 }
@@ -240,7 +271,7 @@ pub struct LaunchRequest {
     /// Fresh or resumed.
     pub session: SessionPlan,
     /// A prompt the agent starts on. Blank counts as none.
-    pub initial_prompt: Option<String>,
+    pub first_prompt: Option<String>,
     /// Text added to the agent's own system prompt.
     pub system_prompt: Option<String>,
     /// The app's own arguments, placed before the adapter's.
@@ -304,10 +335,15 @@ pub struct LaunchSpec {
     /// The id the conversation will have, when it is known before the start.
     /// This is the one to save. `None` for an agent that picks its own.
     pub session_id: Option<SessionId>,
+    /// Whether the command holds a prompt that the agent starts on by itself.
+    /// [`build_launch_spec`] sets it from the request, however the command is
+    /// started. An app that puts a prompt in the command itself sets it too.
+    pub has_first_prompt: bool,
 }
 
 impl LaunchSpec {
-    /// A spec from its parts, with an empty environment and no session id.
+    /// A spec from its parts, with an empty environment, no session id and no
+    /// first prompt.
     #[must_use]
     pub fn new(command: LaunchCommand, working_directory: impl Into<PathBuf>) -> Self;
 
@@ -336,11 +372,8 @@ pub fn build_launch_spec(
 ) -> Result<LaunchSpec, AgentError>;
 ```
 
-`Debug` for `LaunchRequest`, `LaunchCommand`, `LaunchEnvironment`,
-`LaunchSpec` and `CommandShape` is written by hand. It shows the working directory, the method,
-the number of arguments and the names of variables. It never shows a command,
-a prompt, a session id or a value. Errors follow the same rule. Types that
-hold an adapter show its key.
+None of these types shows a command, a prompt, a path or a value when it is
+printed: see [What is never printed](#what-is-never-printed).
 
 | # | Rule | Why |
 | --- | --- | --- |
@@ -350,6 +383,7 @@ hold an adapter show its key.
 | L4 | `$SHELL` is read once, in `launch/mod.rs`. Unset or empty means `/bin/sh`. | The rest stays pure and is tested with values |
 | L5 | An argument with a NUL character is `Unsupported` | No system can pass one |
 | L6 | The crate writes no file, so a failed launch leaves nothing to clean up here | What an app prepared for a launch, it removes itself |
+| L7 | `has_first_prompt` follows the request, for `Shell`, `UserShell` and `Direct` alike. Nothing reads the finished command to find out. | A shell line cannot be parsed reliably, and an app may have changed it |
 
 ### Is the command a plain call?
 
@@ -379,10 +413,20 @@ impl CommandSyntax {
 pub enum CommandShape {
     /// The adapter's own program, with plain arguments and none of the flags
     /// the adapter adds.
-    Plain { program: String, arguments: Vec<String> },
+    Plain {
+        /// The first word.
+        program: String,
+        /// The others, unquoted.
+        arguments: Vec<String>,
+    },
     /// Plain words that start another program, set a variable first, or
     /// already hold a flag the adapter adds.
-    Wrapped { program: String, arguments: Vec<String> },
+    Wrapped {
+        /// The first word.
+        program: String,
+        /// The others, unquoted.
+        arguments: Vec<String>,
+    },
     /// Something only a shell can run: an expansion, a pipe, a redirection,
     /// several commands, a control character or an open quote.
     NeedsShell,
@@ -454,14 +498,15 @@ characters, so a shim's limit is lower than `MAX_COMMAND_LENGTH`. The
 transport reports it.
 
 An app that gets `Unsupported` or `CommandTooLong` for a first prompt starts
-the agent without it, then sends it with
-[`send_prompt`](#the-controller) once the agent has asked for bracketed paste.
+the agent without it, then sends it with [`send_prompt`](#the-controller) as
+soon as [text can be sent](#when-text-can-be-sent).
 
 ## The adapter
 
 ```rust
-/// What the app wants done in the agent's composer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the app wants done in the agent's composer. `Debug` shows which one
+/// and how long its text is, never the text.
+#[derive(Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AgentIntent<'a> {
     /// Put text in the composer and leave it there.
@@ -474,7 +519,12 @@ pub enum AgentIntent<'a> {
     /// Run one of the agent's commands, such as `/review`, with text after
     /// it. The name is typed as keys, so the agent sees a command and not a
     /// paste.
-    RunCommand { name: &'a str, text: &'a str },
+    RunCommand {
+        /// The command, with its leading sign.
+        name: &'a str,
+        /// What follows it. May be empty.
+        text: &'a str,
+    },
     /// Leave this conversation and start an empty one.
     StartNewSession,
 }
@@ -489,13 +539,23 @@ pub enum CompletionSignal {
     ProcessExit,
 }
 
-/// The variables one agent reads.
+/// The variables one agent reads. The default is none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct AgentEnvironment {
     /// Exact names.
     pub names: &'static [&'static str],
     /// Prefixes.
     pub prefixes: &'static [&'static str],
+}
+
+impl AgentEnvironment {
+    /// These names and prefixes.
+    #[must_use]
+    pub const fn new(
+        names: &'static [&'static str],
+        prefixes: &'static [&'static str],
+    ) -> Self;
 }
 
 /// What this crate needs to know about one agent. Object safe, and open: an
@@ -536,8 +596,8 @@ pub trait AgentAdapter: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`AgentError::EmptyText`] when the intent needs text and has none.
-    /// [`AgentError::Unsupported`] when the agent cannot do it.
+    /// [`AgentError::EmptyText`] when the intent needs text and has none left
+    /// after cleaning. [`AgentError::Unsupported`] when the agent cannot do it.
     fn input_for(
         &self,
         intent: AgentIntent<'_>,
@@ -588,6 +648,14 @@ pub struct OpenCodeAdapter { /* private */ }
 /// pi.
 pub struct PiAdapter { /* private */ }
 
+impl PiAdapter {
+    /// The same adapter with the keys pi uses on Windows. `new` picks them on
+    /// Windows by itself. Meant for a Linux app inside WSL, where pi uses them
+    /// too.
+    #[must_use]
+    pub const fn with_windows_keys(self) -> Self;
+}
+
 /// The four, in this order: Claude Code, Codex, OpenCode, pi.
 #[must_use]
 pub fn reference_adapters() -> Vec<Arc<dyn AgentAdapter>>;
@@ -615,12 +683,12 @@ Arguments, in order:
 | Resume | `--resume <id>` | `resume <id>` | `--session <id>` | `--session-id <id>` |
 | First prompt | `-- <text>` | `-- <text>` | `--prompt <text>` | `-- <text>` |
 
-Input. The key after text always comes 400 ms later:
+Input. The key after text always comes 400 ms later, in either paste mode:
 
 | Intent | Claude Code | Codex | OpenCode | pi |
 | --- | --- | --- | --- | --- |
 | `Submit` | `CR` | `CR` | `CR` | `CR` |
-| `SendPrompt` | text, `CR` | text, `HT` | text, `CR` | text, `ESC [13;3u` |
+| `SendPrompt` | text, `CR` | text, `HT` | text, `CR` | text, `ESC [13;3u`. On Windows and WSL: text, `DC1`. |
 | `StartNewSession` | `/new CR` in one write | `/new HT` in one write | `/new`, 400 ms, `CR` | `/new CR` in one write |
 
 Per agent:
@@ -643,14 +711,15 @@ Per agent:
   one flag serves both plans and a resume is never refused. It reads an
   argument starting with `@` as a file, even after `--`, so a first prompt
   that starts with `@` is `Unsupported`. Alt+Enter queues, and is sent as
-  `CSI 13;3u` because pi can read `ESC CR` as Shift+Enter. The adapter adds
-  neither `--approve` nor `--no-approve`: whether to trust project files is
-  the app's decision.
+  `CSI 13;3u` because pi can read `ESC CR` as Shift+Enter. On Windows and in
+  WSL pi queues with Ctrl+Q instead, which is `DC1`. The adapter adds neither
+  `--approve` nor `--no-approve`: whether to trust project files is the app's
+  decision.
 
 An agent's flags and keys change with its releases. Each adapter's docs name
-the version it was last checked against, and the check is the installed
-command's `--help`. A wrong flag is fixed here, in one place, as a patch
-release.
+the version it was last checked against. The check is the installed command's
+`--help` and the agent's own list of keys, and starts no session. A wrong flag
+is fixed here, in one place, as a patch release.
 
 **Permission prompts.** A test builds a spec for every adapter with every
 session plan, with and without prompts, and fails if an argument is one of the
@@ -690,6 +759,11 @@ pub fn plan_session(
     fresh_id: Option<SessionId>,
 ) -> SessionPlan;
 
+/// Runs the agent's own command with these arguments and returns what it
+/// printed, within the app's time and size limits.
+#[cfg(feature = "resume-evidence")]
+pub type RunAgentCommand<'a> = dyn Fn(&[&str]) -> Option<String> + 'a;
+
 /// What evidence is read from. The app supplies everything that touches the
 /// system besides files.
 #[cfg(feature = "resume-evidence")]
@@ -704,10 +778,8 @@ pub struct EvidenceSources<'a> {
     pub read_variable: &'a dyn Fn(&str) -> Option<String>,
     /// Whether a process is alive. `None` skips that check.
     pub is_process_alive: Option<&'a dyn Fn(u32) -> bool>,
-    /// Runs the agent's own command with these arguments and returns what it
-    /// printed, within the app's time and size limits. Only OpenCode needs
-    /// it. `None` means there is no evidence for OpenCode.
-    pub run_agent_command: Option<&'a dyn Fn(&[&str]) -> Option<String>>,
+    /// Only OpenCode needs it. `None` means there is no evidence for OpenCode.
+    pub run_agent_command: Option<&'a RunAgentCommand<'a>>,
 }
 
 #[cfg(feature = "resume-evidence")]
@@ -741,6 +813,9 @@ pub fn find_resume_evidence(
 
 - An unreadable file, unknown record or missing directory is `Missing`, never
   an error. A process claim that cannot be read claims nothing.
+- The Codex row was checked against version 0.180.0. When an agent changes its
+  format, its reader is corrected and tested with the new names. Until then its
+  sessions start fresh.
 - Ids are matched whole. A part of an id never matches.
 - File names and session lists are parsed by pure functions, tested with
   fixtures that hold no real conversation.
@@ -754,15 +829,18 @@ be missing a login, or have crashed. Giving up a session on that alone loses a
 conversation.
 
 ```rust
-/// What the app knows about a resumed agent that ended.
-#[derive(Debug, Clone, Copy)]
+/// What the app knows about a resumed agent that ended. `Debug` shows how much
+/// output there was, never the output.
+#[derive(Clone, Copy)]
 #[non_exhaustive]
 pub struct ResumeFacts<'a> {
     /// How it ended.
     pub status: AgentStatus,
     /// How long it ran.
     pub ran_for: Duration,
-    /// Whether anything was submitted to it.
+    /// Whether anything was submitted to it, a first prompt included:
+    /// [`AgentController::has_submitted`]. From then on its output can hold
+    /// the user's own words.
     pub has_submitted: bool,
     /// The text on its screen when it ended.
     pub final_output: &'a str,
@@ -782,9 +860,9 @@ impl<'a> ResumeFacts<'a> {
 /// How long a started agent counts as starting. Default for `grace`.
 pub const DEFAULT_START_GRACE: Duration = Duration::from_secs(5);
 
-/// Whether the agent refused to resume. True only when it failed within
-/// `grace`, nothing was submitted, and `adapter` knows its last output as a
-/// refusal.
+/// Whether the agent refused to resume. True only when it is known to have
+/// ended with a failure within `grace`, nothing was submitted, and `adapter`
+/// knows its last output as a refusal.
 #[must_use]
 pub fn is_resume_refused(
     adapter: &dyn AgentAdapter,
@@ -846,6 +924,9 @@ impl<T> AgentRegistry<T> {
     #[must_use]
     pub fn is_empty(&self) -> bool;
 }
+
+/// The same as [`AgentRegistry::new`], for any payload.
+impl<T> Default for AgentRegistry<T> { /* ... */ }
 ```
 
 Keys are compared exactly, because apps store them. A stored key whose agent
@@ -877,9 +958,46 @@ pub enum AgentStatus {
     Exited(AgentExit),
     /// The system could not say. It may still be running.
     Unknown,
+    /// It ended, and something else collected it, so how it ended is not
+    /// known. It is never signalled again.
+    Lost,
 }
 
-/// Something an agent runs in. Object safe.
+/// Names one sequence. Counts up within one transport, across every agent it
+/// starts, and is never used twice there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SendId(/* private */);
+
+impl SendId {
+    /// The id with this number, for a transport that hands out its own.
+    #[must_use]
+    pub const fn new(number: u64) -> Self;
+}
+
+/// What became of a sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SendOutcome {
+    /// Every byte was written to the agent's terminal. Not that the agent
+    /// read it.
+    Written,
+    /// Not one byte of the sequence left.
+    NotSent,
+    /// Some bytes left. Never send it again without asking a person.
+    PartlySent,
+}
+
+/// One sequence and what became of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SendResult {
+    /// The sequence.
+    pub id: SendId,
+    /// What became of it.
+    pub outcome: SendOutcome,
+}
+
+/// Something an agent runs in. Object safe. Its errors hold no typed text and
+/// no launch value.
 pub trait AgentTransport: Send {
     /// Starts an agent. On an error, no process is left behind.
     ///
@@ -889,30 +1007,48 @@ pub trait AgentTransport: Send {
     /// this platform cannot do.
     fn spawn(&mut self, spec: &LaunchSpec) -> Result<(), AgentError>;
 
-    /// Queues a sequence and returns at once. Writes keep their order, each
-    /// waits its settle time, and nothing sent later comes between them.
+    /// Queues a sequence and returns at once with its name. Writes keep their
+    /// order, each waits its settle time, and nothing sent later comes between
+    /// them.
     ///
     /// # Errors
     ///
     /// [`AgentError::Transport`] when the process can take no more input.
-    fn send(&mut self, input: InputSequence) -> Result<(), AgentError>;
+    /// Nothing was queued, and no result will follow.
+    fn send(&mut self, input: InputSequence) -> Result<SendId, AgentError>;
+
+    /// Queues a sequence that nobody waits for, such as a key. It keeps its
+    /// place among the others and has no result.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`AgentTransport::send`].
+    fn forward(&mut self, input: InputSequence) -> Result<(), AgentError>;
+
+    /// The results since the last call, in the order the sequences were
+    /// queued. Every [`SendId`] gets exactly one. A sequence still waiting
+    /// when its agent ends, or when it is shut down, gets one then. Results
+    /// stay here until taken, also after another agent was started.
+    fn take_send_results(&mut self) -> Vec<SendResult>;
 
     /// What is known about the process now.
     fn status(&self) -> AgentStatus;
 
-    /// Stops the process and everything it started, and confirms it. Does
-    /// nothing when nothing runs. After an error it can be called again.
+    /// Stops the process and everything attached to it. `Ok` only on evidence
+    /// that all of it is gone, or when there was nothing. Input that is still
+    /// waiting is dropped first, and gets its results. After an error it can
+    /// be called again.
     ///
     /// # Errors
     ///
-    /// [`AgentError::Transport`] when a process may still be alive.
+    /// [`AgentError::Transport`] when a process is, or may be, alive.
     fn shutdown(&mut self) -> Result<(), AgentError>;
 
-    /// The visible text.
+    /// The text of the live screen, wherever the view is.
     fn snapshot(&self) -> String;
 
-    /// Whether the agent asked for bracketed paste. It does so when its
-    /// composer is ready.
+    /// Whether the agent has asked for bracketed paste. It does so when its
+    /// composer is ready. A transport that cannot tell says `true`.
     fn is_paste_bracketed(&self) -> bool {
         true
     }
@@ -956,6 +1092,20 @@ controller is generic over its transport and lends it out, so an app draws
 `controller.transport().pane()`. An app with several kinds of transport uses
 its own trait on top of this one.
 
+### Queued, written, processed
+
+These are three different facts.
+
+| Fact | How the app learns it |
+| --- | --- |
+| Queued | `send` returned a `SendId` |
+| Written | A `SendResult` with `Written`: the terminal took every byte, the submit key included |
+| Processed by the agent | Never from this crate. An app that needs to know installs a hook of the agent's own. |
+
+An agent can die, hang or ignore a key after everything was written. So nothing
+here promises that a prompt was received once, only that this crate never
+writes one twice by itself.
+
 ## The controller
 
 One adapter and one transport, with the rules that hold for every agent.
@@ -969,6 +1119,11 @@ impl<T: AgentTransport> AgentController<T> {
     #[must_use]
     pub fn new(adapter: Arc<dyn AgentAdapter>, transport: T) -> Self;
 
+    /// The same controller with another bound on the wait for bracketed
+    /// paste. Default: [`DEFAULT_PASTE_WAIT`].
+    #[must_use]
+    pub fn with_paste_wait(self, paste_wait: Duration) -> Self;
+
     /// The first half of a launch: builds the spec and starts nothing.
     ///
     /// # Errors
@@ -977,35 +1132,60 @@ impl<T: AgentTransport> AgentController<T> {
     pub fn prepare(&self, request: &LaunchRequest) -> Result<LaunchSpec, AgentError>;
 
     /// The second half: starts exactly this spec, and does nothing else
-    /// before or after.
+    /// before or after. The wait for bracketed paste starts at `now`.
     ///
     /// # Errors
     ///
     /// - [`AgentError::AlreadyRunning`] while an agent runs, or may.
-    /// - [`AgentError::CleanupPending`] after a shutdown that failed.
-    /// - The transport's error. The transport was shut down again, and
+    /// - [`AgentError::CleanupPending`] after a shutdown that failed, or while
+    ///   something an ended agent started may be alive. Shut down first.
+    /// - The transport's error. What had begun was shut down again, and
     ///   [`AgentController::has_pending_cleanup`] says whether that failed.
-    pub fn spawn(&mut self, spec: &LaunchSpec) -> Result<(), AgentError>;
+    pub fn spawn(&mut self, spec: &LaunchSpec, now: Instant) -> Result<(), AgentError>;
 
     /// `prepare`, then `spawn`, for an app with no checks of its own.
     ///
     /// # Errors
     ///
     /// Those of the two halves. Returns the spec, for its `session_id`.
-    pub fn launch(&mut self, request: &LaunchRequest) -> Result<LaunchSpec, AgentError>;
+    pub fn launch(
+        &mut self,
+        request: &LaunchRequest,
+        now: Instant,
+    ) -> Result<LaunchSpec, AgentError>;
+
+    /// How text would be written at `now`. `None` when nothing runs, and while
+    /// the agent may still ask for bracketed paste.
+    #[must_use]
+    pub fn paste_mode(&self, now: Instant) -> Option<PasteMode>;
+
+    /// When to ask [`AgentController::paste_mode`] again, if nothing else
+    /// wakes the app before: the end of the wait. `None` when nothing waits.
+    #[must_use]
+    pub fn next_deadline(&self) -> Option<Instant>;
 
     /// Puts text in the composer without submitting it.
-    pub fn type_text(&mut self, text: &str) -> Result<(), AgentError>;
+    pub fn type_text(&mut self, text: &str, now: Instant) -> Result<SendId, AgentError>;
     /// Submits what the composer holds.
-    pub fn submit(&mut self) -> Result<(), AgentError>;
+    pub fn submit(&mut self) -> Result<SendId, AgentError>;
     /// Sends text as a turn of its own, after a running one.
-    pub fn send_prompt(&mut self, text: &str) -> Result<(), AgentError>;
+    pub fn send_prompt(&mut self, text: &str, now: Instant) -> Result<SendId, AgentError>;
     /// Runs one of the agent's commands, with text after it.
-    pub fn run_command(&mut self, name: &str, text: &str) -> Result<(), AgentError>;
+    pub fn run_command(
+        &mut self,
+        name: &str,
+        text: &str,
+        now: Instant,
+    ) -> Result<SendId, AgentError>;
     /// Starts an empty conversation in the same process.
-    pub fn start_new_session(&mut self) -> Result<(), AgentError>;
-    /// Passes on bytes from the pty crate's key, paste or mouse encoder.
+    pub fn start_new_session(&mut self, now: Instant) -> Result<SendId, AgentError>;
+    /// Passes on bytes from the pty crate's key, paste or mouse encoder. They
+    /// have no result.
     pub fn forward_input(&mut self, bytes: Vec<u8>) -> Result<(), AgentError>;
+
+    /// The transport's results since the last call. Take them here and not
+    /// from the transport: the controller reads them on the way.
+    pub fn take_send_results(&mut self) -> Vec<SendResult>;
 
     /// Stops the agent. Calling it again, or before a launch, is `Ok`.
     ///
@@ -1018,10 +1198,13 @@ impl<T: AgentTransport> AgentController<T> {
     /// Whether a shutdown failed and must be tried again before a start.
     #[must_use]
     pub fn has_pending_cleanup(&self) -> bool;
-    /// Whether something was submitted since the last start: by a method that
-    /// submits, by a first prompt, or by a forwarded write that is only `CR`.
+    /// Whether something was submitted to the latest agent: by a first prompt
+    /// ([`LaunchSpec::has_first_prompt`]), by a method that submits, or by a
+    /// forwarded write that is only `CR`. A sequence counts from the moment it
+    /// is queued, and stops counting when its result is
+    /// [`SendOutcome::NotSent`].
     #[must_use]
-    pub const fn has_submitted(&self) -> bool;
+    pub fn has_submitted(&self) -> bool;
     /// What the transport reports now.
     #[must_use]
     pub fn status(&self) -> AgentStatus;
@@ -1035,18 +1218,24 @@ impl<T: AgentTransport> AgentController<T> {
     #[must_use]
     pub const fn transport_mut(&mut self) -> &mut T;
 }
+
+/// How long a started agent gets to ask for bracketed paste before text is
+/// typed without it.
+pub const DEFAULT_PASTE_WAIT: Duration = Duration::from_secs(5);
 ```
 
 Each input method also documents: [`AgentError::NotRunning`] when nothing runs,
-[`AgentError::EmptyText`] for blank text, and the adapter's or transport's
-error.
+[`AgentError::EmptyText`] for blank text, [`AgentError::NotReady`] for the ones
+that take `now`, and the adapter's or transport's error. After any of them,
+nothing was queued.
 
-| State | `spawn` | Input | `shutdown` |
-| --- | --- | --- | --- |
-| Nothing started, or shut down | Starts | `NotRunning` | `Ok` |
-| Running, or `Unknown` | `AlreadyRunning` | Sent | Stops it |
-| Exited | Starts, in the same screen | `NotRunning` | `Ok`, and leaves no descendant |
-| A shutdown failed | `CleanupPending` | `NotRunning` | Tries again |
+| State | `spawn` | The methods that take `now` | `submit`, `forward_input` | `shutdown` |
+| --- | --- | --- | --- | --- |
+| Nothing started, or shut down | Starts | `NotRunning` | `NotRunning` | `Ok` |
+| Running or `Unknown`, and `paste_mode` is `None` | `AlreadyRunning` | `NotReady` | Queued | Stops it |
+| Running or `Unknown`, and `paste_mode` is known | `AlreadyRunning` | Queued | Queued | Stops it |
+| Exited or `Lost` | Starts, in the same screen. `CleanupPending` when something the old one started may be alive. | `NotRunning` | `NotRunning` | Ends what is left |
+| A shutdown failed | `CleanupPending` | `NotRunning` | `NotRunning` | Tries again |
 
 - **The app's checks go between the halves.** `prepare` returns, the app looks
   at the spec, adds its variables and writes what it must, then calls `spawn`.
@@ -1059,9 +1248,30 @@ error.
   Enter through `submit` when it wants the adapter's key, and everything else
   through `forward_input`. A multi-line paste by a person goes through the pty
   crate's paste encoder, then `forward_input`.
-- **A dead agent loses nothing silently.** `NotRunning` comes back before any
-  byte is queued.
-- Dropping the controller drops the transport, which stops its processes.
+- **A dead agent loses nothing silently.** `NotRunning` comes back before
+  anything is queued, and what was queued before it died gets a result.
+- **Dropping the controller drops the transport and proves nothing.** A pane
+  then ends its processes within a bound and does not say whether it could. An
+  app that has to know calls `shutdown`.
+
+### When text can be sent
+
+An agent asks for bracketed paste when its composer is ready. Text sent before
+that can be lost or taken as keys. But some never ask, and a console between
+the two can keep the request to itself. So the wait has an end:
+
+| Since the start | The agent has asked | It has not |
+| --- | --- | --- |
+| Less than the paste wait | `Bracketed`, at once | `None`. The text methods return `NotReady`. |
+| The paste wait or more | `Bracketed` | `Typed`: rule I5 |
+
+- It is a pure function of the start, `now` and the transport's answer, asked
+  again for each text. An agent that asks late gets marked pastes from then on.
+- `NotReady` queues nothing. An app with a queue simply selects later: see
+  [The queue](#the-queue). One without a queue tries again at `next_deadline`.
+- `submit` and `forward_input` never wait. They are a person's own keys.
+- 5 seconds is how long an agent counts as starting everywhere in this crate.
+  An app that knows its agents to be slower sets more.
 
 ## The queue
 
@@ -1080,17 +1290,43 @@ pub enum DeliveryMode {
     SendAll,
 }
 
-/// What [`PromptQueue::select`] picked. Nothing is marked yet.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What [`PromptQueue::select`] picked. Nothing is marked yet. `Debug` shows
+/// counts and ids, never the items.
+#[derive(Clone, PartialEq, Eq)]
 #[must_use]
 pub struct QueueSelection<'a, T> {
     /// The items of each prompt, in order. The app writes the words.
     pub prompts: Vec<Vec<&'a T>>,
-    /// The ids still held, in the order given. Save these.
+    /// The ids still held, in the order given. Save these. An item whose
+    /// prompt is on its way is in neither list.
     pub held_ids: Vec<String>,
 }
 
-/// Remembers which items were handled, held or asked for.
+/// What a result means for the items of its prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+#[must_use]
+pub enum PromptOutcome {
+    /// Written to the end. The items are never selected again.
+    Sent {
+        /// The prompt's items.
+        item_ids: Vec<String>,
+    },
+    /// Nothing left. The items are back in the queue.
+    Returned {
+        /// The prompt's items.
+        item_ids: Vec<String>,
+    },
+    /// Some of it left, so the agent may have it. The items are not selected
+    /// again unless the app calls [`PromptQueue::put_back`]. Show them to a
+    /// person.
+    Uncertain {
+        /// The prompt's items.
+        item_ids: Vec<String>,
+    },
+}
+
+/// Remembers which items were handled, held, asked for or are on their way.
 #[derive(Debug, Clone, Default)]
 pub struct PromptQueue { /* private */ }
 
@@ -1108,11 +1344,12 @@ impl PromptQueue {
     pub fn seed_baseline(&mut self, existing_ids: impl IntoIterator<Item = String>);
 
     /// Asks for these items at once, even while the others are held. An id
-    /// that is not open yet waits for its item.
+    /// that is not open yet waits for its item. One that was sent, or is on
+    /// its way, is ignored.
     pub fn request_now(&mut self, item_ids: impl IntoIterator<Item = String>);
 
-    /// Picks from the items that are open now. Selects nothing before the
-    /// baseline is set.
+    /// Picks from the items that are open now, except those that were sent or
+    /// are on their way. Selects nothing before the baseline is set.
     pub fn select<'a, T>(
         &self,
         open_items: &'a [T],
@@ -1120,9 +1357,28 @@ impl PromptQueue {
         mode: DeliveryMode,
     ) -> QueueSelection<'a, T>;
 
-    /// Records that the agent took the prompt with these items. They are
-    /// never selected again.
-    pub fn mark_sent(&mut self, item_ids: impl IntoIterator<Item = String>);
+    /// Records that a prompt with these items was queued as `send_id`. They
+    /// are out of every selection until its result.
+    pub fn mark_pending(
+        &mut self,
+        send_id: SendId,
+        item_ids: impl IntoIterator<Item = String>,
+    );
+
+    /// Applies one result to the prompt it belongs to. `None`, and no change,
+    /// for a sequence that is not one of this queue's prompts, such as text a
+    /// person sent.
+    pub fn settle(&mut self, result: SendResult) -> Option<PromptOutcome>;
+
+    /// Makes items selectable again although the agent may have them. Only
+    /// for a person who asked for it.
+    pub fn put_back(&mut self, item_ids: impl IntoIterator<Item = String>);
+
+    /// Gives up on every result that is still missing, because the transport
+    /// was dropped. Its prompts count as [`PromptOutcome::Uncertain`], and
+    /// these are their items. Call it before using the queue with another
+    /// transport, whose ids start over.
+    pub fn abandon_pending(&mut self) -> Vec<String>;
 }
 
 /// Notices replies that arrived since the app started, each one once.
@@ -1144,9 +1400,44 @@ impl ReplyWatcher {
 }
 ```
 
-- **Exactly once** means: an item is marked when `send_prompt` or
-  `run_command` returned `Ok`, and a marked item never comes back. An agent
-  that died in between leaves the item in the queue.
+An app's turn of the loop, with `queue` and `controller` as its own state:
+
+```rust
+for result in controller.take_send_results() {
+    if let Some(PromptOutcome::Uncertain { item_ids }) = queue.settle(result) {
+        show_uncertain(&item_ids);
+    }
+}
+if controller.paste_mode(now).is_some() {
+    let selection = queue.select(&open_comments, |comment| &comment.id, mode);
+    for items in &selection.prompts {
+        let item_ids = items.iter().map(|comment| comment.id.clone());
+        // On an error the items were never marked, so they are still queued.
+        let Ok(send_id) = controller.send_prompt(&build_wording(items), now) else {
+            break;
+        };
+        queue.mark_pending(send_id, item_ids);
+    }
+}
+```
+
+| An item is | Selected again | Until |
+| --- | --- | --- |
+| Queued | Yes | Its prompt is queued with the transport |
+| On its way | No, in any mode | Its own `SendResult` arrives |
+| Sent (`Written`) | Never | |
+| Returned (`NotSent`) | Yes, with a request to send it now still standing | Its next prompt |
+| Uncertain (`PartlySent`) | No | A person asks, and the app calls `put_back` |
+
+- **What is promised:** the queue never selects an item again by itself once a
+  byte of its prompt may have left. **What is not:** that the agent received it,
+  or received it once.
+- Results are matched by `SendId` alone. One that arrives after the agent was
+  replaced still settles its own prompt and touches no other.
+- At exit, the app shuts the agent down, settles the last results, calls
+  `select` with `Hold`, and saves the ids in `prompts` and in `held_ids`. An app
+  that crashes with a prompt on its way forgets that the item was waiting. It
+  never sends it twice.
 - A held item is not a copy. The app passes the open items each time, so an
   edit made while it waits is sent as edited, and a deleted one is not sent.
 - The baseline holds every existing id, not only the open ones. An item that
@@ -1181,14 +1472,43 @@ impl PaneTransport {
 impl AgentTransport for PaneTransport { /* ... */ }
 
 impl From<InputWrite> for PaneWrite { /* same settle, same bytes */ }
+
+/// A [`LaunchSpec`] as a pane starts it. For an app that runs the pane itself
+/// and does not use [`PaneTransport`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PaneLaunch {
+    /// For `Pane::spawn`.
+    pub command: PaneCommand,
+    /// [`LaunchSpec::has_first_prompt`], unchanged.
+    pub has_first_prompt: bool,
+}
+
+impl PaneLaunch {
+    /// The shell with its flags and line, or the program with its arguments,
+    /// in the spec's directory. The variables are `environment` with the
+    /// spec's names, prefixes and values added.
+    #[must_use]
+    pub fn from_spec(spec: &LaunchSpec, environment: &PaneEnvironment) -> Self;
+}
 ```
 
-`PaneStatus` maps one to one, and `Unknown` stays `Unknown`. The transport
-itself reports `NotStarted` before a launch and after a shutdown. A pty error
-becomes `AgentError::Transport` with the error as its source, except
-`Unsupported`, which keeps its text. With a cleared environment, the agent's
-names and prefixes join the allowlist. With an inherited one they change
-nothing. Values win in both.
+- **Status.** `PaneStatus` maps one to one: `Unknown` stays `Unknown`, and
+  `Lost` stays `Lost`. The transport itself reports `NotStarted` before a
+  launch and after a shutdown.
+- **Results.** `send` is `Pane::write_tracked`, `forward` is `Pane::write`.
+  The transport keeps which `WriteId` belongs to which `SendId` and turns each
+  `WriteResult` into the `SendResult` with the same outcome. Its `SendId`s count
+  on across agents, so an old agent's result never carries a new one's name.
+- **After a result that is not `Written`,** `send` fails until the next start.
+  Half a prompt may sit in the composer, and the next one must not join it.
+- **Errors.** A pty error becomes `AgentError::Transport` with the error as its
+  source. `Unsupported` keeps its text, and "still running" becomes
+  `CleanupPending`.
+- **Environment.** With a cleared one, the agent's names and prefixes join the
+  allowlist. With an inherited one they change nothing. Values win in both.
+- An app draws, resizes and scrolls the pane as it likes. It leaves
+  `write_tracked` and `take_write_results` to the transport.
 
 ### What the `pty` feature needs from the pty crate
 
@@ -1197,13 +1517,13 @@ differ.
 
 | # | Need | Used by |
 | --- | --- | --- |
-| P1 | `PaneWrite { settle, bytes }` and `PaneStatus::{Running, Exited(PaneExit), Unknown}`, as the roadmap has them. `PaneExit` says whether the exit was a success, and its code when there is one. | `send`, `status` |
+| P1 | `PaneWrite { settle, bytes }` and `PaneStatus::{Running, Exited(PaneExit), Unknown, Lost}`, as the roadmap has them. `PaneExit` says whether the exit was a success, and its code when there is one. | `send`, `status` |
 | P2 | `Pane` can exist, with a size, before its first child, and can start another child in the same screen after one ended | `spawn` |
 | P3 | A pane starts from a program, a list of unquoted argument strings, a working directory and an environment. `Pane` is `Send`. | `spawn` |
 | P4 | On Windows it finds the program through `PATH` and `PATHEXT`. For a `.cmd` or `.bat` it quotes every argument itself, and returns its `Unsupported` for a line break, a NUL character or a line that is too long. | `spawn` |
 | P5 | `PaneEnvironment` is either cleared with an allowlist or inherited with exclusions, and takes more names, prefixes and explicit pairs, which win | `spawn` |
-| P6 | One call queues a list of `PaneWrite` as a unit and returns at once. No other write lands between them, and each settle time is honored. Writing to an ended child is an error. | `send` |
-| P7 | Shutdown stops the whole group or console within a budget, reports what may be alive, and can be called again. It is `Ok` when nothing runs. | `shutdown` |
+| P6 | `write` and `write_tracked` queue a list of `PaneWrite` as a unit and return at once. No other write lands between them, and each settle time is honored. `take_write_results` gives one result per tracked list, in order, also for lists still waiting when the child ends or is shut down, and also after another child was started. `WriteId` counts on across children. Writing to an ended child is an error. | `send`, `forward`, `take_send_results` |
+| P7 | Shutdown stops the whole group or console within a budget and succeeds only on evidence. It can be called again, and is `Ok` when nothing runs. Starting while something of the earlier child may be alive is its own error. | `shutdown`, `spawn` |
 | P8 | Resize that does nothing when unchanged, the four scroll methods, the visible text as a string, the child's process id as an `Option` | The rest of the trait |
 | P9 | Whether the child has turned on bracketed paste | `is_paste_bracketed` |
 | P10 | `pane_lab` takes the child to run, `--child <program> [arguments]`, and `--writes <path>`: a file of writes it queues as one unit on a documented key, logging when it made each one | The harness runs |
@@ -1214,8 +1534,8 @@ pass it on: the app asks `transport().pane()`.
 ## Errors
 
 ```rust
-/// Why something could not be done.
-#[derive(Debug)]
+/// Why something could not be done. `Debug` names the variant and its counts,
+/// and leaves a transport's own error to `source()`.
 #[non_exhaustive]
 pub enum AgentError {
     /// The intent needs text and got none.
@@ -1225,22 +1545,37 @@ pub enum AgentError {
     /// The command needs a shell, and this launch has none.
     NotPlainCommand,
     /// The command line is over the limit.
-    CommandTooLong { length: usize, maximum: usize },
+    CommandTooLong {
+        /// Its length.
+        length: usize,
+        /// [`MAX_COMMAND_LENGTH`].
+        maximum: usize,
+    },
     /// Another agent has this key.
-    DuplicateAgent { key: String },
+    DuplicateAgent {
+        /// The key.
+        key: String,
+    },
     /// Nothing is running to take input.
     NotRunning,
+    /// The agent may still ask for bracketed paste. Try again later.
+    NotReady,
     /// An agent is running, or may be.
     AlreadyRunning,
     /// An earlier shutdown failed. Shut down again first.
     CleanupPending,
     /// The transport failed while doing `action`.
     Transport {
+        /// What it was doing.
         action: TransportAction,
+        /// Its own error.
         source: Box<dyn std::error::Error + Send + Sync>,
     },
     /// This agent or platform cannot do it.
-    Unsupported { what: &'static str },
+    Unsupported {
+        /// What, in a few words.
+        what: &'static str,
+    },
 }
 
 /// What a transport was doing when it failed.
@@ -1259,7 +1594,50 @@ pub enum TransportAction {
 ```
 
 `Display` is one sentence, such as "could not start the agent". `source()` is
-the transport's error. No message holds a command, prompt, id, value or path.
+the transport's error.
+
+## What is never printed
+
+Typed text, prompts, command lines, arguments, session ids, variable values,
+paths and an agent's output reach no `Debug`, no `Display` and no error. Counts,
+lengths, `SendId`s, item ids, agent keys, program names and variable names may.
+
+| Type | Its `Debug` shows |
+| --- | --- |
+| `InputWrite`, and `InputSequence` through it | The wait and the number of bytes |
+| `AgentIntent` | Which one, and the length of its text and name |
+| `SessionId`, and `SessionPlan` through it | That there is one |
+| `LaunchRequest`, `LaunchSpec`, `LaunchCommand` | The method, the program's file name, whether there is a session and a first prompt, how many arguments, how long the line |
+| `LaunchEnvironment` | Names and prefixes |
+| `CommandShape` | Which one, and how many arguments |
+| `ResumeFacts` | The status, the time, `has_submitted`, and the length of the output |
+| `EvidenceSources` | Which of its sources are set |
+| `QueueSelection` | How many prompts, how many items in each, and the held ids. It needs no `T: Debug`. |
+| `AgentRegistry`, `AgentEntry` | Agent keys, and never the payload |
+| `AgentController`, `PaneTransport`, `PaneLaunch` | The agent's key, the status, and what the pty crate's own redacted types show |
+| `AgentError` | The variant, its counts and the action. Of a source, only that there is one. |
+
+One test per row builds the type with the same marker text in every field that
+can hold any, formats it with `{:?}`, `{:#?}` and, for errors, `{}`, and fails
+if the marker is there. For `AgentError` the marker is also in the source.
+
+## Making a non-exhaustive type
+
+An app outside the crate cannot write these as a literal, so each has a value
+to start from. Their fields are public.
+
+| Type | Starts from |
+| --- | --- |
+| `LaunchRequest` | `LaunchRequest::new(directory, session)`: the adapter's default command, `LaunchMethod::Shell`, nothing else |
+| `LaunchSpec` | `LaunchSpec::new(command, directory)`, or `build_launch_spec` |
+| `LaunchEnvironment` | `Default`: no names, prefixes or values |
+| `LaunchMethod` | `Default`: `Shell`. Each variant can be written directly. |
+| `AgentEnvironment` | `Default`, or `AgentEnvironment::new` |
+| `ResumeFacts` | `ResumeFacts::new`, with all four facts |
+| `EvidenceSources` | `EvidenceSources::new`: no process check and no command runner |
+| `PaneLaunch` | `PaneLaunch::from_spec`. It is only read. |
+
+`tests/public_api.rs` makes each of them from outside the crate.
 
 ## Test plan
 
@@ -1276,8 +1654,12 @@ like an agent's terminal side and records what it gets.
   an adapter. One JSON object per line: its arguments, the names of its
   variables, and each read with its bytes.
 - `STUB_AGENT_MODE` picks a behavior: `refuse-resume` prints a known refusal
-  and fails, `exit` ends after the first submit, `no-paste` never turns on
+  and fails, `exit` ends after the first submit, `exit-on-text` ends after the
+  text and before the key, `deaf` never reads, `no-paste` never turns on
   bracketed paste, `spawn-child` starts a second process that outlives it.
+- On Windows a program gets key records from the console, not bytes. There it
+  logs crossterm's events. It writes the request for bracketed paste itself on
+  every platform, because crossterm refuses to on Windows.
 - Ctrl+D ends it.
 
 `examples/input_script.rs` takes an agent key, an intent and a text, and prints
@@ -1288,17 +1670,35 @@ crate's lab types what this crate decided, without depending on it.
 
 | Area | Proves |
 | --- | --- |
-| Input | I1 to I6. A text holding the end-of-paste marker stays inside its paste. CJK and emoji arrive whole. `then` and `then_key` keep order and waits. |
+| Input | I1 to I6, in both paste modes. A text holding the end-of-paste marker stays inside its paste. Typed text holds no escape. CJK and emoji arrive whole. `then` and `then_key` keep order and waits. |
 | Quoting | Each table row. Words quoted for `sh` come back unchanged from a real `sh`. The `.cmd` rules come back unchanged through a simulated double pass, and on Windows through a real shim. A line break is refused. |
 | Command shape | Each bullet, in both syntaxes, on every platform |
-| Launch | The argument order for every adapter and plan. L1 to L6. `Debug` and `Display` of every type, built with a marker as every secret, never show it. |
+| Launch | The argument order for every adapter and plan. L1 to L6. L7 for every adapter and every method, with a prompt, a blank one and none. |
+| Printing | One marker test per row of [What is never printed](#what-is-never-printed) |
+| Outside the crate | Every type in [Making a non-exhaustive type](#making-a-non-exhaustive-type), and an adapter and a transport of the app's own |
+| Dependencies | The core brings in nothing |
 | Adapters | Every cell of the three tables. The permission test. `owned_flags` covers every flag that `launch_arguments` can return. Each `Unsupported`. |
 | Evidence | A fixture tree per agent: present, no turn, a longer id that contains this one, an unknown record, no directory. A held Claude Code session with a live and a dead process. |
-| Refusal | Each condition alone is not enough. |
+| Refusal | Each condition alone is not enough. A resumed launch with a first prompt is never a refusal, `Unknown` and `Lost` never are. |
 | Registry | Order, exact keys, a duplicate refused, an adapter from outside the crate |
-| Controller | Each cell of the state table with a recording transport, a failed spawn that cleans up, a failed cleanup that can be retried, `Unknown` never treated as exited |
-| Queue | dif's rules: nothing at the start, once each, held and flushed as one, one sent at once, a held item restored, a failed send kept |
-| `pty` feature, with real children | The stub gets every argument of every adapter. A prompt arrives as one paste, then the key. A prompt sent while another waits arrives after it. Shutdown leaves no process, `spawn-child` included. A second launch uses the same screen. |
+| Controller | Each cell of the state table with a recording transport, a failed spawn that cleans up, a failed cleanup that can be retried, `Unknown` never treated as exited. `has_submitted` after a first prompt, a method, a lone `CR`, and a submit that came back `NotSent`. |
+| Paste wait | With made-up times: `NotReady` before the end, `Bracketed` the moment the agent asks, `Typed` exactly at the end, `Bracketed` again when it asks late, the next deadline in each case |
+| Queue | dif's rules: nothing at the start, held and flushed as one, one sent at once, a held item restored. Items on their way are in no selection, in any mode. Each row of the item table. |
+| `PaneLaunch` | `has_first_prompt` and every argument, for a direct and a shell start |
+| `pty` feature, with real children | The stub gets every argument of every adapter. A prompt arrives as one paste, then the key. A second launch uses the same screen. Shutdown leaves neither the stub nor the process of `spawn-child`, each checked by itself. |
+
+Delivery has its own tests, first with a recording transport, then with a pane
+and the stub:
+
+| Case | How | Asserts |
+| --- | --- | --- |
+| The agent dies during the settle wait | `exit-on-text`, with a settle time of a minute, so the key cannot win | `PartlySent`. The items are `Uncertain`, and no later selection has them. |
+| It dies before a byte left | A second prompt queued behind that one | `NotSent` for the second. Its items are `Returned` and selected next. |
+| Overlapping prompts | Two prompts queued at once, and `select` in all three modes before any result | No selection has an item of either. The stub gets text, key, text, key. Two `Written`, in order, each settling its own items. |
+| The session was replaced | A prompt waiting, shutdown, another launch, another prompt, and only then the results | The first result settles the first prompt alone. The ids differ. The second prompt is `Written`. |
+| The transport was replaced | `abandon_pending`, then a transport whose ids start over | The old items are uncertain. A result with the same number settles only the new prompt. |
+| Written is not processed | `deaf` | `Written`, while the stub's log has no read |
+| Never asked for bracketed paste | `no-paste`, and a `now` past the wait | The text without markers, `LF` for its line break, then the key. No test waits 5 seconds. |
 
 The tests find the stub in the build's `examples` directory, which
 `cargo test -p avandar-tui-agent --all-features` builds. They wait for its
@@ -1309,33 +1709,65 @@ ready file or for a log line, never for a time.
 The Windows and Unix branches of `launch` and `quote` type-check and lint for
 both targets.
 
-### Layers 3 and 7: `pane_lab` in xterm.js
+### Layers 3, 4, 6 and 7: `pane_lab` with the stub
 
-On macOS, Linux and Windows, with the stub as the child:
+Layer 3 is xterm.js on macOS, Linux and Windows, layer 4 tmux with both
+configurations, layer 6 iTerm2, layer 7 the Windows console. The scenarios are
+this crate's own file beside the lab's, with the stub as the child. All of them
+pass before `m8-agent-control` lands.
 
 | # | Scenario | Asserts |
 | --- | --- | --- |
-| A1 | `SendPrompt` with two lines, for each agent | The stub's log has one bracketed paste with both lines, then that agent's key. `pane_lab` logs two writes, the second at least 400 ms after the first. |
+| A1 | `SendPrompt` with two lines, for each agent | One bracketed paste with both lines, then that agent's key. `pane_lab` logs two writes, the second at least 400 ms after the first. |
 | A2 | `RunCommand` with text | The name as plain keys, the text as a paste, the key: three writes in order |
 | A3 | Keys typed at the outer terminal while A1's submit waits | They reach the stub after the submit key |
 | A4 | `StartNewSession` for OpenCode | `/new`, then `CR` as a later write |
+| A5 | A1 in the typed form, with `no-paste` | Both lines, `LF` between them and no marker, then the key |
 
 The 400 ms is asserted on the writer's own clock. The stub's side asserts order
-and content only, joined across reads, since a loaded runner may read late.
+and content only, joined across reads, since a loaded runner may read late. On
+Windows the bytes are asserted in `pane_lab`'s log and the characters in the
+stub's.
 
-On Windows the child reads console input, not the bytes written to its
-terminal. There, the markers and separate writes of A1 to A4 are asserted in
-`pane_lab`'s log. The stub asserts that every character arrived, in order, with
-the key last.
+### Proof 1: an agent installed as a `.cmd` shim
 
-### On the Windows runner: an agent installed as a shim
+On the Windows runner. The requirement is that such an agent starts, gets every
+argument, and stops. `m7-pty-pane` proves the route with its own child, and
+`m8-agent-control` proves it for agents, through `AgentController` and
+`PaneTransport`. It has passed when all of these hold:
 
-The test writes a `.cmd` file, in a directory with a space in its name, that
-forwards `%*` to the stub. It launches it through `AgentController` and
-`PaneTransport` with each adapter. The arguments include an empty one, spaces,
-quotes, a trailing backslash, `%PATH%`, `^`, `&`, `|`, `<`, `>`, `(`, `)` and
-`!`. The stub's log must hold exactly the adapter's arguments. A first prompt
-with a line break must return `Unsupported` and start nothing.
+1. The shim is found by its bare name through `PATH` and `PATHEXT`, and by its
+   path. Both have a space in the directory.
+2. For each adapter, fresh and resumed, the stub logs exactly the arguments of
+   `LaunchCommand::Direct`: the same number, the same text, in order.
+3. Between them, those arguments hold: an empty one, spaces,
+   `say "hello & world"`, `a\"b`, a trailing backslash, `%PATH%`, `100%`, `%1`,
+   `^`, `&`, `|`, `<`, `>`, `(`, `)`, `!PATH!`, and CJK and emoji text. The
+   system prompt and the first prompt each hold all of them at once.
+4. 1 to 3 hold for a one-line shim that forwards `%*`, and for one that npm
+   itself wrote, from a package made in the test's directory and installed
+   without the network.
+5. A line break, a NUL character, or a line longer than `cmd.exe` takes gives
+   `Unsupported`, and no process was started. The same prompt then arrives
+   whole through `send_prompt`.
+6. After `shutdown`, neither `cmd.exe` nor the agent below it is alive, each
+   checked by itself.
+
+### Proof 2: a prompt arrives whole on Windows
+
+A console sits between the pane and the agent. It may keep the agent's request
+for bracketed paste to itself, or change what is written. The requirement is
+the prompt, not the markers. It has passed when, on the Windows runner:
+
+1. [`../terminals.md`](../terminals.md) records whether the pane sees the
+   request, measured by `m7-pty-pane`, and the test expects that answer.
+2. With the paste mode that follows from it, the stub logs every character of a
+   two-line prompt with CJK and emoji, once and in order.
+3. The line break does not reach it as a plain Enter, which would submit half
+   the prompt.
+4. The submit key arrives last, as that agent's key: Enter, Tab, or Ctrl+Q for
+   pi.
+5. A5 passes with the wait ended, whatever 1 says.
 
 ### Feature checks
 
@@ -1353,14 +1785,20 @@ Paths are relative to `apps/difit-wrapper/` in `AvandarLabs/avandar`.
 | `AgentKind`, `Plan`, `shell_quote`, `build_llm_command`, `project_dir_name` in `src/session.rs` | `ClaudeCodeAdapter` and `CodexAdapter`, `SessionPlan`, `LaunchRequest` with `UserShell { is_login: false, is_interactive: true }`. The file goes. |
 | `src/tui/startup/llm_command.rs` | `find_resume_evidence`, `plan_session` and `launch`. dif saves `spec.session_id` when there is one, which keeps Codex ids out of storage as today. |
 | The LLM pane and its respawn in `src/tui/app/` | `AgentController<PaneTransport>`: Ctrl+N is `shutdown`, then `launch` with the orientation prompt |
-| `src/inject/dispatcher.rs` | `PromptQueue`. `held.json` stays and stores `held_ids`. |
+| `src/inject/dispatcher.rs` | `PromptQueue`. `held.json` stays and stores `held_ids`. An uncertain comment is shown in the status line, and "send now" puts it back. |
 | `src/inject/reply_watcher.rs` | `ReplyWatcher`, over the replies dif picks from its snapshot |
 | `src/inject/{dispatch,mode,prompt}.rs` | Stay: which comments are open, the browser's switches, the words |
 
 What a dif user sees: the submit comes 400 ms after the text instead of
 200 ms. A prompt that arrives while another waits for its submit no longer
-lands inside it. A comment is kept if the agent dies before taking it. A saved
+lands inside it. A comment stays in the queue if the agent dies before any of
+it was written, and is reported if the agent may have half of it. A comment
+sent right after a start waits for the composer, 5 seconds at most. A saved
 Claude Code session without a single turn starts fresh.
+
+A person may also check, with their own signed-in agent, whether a pasted
+command name runs as a command. It is optional, needs separate authorization
+for anyone else, and blocks nothing: `run_command` types the name either way.
 
 ### brain, `m13-brain-agent-input` and `m13-brain-agent-control`
 
@@ -1369,10 +1807,10 @@ Claude Code session without a single turn starts fresh.
 | `src/agent/input.rs` | `InputSequence`. brain's adapters return the toolkit's. | input |
 | `shell_quote` in `src/agent/frontend.rs` and the private copy in `open_target.rs` | `quote_for_sh`, which quotes the same way, so stored command texts do not change | input |
 | The command builders in `src/agent/{claude,codex,opencode,pi}.rs` | The reference adapters' arguments. brain's own flags (tool servers, skills, extensions, `--agent`, `--mini`, trust) go in `extra_arguments`, and its default command keeps its own permission flag. | input |
-| `LaunchSpec` in `src/agent/frontend.rs` | brain's type wraps the toolkit's and keeps its hook and capability records | input |
+| `LaunchSpec` in `src/agent/frontend.rs` | brain's type wraps the toolkit's and keeps its hook and capability records. Its own controller starts `PaneLaunch::from_spec` until the next slice. | input |
 | `is_direct_invocation` in `src/agent/direct_command.rs` | `inspect_command`. The wrapper grammars stay. | input |
 | `src/agent/claude/{session_registry,transcript}.rs`, `codex/sessions.rs`, `opencode/session.rs`, `pi/sessions.rs` | `find_resume_evidence`. brain supplies its process check and its bounded command runner. | input |
-| `AgentTransport` and the inner part of `AgentController` in `src/agent/controller/mod.rs` | brain's `AgentController` keeps its name and methods and holds the toolkit's. `prepare`, its own checks and grant, `spawn`, its own check again. | control |
+| `AgentTransport` and the inner part of `AgentController` in `src/agent/controller/mod.rs` | brain's `AgentController` keeps its name and methods and holds the toolkit's. `prepare`, its own checks and grant, `spawn`, its own check again. A prompt sent before the agent is ready waits in brain's tab until `paste_mode` answers. | control |
 | `static REGISTRATIONS` in `src/agent/registry.rs` | `AgentRegistry<T>` with brain's record as the payload. Stored keys stay the same. | control |
 
 The preparation pipeline, launch bundles, grants, probes, observation and
@@ -1381,23 +1819,47 @@ toolkit's inside. brain registers the agents it has when the slice starts.
 
 ## Pending proofs
 
-| Proof | Where | If it fails |
-| --- | --- | --- |
-| A `.cmd` shim in a pseudo-console gets every argument | `m7-pty-pane` first, then here with every adapter | The failing characters join the ones that are `Unsupported`, and this spec lists them |
-| The pane sees a Windows child turn on bracketed paste. The console may keep that request to itself, or drop the paste markers. | `m7-pty-pane` first, with `echo_input`. Then `m8-agent-control`, with the stub writing the request itself on the Windows runner. | Text is typed by rule I5 on Windows, and [`../terminals.md`](../terminals.md) says so. A launch with a first prompt is not affected. |
-| Each agent's flags, from the installed `--help` | First task of `m8-agent-core`. Claude Code, Codex and pi were checked for this spec. OpenCode was not installed, so its row comes from brain's code. | The adapter table changes before the code |
-| Codex still names session files `rollout-<time>-<id>.jsonl`. Its command line now mentions a new history format. | `m8-agent-core`, from file names only | Evidence is `Missing`, sessions start fresh, and the reader follows the new format |
-| A pasted command name is not run as a command | A person's own signed-in agent, during `m8-dif-agent` | Nothing breaks: `run_command` types the name in either case. If a paste works too, dif may use `send_prompt`. |
+Each is settled inside its slice. One that fails is fixed and proved again. If
+it cannot be, that one requirement is held, and changing it is a change to this
+spec that needs its own approval. Writing the failure down does not pass it.
 
-## Decisions made in this spec
+| Proof | Where | Passes when | What it holds if it fails |
+| --- | --- | --- | --- |
+| A `.cmd` shim gets every argument | `m7-pty-pane`, then `m8-agent-control` | The six points of [proof 1](#proof-1-an-agent-installed-as-a-cmd-shim) | Agents installed as shims on Windows, and with them the crate's first release |
+| A prompt arrives whole on Windows | `m7-pty-pane`, then `m8-agent-control` | The five points of [proof 2](#proof-2-a-prompt-arrives-whole-on-windows) | Sending prompts on Windows, and with it the crate's first release |
+| Each agent's flags and keys | First task of `m8-agent-core`, from the installed `--help` and the agent's own list of keys | Every cell of the adapter tables was read from the agent's current version. OpenCode is installed in a container for it. | That adapter |
+
+Claude Code, Codex and pi were checked for this spec. OpenCode was not
+installed, so its flags come from brain's code and its line break from its
+source.
+
+## Decisions
+
+### Made for the user, not by them
+
+| ID | What it settles here |
+| --- | --- |
+| [PX12](roadmap.md#made-for-the-user-not-by-them) | The crate has four reference adapters and an open registry keyed by the names apps already store, and brain adopts it with whichever agents it has when its slice starts. |
+| [PX14](roadmap.md#made-for-the-user-not-by-them) | The design was approved for drafting only: the core depends on nothing, `pty` is the one edge to another toolkit crate, and the Windows proofs stay pending. |
+| [PX17](roadmap.md#made-for-the-user-not-by-them) | The key that submits comes 400 ms after the text, for every agent and in both paste modes, which in dif replaces 200 ms. |
+| [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate is `publish = false` and out of the umbrella until `m8-agent-control` has passed every layer and both Windows proofs. |
+| [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes; approval is separate. |
+
+### Made in this spec
 
 | Decision | Rejected | Why |
 | --- | --- | --- |
 | The core has no crossterm dependency | Taking `&KeyEvent` in the controller | Encoding keys is the pty crate's, and bytes are enough here |
 | The controller is generic over its transport | A boxed transport with an optional screen in the trait | The screen type stays in the pty crate, and an app gets its real pane back |
 | `prepare` and `spawn` are two calls with a public spec between them | A launch with before and after callbacks | No part takes a callback into the app, and the app sees exactly what runs |
+| `PaneLaunch` is public | Only `PaneTransport` can turn a spec into a pane's command | brain uses the launch specs one slice before the controller |
 | Adapters hold no command and touch no file | Adapters built from a command and directories | One value serves every pane, and tests need no setup |
-| A queue item is marked after its send, by the app | Marking on selection | A dead agent must not lose a comment |
+| Sending and forwarding are two methods | A result for every key | Results nobody takes would pile up |
+| A queue item is settled by its prompt's own result | Marking it when it is selected, or when it is queued | Between queueing and the last byte the agent can die |
+| A partly sent prompt goes to a person | Sending it again, or dropping it silently | Again could run it twice, and silence loses a comment |
+| Text that comes too early is `NotReady` | The controller holds the text and sends it later | One place keeps waiting text: the app or its queue. A held text would need its own order, limit and cancelling. |
+| The wait for bracketed paste is measured from the start of the agent | A wait for each prompt | Where the request never arrives, only the first prompts wait |
+| A typed line break is `LF` | `ESC CR`, which dif sends today | The escape takes a vim-style composer out of insert mode, and pi can read the pair as its queue key |
 | `RunCommand` is its own intent | Looking for a leading `/` or `$` in a prompt | Guessing would turn a pasted path into a command |
 | `sh` gets the shorter quoting, a user's shell gets single quotes | One function | brain's size limits rely on the first, and fish needs the second |
 | A line break for a `.cmd` shim is an error | Dropping it, as the measurement code did | A silent change to a prompt is worse than an error the app can work around |
@@ -1411,8 +1873,9 @@ toolkit's inside. brain registers the agents it has when the slice starts.
    session id and Codex's own background server, and the other three agents
    have nothing like it. Look again if typing into its interface breaks.
 2. **Should a launch hold a first prompt back by itself when a shim cannot take
-   it?** *Recommendation: no, not in the first release.* The app would have to
-   be told when it was sent. The two calls it takes are documented instead.
+   it?** *Recommendation: no, not in the first release.* It would be the one
+   text the controller holds. The app launches without it and sends it at
+   `next_deadline` or before.
 3. **Do the two copies of the `.cmd` rules stay?** The pty crate needs them to
    start a shim, and this crate's core cannot depend on it. *Recommendation:
-   yes, both small, each with the same argument list in its Windows test.*
+   yes, both small, each with the argument list of proof 1 in its test.*
