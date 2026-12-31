@@ -186,6 +186,9 @@ What this slice covers of [the inventory](../inventory/huckleberry-cli.md):
   that was typed before the result was on the screen.
 - **Left, `h` and `a` go back from a result**, as from a question. Ctrl+C and
   Ctrl+D do too.
+- **Leaving a view says nothing**, also when a sign-in or a setup question came
+  before it. A question that is cancelled still says `Cancelled.`, and Home and
+  errors stay as they are.
 - **Esc during a write** waits for its result, and then leads home.
 - **Every line of a result can be reached**, also after the panel changes its
   size.
@@ -4609,7 +4612,67 @@ git commit -m "refactor: run a prepared command in the toolkit's session"
   `tests/interactive_options.rs`, `tests/support/interactive_pty.py`,
   `tests/support/prompt_driver.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Step 1: Write a failing test of how a view ends**
+
+A view that a setup question came before, left with its own key. Nobody cancelled
+anything there:
+
+In `src/commands/prepared/tests/lifecycle.rs`, replace:
+
+```rust
+        assert_eq!(job.finish().0, Landing::Home);
+    });
+}
+```
+
+with:
+
+```rust
+        assert_eq!(job.finish().0, Landing::Home);
+    });
+}
+
+#[test]
+fn a_view_that_a_question_came_before_is_left_like_any_other() {
+    use crate::commands::prepared::{self, tests::support::Fixture};
+    let _serial = host::one_at_a_time();
+    let fixture = Fixture::create_fixture("view-after-setup");
+    let mut context = fixture.context();
+    let snapshot_path = context.config_path.with_extension("json");
+    let snapshot = crate::dataset::Snapshot {
+        version: crate::dataset::SNAPSHOT_VERSION,
+        dataset: crate::domain::fixtures::dataset(),
+    };
+    std::fs::write(&snapshot_path, serde_json::to_string(&snapshot).unwrap()).unwrap();
+    context.offline = Some(snapshot_path);
+    let cli = <crate::cli::Cli as clap::Parser>::try_parse_from(["h", "summary"]);
+    let command = cli.unwrap().command.unwrap();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let prepared = prepared::prepare(context, command, 1000.0).await.unwrap();
+        let mut job = job(prepared.unwrap());
+        for _ in 0..3 {
+            job.feed(key(KeyCode::Enter), 1000.0);
+            job.collect(1000.0);
+        }
+        drive_until(&mut job, |job| {
+            Text::from(job.visible(24))
+                .to_string()
+                .contains("Enter graph")
+        });
+        job.feed(key(KeyCode::Char('q')), 1000.0);
+        drive_until(&mut job, Job::finished);
+        assert_eq!(job.finish().0, Landing::Stay);
+    });
+}
+```
+
+- [ ] **Step 2: Run it**
+
+Run: `cargo test --lib a_view_that_a_question`
+
+Expected: FAIL. The view ends as `Cancelled`, and the test wants `Stay`.
+
+- [ ] **Step 3: Write the failing tests of a result**
 
 How a result is read:
 
@@ -5305,6 +5368,20 @@ with:
             !Text::from(job.visible(PANEL))
 ```
 
+In `src/commands/prepared/tests/lifecycle.rs`, replace:
+
+```rust
+        drive_until(&mut job, |job| {
+            Text::from(job.visible(24))
+```
+
+with:
+
+```rust
+        drive_until(&mut job, |job| {
+            Text::from(job.visible(PANEL))
+```
+
 In `src/commands/prepared/tests/setup.rs`, replace:
 
 ```rust
@@ -5933,13 +6010,13 @@ fn list_overrides_noop_edit_detection() {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [ ] **Step 4: Run them**
 
 Run: `cargo test --test command_results`
 
 Expected: FAIL. It does not compile: `no method named 'take_new_receipt' found`.
 
-- [ ] **Step 3: Hold a result**
+- [ ] **Step 5: Hold a result**
 
 In `src/tui/job/receipt.rs`, replace:
 
@@ -6067,7 +6144,7 @@ fn to_hold_key(key: KeyEvent) -> KeyEvent {
 }
 ```
 
-- [ ] **Step 4: Make a view something that can be shown again**
+- [ ] **Step 6: Make a view something that can be shown again**
 
 `pause` had two callers. The one that is left is in the option editor, which no
 command reaches, so it moves there.
@@ -6446,7 +6523,7 @@ with:
             return Ok(CommandProgress::Show(Box::new(view)));
 ```
 
-- [ ] **Step 5: End every command with its result**
+- [ ] **Step 7: End every command with its result**
 
 In `src/tui/job/work.rs`, replace:
 
@@ -7192,13 +7269,13 @@ with:
     let lines = job.visible(inner.as_size());
 ```
 
-- [ ] **Step 6: Run the tests**
+- [ ] **Step 8: Run the tests**
 
 Run: `cargo test --tests`
 
-Expected: PASS, 1,457 tests.
+Expected: PASS, 1,458 tests.
 
-- [ ] **Step 7: Walk through it in a terminal**
+- [ ] **Step 9: Walk through it in a terminal**
 
 Keys that are typed while a command works are no answer to its result, and a view
 that failed is shown again for `r`.
@@ -7264,6 +7341,7 @@ def early_keys(driver, signal):
     try:
         ui(terminal, "Home")
         terminal.send("\r" * 500)
+        terminal.wait_until_read()
         signal.touch()
         ui(terminal, "Enter continue · Esc home")
         terminal.wait_until_read()
@@ -7394,7 +7472,7 @@ Run: `python3 tests/support/interactive_pty.py --scenario all`
 
 Expected: PASS, `PTY checks passed`.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 10: Commit**
 
 ```sh
 git add src tests
@@ -7728,7 +7806,7 @@ python3 tests/support/interactive_pty.py --scenario all
 grep -rnE "painted_to_lines|theme::painted|tui::forms|OpenForm|OpenCommand|Anything else" src docs/*.md tests
 ```
 
-Expected: everything passes, with 1,459 tests in all. The comparison ends in
+Expected: everything passes, with 1,460 tests in all. The comparison ends in
 `158 outputs compared, 0 different`, the journeys in `PTY checks passed`, and
 the last command prints only the line of `docs/tui.md` that says there is no such
 question. Fix what they report, then run all of them again. The journeys need

@@ -3106,7 +3106,34 @@ A terminal library that finds a key and a new window size in the same moment
 reports one of the two, and keeps the other to itself until something else is
 typed. The journeys ask for a complete frame with a new size. On a slow machine
 they asked again before the first answer was there, and that second size could
-meet the next key.
+meet the next key. A frame can also answer a size before the program has taken the
+signal that came with it.
+
+So a journey types only after one more frame than the one it waited for, or when a
+program that draws only when something happens has been silent for a while. It also
+reads until the program has ended, and after the last setup question it waits for
+the question of the view, not for a word that is always on the screen.
+
+In `tests/support/interactive_pty.py`, replace:
+
+```python
+
+class Terminal:
+```
+
+with:
+
+```python
+
+# What every frame ends with: the cursor is hidden or shown.
+FRAME_END = re.compile(rb"\x1b\[\?25[hl]")
+
+# Longer than the shell ever goes without drawing, which is a second.
+SILENCE = 1.5
+
+
+class Terminal:
+```
 
 In `tests/support/interactive_pty.py`, replace:
 
@@ -3124,31 +3151,116 @@ with:
 In `tests/support/interactive_pty.py`, replace:
 
 ```python
+    def receive(self):
+        """Takes what the program has written. A program whose output nobody takes stops."""
+        readable, _, _ = select.select([self.master], [], [], 0.1)
+```
+
+with:
+
+```python
+    def receive(self, wait=0.1):
+        """Takes what the program has written, if anything. A program whose output nobody takes stops."""
+        readable, _, _ = select.select([self.master], [], [], wait)
+```
+
+In `tests/support/interactive_pty.py`, replace:
+
+```python
+            self.transcript += chunk
+
+```
+
+with:
+
+```python
+            self.transcript += chunk
+            self.written_at = time.monotonic()
+        return bool(readable)
+
+```
+
+In `tests/support/interactive_pty.py`, replace:
+
+```python
+
+    def finish(self):
+        assert self.process.wait(timeout=10) == 0
+```
+
+with:
+
+```python
+        # What comes from here on was written after the signal was sent.
+        while self.receive(wait=0):
+            pass
+        self.signaled_at = len(self.buffer)
+
+    def has_gone_on(self, is_there):
+        """Whether the program drew once more after the frame that made `is_there` true, and after the signal.
+
+        Between two frames it takes the signal and the keys that are waiting. A list
+        on its own draws only when something happens, so a program that stays silent
+        has done both as well.
+        """
+        if time.monotonic() - self.written_at > SILENCE:
+            return True
+        frames = FRAME_END.split(self.buffer.rpartition(b"\x1b[2J")[2])
+        shown_in = next(index for index in range(len(frames)) if is_there(b"".join(frames[:index + 1])))
+        num_since_signal = len(FRAME_END.findall(self.buffer[self.signaled_at:]))
+        return len(frames) - 1 >= shown_in + 2 and num_since_signal >= 2
+
+    def finish(self):
+        deadline = time.monotonic() + 15
+        while self.process.poll() is None:
+            assert time.monotonic() < deadline, f"the program does not end: {self.process.args}"
+            self.receive()
+        assert self.process.returncode == 0
+```
+
+In `tests/support/interactive_pty.py`, replace:
+
+```python
+
+def ui(terminal, text, keys=None):
+```
+
+with:
+
+```python
+
+def to_text(output):
+    return re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", output).decode("utf-8", errors="replace")
+
+
+def ui(terminal, text, keys=None):
+```
+
+In `tests/support/interactive_pty.py`, replace:
+
+```python
     key, only when the program has answered the last resize.
+    """
 ```
 
 with:
 
 ```python
-    key, only when the program has answered every resize.
+    key, only when the program has answered every resize and drawn once more.
+    """
+    def is_there(output):
+        return "".join(text.split()) in "".join(to_text(output).split())
+
 ```
 
 In `tests/support/interactive_pty.py`, replace:
 
 ```python
         plain = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", latest).decode("utf-8", errors="replace")
-```
-
-with:
-
-```python
-        plain = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", latest).decode("utf-8", errors="replace")
-        terminal.is_listening |= bool(is_answered)
-```
-
-In `tests/support/interactive_pty.py`, replace:
-
-```python
+        if is_answered and time.monotonic() >= earliest and re.sub(r"\s+", "", text) in re.sub(r"\s+", "", plain):
+            return
+        if time.monotonic() > deadline:
+            raise AssertionError(f"UI timeout for {text!r}: {plain[-4000:]}")
         # Without an answer the program had not started to listen.
         if time.monotonic() - refreshed > (0.3 if is_answered else 3):
 ```
@@ -3156,13 +3268,31 @@ In `tests/support/interactive_pty.py`, replace:
 with:
 
 ```python
+        terminal.is_listening |= bool(is_answered)
+        is_shown = is_answered and time.monotonic() >= earliest and is_there(latest)
+        if is_shown and terminal.has_gone_on(is_there):
+            return
+        if time.monotonic() > deadline:
+            raise AssertionError(f"UI timeout for {text!r}: {to_text(latest)[-4000:]}")
         # A program that has not started to listen never sees a resize, so that one
         # is repeated. A program that listens answers late, but it answers.
-        can_repeat = is_answered or not terminal.is_listening
+        can_repeat = not is_shown and (is_answered or not terminal.is_listening)
         if can_repeat and time.monotonic() - refreshed > (0.3 if is_answered else 3):
 ```
 
-Run: `python3 tests/support/interactive_pty.py --scenario prompts`
+In `tests/support/interactive_pty.py`, replace:
+
+```python
+            ui(terminal, "Summary", "\r")
+```
+
+with:
+
+```python
+            ui(terminal, "Which number?", "\r")
+```
+
+Run: `python3 tests/support/interactive_pty.py --scenario all`
 
 Expected: PASS, `PTY checks passed`.
 

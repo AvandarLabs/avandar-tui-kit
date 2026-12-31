@@ -45,7 +45,7 @@ git switch -c chore/toolkit-from-crates-io "origin/$BASE"
 | --- | --- | --- |
 | `m2-first-release`, or a later release | `(cd / && cargo info --registry crates-io avandar-tui-kit)` | A line that starts with `version:`. An error means that nothing is published. |
 | `m4-huckleberry-background` | `ls src/keyboard.rs src/screen.rs` | Both files |
-| The app passes at its base | `cargo test --locked` | PASS, 1,470 tests in all |
+| The app passes at its base | `cargo test --locked` | PASS, 1,471 tests in all |
 
 `cargo info` runs outside the repository because inside one it prefers the
 version in the lock file.
@@ -210,7 +210,7 @@ python3 -B -m unittest discover -s scripts/release/tests -v
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes, with 1,470 tests in all in Rust. If the release brought changes that a
+passes, with 1,471 tests in all in Rust. If the release brought changes that a
 person sees, run `python3 tests/support/interactive_pty.py --scenario all` too. It
 ends in `PTY checks passed`.
 

@@ -36,7 +36,7 @@ path is relative to that repository.
 | --- | --- | --- |
 | `m12-huckleberry-prepared`, on `feat/toolkit` | `git fetch origin && git ls-tree --name-only origin/feat/toolkit src/tui/job/receipt.rs src/theme/painted.rs` | `src/tui/job/receipt.rs` alone |
 | The toolkit's background query (`m3-term-input`), at the commit the app is pinned to | `cargo doc -p avandar-tui-term --no-deps && grep -c "request_background" target/doc/avandar_tui_term/input/struct.InputReader.html` | `1` or more |
-| The app passes at its base | `git switch -c feat/toolkit-background origin/feat/toolkit && cargo test --locked` | 1,459 tests pass |
+| The app passes at its base | `git switch -c feat/toolkit-background origin/feat/toolkit && cargo test --locked` | 1,460 tests pass |
 | The build from before the change | `cargo build && mkdir -p "$BEFORE" && cp target/debug/huckleberry-cli "$BEFORE/"`, after `export BEFORE="$(mktemp -d)"` | The copy is there, outside this repository |
 
 ### Assumptions about earlier slices
@@ -737,13 +737,13 @@ WHITE = "\x1b]11;rgb:ffff/ffff/ffff\x07"
 In `tests/support/interactive_pty.py`, replace:
 
 ```python
-
-    def receive(self):
+        os.write(self.master, value.encode())
 ```
 
 with:
 
 ```python
+        os.write(self.master, value.encode())
 
     def wait_for(self, is_there):
         """Takes what the program writes until `is_there` says yes to what came since the last `expect`."""
@@ -752,24 +752,6 @@ with:
             if time.monotonic() >= deadline:
                 raise AssertionError(f"Timeout: {self.buffer[-4000:]!r}")
             self.receive()
-
-    def receive(self):
-```
-
-In `tests/support/interactive_pty.py`, replace:
-
-```python
-        assert self.process.wait(timeout=10) == 0
-```
-
-with:
-
-```python
-        deadline = time.monotonic() + 15
-        while self.process.poll() is None:
-            assert time.monotonic() < deadline, f"the program does not end: {self.process.args}"
-            self.receive()
-        assert self.process.returncode == 0
 ```
 
 In `tests/support/interactive_pty.py`, replace:
@@ -1825,7 +1807,7 @@ pub(crate) fn is_color_disabled() -> bool {
 
 Run: `cargo test --lib && python3 tests/support/interactive_pty.py --scenario views`
 
-Expected: PASS, 1,055 tests, and `PTY checks passed`.
+Expected: PASS, 1,056 tests, and `PTY checks passed`.
 
 - [ ] **Step 7: Commit**
 
@@ -2367,10 +2349,6 @@ def walk(terminal, steps, code=0, palette=None):
 def to_last_frame(output):
     """What `output` has from the last time that a whole screen or a question was cleared."""
     return re.split(rb"\x1b\[2?J", output)[-1]
-
-
-def to_text(output):
-    return re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", output).decode("utf-8", errors="replace")
 
 
 ```
@@ -4415,7 +4393,7 @@ with:
 
 Run: `cargo test --tests && python3 tests/support/interactive_pty.py --scenario all`
 
-Expected: PASS, 1,466 tests, and `PTY checks passed`.
+Expected: PASS, 1,467 tests, and `PTY checks passed`.
 
 - [ ] **Step 7: Commit**
 
@@ -4814,7 +4792,7 @@ python3 tests/support/piped_output.py "$BEFORE/huckleberry-cli" target/debug/huc
 python3 tests/support/interactive_pty.py --scenario all
 ```
 
-Expected: everything passes, with 1,470 tests in all. The comparison ends in
+Expected: everything passes, with 1,471 tests in all. The comparison ends in
 `158 outputs compared, 0 different`, and the journeys in `PTY checks passed`. Fix
 what they report, then run all of them again. The journeys need
 `CARGO_TARGET_DIR` unset, and reach no account and no network.
