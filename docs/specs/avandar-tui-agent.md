@@ -75,9 +75,9 @@ this one.
 | `error` | `error.rs` | `AgentError` | core |
 | `input` | `input.rs` | `InputWrite`, `InputSequence`, `PasteMode` | core |
 | `quote` | `quote/{mod,posix,windows}.rs` | Quoting for POSIX shells and for Windows | core |
-| `launch` | `launch/{mod,request,spec,shape,redact}.rs` | `LaunchRequest`, `LaunchSpec`, building one from the other, the plain-command check | core |
+| `launch` | `launch/{mod,request,spec,build,shape,words,redact}.rs` | `LaunchRequest`, `LaunchSpec`, building one from the other, the plain-command check | core |
 | `adapter` | `adapter.rs` | `AgentAdapter`, `AgentIntent`, `CompletionSignal`, `AgentEnvironment` | core |
-| `adapters` | `adapters/{mod,claude_code,codex,opencode,pi}.rs` | The four reference adapters | core |
+| `adapters` | `adapters/{mod,composer,claude_code,codex,opencode,pi}.rs` | The four reference adapters | core |
 | `resume` | `resume/{mod,session,plan,refusal}.rs` | `SessionId`, `SessionPlan`, the plan, the proof of a refusal | core |
 | `resume::evidence` | `resume/evidence/{mod,claude_code,codex,opencode,pi}.rs` | Evidence per agent, behind `resume-evidence` | core |
 | `registry` | `registry.rs` | `AgentRegistry<T>` | core |
@@ -272,7 +272,7 @@ pub struct LaunchRequest {
     pub session: SessionPlan,
     /// A prompt the agent starts on. Blank counts as none.
     pub first_prompt: Option<String>,
-    /// Text added to the agent's own system prompt.
+    /// Text added to the agent's own system prompt. Blank counts as none.
     pub system_prompt: Option<String>,
     /// The app's own arguments, placed before the adapter's.
     pub extra_arguments: Vec<String>,
@@ -380,7 +380,7 @@ printed: see [What is never printed](#what-is-never-printed).
 | L1 | The order is: configured command, `extra_arguments`, the adapter's arguments, prompt last | An app's flags stay together, and a prompt after `--` cannot be read as a flag |
 | L2 | The configured command is used as written. Only what is added gets quoted. | It is the user's own line, with its own quoting |
 | L3 | With `UserShell`, the line starts with `cd -- <working directory> &&` | A profile may have changed it. dif's line does this today. |
-| L4 | `$SHELL` is read once, in `launch/mod.rs`. Unset or empty means `/bin/sh`. | The rest stays pure and is tested with values |
+| L4 | `$SHELL` is read once, in `launch/build.rs`. Unset or empty means `/bin/sh`. | The rest stays pure and is tested with values |
 | L5 | An argument with a NUL character is `Unsupported` | No system can pass one |
 | L6 | The crate writes no file, so a failed launch leaves nothing to clean up here | What an app prepared for a launch, it removes itself |
 | L7 | `has_first_prompt` follows the request, for `Shell`, `UserShell` and `Direct` alike. Nothing reads the finished command to find out. | A shell line cannot be parsed reliably, and an app may have changed it |
@@ -443,8 +443,10 @@ pub fn inspect_command(
 
 - The program is compared by file name, without `.exe`, `.cmd` or `.bat` in
   Windows syntax.
-- `--flag=value` counts as `--flag`. A bare `--` always counts as one of the
-  adapter's own: nothing can be added behind it.
+- A blank command is the adapter's default, as everywhere.
+- `--flag=value` counts as `--flag`, and `-cname=value` as `-c`. The adapter's own
+  flags include the agent's other names for them (`-r`, `--config`, `-s`). A bare
+  `--` always counts as one of them: nothing can be added behind it.
 - POSIX words follow `sh`: single quotes, double quotes, backslashes. An
   unquoted `~`, `#`, glob or brace is `NeedsShell`, and so is `$` or a
   backtick outside single quotes.
@@ -695,15 +697,16 @@ Per agent:
 
 - **Claude Code** refuses a `--session-id` that is not a UUID, so the adapter
   returns `Unsupported` for one. A refused resume prints "No conversation
-  found with session ID", or says that the session is running as a background
-  agent.
+  found with session ID". For a session that is open in the background it ends
+  with the hint to add a flag "to branch off a copy". A prompt that arrives while
+  it works is read between two steps of the running turn.
 - **Codex** queues with Tab and steers with Enter. It picks its own session id
   and offers no way to choose one, so a fresh launch has no `session_id` in its
   spec. Its help calls `-c` a legacy way to set configuration, which still
-  works.
+  works. A refused resume prints "No saved session found with ID".
 - **OpenCode** takes a system prompt only through an agent in its
   configuration, which the app would own. `--prompt` together with
-  `--session` is only known to work with `--mini`, in version 1.19.5. The
+  `--session` is only known to work with `--mini`, in version 1.19.6. The
   adapter therefore returns `Unsupported` for a resume with a first prompt,
   unless the command or `extra_arguments` has `--mini`. Its command menu needs
   the pause in `/new`.
@@ -725,8 +728,10 @@ is fixed here, in one place, as a patch release.
 session plan, with and without prompts, and fails if an argument is one of the
 flags in this list: `--dangerously-skip-permissions`,
 `--allow-dangerously-skip-permissions`, `--permission-mode`,
+`--permission-prompts`,
 `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`,
-`--approve-for-me`, `--ask-for-approval`, `-a`, `--sandbox`, `-s`, `--approve`.
+`--approve-for-me`, `--ask-for-approval`, `-a`, `--sandbox`, `-s`, `--approve`,
+`--no-approve`, `--auto`.
 
 ## Resuming
 
@@ -1827,11 +1832,10 @@ spec that needs its own approval. Writing the failure down does not pass it.
 | --- | --- | --- | --- |
 | A `.cmd` shim gets every argument | `m7-pty-pane`, then `m8-agent-control` | The six points of [proof 1](#proof-1-an-agent-installed-as-a-cmd-shim) | Agents installed as shims on Windows, and with them the crate's first release |
 | A prompt arrives whole on Windows | `m7-pty-pane`, then `m8-agent-control` | The five points of [proof 2](#proof-2-a-prompt-arrives-whole-on-windows) | Sending prompts on Windows, and with it the crate's first release |
-| Each agent's flags and keys | First task of `m8-agent-core`, from the installed `--help` and the agent's own list of keys | Every cell of the adapter tables was read from the agent's current version. OpenCode is installed in a container for it. | That adapter |
+| Each agent's flags and keys | First task of `m8-agent-core`, from the installed `--help` and the agent's own list of keys | Every cell of the adapter tables was read from the agent's current version. One that is not installed is put in a temporary directory for it. | That adapter |
 
-Claude Code, Codex and pi were checked for this spec. OpenCode was not
-installed, so its flags come from brain's code and its line break from its
-source.
+All four were read while the plan was written. The first task of `m8-agent-core`
+reads them again.
 
 ## Decisions
 

@@ -219,6 +219,10 @@ between two waves, while no other slice has the manifests open.
 These are the signatures more than one crate or app relies on. A slice that
 needs to change one raises it first, because plans in other slices name it.
 
+A function shown here or in a crate spec as `pub fn` may be `pub const fn` in the
+code, and a type may derive `Eq` beside `PartialEq`, where the workspace's lints
+ask for it. No caller notices.
+
 ### Handlers, time and scrolling
 
 The conventions in the architecture spec, as every crate writes them:
@@ -859,6 +863,7 @@ person using an app.
 | dif | Arrow keys in the start-review dialog follow the order of the buttons | M12 |
 | huckleberry-cli | Colors follow the terminal's background, and `NO_COLOR` also covers the full-screen interface. On a dark terminal a selected row stays bold bright white and a warning bold bright yellow. | M4 |
 | huckleberry-cli | Hours beside dashboard stripes align right, summary notes wrap at spaces, separators take their row's color, and one misaligned plot axis row is fixed. For that, a plot with a maximum of 5,000 is one column narrower, also in a pipe: the only piped bytes that change. | M5 |
+| brain | Text an agent prints as faint is drawn faint, and the drawn cursor no longer stays on rows of the history. Both come with the new versions of the libraries. | Its own upgrade |
 | brain | A crash restores the terminal before its message prints | M13 |
 | brain | A paste reaches the agent as one bracketed paste | M13 |
 | brain | Where tmux is known to drop a copy, brain sends nothing, says that tmux blocked it and names `set-clipboard on` as a way to allow it. Any other copy through OSC 52 is reported as sent and not confirmed. | M13 |
@@ -1063,7 +1068,7 @@ umbrella's `mouse` glue they share.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `brain-ratatui-030` | ratatui 0.30, crossterm 0.29, `tui-tree-widget` 0.24, `tui-term` 0.3 and `vt100` 0.16, in one change. Both manifests, `Cargo.toml` and `crates/brain-sync/Cargo.toml`, declare Rust 1.88. | No toolkit crate, no change a person would see | none |
+| `brain-ratatui-030` | ratatui 0.30, crossterm 0.29, `tui-tree-widget` 0.24, `tui-term` 0.3 and `vt100` 0.16, in one change. Both manifests, `Cargo.toml` and `crates/brain-sync/Cargo.toml`, declare Rust 1.88. | No toolkit crate. The new versions draw an agent's faint text faint and keep the drawn cursor off rows of the history. A person sees nothing else change. | none |
 | `m13-brain-guard` | The guard, the panic hook, drawing on the controlling terminal. brain's present mouse setup, which leaves drags to the terminal, is a guard step of its own. | Fixes the missing restore after a crash. Bracketed paste stays off. | `brain-ratatui-030`, `m7-pty-render` |
 | `m13-brain-pane` | The pane with its environment, keys, paste, drawing, supervision and shutdown. The guard's bracketed paste step is turned on. | brain's agent controller keeps its shape around it. Fixes the unbracketed paste. | `m13-brain-guard` |
 | `m13-brain-agent-input` | Input sequences, quoting, launch specs, adapters and resume evidence | Whichever agents the app has at that point keep their saved names and launch rules | `m13-brain-pane`, `m8-agent-control` |

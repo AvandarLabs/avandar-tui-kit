@@ -96,6 +96,7 @@ src/
 │   ├── capture.rs         pure: limits and line splitting
 │   ├── streams.rs         reader and writer threads
 │   ├── keeper.rs          the thread that owns the child, later its reaper
+│   ├── board.rs           private: what the threads know, in one place
 │   ├── run.rs             run_process
 │   └── group/             mod.rs, unix.rs, windows.rs,
 │                          table.rs (pure: reading a process table)
@@ -1210,7 +1211,7 @@ opens it, which makes an incomplete cleanup of real processes repeatable.
 | 1, 7 | `run_process` | Output; cancelled from another thread; cancelled before it starts; a timeout in real time, checked by its error only |
 | 1 | macOS and Linux only | A child collected by the test: `Lost`, and the grandchild's connection stays open, because nothing signaled it. A descendant that made its own session keeps running and holds a stream: `has_stream_left_open`. |
 | 1 | macOS and Linux only, in CI | A grandchild that belongs to another user: `CleanupIncomplete` with `Descendants` |
-| 7 | Windows only | The fixture runs as the app, starts a child and a grandchild, and is killed itself: both connections close |
+| 7 | Windows only | The test program starts itself again as the app, which starts a child and a grandchild and is killed: both connections close |
 | 1, 7 | Async forms | The `Task` and `Watch` cases; on a current-thread and a multi-thread runtime; no runtime; an aborted future that holds an `AsyncProcess`; a dropped runtime |
 | 2 | Both cross targets | `group` for each platform |
 

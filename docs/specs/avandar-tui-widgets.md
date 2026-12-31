@@ -304,7 +304,7 @@ sentence may quote what was typed, so `Debug` says only that there is one.
 | Type | What `Debug` writes |
 | --- | --- |
 | `LineEditor`, `LineView` | Clusters, and where the cursor is |
-| `WrappedRow` | The two offsets and the width of the row |
+| `WrappedRow` | Its source range, where the next row starts, and its width in cells |
 | `TextFieldState` | The label, clusters, whether it is masked, whether it shows an error |
 | `ComposeState` | Lines, clusters, where the cursor is |
 | `PaletteState`, `Listing`, `ListingState`, `FilterState`, `FuzzyState`, `ChecklistState` | Clusters of the query or the open field, rows, the highlighted position |
@@ -746,7 +746,8 @@ pub fn wrapped_height(lines: &[Line<'_>], width: u16) -> usize;
 - A word longer than the width starts on its own row and is split at a
   grapheme boundary.
 - No row is wider than the width. A cluster wider than the whole width, a wide
-  character in one column, draws nothing.
+  character in one column, draws nothing. One that stands next to whitespace a
+  break drops is dropped with it.
 - An empty line is one empty row, and so is a line with nothing in it that can
   be drawn, which then owns its whole source. A width of 0 gives no rows.
 - **Copying.** What lies between two cells is one slice of the source: from the
@@ -875,7 +876,8 @@ configurations. Rule P2 for families rests on it.
 the file and the line, when one names `crate::` followed by anything but
 `style`, or `super::` that leaves the folder. It strips comments first. A
 second assertion checks that `src/style/` names no crate but `ratatui`,
-`unicode_segmentation` and `std`, so the directory can move out whole.
+`unicode_segmentation` and `std` (and the `rustfmt` attribute), so the directory
+can move out whole.
 
 `scripts/ci/check-features.sh` gains one line: `cargo tree` for the crate with
 no features lists `ratatui`, `crossterm` and `unicode-segmentation` as its only
@@ -1002,7 +1004,9 @@ impl SplitState {
 
 The state reads no key: the apps use different ones, and one of them sends the
 same chord to the focused pane when the focus did not move. It registers no
-areas either, because the app already holds both rectangles.
+areas either, because the app already holds both rectangles. In a very small
+area the gutter gives way first, and each pane keeps one cell while there are
+two.
 
 ## Tabs
 
@@ -1089,13 +1093,16 @@ impl TabStripSettings {
 }
 ```
 
-- The strip is one row: ` 1 Main  2 notes `. The active tab is `Accent` and
-  bold, so it stands out without color too. Numbers and other labels are
-  `Muted`.
+- The strip is one row: ` 1 Main  2 notes `, with a space at each end when
+  there is no prefix. The label of the active tab is `Accent` and bold, so it
+  stands out without color too. Numbers and the other labels are `Muted`.
 - With `prefix: "view"`, no numbers and ` · ` as separator, the same strip is a
   row of sub-views: `view · list · board`.
 - A strip wider than its row keeps the active tab whole and shows `…` at each
-  cut end.
+  cut end. `to_widget_mut` remembers the first cell of such a strip, so moving
+  between visible tabs does not shift it. An active tab that does not fit is
+  shown from its start.
+- Closing the first tab while it is active selects the one after it.
 - Opening a tab in the background never takes the focus: `insert` does not
   select, and an app that wants to calls `select`.
 - Ids never repeat, so a late event for a closed tab finds nothing. An app
@@ -1157,8 +1164,8 @@ pub struct DrawerAreas { pub main: Rect, pub drawer: Rect }
 /// `main` fewer than `min_main_rows` while there are rows to give.
 pub fn split_drawer(area: Rect, wanted_rows: u16, min_main_rows: u16) -> DrawerAreas;
 
-/// Two equal columns with a gutter, or the whole area and `None` when it is
-/// narrower than `min_width`.
+/// Two equal columns with a gutter, which an odd cell widens, or the whole
+/// area and `None` when it is narrower than `min_width`.
 pub fn split_columns(area: Rect, min_width: u16, gutter: u16) -> (Rect, Option<Rect>);
 
 /// A panel's border: heavy and `Accent` with the focus, light and `Muted`
@@ -1258,7 +1265,10 @@ impl Banner {
 ```
 
 A line without a style of its own takes its tier's: `Value` for a flash,
-`Info`, `Warning` and `Muted` for the others. A new flash replaces the old one.
+`Info`, `Warning` and `Muted` for the others, and a `pinned` line is `Muted`. A
+new flash replaces the old one. In a row too narrow for a message and the pinned
+text, the pinned text is shown alone. The message of a `Banner` is `Value`, only
+its label is in the role, and a line break in the message starts a row.
 
 ## The line editor
 

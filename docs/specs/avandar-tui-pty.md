@@ -101,21 +101,28 @@ crates/avandar-tui-pty/
 │   ├── screen.rs          PaneScreen, PaneCell, PaneModes           encoding
 │   ├── screen/emulator.rs the only file that feeds vt100            encoding
 │   ├── screen/clusters.rs characters that take several cells        encoding
-│   ├── queries.rs         the output scanner and the replies        encoding
+│   ├── screen/scanner.rs  cuts output into whole pieces, finds the
+│   │                      questions                                 encoding
+│   ├── screen/view.rs     the emulator's screen as a PaneScreen     encoding
+│   ├── screen/app_text.rs the app's text as output                  encoding
+│   ├── queries.rs         PaneColors, the questions, their replies  encoding
+│   ├── status.rs          PaneStatus, PaneExit                      encoding
 │   ├── supervise.rs       PaneSupervisor                            encoding
 │   ├── lookup.rs          PATH, PATHEXT, a program's kind           encoding
 │   ├── lookup/cmd_shim.rs the cmd.exe line                          encoding
+│   ├── lookup/windows_programs.rs  extensions, scripts and program
+│   │                      headers, compiled on Windows and in tests encoding
 │   ├── pane/
 │   │   ├── mod.rs         Pane: state, spawn, status, errors        pane
 │   │   ├── input.rs       Pane: writes, results, write_key, _paste  pane
 │   │   ├── view.rs        Pane: size, scrolling, screen, app text   pane
-│   │   ├── settings.rs    PaneSettings, PaneColors                  pane
+│   │   ├── settings.rs    PaneSettings                              pane
 │   │   ├── command.rs     PaneCommand                               pane
 │   │   ├── child.rs       the only file that calls portable-pty     pane
 │   │   ├── reader.rs      reader thread                             pane
 │   │   ├── queue.rs       what the writer does next, pure           pane
 │   │   ├── writer.rs      writer thread                             pane
-│   │   └── observer.rs    PaneStatus, PaneExit, the observer thread pane
+│   │   └── observer.rs    the observer thread                       pane
 │   ├── shutdown.rs        settings, report, the stage plan, pure    pane
 │   ├── shutdown/ownership.rs  the one lock                          pane
 │   ├── shutdown/unix.rs   signals, sessions, the process list       pane
@@ -642,7 +649,8 @@ impl PaneEnvironment {
         I: IntoIterator<Item = (OsString, OsString)>;
 }
 
-/// What a cleared environment lets through on this platform.
+/// What a cleared environment lets through on this platform. A name that is
+/// empty or has `=` never passes, and neither does the app's own `TERM`.
 pub const DEFAULT_ENVIRONMENT_NAMES: &[&str];
 /// The prefixes it lets through on this platform.
 pub const DEFAULT_ENVIRONMENT_PREFIXES: &[&str];
@@ -745,7 +753,7 @@ impl Pane {
 
     /// Changes the size of the screen and tells the child. `false` when the
     /// size was already this one, so it can be called on every frame. Less
-    /// than 2 columns or 1 row counts as 2 and 1.
+    /// than 2 columns or 2 rows counts as 2.
     ///
     /// # Errors
     ///
@@ -769,14 +777,17 @@ impl Pane {
   what the user reads. Typing and pasting return it to the live screen.
   `write` does not, since a queued prompt is not the user typing.
 - **Smallest size.** `vt100` subtracts 1 and 2 from rows and columns without a
-  check, so a zero size, or a wide character in one column, would panic inside
-  the reader's thread. The limit is applied in one function.
+  check, so a zero size, a wide character in one column, or a line that wraps on
+  a screen of one row would panic inside the reader's thread. So the smallest
+  screen is 2 by 2, applied in one function. A pane one row high shows the row
+  with the cursor.
 - **Order of a resize.** The screen changes first, then the child is told,
   outside the screen's lock. On Windows, telling the console can wait for
   output to be read, and the reader needs that lock.
 - **App text and half a sequence.** If the child's output stopped in the middle
-  of an escape sequence or a character, app text waits until that ends, or
-  until the child does. Written at once, it would corrupt both.
+  of an escape sequence or a character, that half stays in the scanner and never
+  reaches the emulator. So app text and a new size may come at any time, and the
+  rest of the sequence is applied after them.
 - **A new child in the same screen.** The rows and the history stay. The
   alternate screen is left, and modes, styles, the scroll region and any half
   sequence are reset. The next output starts on a fresh row.
@@ -827,7 +838,11 @@ their terminal, so it answers.
 
 - The scanner is a small state machine over the output. It keeps its place
   between reads, so a question may arrive in any number of pieces. It holds at
-  most 32 bytes of an unfinished sequence, however long that sequence gets.
+  most 256 bytes of an unfinished sequence, however long that sequence gets: one
+  that sets 32 colors is longer than 32 bytes and must reach the emulator whole.
+- The scanner drops titles, clipboard requests, hyperlinks, images, every other
+  string and the 8-bit control characters. A character three columns wide becomes
+  U+FFFD, because the emulator has no cell for the third.
 - Output up to and including the question is applied to the screen before the
   answer is built, so the position is the right one.
 - At most 64 answers wait to be written. A child that asks without reading
@@ -1475,8 +1490,8 @@ in the build's `examples` directory.
 | Environment | Both kinds, names, prefixes, exclusions, variables that win, Windows casing, `TERM`, sorted output | encoding |
 | Lookup | A map of files: separators, relative entries, extensions in `PATHEXT` order, a name that already has one, a directory with the program's name. File headers: console, not console, cut short, not a program. | encoding |
 | Command line for `cmd.exe` | Each row of its table through a simulated double pass, the length limit | encoding |
-| Queries | Each question split at every byte, two in one read, one after a cursor move, a sequence of 1 MB that never ends, more than 64 unanswered | encoding |
-| Screen | 0 by 0, 1 by 1 and wide characters at the edge never panic. Random bytes and random sizes never panic. App text held back behind half a sequence. Fillers: set, scrolled away, printed by a child, never in any text. | encoding |
+| Queries | Each question split at every byte, two in one read, one after a cursor move, a sequence of 1 MB that never ends | encoding |
+| Screen | 0 by 0, 1 by 1 and wide characters at the edge never panic. Random bytes and random sizes never panic. App text and a resize in the middle of a sequence. Fillers: set, scrolled away, printed by a child, never in any text. | encoding |
 | Characters over cells | Each row of their table, a wrap at each cell of a family, two families side by side, a cluster in several colors, scripts that use a joiner | encoding |
 | Supervision | Every row of its table, each end reported once | encoding |
 | Redaction | The marker test of each type in [the table](#what-is-never-printed) | with the type |

@@ -115,6 +115,7 @@ Versions as listed on crates.io on 2026-12-31. The survey rechecks them.
 | --- | --- | --- | --- |
 | `ratatui-textarea` | 0.9.5 | Multi-line editor widget | Declares Rust 1.86, MIT |
 | `tui-textarea` | 0.7.0 | The older line of the same widget | Last release in 2024 |
+| `tui-textarea-2` | 0.14.1 | The same widget, kept up by others | Found while planning |
 | `edtui` | 0.11.11 | Vim-style editor widget | Declares no Rust version, MIT |
 | `rat-text` | 4.0.3 | Text input widgets of a larger framework | MIT or Apache |
 | `modalkit-ratatui` | 0.0.32 | Modal editing toolkit | Declares Rust 1.88, Apache |
@@ -176,7 +177,9 @@ Modules are private. The crate root re-exports every public item, as
 | `markdown/mod.rs` | `MarkdownSettings`, `markdown_to_lines` |
 | `markdown/renderer.rs` | The parser's events to logical lines. Private. |
 | `markdown/inline.rs` | The stack of inline styles. Private. |
+| `markdown/containers.rs` | The open quotes and lists, and what they draw before a line. Private. |
 | `markdown/table.rs` | Tables. Private. |
+| `markdown/table_builder.rs` | The parser's cells to one logical line per table row. Private. |
 | `log/mod.rs` | `LogState`, `LogSettings`, `LogOutcome` |
 | `log/view.rs` | `LogView` |
 | `log/tail.rs` | `LogTail`, `TailSettings` |
@@ -250,7 +253,8 @@ impl Document {
     ///
     /// With `Cells`, no row is wider than the limit, so preformatted lines
     /// wrap here too, and `Cells(0)` gives no rows. `Natural` gives one row
-    /// per line and never rewrites, wraps or truncates.
+    /// per line, and a table's borders, and never rewrites, wraps or
+    /// truncates.
     pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>>;
 }
 ```
@@ -550,9 +554,9 @@ pub enum DocumentMotion {
     PageUp,
     /// Down by the view's height.
     PageDown,
-    /// To the first row.
+    /// To the first character of the first row.
     Start,
-    /// To the last row.
+    /// To the first character of the last row.
     End,
     /// To the first character of the row.
     RowStart,
@@ -575,7 +579,7 @@ pub enum DocumentOutcome {
 With a cursor:
 
 - The cursor stands on a character of the text, or after the last one of a row
-  that does not wrap. It never stands on a cell the layout added, or inside a
+  that does not wrap when the view has a cell for it. It never stands on a cell the layout added, or inside a
   wide character. It steps over the tab between two table cells.
 - A cursor on a space the wrap dropped is shown on the first character of the
   next row and keeps its place in the text.
