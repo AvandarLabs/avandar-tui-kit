@@ -1,0 +1,47 @@
+# How release-plz prepares a release. It runs only from
+# .github/workflows/release.yml, and only once RELEASES_ENABLED is "true".
+# See docs/testing.md, "Releasing".
+[workspace]
+# Publishes only the merge of its own pull request. The workflow checks more
+# than that first: see scripts/ci/release_decision.mjs.
+release_always = false
+# One changelog for the whole workspace, with a section per crate.
+changelog_path = "./CHANGELOG.md"
+# One tag and one GitHub release for all crates, made with the umbrella crate,
+# which depends on all others and is therefore published last.
+git_tag_enable = false
+git_release_enable = false
+pr_labels = ["release"]
+
+[[package]]
+name = "avandar-tui-kit"
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+git_release_enable = true
+git_release_name = "v{{ version }}"
+git_release_body = """
+{{ changelog }}
+
+[Changes in every crate](https://github.com/AvandarLabs/avandar-tui-kit/blob/v{{ version }}/CHANGELOG.md)
+"""
+
+[changelog]
+body = """
+
+## `{{ package }}` {{ version }} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | upper_first }}
+
+{% for commit in commits -%}
+- {% if commit.breaking %}**Breaking:** {% endif %}{{ commit.message | upper_first }}
+{% endfor -%}
+{% endfor -%}
+"""
+commit_parsers = [
+  { message = "^feat", group = "added" },
+  { message = "^fix", group = "fixed" },
+  { message = "^perf", group = "changed" },
+  { message = "^refactor", group = "changed" },
+  { message = "^.*", skip = true },
+]
+protect_breaking_commits = true
