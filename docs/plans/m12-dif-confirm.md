@@ -38,7 +38,7 @@ when it is merged.
 | --- | --- | --- |
 | `m12-fields` | `git clone --quiet https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && grep -rn 'pub struct ConfirmState' "$TOOLKIT/crates/avandar-tui-widgets/src/input"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | One line |
 | `m10-dif-layout` | `ls apps/difit-wrapper/src/tui/panes.rs && grep -n 'fn draw_status' apps/difit-wrapper/src/tui/draw.rs` | One line each |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 559 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 613 tests |
 
 Tests that run a program in a pane start `$SHELL -ic` and wait up to 10 seconds.
 A slow shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives
@@ -102,12 +102,13 @@ pub fn draw_start_review(f: &mut Frame, question: &mut StartReviewQuestion, them
 | `src/tui/overlays.rs` | Change | Where the question is, its frame, and what its keys do |
 | `src/tui/draw.rs`, `src/tui/keys.rs`, `src/tui/app/mod.rs`, `src/tui/startup/mod.rs` | Change | The new names |
 | `src/tui/app/start_review_tests.rs` | Create | The question by key and screen |
-| `src/tui/app/color_tests.rs`, `app/pane_tests.rs` | Change | The new names |
+| `src/tui/app/command_tests.rs` | Change | Its person can say what a cell looks like |
+| `src/tui/app/color_tests.rs`, `app/pane_tests.rs`, `app/typing_tests.rs` | Change | The new names |
 | `docs/architecture.md`, `docs/keybindings.md`, `docs/testing.md` | Change | The question and its keys |
 
 What becomes of the tests that go: the keys, the order of the answers and what
-each one sends are tested on a whole screen now. Going around at the ends and
-how a button looks are tests of the toolkit.
+each one sends are tested on a whole screen now. How a button looks is a test of
+the toolkit.
 
 ## Rules for this slice
 
@@ -115,10 +116,14 @@ how a button looks are tests of the toolkit.
   `apps/difit-wrapper/AGENTS.md`. Comments never mention a plan or an earlier
   version of the code.
 - The three answers keep their words, their order and their keys: `p`, `c` and
-  `n`, `Enter` for the focused one, and `Esc` or `Ctrl+C` for none. Prepare has
-  the focus first.
+  `n` in either case, `Enter` for the focused one, and `Esc` or `Ctrl+C` for
+  none. Prepare has the focus first. The arrows, `Tab`, `Shift+Tab`, `h` and `l`
+  move it and go around at the ends.
 - The question takes every key while it is open. None reaches the LLM pane, and
-  nothing starts a review but an answer.
+  nothing starts a review but an answer. A capital `H` or `L`, an answer's letter
+  with `Alt` and the repeat of a key that is held are no answers.
+- As the screen gets smaller, the text gives way first, then the buttons without
+  the focus, then the keys below them. The window ends right below what it holds.
 - A click does nothing, as before.
 - What the slices before this one replaced is looked for in the last task, not
   cleaned up. Something that is left is taken out in a change of its own.
@@ -130,12 +135,12 @@ Commands run in `apps/difit-wrapper` unless a step says otherwise.
 ### Task 1: The question at launch
 
 **Files:** `Cargo.toml`, `Cargo.lock`, `src/tui/app/start_review_tests.rs`,
-`src/tui/app/mod.rs`, `src/tui/start_review/mod.rs`,
-`src/tui/start_review/control.rs`, `src/tui/start_review/modal.rs`,
-`src/tui/start_review/keys.rs`, `src/tui/start_review/draw.rs`,
-`src/tui/overlays.rs`, `src/tui/draw.rs`, `src/tui/keys.rs`,
-`src/tui/startup/mod.rs`, `src/tui/app/color_tests.rs`,
-`src/tui/app/pane_tests.rs`
+`src/tui/app/command_tests.rs`, `src/tui/app/mod.rs`,
+`src/tui/start_review/mod.rs`, `src/tui/start_review/control.rs`,
+`src/tui/start_review/modal.rs`, `src/tui/start_review/keys.rs`,
+`src/tui/start_review/draw.rs`, `src/tui/overlays.rs`, `src/tui/draw.rs`,
+`src/tui/keys.rs`, `src/tui/startup/mod.rs`, `src/tui/app/color_tests.rs`,
+`src/tui/app/pane_tests.rs`, `src/tui/app/typing_tests.rs`
 
 - [ ] **Step 1: Write the tests of what a person reads and answers**
 
@@ -144,9 +149,14 @@ Create `apps/difit-wrapper/src/tui/app/start_review_tests.rs`:
 ```rust
 //! The question dif asks at launch, as a person reads and answers it.
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use std::time::Instant;
+
+use avandar_tui_kit::widgets::style::theme::{Palette, Role, Theme};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::style::Modifier;
 
 use super::command_tests::Person;
+use crate::tui::event_loop::dispatch_input;
 use crate::tui::start_review::StartReviewModal;
 
 /// dif with its question open, on a screen of `width` by `height` cells.
@@ -155,6 +165,15 @@ fn asked_at(width: u16, height: u16) -> Person {
     let question = StartReviewModal::new(&person.app.prompts, "@ develop".into());
     person.app.start_review = Some(question);
     person
+}
+
+/// A key as a terminal reports it while it is held down.
+fn hold(person: &mut Person, code: KeyCode) {
+    let key = KeyEvent::new_with_kind(code, KeyModifiers::NONE, KeyEventKind::Repeat);
+    let key = Event::Key(key);
+    dispatch_input(&mut person.app, &key, Instant::now(), &mut |_| {
+        panic!("no key here copies")
+    });
 }
 
 /// Whether the question is still open, and what the LLM is told next.
@@ -175,6 +194,31 @@ fn the_question_names_the_comparison_and_marks_the_button_of_enter() {
     ] {
         assert!(person.shows(row), "{row}\n{:#?}", person.screen());
     }
+
+    person.app.theme = Theme::from_palette(Palette::NoColor);
+    assert!(person.shows("[Prepare] Critique Not now"));
+}
+
+#[test]
+fn the_question_and_the_focused_button_have_colors_of_their_own() {
+    let mut person = asked_at(100, 24);
+    for palette in [Palette::Dark, Palette::Light] {
+        person.app.theme = Theme::from_palette(palette);
+        let prompt = person.app.theme.style(Role::Prompt).fg;
+        assert_eq!(Some(person.cell_of("No prepared").fg), prompt);
+        for (button, is_focused) in [("[Prepare]", true), ("Not now", false)] {
+            let modifiers = person.cell_of(button).modifier;
+            assert_eq!(modifiers.contains(Modifier::REVERSED), is_focused);
+        }
+    }
+}
+
+#[test]
+fn the_window_ends_below_its_keys() {
+    let mut person = asked_at(100, 24);
+    let keys = person.find("p prepare").unwrap();
+    let below_the_keys = person.find("╰").unwrap();
+    assert_eq!(below_the_keys.y, keys.y + 2, "{:#?}", person.screen());
 }
 
 #[test]
@@ -224,26 +268,101 @@ fn the_arrows_follow_the_buttons_on_the_screen_and_go_around() {
 }
 
 #[test]
+fn capital_letters_do_not_move_between_the_buttons() {
+    for (character, modifiers) in [
+        ('H', KeyModifiers::SHIFT),
+        ('L', KeyModifiers::SHIFT),
+        ('H', KeyModifiers::NONE),
+        ('L', KeyModifiers::NONE),
+    ] {
+        let mut person = asked_at(80, 24);
+        person.press(KeyCode::Tab, KeyModifiers::NONE);
+        person.press(KeyCode::Char(character), modifiers);
+        person.press(KeyCode::Enter, KeyModifiers::NONE);
+        let expected = (false, Some("/review-critique .".to_owned()));
+        assert_eq!(state(&person), expected, "{character} {modifiers:?}");
+    }
+}
+
+#[test]
 fn any_other_key_does_nothing_and_does_not_reach_the_llm() {
     let mut person = asked_at(80, 24);
-    for (code, modifiers) in [
-        (KeyCode::Char('y'), KeyModifiers::NONE),
-        (KeyCode::Char('q'), KeyModifiers::NONE),
-        (KeyCode::Backspace, KeyModifiers::NONE),
-        (KeyCode::Char('r'), KeyModifiers::CONTROL),
-        (KeyCode::Char('h'), KeyModifiers::ALT),
+    for (character, modifiers) in [
+        ('y', KeyModifiers::NONE),
+        ('q', KeyModifiers::NONE),
+        ('r', KeyModifiers::CONTROL),
+        ('h', KeyModifiers::ALT),
+        ('p', KeyModifiers::ALT),
+        ('c', KeyModifiers::ALT),
+        ('n', KeyModifiers::ALT),
+        ('P', KeyModifiers::ALT | KeyModifiers::SHIFT),
     ] {
-        person.press(code, modifiers);
+        person.press(KeyCode::Char(character), modifiers);
+        assert_eq!(state(&person), (true, None), "{character} {modifiers:?}");
     }
+    person.press(KeyCode::Backspace, KeyModifiers::NONE);
     assert_eq!(state(&person), (true, None));
     assert!(person.app.llm_pane().recent_writes().is_empty());
 }
 
 #[test]
-fn the_buttons_stay_on_a_screen_too_short_for_the_text() {
-    let mut person = asked_at(80, 8);
-    assert!(person.shows("Critique Not now"), "{:#?}", person.screen());
+fn a_held_key_moves_and_gives_no_answer() {
+    use KeyCode::{Char, Enter, Esc, Tab};
+    let mut person = asked_at(80, 24);
+    for code in [Enter, Char('p'), Char('c'), Char('n'), Esc] {
+        hold(&mut person, code);
+        assert_eq!(state(&person), (true, None), "{code:?}");
+    }
+    hold(&mut person, Tab);
+    hold(&mut person, Enter);
+    assert!(person.shows("[Critique]"), "{:#?}", person.screen());
+    assert_eq!(state(&person), (true, None));
+    assert!(person.app.llm_pane().recent_writes().is_empty());
 }
+
+#[test]
+fn a_click_on_an_answer_does_nothing() {
+    let mut person = asked_at(80, 24);
+    let before = person.screen();
+    person.click("Not now");
+    assert_eq!(state(&person), (true, None));
+    assert_eq!(person.screen(), before);
+}
+
+#[test]
+fn the_focused_button_stays_in_view_as_the_screen_gets_smaller() {
+    for (width, height) in [
+        (80, 24),
+        (80, 8),
+        (80, 5),
+        (40, 12),
+        (24, 14),
+        (24, 9),
+        (24, 5),
+    ] {
+        let mut person = asked_at(width, height);
+        for button in ["[Prepare]", "[Critique]", "[Not now]", "[Prepare]"] {
+            let screen = person.screen();
+            assert!(
+                person.shows(button),
+                "{width}x{height} {button}\n{screen:#?}"
+            );
+            person.press(KeyCode::Tab, KeyModifiers::NONE);
+        }
+    }
+}
+```
+
+In `apps/difit-wrapper/src/tui/app/command_tests.rs`, replace:
+
+```rust
+    fn cell_of(&mut self, text: &str) -> &Cell {
+```
+
+with:
+
+```rust
+    pub(super) fn cell_of(&mut self, text: &str) -> &Cell {
 ```
 
 In `apps/difit-wrapper/src/tui/app/mod.rs`, replace:
@@ -268,9 +387,10 @@ Run:
 cargo test --lib start_review_tests
 ```
 
-Expected: FAIL. Two of five fail at an assertion: no button is in brackets, and
-a screen of eight rows has no buttons. The three about the answers, the arrows
-and the other keys pass. They must go on passing.
+Expected: FAIL. Seven of ten fail at an assertion: no button is in brackets, the
+question has no color of its own, a small screen has no buttons, the window has a
+row too many, and a capital `H`, a letter with `Alt` and a held key count. The three about the answers, the arrows
+and a click pass. They must go on passing.
 
 - [ ] **Step 3: Pin the toolkit to the newest commit of its `main`**
 
@@ -697,6 +817,30 @@ with:
     app.answer_start_review(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
 ```
 
+In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
+
+```rust
+use crate::tui::start_review::StartReviewModal;
+```
+
+with:
+
+```rust
+use crate::tui::start_review::create_start_review;
+```
+
+In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
+
+```rust
+    app.start_review = Some(StartReviewModal::new(&app.prompts, ".".into()));
+```
+
+with:
+
+```rust
+    app.start_review = Some(create_start_review(&app.prompts, "."));
+```
+
 - [ ] **Step 9: Run the tests**
 
 Run:
@@ -745,13 +889,20 @@ In `apps/difit-wrapper/docs/architecture.md`, replace:
 ```markdown
   theme, the split, the tabs, the status line, the palette and the shortcuts, and
   measures text in terminal cells. `tasks` runs the watchers and hands requests
+  from one thread to another. `agent` knows how Claude Code and Codex are
+  started, resumed and typed to, and which comments they have. `resume-evidence`
+  looks for a saved conversation, and `uuid` makes new session ids.
 ```
 
 with:
 
 ```markdown
   theme, the split, the tabs, the status line, the palette, the shortcuts and the
-  start-review question, and measures text in terminal cells. `tasks` runs the watchers and hands requests
+  start-review question, and measures text in terminal cells. `tasks` runs the
+  watchers and hands requests from one thread to another. `agent` knows how Claude
+  Code and Codex are started, resumed and typed to, and which comments they have.
+  `resume-evidence` looks for a saved conversation, and `uuid` makes new session
+  ids.
 ```
 
 In `apps/difit-wrapper/docs/keybindings.md`, replace:
@@ -769,16 +920,17 @@ with:
 In `apps/difit-wrapper/docs/testing.md`, replace:
 
 ```markdown
-  strip is cut, each pane has half the screen, and a notice stays three seconds.
+  stays three seconds.
 ```
 
 with:
 
 ```markdown
-  strip is cut, each pane has half the screen, and a notice stays three seconds.
+  stays three seconds.
 - `tui::app::start_review_tests`: the start-review question on a screen, what each
-  key answers, that the arrows follow the buttons, and that the buttons stay on a
-  short screen.
+  key answers, that the arrows follow the buttons and go around, and that the
+  focused button stays in view on a small screen. A held key, a key with `Alt` and
+  a click answer nothing, and no key reaches the LLM.
 ```
 
 - [ ] **Step 2: Run every check of the app, once**
@@ -792,7 +944,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 557 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 616 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with `-- --test-threads=1`: its tests
 pick free ports, and two of them can pick the same one.
 
@@ -811,7 +963,7 @@ Expected: no line.
 Run:
 
 ```sh
-for file in \
+git ls-files \
   src/pty_pane.rs src/session.rs \
   src/inject/dispatcher.rs src/inject/reply_watcher.rs \
   src/tui/keymap.rs src/tui/vim.rs src/tui/palette.rs \
@@ -820,9 +972,6 @@ for file in \
   src/tui/app/diff_settlement.rs src/tui/startup/llm_command.rs \
   src/tui/start_review/modal.rs src/tui/start_review/keys.rs \
   src/tui/start_review/draw.rs
-do
-  if [ -e "$file" ]; then echo "left: $file"; fi
-done
 ```
 
 Expected: no output.
@@ -912,11 +1061,14 @@ part of dif that the toolkit has comes from there.
 
 What a person sees:
 
-- The focused button is in brackets, so it can be told without color.
-- On a short screen the text gives way and the buttons stay.
+- The question has a color of its own, and the focused button is in brackets, so
+  it can be told without color.
+- On a small screen the text gives way and the focused button stays.
+- A capital `H` or `L` no longer moves between the buttons, and a letter with
+  `Alt` is no answer. A key that is held moves the focus and never answers.
 
-The answers, their order and their keys are the same, and the arrows follow the
-buttons on the screen.
+The answers, their order and their documented keys are the same, and the arrows
+follow the buttons on the screen.
 
 Checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
 `cargo test` in `apps/difit-wrapper`. No file that the toolkit replaced is left.

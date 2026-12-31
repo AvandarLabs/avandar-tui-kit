@@ -36,9 +36,10 @@ rebase when it is merged.
 | Needs | Command | Expected |
 | --- | --- | --- |
 | `m9a-document-open`, on the toolkit's `main` | `git clone --quiet --depth 1 https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && grep -n 'pub use open' "$TOOLKIT/crates/avandar-tui-document/src/lib.rs"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | At least one line |
+| A tmux window that starts in the app's own directory | `grep -c '"-c"' "$TOOLKIT/crates/avandar-tui-document/src/open/command_line.rs"` | `0` |
 | `m10-widget-lab`, on the toolkit's `main` | `grep -n 'avandar-tui-document?/mouse' "$TOOLKIT/crates/avandar-tui-kit/Cargo.toml"` | One line |
 | `m8-dif-agent` | `grep -rn 'type LlmSession' apps/difit-wrapper/src/agent.rs` | One line |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 597 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 629 tests |
 
 Tests that run a program in a pane start `$SHELL -ic` and wait up to 10 seconds.
 A slow shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives
@@ -95,7 +96,7 @@ impl CommandLine {
         program: impl Into<OsString>,
         arguments: impl IntoIterator<Item = A>,
     ) -> Self;
-    pub fn from_tmux_window(editor: &EditorCommand, path: &Path, line: Option<u32>) -> Self;
+    pub fn from_tmux_window(editor: &EditorCommand, path: &Path, line: Option<u32>) -> Self; // in the app's own directory
     pub fn run(&self) -> Result<(), DocumentError>;
 }
 impl EditorCommand { pub fn new(program: impl Into<OsString>) -> Self; }
@@ -134,7 +135,8 @@ pub struct App { pub opener: SharedOpener, /* and what it had */ }
 | `src/tui/app/scroll.rs` | Change | dif's motions as `DocumentMotion`, and `o` |
 | `src/tui/app/select.rs`, `app/select/surfaces.rs` | Change | The toolkit's surface instead of `MarkdownSurface` |
 | `src/tui/draw.rs`, `src/tui/mod.rs`, `src/tui/app/mod.rs`, `src/tui/startup/mod.rs` | Change | Drawing the view, the module list, and the opener |
-| `src/tui/app/document_tests.rs` | Create | What a reader sees, copies and opens |
+| `src/tui/app/document_tests.rs` | Create | Where a reader moves, and what they copy and open |
+| `src/tui/app/markdown_tests.rs` | Create | What a reader sees |
 | `src/tui/app/select_tests.rs`, `src/tui/terminal_tests.rs` | Change | The view's own names, and a document on a terminal |
 | `docs/architecture.md`, `docs/features.md`, `docs/keybindings.md`, `docs/testing.md` | Change | The document view and the opener |
 
@@ -153,8 +155,9 @@ each change a reader sees, and for the program that opens a file.
 - Every keybinding and every message stays.
 - No test opens a window or starts a program for a file: the fixture's opener
   runs `false`, and one test puts its own opener there.
+- `nvim` starts in dif's own directory, in tmux too, as today.
 - `select_tests.rs` is just under the app's limit of 400 lines. New tests go in
-  `document_tests.rs`.
+  `document_tests.rs` and `markdown_tests.rs`.
 
 ## Tasks
 
@@ -162,8 +165,9 @@ Commands run in `apps/difit-wrapper` unless a step says otherwise.
 
 ### Task 1: The guide and the test plan as documents
 
-**Files:** `src/tui/app/document_tests.rs`, `src/tui/app/scroll.rs`,
-`Cargo.toml`, `Cargo.lock`, `src/tui/guide.rs`, `src/tui/markdown/mod.rs`,
+**Files:** `src/tui/app/document_tests.rs`, `src/tui/app/markdown_tests.rs`,
+`src/tui/app/scroll.rs`, `Cargo.toml`, `Cargo.lock`, `src/tui/guide.rs`,
+`src/tui/markdown/mod.rs`,
 `src/tui/markdown/inline.rs`, `src/tui/markdown/table.rs`,
 `src/tui/markdown/theme_tests.rs`, `src/tui/mod.rs`, `src/tui/draw.rs`,
 `src/tui/app/select.rs`, `src/tui/app/select/surfaces.rs`,
@@ -171,12 +175,14 @@ Commands run in `apps/difit-wrapper` unless a step says otherwise.
 
 - [ ] **Step 1: Write the tests of what a reader sees and copies**
 
-They draw a guide in the test plan's or the guide's view, move in it with keys,
-and copy with `v` or a drag.
+They draw the diff guide on a screen, move in it with keys, and copy with a drag
+or with three clicks, which go through the mouse controller like any others. A
+triple click lands on a middle row of its paragraph, and an agent's text stands
+beside it.
 
 Create `apps/difit-wrapper/src/tui/app/document_tests.rs`:
 
-```rust
+````rust
 //! Reading, moving through and copying from the two Markdown views.
 
 use std::time::Instant;
@@ -186,6 +192,7 @@ use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::Position;
+use ratatui::style::Modifier;
 use ratatui::{Terminal, backend::TestBackend};
 use tempfile::TempDir;
 
@@ -228,10 +235,17 @@ impl Reader {
         self.terminal.draw(|frame| draw(frame, app)).unwrap();
     }
 
+    /// Gives the screen `width` columns. The view has half of them.
+    fn resize(&mut self, width: u16) {
+        self.terminal.backend_mut().resize(width, 24);
+        self.draw();
+    }
+
     /// What the first `count` rows of the view show, without blanks at the end.
     fn rows(&self, count: u16) -> Vec<String> {
         let buffer = self.terminal.backend().buffer();
-        let columns = VIEW.x..VIEW.x + VIEW_WIDTH;
+        // Half of the screen without the border on both sides.
+        let columns = VIEW.x..VIEW.x + buffer.area.width / 2 - 2;
         (VIEW.y..VIEW.y + count)
             .map(|y| columns.clone().map(|x| buffer[(x, y)].symbol()).collect())
             .map(|row: String| row.trim_end().to_owned())
@@ -252,12 +266,27 @@ impl Reader {
 
     /// Drags from one cell of the view to another, and returns what is copied.
     fn copy(&mut self, first: (u16, u16), last: (u16, u16)) -> Option<String> {
+        use MouseEventKind::{Down, Drag, Up};
+        let button = MouseButton::Left;
+        self.mouse(&[
+            (Down(button), first),
+            (Drag(button), last),
+            (Up(button), last),
+        ])
+    }
+
+    /// Presses and releases the button three times on one cell of the view, and
+    /// returns what is copied in the end.
+    fn triple_click(&mut self, cell: (u16, u16)) -> Option<String> {
+        use MouseEventKind::{Down, Up};
+        let button = MouseButton::Left;
+        self.mouse(&[(Down(button), cell), (Up(button), cell)].repeat(3))
+    }
+
+    /// Sends mouse events on cells of the view, and returns what is copied last.
+    fn mouse(&mut self, events: &[(MouseEventKind, (u16, u16))]) -> Option<String> {
         let mut copied = None;
-        for (kind, (column, row)) in [
-            (MouseEventKind::Down(MouseButton::Left), first),
-            (MouseEventKind::Drag(MouseButton::Left), last),
-            (MouseEventKind::Up(MouseButton::Left), last),
-        ] {
+        for &(kind, (column, row)) in events {
             let event = Event::Mouse(MouseEvent {
                 kind,
                 column: VIEW.x + column,
@@ -271,26 +300,24 @@ impl Reader {
         }
         copied
     }
-}
 
-#[test]
-fn a_quote_has_a_bar_and_blank_code_lines_stay() {
-    let reader = Reader::new("> said\n\n```\nfirst\n\nsecond\n```\n");
-    assert_eq!(
-        reader.rows(5),
-        ["│ said", "", "  first", "", "  second"].map(String::from)
-    );
-}
-
-#[test]
-fn a_table_that_is_too_wide_gives_narrow_columns_their_space_first() {
-    let words = "several words that need more than one half of the pane";
-    let reader = Reader::new(&format!(
-        "| File | Why |\n| --- | --- |\n| a.rs | {words} |\n"
-    ));
-    let row = &reader.rows(4)[3];
-    assert!(row.starts_with("│ a.rs │ several words"), "{row}");
-    assert!(row.ends_with("… │"), "{row}");
+    /// The part of each row of the screen that is drawn as selected, without
+    /// blanks at the end.
+    fn selected(&mut self) -> Vec<String> {
+        self.draw();
+        let buffer = self.terminal.backend().buffer();
+        let is_selected = |at: &Position| buffer[*at].modifier.contains(Modifier::REVERSED);
+        let rows = buffer.area.rows();
+        rows.map(|row| {
+            row.positions()
+                .filter(is_selected)
+                .map(|at| buffer[at].symbol())
+                .collect()
+        })
+        .map(|row: String| row.trim_end().to_owned())
+        .filter(|row| !row.is_empty())
+        .collect()
+    }
 }
 
 #[test]
@@ -319,6 +346,47 @@ fn a_wrapped_paragraph_is_copied_as_one_line_in_its_own_characters() {
     assert!(second_row.starts_with("\u{1F468} "), "{second_row}");
 
     assert_eq!(reader.copy((0, 0), (8, 1)), Some(text));
+}
+
+#[test]
+fn a_triple_click_copies_the_whole_paragraph_from_its_middle_row() {
+    let text = "one two three four five six seven ".repeat(4);
+    let mut reader = Reader::new(&format!("before\n\n{text}\n\nafter\n"));
+    let beside = "beside the guide\r\n".repeat(20);
+    reader.app.llm_pane_mut().write_to_screen(&beside.into());
+    reader.draw();
+    let paragraph = reader.rows(5).split_off(2);
+
+    let copied = reader.triple_click((9, 3));
+
+    assert_eq!(copied.as_deref(), Some(text.trim_end()));
+    assert_eq!(
+        reader.selected(),
+        paragraph,
+        "and no cell of the other pane"
+    );
+}
+
+#[test]
+fn a_triple_click_keeps_to_one_item_table_row_line_of_code_or_quote() {
+    let words = "several words that need more than one row of the pane";
+    let mut reader = Reader::new(&format!(
+        "- first\n- {words}: item\n- third\n\n\
+         | File | Why |\n| --- | --- |\n| a.rs | {words} |\n| b.rs | no |\n\n\
+         ```\nfn a() {{\n    b();\n}}\n```\n\n> {words}: quote\n"
+    ));
+    let rows = reader.rows(18);
+    for (on_the_row, copied) in [
+        ("pane: item", format!("• {words}: item")),
+        ("a.rs", format!("a.rs\t{words}")),
+        ("b();", "    b();".into()),
+        ("pane: quote", format!("{words}: quote")),
+    ] {
+        let row = rows.iter().position(|row| row.contains(on_the_row));
+        let row = row.unwrap_or_else(|| panic!("{on_the_row:?} in {rows:#?}"));
+        let cell = (3, u16::try_from(row).unwrap());
+        assert_eq!(reader.triple_click(cell), Some(copied));
+    }
 }
 
 #[test]
@@ -354,6 +422,114 @@ fn a_scrolled_view_copies_the_row_under_the_pointer_and_stays_where_it_is() {
     reader.draw();
     assert_eq!(reader.rows(1), [first_row]);
 }
+
+#[path = "markdown_tests.rs"]
+mod markdown;
+````
+
+Create `apps/difit-wrapper/src/tui/app/markdown_tests.rs`:
+
+```rust
+//! What the two Markdown views draw.
+
+use avandar_tui_kit::widgets::style::theme::{Palette, Role, Theme};
+
+use super::{Reader, VIEW};
+
+#[test]
+fn a_quote_has_a_bar_and_blank_code_lines_stay() {
+    let reader = Reader::new("> said\n\n```\nfirst\n\nsecond\n```\n");
+    assert_eq!(
+        reader.rows(5),
+        ["│ said", "", "  first", "", "  second"].map(String::from)
+    );
+}
+
+#[test]
+fn a_table_that_is_too_wide_gives_narrow_columns_their_space_first() {
+    let words = "several words that need more than one half of the pane";
+    let reader = Reader::new(&format!(
+        "| File | Why |\n| --- | --- |\n| a.rs | {words} |\n"
+    ));
+    let row = &reader.rows(4)[3];
+    assert!(row.starts_with("│ a.rs │ several words"), "{row}");
+    assert!(row.ends_with("… │"), "{row}");
+}
+
+#[test]
+fn a_table_with_no_room_for_a_cell_of_each_column_lists_them() {
+    let mut reader = Reader::new("| File | Why | Who |\n| --- | --- | --- |\n| a.rs | b | c |\n");
+    reader.resize(28);
+    assert_eq!(
+        reader.rows(4),
+        ["File: a.rs", "Why: b", "Who: c", ""].map(String::from)
+    );
+}
+
+#[test]
+fn a_word_wider_than_the_pane_goes_on_in_the_next_row_and_code_scrolls() {
+    let word = "0123456789".repeat(6);
+    let mut reader = Reader::new(&format!("{word}\n\n```\n{word}\n```\n"));
+    let code = format!("  {}", &word[..46]);
+    assert_eq!(reader.rows(4), [&word[..48], &word[48..], "", &code]);
+
+    reader.cursor_after("G59l");
+
+    let code = &reader.rows(4)[3];
+    assert!(code.ends_with(&word[50..]), "{code}");
+}
+
+#[test]
+fn a_nested_list_starts_on_its_own_row_and_is_indented_evenly() {
+    let reader = Reader::new("- one\n  - two\n    - three\n- four\n");
+    assert_eq!(
+        reader.rows(4),
+        ["• one", "  • two", "    • three", "• four"].map(String::from)
+    );
+}
+
+#[test]
+fn punctuation_stays_with_its_word_where_the_style_changes_between_them() {
+    // The first row has room for the code, and not for the comma after it.
+    let words = "four five ".repeat(4);
+    let reader = Reader::new(&format!("{words}`eight678`, and **bold**.\n"));
+    assert_eq!(reader.rows(2), [words.trim_end(), "eight678, and bold."]);
+}
+
+#[test]
+fn the_text_of_an_image_is_muted() {
+    let reader = Reader::new("![a diagram](diagram.png)\n");
+    assert_eq!(reader.rows(1), ["a diagram"]);
+    let cell = &reader.terminal.backend().buffer()[VIEW];
+    assert_eq!(Some(cell.fg), reader.app.theme.style(Role::Muted).fg);
+}
+
+#[test]
+fn inline_code_has_its_backticks_where_there_is_no_color() {
+    let mut reader = Reader::new("run `cargo test` now\n");
+    assert_eq!(reader.rows(1), ["run cargo test now"]);
+    reader.app.theme = Theme::from_palette(Palette::NoColor);
+    reader.draw();
+    assert_eq!(reader.rows(1), ["run `cargo test` now"]);
+}
+
+#[test]
+fn a_document_ends_at_its_last_line() {
+    let mut reader = Reader::new("one\n\ntwo\n");
+    assert_eq!(reader.cursor_after("G"), (0, 2));
+}
+
+#[test]
+fn an_empty_guide_has_no_cursor() {
+    let mut reader = Reader::new("");
+    assert_eq!(reader.rows(1), [""]);
+    assert!(!reader.terminal.backend().cursor_visible());
+
+    std::fs::write(reader.app.guide.path(), "one\n").unwrap();
+    reader.app.update_difit_log();
+    reader.draw();
+    assert!(reader.terminal.backend().cursor_visible());
+}
 ```
 
 In `apps/difit-wrapper/src/tui/app/scroll.rs`, replace:
@@ -380,8 +556,9 @@ Run:
 cargo test --lib tui::app::scroll::tests
 ```
 
-Expected: FAIL, all 8 at an assertion. For example, the copied table still has
-its borders and the cells the view cut.
+Expected: FAIL, all 18 at an assertion. For example, three clicks copy one drawn
+row, the copied table still has its borders and the cells the view cut, and a
+nested list is on one row.
 
 - [ ] **Step 3: Turn on the toolkit's Markdown**
 
@@ -1298,7 +1475,9 @@ git commit -m "feat(difit-wrapper): show the guide and the test plan with the to
 
 - [ ] **Step 1: Write the test of `o`**
 
-An opener that only takes note of its target shows what dif would open.
+An opener that only takes note of its target shows what dif would open: the line
+of a reference with a column, and the whole of a wrapped path or address from
+each of its rows, also after the screen got another width.
 
 In `apps/difit-wrapper/src/tui/app/document_tests.rs`, replace:
 
@@ -1310,6 +1489,7 @@ use std::time::Instant;
 with:
 
 ```rust
+use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -1319,15 +1499,13 @@ use avandar_tui_kit::document::{DocumentError, Opener, PathTarget, Target};
 In `apps/difit-wrapper/src/tui/app/document_tests.rs`, replace:
 
 ```rust
-    assert_eq!(reader.rows(1), [first_row]);
-}
+
+#[path = "markdown_tests.rs"]
 ```
 
 with:
 
 ```rust
-    assert_eq!(reader.rows(1), [first_row]);
-}
 
 /// Says what it was asked to open, and opens nothing.
 struct RecordingOpener(mpsc::Sender<Target>);
@@ -1339,11 +1517,47 @@ impl Opener for RecordingOpener {
     }
 }
 
-#[test]
-fn o_opens_a_reference_with_a_column_at_its_line() {
-    let mut reader = Reader::new("in `src/file.rs:12:5`, twice\n");
+/// A reader whose `o` only takes note of its target.
+fn with_recording_opener(markdown: &str) -> (Reader, mpsc::Receiver<Target>) {
+    let mut reader = Reader::new(markdown);
     let (sender, opened) = mpsc::channel();
     reader.app.opener = Arc::new(RecordingOpener(sender));
+    (reader, opened)
+}
+
+#[test]
+fn o_opens_a_wrapped_path_or_address_whole_from_each_of_its_rows() {
+    let folders = "a-folder-with-a-long-name/".repeat(6);
+    let path = PathBuf::from(format!("/{folders}file.rs"));
+    let url = format!("https://example.com/{folders}?page=2");
+    for (reference, target) in [
+        (
+            format!("/{folders}file.rs:12"),
+            Target::Path(PathTarget {
+                path,
+                line: Some(12),
+            }),
+        ),
+        (url.clone(), Target::Url(url)),
+    ] {
+        let (mut reader, opened) = with_recording_opener(&format!("{reference}\n\nend\n"));
+        for width in [100, 60, 140] {
+            reader.resize(width);
+            let num_rows = reader.rows(12).iter().position(String::is_empty).unwrap();
+            assert!(num_rows > 2, "{:#?}", reader.rows(12));
+            reader.cursor_after("gg");
+            for _ in 0..num_rows {
+                reader.cursor_after("oj");
+                let target_of_row = opened.recv_timeout(Duration::from_secs(10)).unwrap();
+                assert_eq!(target_of_row, target, "at {width} columns");
+            }
+        }
+    }
+}
+
+#[test]
+fn o_opens_a_reference_with_a_column_at_its_line() {
+    let (mut reader, opened) = with_recording_opener("in `src/file.rs:12:5`, twice\n");
 
     reader.cursor_after("owo");
 
@@ -1352,6 +1566,8 @@ fn o_opens_a_reference_with_a_column_at_its_line() {
     let line = Some(12);
     assert_eq!(target, Target::Path(PathTarget { path, line }));
 }
+
+#[path = "markdown_tests.rs"]
 ```
 
 - [ ] **Step 2: Run the test**
@@ -1486,15 +1702,7 @@ mod tests {
     #[test]
     fn inside_tmux_nvim_gets_a_window_of_its_own_at_the_line() {
         let expected = |line| {
-            let arguments = [
-                "new-window",
-                "-c",
-                "/work",
-                "--",
-                "nvim",
-                line,
-                "/work/a b.rs",
-            ];
+            let arguments = ["new-window", "--", "nvim", line, "/work/a b.rs"];
             CommandLine::new("tmux", arguments)
         };
         assert_eq!(editor_command_line(&file(Some(12)), true), expected("+12"));
@@ -1804,7 +2012,8 @@ with:
 ```markdown
 scrolling, so a selection can be longer than the pane. From a markdown view the
 text is copied, not its drawing: a wrapped paragraph as one line, a table as its
-cells with tabs between them, and code without the indent the view adds. Click the main view
+cells with tabs between them, and code without the indent the view adds. A
+triple-click there takes the whole paragraph, list item or table row. Click the main view
 ```
 
 In `apps/difit-wrapper/docs/keybindings.md`, replace:
@@ -1883,12 +2092,17 @@ with:
 
 ```markdown
   that ignores a hang-up.
-- `tui::app::scroll`: whole frames of a markdown view. A quote has a bar, blank
-  code lines stay, a wide table keeps its narrow columns, the cursor keeps its
-  column and passes over borders, and what a drag copies from a wrapped
-  paragraph, a table, code and a scrolled view. `o` on `file.rs:12:5` asks for
-  line 12, through an opener that only records. The toolkit covers markdown,
-  motions, and the reading of paths and URLs.
+- `tui::app::scroll`: whole frames of a markdown view. The cursor keeps its
+  column and passes over borders. A drag copies a wrapped paragraph, a table,
+  code and a scrolled view as text, and three clicks copy one paragraph, item,
+  table row, line of code or quote, with an agent's text beside it. `o` asks for
+  line 12 on `file.rs:12:5`, and for the whole of a wrapped path or address from
+  each of its rows, at three widths, through an opener that only records.
+- `tui::app::scroll`, `markdown`: what those views draw. Quotes, blank code
+  lines, wide and very narrow tables, nested lists, a word wider than the pane,
+  punctuation after a change of style, the text of an image, code without color,
+  the last row, and an empty guide, which has no cursor. The toolkit covers
+  markdown, motions, and the reading of paths and URLs.
 ```
 
 In `apps/difit-wrapper/docs/testing.md`, replace:
@@ -1940,7 +2154,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 582 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 625 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with `-- --test-threads=1`: its tests
 pick free ports, and two of them can pick the same one.
 
@@ -1950,11 +2164,10 @@ Run:
 
 ```sh
 grep -rnE 'tui/markdown|tui::markdown|MarkdownSurface|word_at_cursor|pulldown' src tests docs AGENTS.md Cargo.toml
-ls src/tui/markdown
+git ls-files src/tui/markdown
 ```
 
-Expected: no line from the first command, and `No such file or directory` from
-the second.
+Expected: no line from either command.
 
 - [ ] **Step 4: Commit and push the branch**
 
@@ -1980,17 +2193,26 @@ What a person sees:
 
 - Quotes have a bar, and blank lines in code blocks stay.
 - A table that is too wide gives its narrow columns their space first.
-- A word or an address that is wider than the pane goes on in the next row.
+- A word or an address that is wider than the pane goes on in the next row, and
+  `o` opens the whole of it from any of its rows. Code still scrolls sideways.
+- Nested lists start on their own row, punctuation stays with its word where it
+  fits, and no empty row follows the last one. The text of an image is muted,
+  code has its backticks without color, and a table without room for a cell of
+  each column lists them as `Header: value`.
 - Moving past a short row keeps the column, and the cursor passes over borders.
 - A paragraph is copied as one line, a table as its cells with tabs between
   them, and code with its own indentation. Borders are never copied.
+- A triple click takes the whole paragraph, or one list item, table row or line
+  of code.
+- An empty guide has no cursor.
 - `file.rs:12:5` opens line 12.
-- In tmux, `nvim` starts in the directory of the file it opens.
 
-The keys, the messages, and which program opens what are the same.
+The keys, the messages, which program opens what and where it starts are the
+same.
 
-New tests read what a guide shows and copies, and check one on a terminal
+New tests read what a guide shows, copies and opens, and check one on a terminal
 emulator.
+
 
 Checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
 `cargo test` in `apps/difit-wrapper`.

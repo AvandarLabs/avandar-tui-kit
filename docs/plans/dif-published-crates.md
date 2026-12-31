@@ -39,7 +39,7 @@ rebase when it is merged.
 | --- | --- | --- |
 | `m2-first-release`, or a later release | `(cd / && cargo info --registry crates-io avandar-tui-kit)` | A line that starts with `version:`. An error means that nothing is published. |
 | `m12-dif-confirm` | `grep -rn 'pub type StartReviewQuestion' apps/difit-wrapper/src` | One line |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 557 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 616 tests |
 
 `cargo info` runs outside the repository because inside one it prefers the
 version in the lock file.
@@ -206,7 +206,7 @@ cargo test --locked
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 557 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 616 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with `-- --test-threads=1`: its tests
 pick free ports, and two of them can pick the same one.
 

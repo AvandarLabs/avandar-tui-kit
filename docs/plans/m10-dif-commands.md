@@ -41,7 +41,7 @@ rebase when it is merged.
 | --- | --- | --- |
 | `m10-command`, in the toolkit commit dif has | `git clone --quiet https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && git -C "$TOOLKIT" checkout --quiet "$(grep -m 1 -oE '[0-9a-f]{40}' apps/difit-wrapper/Cargo.toml)" && grep -rn 'pub struct HelpState' "$TOOLKIT/crates/avandar-tui-widgets/src/command"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | One line |
 | `m9a-dif-documents` | `grep -rn 'fn apply_guide_motion' apps/difit-wrapper/src/tui/app/scroll.rs` | One line |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 582 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 625 tests |
 
 Tests that run a program in a pane start `$SHELL -ic` and wait up to 10 seconds.
 A slow shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives
@@ -192,24 +192,42 @@ impl App {
 | `src/tui/keys.rs`, `src/tui/keys_tests.rs` | Create | The layers of keys, the chords, and the parity test |
 | `src/tui/vim.rs` | Delete | The toolkit reads counts and `gg` |
 | `src/tui/event_loop.rs` | Change | The loop, the mouse and pastes. What a key does moves to `keys.rs`. |
-| `src/tui/draw.rs` | Change | The status line from the table, and the two windows |
+| `src/tui/draw.rs` | Change | The status line from the table, the two windows, and the keys in the titles and hints as the table spells them |
 | `src/tui/app/mod.rs`, `app/scroll.rs`, `app/select.rs`, `src/tui/mod.rs`, `src/tui/startup/mod.rs` | Change | The state of the two windows, the commands, and vim's motions |
 | `src/tui/app/command_tests.rs` | Create | The palette, the help window and the status line, by key and screen |
-| `src/tui/app/color_tests.rs`, `app/document_tests.rs`, `app/select_tests.rs`, `app/typing_tests.rs` | Change | The new names, and vim's motions in a document |
+| `src/tui/app/document_key_tests.rs` | Create | The keys of the two documents, and the ones that do nothing there |
+| `src/tui/app/color_tests.rs`, `app/document_tests.rs`, `app/pane_tests.rs`, `app/select_tests.rs`, `app/typing_tests.rs` | Change | The new names, the spelling of a key, and Ctrl+Alt+P for the agent |
 | `AGENTS.md`, `docs/architecture.md`, `docs/config.md`, `docs/features.md`, `docs/keybindings.md`, `docs/testing.md` | Change | The commands, the shortcut table and the order of keys |
 
 What becomes of the tests that go: filtering, numbering, wrapping around, the
 cursor in the filter, counts and `gg` are tests of the toolkit. The tests that
 named single rows of the shortcut table are one test now, which presses all of
-them.
+their chords.
 
 ## Rules for this slice
 
 - The rules are in the repository's `AGENTS.md` and in
   `apps/difit-wrapper/AGENTS.md`. Comments never mention a plan or an earlier
   version of the code.
-- Every key dif names keeps doing what it does, and no window moves. The palette
-  stays 60 columns wide with its rounded border.
+- Every key dif names keeps doing what it does. The palette stays 60 columns
+  wide with its rounded border. The help window is as large as its text, within
+  the screen.
+- A key has one spelling on the whole screen, the one `KeyChord` has: `Ctrl+R`,
+  `Alt+H`, `Tab`. `^` is only the key that goes to the start of a row, like `0`.
+- A key that does not fit whole is left out: in the status line, in the titles of
+  the panes, beside the tabs and beside the address of the review. The names, the
+  tabs and the address never give up a cell for a key. Where the agent's title has
+  room for one of its two shortcuts, it is `Ctrl+Q quit`: the status line names
+  the palette's key as well. So the title is `Claude (Alt+L) · Ctrl+Q quit` at 80
+  columns, and `Claude (Alt+L) · Ctrl+P cmds · Ctrl+Q quit` at 100.
+- `find_parity_problems` presses the chords of the table. It skips the rows whose
+  keys are `ShortcutKeys::Text`: `gg/G`, the wheel, a drag, the clicks and
+  `Ctrl+P Select text`. Each of these has a test that does it for real:
+  `gg` and `G` in `document_key_tests.rs`, three clicks in `document_tests.rs`,
+  the others in `select_tests.rs` and `forward_tests.rs`. A new row of this kind
+  needs one too.
+- A key with a modifier that no layer names is not the key without it. It goes to
+  the focused pane as it is.
 - An open window takes every key, so nothing reaches the LLM below it.
 - `with_option_glyphs` stays off. A character someone types with Option in the
   LLM pane is text.
@@ -228,7 +246,8 @@ Commands run in `apps/difit-wrapper` unless a step says otherwise.
 `src/tui/palette.rs`, `src/tui/draw_palette.rs`, `src/tui/draw_help.rs`,
 `src/tui/mod.rs`, `src/tui/draw.rs`, `src/tui/event_loop.rs`,
 `src/tui/app/select.rs`, `src/tui/startup/mod.rs`, `src/tui/app/color_tests.rs`,
-`src/tui/app/select_tests.rs`, `src/tui/app/typing_tests.rs`
+`src/tui/app/pane_tests.rs`, `src/tui/app/select_tests.rs`,
+`src/tui/app/typing_tests.rs`
 
 - [ ] **Step 1: Write the tests of what a person types and sees**
 
@@ -240,12 +259,17 @@ Create `apps/difit-wrapper/src/tui/app/command_tests.rs`:
 
 use std::time::Instant;
 
+use avandar_tui_kit::widgets::style::theme::Role;
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use ratatui::buffer::Cell;
+use ratatui::layout::Position;
+use ratatui::style::Modifier;
 use ratatui::{Terminal, backend::TestBackend};
 use tempfile::TempDir;
 
 use super::App;
 use super::select::tests::fixture;
+use crate::agent::AgentKind;
 use crate::tui::{draw::draw, event_loop::dispatch_input};
 
 /// dif on a screen of `width` by `height` cells.
@@ -302,6 +326,29 @@ impl Person {
     fn shows(&mut self, text: &str) -> bool {
         self.screen().iter().any(|row| row.contains(text))
     }
+
+    /// The screen as one text without borders, so that a text that goes on in
+    /// the next row can be found whole.
+    fn text(&mut self) -> String {
+        let screen = self.screen().join(" ").replace(['│', '┐', '┘'], " ");
+        screen.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// Where `text` starts on the screen.
+    fn find(&mut self, text: &str) -> Option<Position> {
+        self.screen();
+        let buffer = self.terminal.backend().buffer();
+        buffer.area.positions().find(|start| {
+            let cells = (start.x..buffer.area.right()).map(|x| buffer[(x, start.y)].symbol());
+            cells.collect::<String>().starts_with(text)
+        })
+    }
+
+    /// The cell where `text` starts on the screen.
+    fn cell_of(&mut self, text: &str) -> &Cell {
+        let start = self.find(text).unwrap();
+        &self.terminal.backend().buffer()[start]
+    }
 }
 
 #[test]
@@ -319,6 +366,68 @@ fn the_palette_numbers_its_commands_and_names_the_keys_that_run_them() {
     ] {
         assert!(person.shows(row), "{row}\n{:#?}", person.screen());
     }
+}
+
+#[test]
+fn the_palette_has_a_band_muted_numbers_and_a_blank_row_below_its_filter() {
+    let mut person = Person::at(100, 40);
+    person.open_palette();
+    let filter = person.find("> ").unwrap();
+    let first = person.find("1. Refresh diff").unwrap();
+    assert_eq!(first.y, filter.y + 2);
+    assert_eq!(person.screen()[usize::from(filter.y) + 1], "│ │ │ │");
+
+    let muted = person.app.theme.style(Role::Muted).fg;
+    assert_eq!(Some(person.cell_of("2. Regenerate").fg), muted);
+    let is_in_band = |cell: &Cell| cell.modifier.contains(Modifier::REVERSED);
+    let gap = Position::new(person.find("Ctrl+R │").unwrap().x - 1, first.y);
+    for (row, is_highlighted) in [(0, true), (1, false)] {
+        for x in [first.x, first.x + 5, gap.x, gap.x + 2] {
+            let cell = &person.terminal.backend().buffer()[(x, first.y + row)];
+            assert_eq!(is_in_band(cell), is_highlighted, "{x} in row {row}");
+        }
+    }
+}
+
+#[test]
+fn the_filter_of_the_palette_is_edited_like_a_line() {
+    let mut person = Person::at(100, 40);
+    person.open_palette();
+    person.type_text("open in difd");
+    for (code, modifiers, filter) in [
+        (KeyCode::Left, KeyModifiers::NONE, "open in difd"),
+        (KeyCode::Char('f'), KeyModifiers::NONE, "open in diffd"),
+        (KeyCode::Delete, KeyModifiers::NONE, "open in diff"),
+        (KeyCode::Char('w'), KeyModifiers::CONTROL, "open in"),
+        (KeyCode::Home, KeyModifiers::NONE, "open in"),
+        (KeyCode::Char('x'), KeyModifiers::NONE, "xopen in"),
+        (KeyCode::End, KeyModifiers::NONE, "xopen in"),
+        (KeyCode::Char('u'), KeyModifiers::CONTROL, ""),
+    ] {
+        person.press(code, modifiers);
+        let row = format!("> {filter}");
+        assert!(
+            person.shows(row.trim_end()),
+            "{code:?} {:#?}",
+            person.screen()
+        );
+    }
+    assert!(person.shows("1. Refresh diff"), "no filter is left");
+}
+
+#[test]
+fn a_line_break_in_a_paste_is_a_space_in_the_filter_and_runs_nothing() {
+    let mut person = Person::at(100, 40);
+    let difit = person.app.difit.child_pid();
+    person.open_palette();
+    let paste = Event::Paste("refresh\ndiff\r\n".into());
+    dispatch_input(&mut person.app, &paste, Instant::now(), &mut |_| {
+        panic!("a paste copies nothing")
+    });
+    assert!(person.app.palette_open());
+    assert!(person.shows("> refresh diff"));
+    assert!(person.shows("Refresh diff"));
+    assert_eq!(person.app.difit.child_pid(), difit, "nothing was refreshed");
 }
 
 #[test]
@@ -360,16 +469,43 @@ fn the_help_window_shows_each_description_whole() {
 }
 
 #[test]
-fn the_help_window_scrolls_to_its_last_row_on_a_small_screen() {
-    let mut person = Person::at(80, 24);
+fn the_help_window_wraps_descriptions_and_scrolls_to_the_end_of_the_last_one() {
+    for (width, height) in [(80, 24), (44, 14)] {
+        let mut person = Person::at(width, height);
+        person.open_help();
+        let first = "Focus the left diff view / the right LLM pane";
+        let last = "Show all keyboard shortcuts (this modal)";
+        assert!(person.text().contains(first), "{:#?}", person.screen());
+        assert!(!person.text().contains(last));
+
+        let mut num_steps = 0;
+        while !person.text().contains(last) {
+            person.press(KeyCode::Down, KeyModifiers::NONE);
+            num_steps += 1;
+            assert!(num_steps < 200, "{:#?}", person.screen());
+        }
+
+        assert!(!person.text().contains(first));
+        let window = person.find("╭ Keyboard shortcuts").unwrap();
+        let end = person.find("╰").unwrap();
+        assert!(end.y - window.y <= height, "the frame is on the screen");
+        person.press(KeyCode::Home, KeyModifiers::NONE);
+        assert!(person.text().contains(first));
+    }
+}
+
+#[test]
+fn the_help_window_is_no_wider_than_its_text() {
+    let mut person = Person::at(200, 60);
     person.open_help();
-    assert!(person.shows("Focus & scroll"));
-    assert!(!person.shows("Show all keyboard shortcuts"));
-
-    person.press(KeyCode::End, KeyModifiers::NONE);
-
-    assert!(person.shows("Show all keyboard shortcuts"));
-    assert!(!person.shows("Focus & scroll"));
+    let window = person.find("╭ Keyboard shortcuts").unwrap();
+    let longest =
+        "Scroll the focused view a half-page up / down (works even while the LLM is focused)";
+    let end = person.find(longest).unwrap().x + u16::try_from(longest.len()).unwrap();
+    assert_eq!(
+        person.terminal.backend().buffer()[(end + 1, window.y)].symbol(),
+        "╮"
+    );
 }
 
 #[test]
@@ -390,13 +526,72 @@ fn the_help_window_closes_on_the_key_that_opened_it_and_on_esc_and_ctrl_c() {
 }
 
 #[test]
-fn the_status_line_names_whole_shortcuts_and_the_key_of_the_help_window() {
-    let mut person = Person::at(80, 24);
-    let status_line = person.screen().pop().unwrap();
-    assert_eq!(
-        status_line,
-        "Alt+U/Alt+D scroll Alt+K/Alt+J line Ctrl+P palette Alt+S shortcuts"
-    );
+fn the_status_line_leaves_out_a_shortcut_that_does_not_fit_whole() {
+    let first = "Alt+U/Alt+D scroll Alt+K/Alt+J line Ctrl+P palette";
+    for (width, shortcuts) in [
+        (85, format!("{first} Ctrl+G guide Alt+S shortcuts")),
+        (84, format!("{first} Alt+S shortcuts")),
+        (80, format!("{first} Alt+S shortcuts")),
+        (37, "Alt+U/Alt+D scroll Alt+S shortcuts".into()),
+        (36, "Alt+S shortcuts".into()),
+    ] {
+        let mut person = Person::at(width, 24);
+        let status_line = person.screen().pop().unwrap();
+        assert_eq!(status_line, shortcuts, "on {width} columns");
+    }
+}
+
+#[test]
+fn every_key_on_the_panes_is_spelled_as_in_the_help_window() {
+    let mut person = Person::at(100, 24);
+    person.app.open_url = Some("http://127.0.0.1:4675/".into());
+    for text in [
+        "┌ difit · . · :0 (Alt+H) ─",
+        "┌ Claude (Alt+L) · Ctrl+P cmds · Ctrl+Q quit ─",
+        "review · http://127.0.0.1:4675/ (Ctrl+O open)",
+        "Diff guide (Tab)",
+    ] {
+        assert!(person.shows(text), "{text}\n{:#?}", person.screen());
+    }
+    assert!(person.screen().iter().all(|row| !row.contains('^')));
+}
+
+#[test]
+fn the_title_of_the_agent_leaves_out_a_key_that_does_not_fit_whole() {
+    for agent_kind in [AgentKind::Claude, AgentKind::Codex] {
+        let agent = agent_kind.label();
+        for (width, keys) in [
+            (100, "(Alt+L) · Ctrl+P cmds · Ctrl+Q quit ─"),
+            (80, "(Alt+L) · Ctrl+Q quit ─"),
+            (60, "(Alt+L) ─"),
+            (38, "(Alt+L) ─"),
+            (32, "─"),
+        ] {
+            let mut person = Person::at(width, 24);
+            person.app.agent_kind = agent_kind;
+            let title = format!("┌ {agent} {keys}");
+            assert!(person.shows(&title), "{title}\n{:#?}", person.screen());
+        }
+    }
+}
+
+#[test]
+fn the_left_pane_has_its_hints_only_where_they_fit_whole() {
+    for (width, text, hint) in [
+        (100, "┌ difit · @ feat/a-long-branch · :0", " (Alt+H) ─"),
+        (80, "┌ difit · @ feat/a-long-branch · :0", " ─"),
+        (100, "review · http://127.0.0.1:4675/", " (Ctrl+O open)│"),
+        (98, "review · http://127.0.0.1:4675/", " ││"),
+        (80, "review · http://127.0.0.1:4675/", " ││"),
+        (94, "Test plan · Diff guide", " (Tab)│"),
+        (92, "Test plan · Diff guide", " ││"),
+    ] {
+        let mut person = Person::at(width, 24);
+        person.app.comparison_label = "@ feat/a-long-branch".into();
+        person.app.open_url = Some("http://127.0.0.1:4675/".into());
+        let row = format!("{text}{hint}");
+        assert!(person.shows(&row), "{width}: {row}\n{:#?}", person.screen());
+    }
 }
 ```
 
@@ -415,17 +610,69 @@ mod command_tests;
 #[cfg(test)]
 ```
 
+The titles, the address of the review and the text of an ended session name keys
+as well. The tests in `draw.rs` still call its functions as they are now.
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+            " Claude (alt+l) · ^P cmds · ^Q quit "
+```
+
+with:
+
+```rust
+            " Claude (Alt+L) · Ctrl+P cmds · Ctrl+Q quit "
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+            " Codex (alt+l) · ^P cmds · ^Q quit "
+```
+
+with:
+
+```rust
+            " Codex (Alt+L) · Ctrl+P cmds · Ctrl+Q quit "
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+        assert_eq!(text, " review · http://127.0.0.1:4675/   (^O open)");
+```
+
+with:
+
+```rust
+        assert_eq!(text, " review · http://127.0.0.1:4675/   (Ctrl+O open)");
+```
+
+In `apps/difit-wrapper/src/tui/app/pane_tests.rs`, replace:
+
+```rust
+    assert!(ended.contains("  Press ^Q to quit dif."), "{ended}");
+```
+
+with:
+
+```rust
+    assert!(ended.contains("  Press Ctrl+Q to quit dif."), "{ended}");
+```
+
 - [ ] **Step 2: Run the tests**
 
 Run:
 
 ```sh
-cargo test --lib command_tests
+cargo test --lib -- command_tests tui::draw review_surface
 ```
 
-Expected: FAIL. Six fail at an assertion. For example, `DIFF open` leaves no
-command, and `Enter` then closes the palette. The one about closing the help
-window passes: what closes it stays.
+Expected: FAIL. Of the 14 command tests 13 fail. For example, `DIFF open` leaves
+no command, a pasted line break is lost, and the last line of the help window is
+never reached. The one about closing the help window passes: what closes it
+stays. In `draw.rs` two fail, and in `pane_tests.rs` two, all at `^Q` or `^O`.
 
 - [ ] **Step 3: List the commands**
 
@@ -845,7 +1092,7 @@ with:
 pub mod overlays;
 ```
 
-- [ ] **Step 6: Draw them, and make the status line from the table**
+- [ ] **Step 6: Draw them, make the status line from the table, and spell keys as it does, whole or not at all**
 
 In `apps/difit-wrapper/src/tui/draw.rs`, replace:
 
@@ -865,12 +1112,14 @@ In `apps/difit-wrapper/src/tui/draw.rs`, replace:
 
 ```rust
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
+use ratatui::style::Modifier;
 ```
 
 with:
 
 ```rust
 use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
 ```
 
 In `apps/difit-wrapper/src/tui/draw.rs`, replace:
@@ -884,6 +1133,18 @@ with:
 ```rust
 use super::overlays::{draw_help, draw_palette};
 use super::shortcuts::{SHORTCUTS, help_hint};
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+const SESSION_ENDED: &str = "\n  The LLM session has ended.\n  Press ^Q to quit dif.";
+```
+
+with:
+
+```rust
+const SESSION_ENDED: &str = "\n  The LLM session has ended.\n  Press Ctrl+Q to quit dif.";
 ```
 
 In `apps/difit-wrapper/src/tui/draw.rs`, replace:
@@ -975,6 +1236,244 @@ fn draw_statusline(f: &mut Frame, area: Rect, notice: Option<&str>, theme: &Them
         },
     );
     f.render_widget(line, row);
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+    let title = if app.guide_ready {
+        format!(" difit · {} · :{} (alt+h) ", app.comparison_label, app.port)
+    } else {
+        format!(
+            " difit · {} · :{} · preparing guide (alt+h) ",
+            app.comparison_label, app.port
+        )
+    };
+    let block = bordered(&title, focused, &app.theme);
+```
+
+with:
+
+```rust
+    let preparing = if app.guide_ready {
+        ""
+    } else {
+        " · preparing guide"
+    };
+    let name = format!(
+        "difit · {} · :{}{preparing}",
+        app.comparison_label, app.port
+    );
+    let title = pane_title(&name, &[" (Alt+H)"], area.width);
+    let block = bordered(title, focused, &app.theme);
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+    let strip = tab_strip(app.active_diff_view, &app.theme);
+    f.render_widget(Paragraph::new(strip), rows[0]);
+    if let Some(url) = app.open_url.as_deref() {
+        f.render_widget(Paragraph::new(review_url_line(url, &app.theme)), rows[1]);
+```
+
+with:
+
+```rust
+    let strip = tab_strip(app.active_diff_view, rows[0].width, &app.theme);
+    f.render_widget(Paragraph::new(strip), rows[0]);
+    if let Some(url) = app.open_url.as_deref() {
+        let line = review_url_line(url, rows[1].width, &app.theme);
+        f.render_widget(Paragraph::new(line), rows[1]);
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+/// The `view · Logs · Diff guide` strip, active view bold. Mirrors `tasks`.
+fn tab_strip(active: MainDiffView, theme: &Theme) -> Line<'static> {
+```
+
+with:
+
+```rust
+/// Put the first of `choices` that is whole in `width` cells at the end of
+/// `line`, or none. Each of them names keys.
+fn push_keys(line: &mut Line<'static>, choices: &[&'static str], width: u16, style: Style) {
+    let room = usize::from(width).saturating_sub(line.width());
+    if let Some(keys) = choices.iter().find(|keys| cell_width(keys) <= room) {
+        line.push_span(Span::styled(*keys, style));
+    }
+}
+
+/// The title of a pane that is `pane_width` cells wide: its name, and the first
+/// of `choices` that fits whole.
+fn pane_title(name: &str, choices: &[&'static str], pane_width: u16) -> Line<'static> {
+    let mut title = Line::from(format!(" {name}"));
+    // Two corners and the blank at the end.
+    push_keys(
+        &mut title,
+        choices,
+        pane_width.saturating_sub(3),
+        Style::new(),
+    );
+    title.push_span(" ");
+    title
+}
+
+/// The `view · Logs · Diff guide` strip, active view bold. Mirrors `tasks`.
+fn tab_strip(active: MainDiffView, width: u16, theme: &Theme) -> Line<'static> {
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+    spans.push(Span::styled("   (tab)", dim));
+    Line::from(spans)
+```
+
+with:
+
+```rust
+    let mut strip = Line::from(spans);
+    push_keys(&mut strip, &["   (Tab)"], width, dim);
+    strip
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+fn review_url_line(url: &str, theme: &Theme) -> Line<'static> {
+    let dim = theme.style(Role::Muted);
+    Line::from(vec![
+```
+
+with:
+
+```rust
+/// The key beside it gives way to the URL where `width` has no room for both.
+fn review_url_line(url: &str, width: u16, theme: &Theme) -> Line<'static> {
+    let dim = theme.style(Role::Muted);
+    let mut line = Line::from(vec![
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+        Span::styled("   (^O open)", dim),
+    ])
+```
+
+with:
+
+```rust
+    ]);
+    push_keys(&mut line, &["   (Ctrl+O open)"], width, dim);
+    line
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+        llm_title(app.agent_kind)
+    } else {
+        llm_session_ended_title(app.agent_kind)
+    };
+    let block = bordered(&title, focused, &app.theme);
+```
+
+with:
+
+```rust
+        llm_title(app.agent_kind, area.width)
+    } else {
+        llm_session_ended_title(app.agent_kind).into()
+    };
+    let block = bordered(title, focused, &app.theme);
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+fn llm_title(agent_kind: AgentKind) -> String {
+    format!(" {} (alt+l) · ^P cmds · ^Q quit ", agent_kind.label())
+```
+
+with:
+
+```rust
+fn llm_title(agent_kind: AgentKind, pane_width: u16) -> Line<'static> {
+    // The palette's key goes first: the status line names it as well.
+    let choices = [
+        " (Alt+L) · Ctrl+P cmds · Ctrl+Q quit",
+        " (Alt+L) · Ctrl+Q quit",
+        " (Alt+L)",
+    ];
+    pane_title(agent_kind.label(), &choices, pane_width)
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+fn bordered<'a>(title: &'a str, focused: bool, theme: &Theme) -> Block<'a> {
+```
+
+with:
+
+```rust
+fn bordered(title: Line<'static>, focused: bool, theme: &Theme) -> Block<'static> {
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+            llm_title(AgentKind::Claude),
+```
+
+with:
+
+```rust
+            llm_title(AgentKind::Claude, 50).to_string(),
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+            llm_title(AgentKind::Codex),
+            " Codex (Alt+L) · Ctrl+P cmds · Ctrl+Q quit "
+        );
+        assert!(!llm_title(AgentKind::Claude).contains("LLM panel"));
+```
+
+with:
+
+```rust
+            llm_title(AgentKind::Codex, 50).to_string(),
+            " Codex (Alt+L) · Ctrl+P cmds · Ctrl+Q quit "
+        );
+        let title = llm_title(AgentKind::Claude, 50).to_string();
+        assert!(!title.contains("LLM panel"));
+```
+
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
+        let text: String = review_url_line("http://127.0.0.1:4675/", &theme)
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        assert_eq!(text, " review · http://127.0.0.1:4675/   (Ctrl+O open)");
+```
+
+with:
+
+```rust
+        let line = review_url_line("http://127.0.0.1:4675/", 48, &theme);
+        assert_eq!(
+            line.to_string(),
+            " review · http://127.0.0.1:4675/   (Ctrl+O open)"
+        );
 ```
 
 - [ ] **Step 7: Hold their state in the app, and give them keys and pastes**
@@ -1272,19 +1771,29 @@ with:
 In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
 
 ```rust
-    assert_eq!(app.palette.as_ref().unwrap().filter(), "Select text");
-    app.close_palette();
-
-    app.toggle_help();
+        assert_eq!(app.palette.as_ref().unwrap().filter(), "Selecttext");
 ```
 
 with:
 
 ```rust
-    assert_eq!(app.palette.as_ref().unwrap().query(), "Select  text");
-    app.close_palette();
+        assert_eq!(app.palette.as_ref().unwrap().query(), "Select text");
+```
 
+In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
+
+```rust
+    app.toggle_help();
+    send(&mut app, &paste);
+    assert!(app.help_open);
+```
+
+with:
+
+```rust
     app.open_help();
+    send(&mut app, &paste);
+    assert!(app.help.is_some());
 ```
 
 - [ ] **Step 9: Run the tests**
@@ -1306,48 +1815,180 @@ git commit -m "feat(difit-wrapper): make the palette and the shortcuts from tabl
 
 ### Task 2: The order of keys and vim's motions
 
-**Files:** `src/tui/app/document_tests.rs`, `src/tui/keys_tests.rs`,
+**Files:** `src/tui/app/document_key_tests.rs`, `src/tui/app/document_tests.rs`,
+`src/tui/app/typing_tests.rs`, `src/tui/keys_tests.rs`,
 `src/tui/mod.rs`, `src/tui/keys.rs`, `src/tui/event_loop.rs`, `src/tui/vim.rs`,
 `src/tui/app/mod.rs`, `src/tui/app/scroll.rs`, `src/tui/startup/mod.rs`,
 `src/tui/app/select_tests.rs`, `src/tui/shortcuts.rs`
 
-- [ ] **Step 1: Write the test of vim's counts and row keys in a document**
+- [ ] **Step 1: Write the tests of the keys of a document, and of the ones that are none**
+
+Create `apps/difit-wrapper/src/tui/app/document_key_tests.rs`:
+
+```rust
+//! The keys of the two Markdown views: which ones move, and which ones do not.
+
+use std::time::Instant;
+
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+
+use super::Reader;
+use crate::tui::event_loop::dispatch_input;
+
+const PLAIN: KeyModifiers = KeyModifiers::NONE;
+
+/// A reader of 40 rows. Each starts at column 2 with two blanks of its own, and
+/// ends at column 17.
+fn with_forty_rows() -> Reader {
+    let rows: Vec<String> = (1..=40)
+        .map(|row| format!("  row {row:02} of code"))
+        .collect();
+    Reader::new(&format!("```\n{}\n```\n", rows.join("\n")))
+}
+
+/// Presses a key, and returns the cell of the view the cursor is then on.
+fn press(reader: &mut Reader, code: KeyCode, modifiers: KeyModifiers) -> (u16, u16) {
+    let key = Event::Key(KeyEvent::new(code, modifiers));
+    dispatch_input(&mut reader.app, &key, Instant::now(), &mut |_| {
+        panic!("no key here copies")
+    });
+    reader.cursor_after("")
+}
+
+#[test]
+fn the_ends_of_a_row_and_counted_jumps_have_vims_keys_in_both_documents() {
+    for is_test_plan in [false, true] {
+        let mut reader = with_forty_rows();
+        if is_test_plan {
+            press(&mut reader, KeyCode::BackTab, KeyModifiers::SHIFT);
+        }
+        for (keys, cell) in [
+            ("$", (17, 0)),
+            ("0", (2, 0)),
+            ("5l", (7, 0)),
+            ("^", (2, 0)),
+            ("12G", (2, 11)),
+            ("3gg", (2, 2)),
+            ("2j", (2, 4)),
+            ("gg", (2, 0)),
+        ] {
+            assert_eq!(reader.cursor_after(keys), cell, "{keys}");
+        }
+        for (code, column) in [
+            (KeyCode::Right, 3),
+            (KeyCode::End, 17),
+            (KeyCode::Left, 16),
+            (KeyCode::Home, 2),
+        ] {
+            assert_eq!(press(&mut reader, code, PLAIN), (column, 0), "{code:?}");
+        }
+        reader.cursor_after("G");
+        assert_eq!(reader.rows(19)[18], "    row 40 of code");
+    }
+}
+
+#[test]
+fn a_g_before_another_key_moves_nothing_and_is_forgotten_with_its_count() {
+    let mut reader = with_forty_rows();
+    for (keys, row) in [
+        ("5G", 4),
+        ("gj", 4),
+        ("j", 5),
+        ("3gj", 5),
+        ("j", 6),
+        ("gg", 0),
+    ] {
+        assert_eq!(reader.cursor_after(keys), (2, row), "{keys}");
+    }
+}
+
+#[test]
+fn a_letter_with_ctrl_or_alt_is_no_document_key_but_for_half_pages() {
+    let mut reader = with_forty_rows();
+    let start = reader.cursor_after("12G3l");
+    for letter in "jkhlwbe0".chars() {
+        let cell = press(&mut reader, KeyCode::Char(letter), KeyModifiers::CONTROL);
+        assert_eq!(cell, start, "Ctrl and {letter}");
+    }
+    for letter in "wbeo0".chars() {
+        let cell = press(&mut reader, KeyCode::Char(letter), KeyModifiers::ALT);
+        assert_eq!(cell, start, "Alt and {letter}");
+    }
+    let half_page_down = press(&mut reader, KeyCode::Char('d'), KeyModifiers::CONTROL);
+    assert_ne!(half_page_down, start);
+    let half_page_up = press(&mut reader, KeyCode::Char('u'), KeyModifiers::CONTROL);
+    assert_ne!(half_page_up, half_page_down);
+    // The view goes back to its first row before the same jump.
+    reader.cursor_after("gg");
+    assert_eq!(reader.cursor_after("12G3l"), start);
+    assert_eq!(reader.cursor_after("d"), half_page_down, "as without Ctrl");
+}
+```
 
 In `apps/difit-wrapper/src/tui/app/document_tests.rs`, replace:
 
 ```rust
-#[test]
-fn the_cursor_passes_over_the_borders_of_a_table() {
+
+#[path = "markdown_tests.rs"]
 ```
 
 with:
 
 ```rust
-#[test]
-fn a_count_reaches_a_row_and_the_ends_of_a_row_have_vims_keys() {
-    let mut reader = Reader::new("a long first row\n\nab\n\nanother long row\n");
-    assert_eq!(reader.cursor_after("$"), (15, 0));
-    assert_eq!(reader.cursor_after("0"), (0, 0));
-    assert_eq!(reader.cursor_after("5G"), (0, 4));
-    assert_eq!(reader.cursor_after("2k"), (0, 2));
-    assert_eq!(reader.cursor_after("3l"), (2, 2), "the row ends there");
-    assert_eq!(reader.cursor_after("G"), (0, 4));
-    assert_eq!(reader.cursor_after("gg"), (0, 0));
+
+#[path = "document_key_tests.rs"]
+mod keys;
+#[path = "markdown_tests.rs"]
+```
+
+In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
+
+```rust
+    assert!(app.should_quit);
+    assert_eq!(take_agent_input(&mut app, &dir.path().join("input")), b"");
+}
+```
+
+with:
+
+```rust
+    assert!(app.should_quit);
+    assert_eq!(take_agent_input(&mut app, &dir.path().join("input")), b"");
 }
 
 #[test]
-fn the_cursor_passes_over_the_borders_of_a_table() {
+fn ctrl_alt_p_reaches_the_focused_agent_and_opens_no_palette() {
+    let (dir, mut app) = with_recording_agent("");
+    let modifiers = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    let ctrl_alt_p = Event::Key(KeyEvent::new(KeyCode::Char('p'), modifiers));
+    send(&mut app, &ctrl_alt_p);
+    assert!(!app.palette_open());
+
+    // An open window takes it, and the left pane has no use for it.
+    app.open_help();
+    send(&mut app, &ctrl_alt_p);
+    app.close_help();
+    app.focus_difit();
+    send(&mut app, &ctrl_alt_p);
+    assert!(!app.palette_open());
+
+    assert_eq!(
+        take_agent_input(&mut app, &dir.path().join("input")),
+        b"\x1b\x10"
+    );
+}
 ```
 
-- [ ] **Step 2: Run the test**
+- [ ] **Step 2: Run the tests**
 
 Run:
 
 ```sh
-cargo test --lib a_count_reaches
+cargo test --lib -- scroll::tests::keys ctrl_alt_p
 ```
 
-Expected: FAIL. `$` leaves the cursor at the first column.
+Expected: FAIL, all 4 at an assertion. `$` leaves the cursor at the first column,
+`gj` moves down, Ctrl with `j` moves too, and Ctrl+Alt+P opens the palette.
 
 - [ ] **Step 3: Write the tests of the layers, the chords and their agreement**
 
@@ -2546,7 +3187,7 @@ with:
 ```markdown
 | `h` / `l`, `←` / `→` | move the cursor left / right one character |
 | `w` / `b` | move the cursor forward / back one word (`8w`) |
-| `0` / `$`, `Home` / `End` | move the cursor to the start / end of the row |
+| `0`, `^` or `Home` / `$` or `End` | move the cursor to the start / end of the row |
 | `d` / `u`, `Ctrl+D` / `Ctrl+U` | scroll down / up half a page |
 | `gg` / `G` | jump to the top / bottom, or to a row with a count (`12G`) |
 | `o` | open the file path or URL **under the cursor** |
@@ -2563,6 +3204,7 @@ GitHub"), its dimmed `[…]` hint on the
 palette row is derived from
 `palette::shortcut_for`. If you add or change such a
 shortcut, update `shortcut_for` so the hint matches - the rule is enforced in
+`AGENTS.md`.
 ```
 
 with:
@@ -2571,6 +3213,11 @@ with:
 The status line, the help window and the keys in the palette all come from
 `SHORTCUTS` in `src/tui/shortcuts.rs`, and a test presses its chords. If you add
 or change a key, change its row there and this page. The rule is in
+`AGENTS.md`.
+
+The titles of the panes, the tabs and the address of the review name keys too. One
+that does not fit whole is left out there, as in the status line, and never takes
+room from the text before it.
 ```
 
 In `apps/difit-wrapper/docs/testing.md`, replace:
@@ -2589,11 +3236,20 @@ with:
 ```markdown
 - `tui::keys`: the commands, the shortcut table and the chords agree; a table of
   which part of dif takes a key, by what is open; chords with Caps Lock, and an
-  Option character that stays text.
+  Option character that stays text. The first test presses the chords of the
+  table, so it skips the rows that name none. `gg` / `G` and the triple-click are
+  tested in `tui::app::scroll`, and the wheel, a drag, the double-click and
+  **Select text** in `tui::app::select`, each by doing it.
 - `tui::app::command_tests`: keys in, screens out. The palette's rows with their
-  keys, its filter by words, `Enter` with no command left, the help window whole
-  and scrolled on a small screen, what closes it, and the status line. The
-  toolkit covers the palette, the help window and vim's grammar themselves.
+  keys and its band, its filter by words, the editing of the filter, a pasted line
+  break, `Enter` with no command left, the help window at three sizes down to
+  its last line, what closes it, the status line with and without room for one
+  more shortcut, one spelling of the keys on the panes, and the titles and hints
+  at widths where a key fits and where it does not. The toolkit covers the
+  palette, the help window and vim's grammar themselves.
+- `tui::app::scroll`, `keys`: the ends of a row, counts and jumps in both
+  documents, a `g` before another key, and letters with Ctrl or Alt, which do
+  nothing but `Ctrl+D` and `Ctrl+U`.
 ```
 
 - [ ] **Step 2: Run every check of the app, once**
@@ -2607,7 +3263,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 559 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 612 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with `-- --test-threads=1`: its tests
 pick free ports, and two of them can pick the same one.
 
@@ -2648,15 +3304,25 @@ What a person sees:
 
 - The palette keeps the commands that have every word typed, in any order.
   `Enter` with no command left keeps it open.
-- Keys are called `Ctrl+R` instead of `^R` in the palette, the help window and
-  the status line, which shows only shortcuts that fit whole.
-- The help window shows descriptions whole and scrolls when the screen is small.
-- In a document, `0`, `$`, `Home`, `End` and the side arrows move in the row, and
-  `12G` goes to row 12.
-- The filter of the palette has a cursor that moves, `Ctrl+W` and `Ctrl+U`.
+- Keys are called `Ctrl+R` instead of `^R` everywhere: in the palette, the help
+  window, the status line, the titles of both panes, beside the address of the
+  review and after a session has ended. All of these leave out a key that does
+  not fit whole. At 80 columns the agent's title keeps `Ctrl+Q quit` and has no
+  room for `Ctrl+P cmds`, which the status line names as `Ctrl+P palette`.
+- The palette has a blank row for its rule, muted numbers, keys at the right edge
+  and a band over the highlighted row. Its filter has a cursor that moves,
+  `Ctrl+W` and `Ctrl+U`, and a pasted line break is a space in it.
+- The help window is as large as its text, wraps descriptions and scrolls to the
+  last one when the screen is small.
+- In a document, `0`, `^`, `$`, `Home`, `End` and the side arrows move in the row,
+  and `12G` goes to row 12. `gj` moves nothing.
+- A letter with Ctrl is no document key but for `Ctrl+D` and `Ctrl+U`, and
+  Ctrl+Alt+P goes to the focused agent.
 
-What each key did, it still does. One new test presses every key that dif names
-and compares what runs.
+What each key that dif names did, it still does. One new test presses every chord
+of the table and compares what runs. The rows without a chord, such as `gg/G` and
+the mouse, have tests that do them.
+
 
 Checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
 `cargo test` in `apps/difit-wrapper`.

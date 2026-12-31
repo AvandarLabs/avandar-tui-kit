@@ -40,7 +40,7 @@ when it is merged.
 | --- | --- | --- |
 | `m10-widget-lab`, in the toolkit commit dif has | `git clone --quiet https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && git -C "$TOOLKIT" checkout --quiet "$(grep -m 1 -oE '[0-9a-f]{40}' apps/difit-wrapper/Cargo.toml)" && grep -rn 'pub enum TabsTarget' "$TOOLKIT/crates/avandar-tui-widgets/src/layout"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | One line |
 | `m10-dif-commands` | `grep -n 'fn draw_statusline' apps/difit-wrapper/src/tui/draw.rs && ls apps/difit-wrapper/src/tui/overlays.rs` | One line each |
-| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 559 tests |
+| dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 612 tests |
 
 Tests that run a program in a pane start `$SHELL -ic` and wait up to 10 seconds.
 A slow shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives
@@ -150,7 +150,7 @@ impl App {
 | `src/tui/app/scroll.rs`, `app/prompts.rs`, `src/tui/keys.rs`, `src/tui/event_loop.rs` | Change | The new names, and the end of a notice |
 | `src/tui/app/layout_tests.rs` | Create | The tabs, the panes and the status line, by click and screen |
 | `src/tui/app/command_tests.rs` | Change | The person at the screen can click, for the new tests |
-| `src/tui/app/color_tests.rs`, `app/forward_tests.rs`, `app/prompts_tests.rs`, `app/select_tests.rs`, `app/typing_tests.rs` | Change | The new names |
+| `src/tui/app/color_tests.rs`, `app/forward_tests.rs`, `app/prompts_tests.rs`, `app/retry_tests.rs`, `app/select_tests.rs`, `app/typing_tests.rs` | Change | The new names |
 | `docs/architecture.md`, `docs/features.md`, `docs/testing.md` | Change | The three values, and a strip in a narrow pane |
 
 What becomes of the tests that go: going around at the ends of the tabs and
@@ -164,8 +164,12 @@ their order are one test of the whole strip. The focus at launch is tested in
   `apps/difit-wrapper/AGENTS.md`. Comments never mention a plan or an earlier
   version of the code.
 - Nothing moves on a screen where the tabs fit: the panes, their borders and
-  titles, the `(tab)` beside the strip, the windows and the status line look as
+  titles, the `(Tab)` beside the strip, the windows and the status line look as
   they do today.
+- Where they do not fit, the active name is whole and `…` stands at each cut end.
+  A name wider than the whole strip is shown from its start.
+- A click on a tab opens it today, and keeps doing so at every width, also after
+  the screen changed its size. The hit areas are only where a name is drawn.
 - One fact has one place. The focus is only in `split`, the open view only in
   `views`, a notice only in `status`.
 - A key changes neither the end of a notice nor its text. It stays three
@@ -191,7 +195,6 @@ In `apps/difit-wrapper/src/tui/app/command_tests.rs`, replace:
 
 ```rust
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
-use ratatui::{Terminal, backend::TestBackend};
 ```
 
 with:
@@ -200,7 +203,6 @@ with:
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
-use ratatui::{Terminal, backend::TestBackend, layout::Position};
 ```
 
 In `apps/difit-wrapper/src/tui/app/command_tests.rs`, replace:
@@ -259,14 +261,27 @@ In `apps/difit-wrapper/src/tui/app/command_tests.rs`, replace:
 
 ```rust
     fn shows(&mut self, text: &str) -> bool {
-        self.screen().iter().any(|row| row.contains(text))
 ```
 
 with:
 
 ```rust
     pub(super) fn shows(&mut self, text: &str) -> bool {
-        self.screen().iter().any(|row| row.contains(text))
+```
+
+In `apps/difit-wrapper/src/tui/app/command_tests.rs`, replace:
+
+```rust
+    /// Where `text` starts on the screen.
+    fn find(&mut self, text: &str) -> Option<Position> {
+```
+
+with:
+
+```rust
+    /// Give the screen another size, as a terminal does while dif runs.
+    pub(super) fn resize(&mut self, width: u16, height: u16) {
+        self.terminal.backend_mut().resize(width, height);
     }
 
     /// Click the first cell of `text`, which is on the screen.
@@ -287,12 +302,6 @@ with:
 
     /// Where `text` starts on the screen.
     pub(super) fn find(&mut self, text: &str) -> Option<Position> {
-        self.screen();
-        let buffer = self.terminal.backend().buffer();
-        buffer.area.positions().find(|start| {
-            let cells = (start.x..buffer.area.right()).map(|x| buffer[(x, start.y)].symbol());
-            cells.collect::<String>().starts_with(text)
-        })
 ```
 
 Create `apps/difit-wrapper/src/tui/app/layout_tests.rs`:
@@ -306,18 +315,12 @@ use crossterm::event::{KeyCode, KeyModifiers};
 use super::command_tests::Person;
 use crate::tui::main_diff_view::MainDiffView;
 
-/// dif with the diff guide open, on a screen whose left pane has no room for
-/// every tab.
-fn on_a_narrow_screen() -> Person {
-    Person::at(60, 12)
-}
-
 #[test]
 fn every_tab_is_on_the_screen_where_they_fit() {
     // The left half of 78 columns has 37 inside its border.
     for (width, strip) in [
         (78, "│ view · Logs · Test plan · Diff guide│"),
-        (100, "│ view · Logs · Test plan · Diff guide (tab)"),
+        (100, "│ view · Logs · Test plan · Diff guide (Tab)"),
     ] {
         let mut person = Person::at(width, 12);
         assert!(person.shows(strip), "{:#?}", person.screen());
@@ -325,27 +328,49 @@ fn every_tab_is_on_the_screen_where_they_fit() {
 }
 
 #[test]
-fn a_narrow_pane_shows_the_whole_tab_of_its_view_and_marks_what_is_cut() {
-    let mut person = on_a_narrow_screen();
-    assert!(person.shows("Diff guide"), "{:#?}", person.screen());
-    assert!(person.shows("…"), "{:#?}", person.screen());
-
+fn the_tab_of_the_open_view_is_whole_before_and_after_a_resize() {
+    let mut person = Person::at(100, 12);
     person.press(KeyCode::Char('h'), KeyModifiers::ALT);
-    person.press(KeyCode::Tab, KeyModifiers::NONE);
-    assert!(person.shows("Logs"), "{:#?}", person.screen());
+    for (width, is_cut) in [(100, false), (60, true), (30, true), (78, false)] {
+        person.resize(width, 12);
+        for _ in 0..3 {
+            let label = person.app.active_diff_view.label();
+            let strip = person.screen().remove(1);
+            assert!(strip.contains(label), "{label} on {width}: {strip}");
+            assert_eq!(strip.contains('…'), is_cut, "on {width}: {strip}");
+            person.press(KeyCode::Tab, KeyModifiers::NONE);
+        }
+    }
 }
 
 #[test]
-fn a_click_opens_the_tab_under_the_pointer_also_where_the_strip_is_cut() {
-    let mut person = on_a_narrow_screen();
-
-    person.click("Test plan");
-    assert_eq!(person.app.active_diff_view, MainDiffView::TestPlan);
-
-    person.press(KeyCode::BackTab, KeyModifiers::NONE);
-    assert_eq!(person.app.active_diff_view, MainDiffView::Log);
-    person.click("D");
+fn a_name_wider_than_the_strip_is_shown_from_its_start() {
+    let mut person = Person::at(60, 12);
+    person.press(KeyCode::Char('h'), KeyModifiers::ALT);
+    person.resize(22, 12);
+    assert!(person.shows("…Diff g…"), "{:#?}", person.screen());
+    person.click("Diff g");
     assert_eq!(person.app.active_diff_view, MainDiffView::Guide);
+
+    person.press(KeyCode::Tab, KeyModifiers::NONE);
+    assert!(person.shows("…Logs"), "{:#?}", person.screen());
+}
+
+#[test]
+fn a_click_opens_the_tab_under_the_pointer_before_and_after_a_resize() {
+    let mut person = Person::at(100, 12);
+    for (width, label, view) in [
+        (100, "Test plan", MainDiffView::TestPlan),
+        (60, "Logs", MainDiffView::Log),
+        (100, "Diff guide", MainDiffView::Guide),
+        // The end of a name that the strip cuts is still its tab.
+        (60, "s ·", MainDiffView::Log),
+        (100, "Test plan", MainDiffView::TestPlan),
+    ] {
+        person.resize(width, 12);
+        person.click(label);
+        assert_eq!(person.app.active_diff_view, view, "{label} on {width}");
+    }
 }
 ```
 
@@ -371,9 +396,10 @@ Run:
 cargo test --lib layout_tests
 ```
 
-Expected: FAIL. The one about a narrow pane fails at its first assertion: the
-strip ends in `Test plan · D`. The other two pass: a strip that fits must not
-change, and clicks must stay right when a strip is cut.
+Expected: FAIL. Two of the four fail at an assertion, at 60 columns and at 22: the
+strip ends in `Test plan · D`, then in `view · L`. The other two pass: a strip
+that fits must not change, and a click already opens the tab under the pointer,
+before and after a resize.
 
 - [ ] **Step 3: Make the views tabs**
 
@@ -495,14 +521,14 @@ use avandar_tui_kit::widgets::style::width::cell_width;
 with:
 
 ```rust
-use avandar_tui_kit::widgets::style::width::WidthLimit;
+use avandar_tui_kit::widgets::style::width::{WidthLimit, cell_width};
 ```
 
 In `apps/difit-wrapper/src/tui/draw.rs`, replace:
 
 ```rust
     register_tabs(&mut app.hit_areas, rows[0]);
-    let strip = tab_strip(app.active_diff_view, &app.theme);
+    let strip = tab_strip(app.active_diff_view, rows[0].width, &app.theme);
     f.render_widget(Paragraph::new(strip), rows[0]);
 ```
 
@@ -550,9 +576,12 @@ with:
     match view {
 ```
 
-In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+In `apps/difit-wrapper/src/tui/draw.rs`, delete:
 
 ```rust
+    }
+}
+
 fn register_tabs(areas: &mut avandar_tui_kit::mouse::HitAreas<Target>, strip: Rect) {
     let mut x = strip.x.saturating_add(8); // " view · "
     for view in MainDiffView::CYCLE {
@@ -560,11 +589,13 @@ fn register_tabs(areas: &mut avandar_tui_kit::mouse::HitAreas<Target>, strip: Re
         let tab = Rect::new(x, strip.y, width, strip.height).intersection(strip);
         areas.push(tab, Target::Tab(view));
         x = x.saturating_add(width + 3); // " · "
-    }
-}
+```
 
+In `apps/difit-wrapper/src/tui/draw.rs`, replace:
+
+```rust
 /// The `view · Logs · Diff guide` strip, active view bold. Mirrors `tasks`.
-fn tab_strip(active: MainDiffView, theme: &Theme) -> Line<'static> {
+fn tab_strip(active: MainDiffView, width: u16, theme: &Theme) -> Line<'static> {
     let dim = theme.style(Role::Muted);
     let mut spans = vec![Span::raw(" "), Span::styled("view · ", dim)];
     for (i, v) in MainDiffView::CYCLE.iter().enumerate() {
@@ -574,8 +605,9 @@ fn tab_strip(active: MainDiffView, theme: &Theme) -> Line<'static> {
         let style = if *v == active { emphasis(theme) } else { dim };
         spans.push(Span::styled(v.label(), style));
     }
-    spans.push(Span::styled("   (tab)", dim));
-    Line::from(spans)
+    let mut strip = Line::from(spans);
+    push_keys(&mut strip, &["   (Tab)"], width, dim);
+    strip
 ```
 
 with:
@@ -591,7 +623,14 @@ fn draw_tabs(f: &mut Frame, area: Rect, app: &mut App) {
     let [tabs, hint] =
         Layout::horizontal([Constraint::Length(strip_width), Constraint::Min(0)]).areas(row);
     f.render_widget(app.views.to_widget_mut(&app.theme), tabs);
-    f.render_widget(Line::styled("   (tab)", app.theme.style(Role::Muted)), hint);
+    let mut key = Line::default();
+    push_keys(
+        &mut key,
+        &["   (Tab)"],
+        hint.width,
+        app.theme.style(Role::Muted),
+    );
+    f.render_widget(key, hint);
     app.views
         .register_hit_areas(&mut app.hit_areas, Target::Tabs);
 ```
@@ -854,23 +893,37 @@ with:
 In `apps/difit-wrapper/src/tui/app/layout_tests.rs`, replace:
 
 ```rust
-    assert_eq!(person.app.active_diff_view, MainDiffView::TestPlan);
+            let label = person.app.active_diff_view.label();
+```
 
-    person.press(KeyCode::BackTab, KeyModifiers::NONE);
-    assert_eq!(person.app.active_diff_view, MainDiffView::Log);
-    person.click("D");
+with:
+
+```rust
+            let label = person.app.active_diff_view().label();
+```
+
+In `apps/difit-wrapper/src/tui/app/layout_tests.rs`, replace:
+
+```rust
     assert_eq!(person.app.active_diff_view, MainDiffView::Guide);
 ```
 
 with:
 
 ```rust
-    assert_eq!(person.app.active_diff_view(), MainDiffView::TestPlan);
-
-    person.press(KeyCode::BackTab, KeyModifiers::NONE);
-    assert_eq!(person.app.active_diff_view(), MainDiffView::Log);
-    person.click("D");
     assert_eq!(person.app.active_diff_view(), MainDiffView::Guide);
+```
+
+In `apps/difit-wrapper/src/tui/app/layout_tests.rs`, replace:
+
+```rust
+        assert_eq!(person.app.active_diff_view, view, "{label} on {width}");
+```
+
+with:
+
+```rust
+        assert_eq!(person.app.active_diff_view(), view, "{label} on {width}");
 ```
 
 In `apps/difit-wrapper/src/tui/app/select_tests.rs`, replace:
@@ -988,14 +1041,16 @@ git commit -m "feat(difit-wrapper): keep the active tab whole in a narrow pane"
 In `apps/difit-wrapper/src/tui/app/layout_tests.rs`, replace:
 
 ```rust
-    assert_eq!(person.app.active_diff_view(), MainDiffView::Guide);
+        assert_eq!(person.app.active_diff_view(), view, "{label} on {width}");
+    }
 }
 ```
 
 with:
 
 ```rust
-    assert_eq!(person.app.active_diff_view(), MainDiffView::Guide);
+        assert_eq!(person.app.active_diff_view(), view, "{label} on {width}");
+    }
 }
 
 #[test]
@@ -1554,13 +1609,13 @@ use super::panes::LLM_PANE;
 In `apps/difit-wrapper/src/tui/event_loop.rs`, replace:
 
 ```rust
-    } else if !app.modal_open() && app.focus == Panel::Llm {
+    } else if app.focus == Panel::Llm
 ```
 
 with:
 
 ```rust
-    } else if !app.modal_open() && app.split.focused_pane() == LLM_PANE {
+    } else if app.split.focused_pane() == LLM_PANE
 ```
 
 In `apps/difit-wrapper/src/tui/startup/mod.rs`, replace:
@@ -1757,20 +1812,40 @@ with:
 In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
 
 ```rust
-use super::forwarding::{take_agent_input, with_recording_agent};
-use super::{App, Panel};
-use crate::inject::prompt::Prompt;
-use crate::tui::event_loop::dispatch_input;
+use super::{App, Panel, frame};
 ```
 
 with:
 
 ```rust
-use super::App;
-use super::forwarding::{take_agent_input, with_recording_agent};
-use crate::inject::prompt::Prompt;
-use crate::tui::event_loop::dispatch_input;
-use crate::tui::panes::DIFF_PANE;
+use super::{App, frame};
+```
+
+In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
+
+```rust
+use crate::tui::main_diff_view::MainDiffView;
+```
+
+with:
+
+```rust
+use crate::tui::main_diff_view::MainDiffView;
+use crate::tui::panes::{DIFF_PANE, LLM_PANE};
+```
+
+In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
+
+```rust
+    for panel in [Panel::Llm, Panel::Difit] {
+        app.focus = panel;
+```
+
+with:
+
+```rust
+    for pane in [LLM_PANE, DIFF_PANE] {
+        app.split.focus(pane);
 ```
 
 In `apps/difit-wrapper/src/tui/app/typing_tests.rs`, replace:
@@ -1806,8 +1881,9 @@ git commit -m "refactor(difit-wrapper): divide the screen with the toolkit"
 
 **Files:** `src/tui/app/layout_tests.rs`, `src/tui/app/select_tests.rs`,
 `src/tui/app/forward_tests.rs`, `src/tui/app/prompts_tests.rs`,
-`src/tui/app/mod.rs`, `src/tui/app/select.rs`, `src/tui/app/prompts.rs`,
-`src/tui/event_loop.rs`, `src/tui/startup/mod.rs`, `src/tui/draw.rs`
+`src/tui/app/retry_tests.rs`, `src/tui/app/mod.rs`, `src/tui/app/select.rs`,
+`src/tui/app/prompts.rs`, `src/tui/event_loop.rs`, `src/tui/startup/mod.rs`,
+`src/tui/draw.rs`
 
 - [ ] **Step 1: Write the test of a notice, and read the others from the status line**
 
@@ -1961,7 +2037,6 @@ In `apps/difit-wrapper/src/tui/app/prompts_tests.rs`, replace:
     });
 
     let notice = app.notice.take().unwrap().0;
-    assert_eq!(notice, "Claude may have only part of 1 review comment(s)");
 ```
 
 with:
@@ -1970,22 +2045,68 @@ with:
         notice(&app).is_some()
     });
 
-    assert_eq!(
-        notice(&app).unwrap(),
-        "Claude may have only part of 1 review comment(s)"
-    );
+    let notice = notice(&app).unwrap();
 ```
 
-In `apps/difit-wrapper/src/tui/app/prompts_tests.rs`, replace:
+In `apps/difit-wrapper/src/tui/app/retry_tests.rs`, replace:
 
 ```rust
-    assert!(app.notice.is_some());
+
+    let notice = app.notice.take().unwrap().0;
+    let expected = "Claude may have only part of 1 review comment(s): \"Send all\" can retry";
 ```
 
 with:
 
 ```rust
-    assert!(notice(&app).is_some());
+
+    let notice = notice(&app).unwrap();
+    let expected = "Claude may have only part of 1 review comment(s): \"Send all\" can retry";
+```
+
+In `apps/difit-wrapper/src/tui/app/retry_tests.rs`, replace:
+
+```rust
+    app.inject_pending(Instant::now());
+    assert!(app.notice.is_none(), "it is said once");
+```
+
+with:
+
+```rust
+    let _ = app.status.tick(Instant::now() + Duration::from_secs(3));
+    app.inject_pending(Instant::now());
+    assert_eq!(super::notice(&app), None, "it is said once");
+```
+
+In `apps/difit-wrapper/src/tui/app/retry_tests.rs`, replace:
+
+```rust
+    assert!(!app.llm_alive());
+    let notice = app.notice.take().unwrap().0;
+```
+
+with:
+
+```rust
+    assert!(!app.llm_alive());
+    let notice = notice(&app).unwrap();
+```
+
+In `apps/difit-wrapper/src/tui/app/retry_tests.rs`, replace:
+
+```rust
+
+    let notice = app.notice.take().unwrap().0;
+    assert_eq!(notice, "\"Send all\" can no longer retry");
+```
+
+with:
+
+```rust
+
+    let notice = notice(&app).unwrap();
+    assert_eq!(notice, "\"Send all\" can no longer retry");
 ```
 
 - [ ] **Step 2: Run them**
@@ -2372,7 +2493,7 @@ with:
 ```markdown
   `Shift+Tab` cycle them in order: Logs, Test plan, Diff guide. A click on a tab
   opens it. In a narrow pane the strip keeps the active tab whole and shows `…`
-  where it is cut.
+  where it is cut. A name wider than the strip is shown from its start.
 ```
 
 In `apps/difit-wrapper/docs/testing.md`, replace:
@@ -2385,8 +2506,10 @@ with:
 
 ```markdown
 - `tui::app::layout_tests`: the tabs, the panes and the status line on a screen.
-  A narrow pane keeps the active tab whole, a click opens a tab also where the
-  strip is cut, each pane has half the screen, and a notice stays three seconds.
+  While the screen changes its size, the active tab stays whole, a name wider
+  than the strip shows from its start, and a click opens the tab under the
+  pointer, also one that is cut. Each pane has half the screen, and a notice
+  stays three seconds.
 - `tui::main_diff_view`: the tabs, in the order `Tab` goes through them.
 - `tui::panes`: the LLM pane has the focus at launch.
 ```
@@ -2402,7 +2525,7 @@ cargo test
 ```
 
 Expected: no output from the first, no warning from the second, and every suite
-passes. The library has 559 tests. If `tests/web_shell.rs` fails on macOS with
+passes. The library has 613 tests. If `tests/web_shell.rs` fails on macOS with
 `Address already in use`, run it alone with `-- --test-threads=1`: its tests
 pick free ports, and two of them can pick the same one.
 
@@ -2443,7 +2566,8 @@ What a person sees:
 
 - In a pane too narrow for every tab, the strip keeps the active tab whole and
   shows `…` where it is cut. Before, the last tabs ran out of the pane, also the
-  active one.
+  active one. A name wider than the strip is shown from its start.
+
 
 The rest looks and acts the same: the halves of the screen, clicks on tabs, and
 a notice that stays three seconds.
