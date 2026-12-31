@@ -1036,6 +1036,24 @@ fn a_row_of_the_list_comes_before_everything_around_it() {
     assert_eq!(split_height(2, wanted), ([true, false, false], 1));
     assert_eq!(split_height(9, wanted), ([true, false, true], 7));
 }
+
+/// A row that starts a page away may be taller than the list. Showing it from
+/// its start would pass the lines before it.
+#[test]
+fn a_page_down_passes_no_line_that_was_on_no_screen() {
+    let heights = [4, 17, 5, 12, 33, 4, 19, 1];
+    let mut list = create_list(create_rows(&heights));
+    list.record_height(20);
+    let mut num_seen = list.lines_shown(20).end;
+    for _ in 0..20 {
+        assert!(list.apply(Motion::PageDown(1)));
+        list.record_height(20);
+        let shown = list.lines_shown(20);
+        assert!(shown.start <= num_seen, "{num_seen} {shown:?}");
+        num_seen = num_seen.max(shown.end);
+    }
+    assert_eq!(list.position(), Some(heights.len() - 1));
+}
 ```
 
 - [ ] **Step 5: Run them**
@@ -1250,8 +1268,13 @@ impl ListCore {
     /// The lines on the screen when `height` of them fit. The range may go on
     /// past the last line.
     pub fn lines_shown(&self, height: u16) -> Range<usize> {
+        self.lines_shown_at(self.position, self.offset, height)
+    }
+
+    /// The same if the row at `position` were highlighted.
+    fn lines_shown_at(&self, position: usize, offset: usize, height: u16) -> Range<usize> {
         let height = usize::from(height);
-        let Some(row) = self.rows.get(self.position) else {
+        let Some(row) = self.rows.get(position) else {
             return 0..height;
         };
         if height == 0 {
@@ -1265,7 +1288,7 @@ impl ListCore {
             row.start..row.tail
         } else {
             let num_hidden = row.tail - row.start - height;
-            let first = row.start + self.offset.min(num_hidden);
+            let first = row.start + offset.min(num_hidden);
             first..first + height
         };
         let num_lines = self.rows.last().map_or(0, |row| row.tail);
@@ -1368,11 +1391,29 @@ impl ListCore {
         } else {
             let goal = line.saturating_add(distance);
             let last_reached = num_starting_before(goal.saturating_add(1)) - 1;
-            last_reached.max(self.position + 1).min(self.rows.len() - 1)
+            let last_reached = last_reached.min(self.rows.len() - 1);
+            self.last_row_without_a_gap(distance, last_reached)
         };
         if position != self.position {
             self.set_position(position);
         }
+    }
+
+    /// The last row up to `position` that can be shown without passing a line
+    /// that was on no screen. A tall row is shown from its start, so going to
+    /// it may move the list by more than `distance` lines. The next row always
+    /// counts.
+    fn last_row_without_a_gap(&self, distance: usize, position: usize) -> usize {
+        let last_first_line = self
+            .lines_shown(self.page_rows)
+            .start
+            .saturating_add(distance);
+        let first_line_at = |row| self.lines_shown_at(row, 0, self.page_rows).start;
+        let next_row = (self.position + 1).min(self.rows.len() - 1);
+        (next_row..=position)
+            .rev()
+            .find(|row| first_line_at(*row) <= last_first_line)
+            .unwrap_or(next_row)
     }
 
     /// The part of `lines` that holds whole rows. A row taller than all of it
