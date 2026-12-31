@@ -581,19 +581,22 @@ use std::{
 pub const LONG: Duration = Duration::from_secs(60);
 
 /// The program in `examples/process_fixture.rs`, with these arguments.
+///
+/// Cargo puts it into `examples` in the directory of the profile. How far below
+/// that directory a test program is depends on the version of cargo, so this
+/// looks upward from the test program.
 pub fn fixture(arguments: &[&str]) -> Command {
-    // target/<profile>/deps/<this test>, next to target/<profile>/examples.
+    let name = format!("process_fixture{}", env::consts::EXE_SUFFIX);
     let test = env::current_exe().unwrap();
-    let program = test
+    let Some(program) = test
         .ancestors()
-        .nth(2)
-        .unwrap()
-        .join("examples")
-        .join(format!("process_fixture{}", env::consts::EXE_SUFFIX));
-    assert!(
-        program.exists(),
-        "build the fixture first: cargo build -p avandar-tui-tasks --features process --example process_fixture"
-    );
+        .map(|directory| directory.join("examples").join(&name))
+        .find(|program| program.is_file())
+    else {
+        panic!(
+            "build the fixture first: cargo build -p avandar-tui-tasks --features process --example process_fixture"
+        );
+    };
     let mut command = Command::new(program);
     command.args(arguments);
     command
