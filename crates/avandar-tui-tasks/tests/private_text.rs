@@ -2,7 +2,9 @@
 
 use std::{error::Error, fmt::Debug};
 
-use avandar_tui_tasks::{LatestValue, TakeOnce, Task, TaskError, TaskStart, TaskStatus};
+use avandar_tui_tasks::{
+    LatestValue, TakeOnce, Task, TaskError, TaskStart, TaskStatus, WatchStatus,
+};
 
 const MARKER: &str = "private words";
 
@@ -41,4 +43,7 @@ fn shared_slots_and_watchers_do_not_show_what_they_hold() {
     let request = TakeOnce::new();
     assert_eq!(request.put(MARKER), None);
     assert_silent(&request);
+    assert_silent(&WatchStatus::Panicked {
+        message: Some(MARKER.to_owned()),
+    });
 }

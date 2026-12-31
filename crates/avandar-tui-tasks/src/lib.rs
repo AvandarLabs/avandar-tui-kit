@@ -12,4 +12,4 @@ mod worker;
 pub use cancel::CancelToken;
 pub use error::TaskError;
 pub use task::{Task, TaskStart, TaskStatus};
-pub use watch::{LatestValue, TakeOnce};
+pub use watch::{LatestValue, TakeOnce, Watch, WatchSettings, WatchStatus};

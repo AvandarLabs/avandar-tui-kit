@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use avandar_tui_tasks::{CancelToken, LatestValue, TakeOnce, Task};
+use avandar_tui_tasks::{CancelToken, LatestValue, TakeOnce, Task, Watch};
 
 /// Can be sent, and cannot be shared.
 type OneThreadAtATime = Cell<u8>;
@@ -23,4 +23,5 @@ fn slots_can_be_shared_by_threads() {
     assert_sync::<LatestValue<u8>>();
     assert_send::<TakeOnce<OneThreadAtATime>>();
     assert_sync::<TakeOnce<OneThreadAtATime>>();
+    assert_send::<Watch<u8>>();
 }
