@@ -77,7 +77,7 @@ and this crate's `style` module.
 | `nucleo-matcher` 0.3 | `fuzzy` | Scoring in the fuzzy picker. Private. |
 | `tui-tree-widget` 0.24 | `tree` | Drawing a tree and holding its open nodes. Private. |
 | `walkdir` 2 | `tree-walk` | Reading directories. Private. |
-| `clap` 4, no default features | `clap` | Building menus from a command definition. Its types are public. |
+| `clap` 4 with `std`, no default features | `clap` | Building menus from a command definition. Its types are public. |
 | `jiff` 1 | `jiff` | The time dial. Its types are public. |
 | `ratatui-mouse` | `mouse` | `HitAreas<T>`. Its types are public. |
 
@@ -125,7 +125,7 @@ below it. `style` imports from none.
 | `input` (first file) | `mod.rs`, `line.rs`, `line/keys.rs`, `line/view.rs` | `m10-keys` |
 | `command` (keys) | `mod.rs`, `motion.rs`, `motion/tables.rs`, `motion/settings.rs`, `vim.rs`, `keys.rs`, `keys/option_glyph.rs`, `keys/layer.rs` | `m10-keys` |
 | `command` (the rest) | `catalog.rs`, `palette.rs`, `palette/view.rs`, `shortcuts.rs`, `shortcuts/parity.rs`, `shortcuts/help.rs` | `m10-command` |
-| `pick` | `mod.rs`, `menu.rs`, `menu/view.rs`, `clap_menu.rs`, `select.rs`, `listing.rs`, `listing/state.rs`, `listing/view.rs`, `list.rs`, `filter.rs`, `quick.rs`, `checklist.rs` | `m11-pick` |
+| `pick` | `mod.rs`, `core.rs`, `view.rs`, `menu.rs`, `menu/{set,view}.rs`, `clap_menu.rs`, `select.rs`, `select/view.rs`, `listing.rs`, `listing/{words,body,table,title,state,view}.rs`, `list.rs`, `filter.rs`, `quick.rs`, `checklist.rs` | `m11-pick` |
 | `pick` (fuzzy) | `fuzzy.rs`, `fuzzy/matcher.rs`, `fuzzy/state.rs`, `fuzzy/view.rs` | `m11-fuzzy-tree` |
 | `tree` | `mod.rs`, `build.rs`, `state.rs`, `kind.rs`, `view.rs`, `walk.rs` | `m11-fuzzy-tree` |
 | `input` (the rest) | `text.rs`, `compose.rs`, `confirm.rs`, `choice.rs`, `question.rs`, `dial.rs`, `dial/wheel.rs`, `dial/view.rs`, `amount_dial.rs`, `time_dial.rs` | `m12-fields` |
@@ -2028,7 +2028,9 @@ pub fn cursor_position(&self, area: Rect) -> Option<Position>;
 - Resizing and drawing again follow the table in [Drawing](#drawing): neither
   moves the highlight or changes a filter.
 - The last row is `ListSettings::hint`, when the size leaves room for one row
-  of the list as well.
+  of the list as well. In a low window a list keeps one row, then the title or
+  the field gets one, then the hint, then the column headers and the blank row. A
+  refusal takes the last row even without a hint.
 
 ## Menus
 
@@ -2111,7 +2113,8 @@ impl<I: Clone + Eq, A: Clone> MenuState<I, A> {
 ```
 
 - **Remembered levels.** The set remembers the highlighted row of each menu by
-  id. Opening it again, from anywhere, comes back to that row.
+  id. Opening it again, from anywhere, comes back to that row. Opening a menu
+  that is open already goes back to it.
 - **Rows** are the marker, a right-aligned number and a period, the label, the
   note, and a `›` at the right edge of a row that leads to a submenu. Two
   cells are always kept for the `›`, so labels are cut at the same column.
@@ -2143,7 +2146,8 @@ pub fn clap_subcommands<'a>(
     path: &[&str],
 ) -> Result<Vec<ClapSubcommand<'a>>, WidgetsError>;
 
-/// Every command that can run, for a test that a menu or a form covers each.
+/// Every visible command without visible subcommands, for a test that a menu or
+/// a form covers each.
 pub fn clap_leaf_paths(command: &clap::Command) -> Vec<Vec<String>>;
 ```
 
@@ -2247,7 +2251,7 @@ pub struct ListingRow<K> {
     /// One text per column. Missing cells are empty, extra ones are ignored.
     pub cells: Vec<String>,
     pub group: Option<ListingGroup>,
-    /// After the last column. Searched.
+    /// On a line of its own below the cells. Searched.
     pub note: Option<String>,
     /// For the whole row, instead of each column's.
     pub paint: Option<Paint>,
@@ -2350,18 +2354,22 @@ impl<K: Clone + PartialEq> ListingState<K> {
   A change highlights the first row that is left.
 - **Status**, after the title: `12 entries`, `1 entry`,
   `filter: tea   3 of 12` for a kept filter, and `/tea   3 of 12` while
-  searching, with the terminal's cursor after the query.
+  searching, with the terminal's cursor after the query. Title and status are
+  one space apart. While searching in a narrow row the counts go first, then the
+  title.
 - **Columns** get `allocate_column_widths` over the rows that are shown, two
   spaces before the first and between columns. The last column is never
-  padded, so lines have no trailing spaces.
-- **Groups** come in the order their first row has. A heading cannot be
+  padded. A row whose last cell is empty ends in the gap before it.
+- **Groups** come in the order their first row has, with a blank row between
+  two. Rows without a group are one group. A heading cannot be
   highlighted. When the highlighted row is the first of its group, the heading
   is shown with it.
 - A refused row can be highlighted, like any other. Its reason takes the place
   of the hint, in `Warning`, until the next key.
 - `Natural` gives the same rows at full width, every cell with the app's text
   byte for byte: a family stays a family, and a tab stays a tab. An app that
-  turns them into text without color has its piped output.
+  turns them into text without color has its piped output. A listing without rows
+  is the words for that and nothing else.
 
 ## Rows of different heights
 
@@ -2404,6 +2412,10 @@ whole width, and each span keeps its own color. An item taller than the list
 shows its start, and moving on scrolls through the rest of it before the next
 item is highlighted. An app that wants a scrollbar splits off a column and
 gives ratatui's `Scrollbar` the two numbers.
+
+Items that cannot be highlighted are shown with the item below them, and the
+last ones with the item above. A jump shows the start of an item, and `End` the
+end of the last one.
 
 `highlighted_row`, `highlight_row` and `Chosen` count items here, not rows.
 
@@ -2522,6 +2534,8 @@ impl<V: Clone + PartialEq> ChecklistState<V> {
 - With more than nine rows, a digit still chooses rows 1 to 9 at once.
 - The checklist draws `[x]` and `[ ]`. Space toggles the highlighted row and
   does not choose. Typed words are split at commas, semicolons and whitespace.
+- `a`, `q` and `u` are read in both cases. With `with_adding` the `a` of the
+  one-handed table opens the field.
 
 ## The fuzzy picker
 

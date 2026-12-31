@@ -112,27 +112,36 @@ crates/avandar-tui-pty/
 │   ├── lookup/cmd_shim.rs the cmd.exe line                          encoding
 │   ├── lookup/windows_programs.rs  extensions, scripts and program
 │   │                      headers, compiled on Windows and in tests encoding
+│   ├── pane.rs            Pane: state, spawn, status, errors        pane
 │   ├── pane/
-│   │   ├── mod.rs         Pane: state, spawn, status, errors        pane
+│   │   ├── threads.rs     the three threads and what they get       pane
+│   │   ├── launch.rs      from a command to what the system is asked pane
+│   │   ├── terminal.rs    the app's end of the terminal             pane
+│   │   ├── shared.rs      screen and queue under their locks        pane
+│   │   ├── writes.rs      PaneWrite and what becomes of it          pane
 │   │   ├── input.rs       Pane: writes, results, write_key, _paste  pane
 │   │   ├── view.rs        Pane: size, scrolling, screen, app text   pane
 │   │   ├── settings.rs    PaneSettings                              pane
 │   │   ├── command.rs     PaneCommand                               pane
 │   │   ├── child.rs       the only file that calls portable-pty     pane
+│   │   ├── child/windows.rs  into the jobs before the first answer  pane
 │   │   ├── reader.rs      reader thread                             pane
 │   │   ├── queue.rs       what the writer does next, pure           pane
 │   │   ├── writer.rs      writer thread                             pane
 │   │   └── observer.rs    the observer thread                       pane
 │   ├── shutdown.rs        settings, report, the stage plan, pure    pane
 │   ├── shutdown/ownership.rs  the one lock                          pane
-│   ├── shutdown/unix.rs   signals, sessions, the process list       pane
+│   ├── shutdown/ownership/stages.rs  shutdown, drop, observer       pane
+│   ├── shutdown/system.rs what a platform must be able to do        pane
+│   ├── shutdown/unix.rs   signals and sessions                      pane
+│   ├── shutdown/unix/process_list.rs  with ps.rs and proc_files.rs  pane
 │   ├── shutdown/windows.rs    the jobs and the console              pane
 │   ├── render.rs          PaneView                                  render
 │   └── surface.rs         PaneSurface, behind `mouse`               render
 ├── examples/
 │   ├── echo_input/        the child of the tests and the lab        pane
 │   └── pane_lab/          main, args, app, draw, log, session       pane, render
-└── tests/                 lifecycle, input, shutdown, windows, support/
+└── tests/                 lifecycle, input, shutdown, unix, support/
 ```
 
 The crate's prose is `docs/pty.md`, and each slice writes its part. What the
@@ -481,6 +490,10 @@ impl Pane {
 | W6 | A failed write settles its own sequence, and every sequence behind it as `NotSent`. `take_error` returns `Write` with the cause. |
 | W7 | Untracked sequences that did not get through are counted, and `take_error` returns `WritesDropped`. |
 | W8 | The queue has no limit in the crate. A child that stops reading blocks only the writer's thread. |
+
+The reader of an older child goes on reading and drops what it reads, so its
+output never reaches the next child's screen. The crate's own answers to a
+child's questions never count as dropped writes.
 
 Queued, written and read are three different facts. The crate reports the
 first two. It never claims the third.
@@ -926,7 +939,7 @@ A **look** answers "what is left?" with two sources:
 | --- | --- |
 | The list has a live process in the session | Something is left |
 | The list has none, twice in a row at least 15 ms apart, and the group test does not contradict it (on macOS, success would) | Nothing is left |
-| The list cannot be read, cannot be understood, or takes over 100 ms. Or list and group test contradict each other. | Uncertain |
+| The list cannot be read, cannot be understood, or takes longer than the look may: 100 ms, in a shutdown the rest of its stage, in a start one second. Or it hides something: the child itself, or on Linux the system's first process. Or list and group test contradict each other. | Uncertain |
 
 - So neither the "not permitted" of macOS nor the success of Linux is ever
   enough alone. The list also shows processes of other users.
@@ -1402,7 +1415,7 @@ finds no marker. The other types hold no text, except that a supervisor and its
 `portable-pty` itself writes the command line to the `log` crate when Windows
 refuses to start a program, and registry variables at the lowest level. This
 crate cannot take that back. Its docs tell an app with a logger to turn the
-target `portable_pty` off, and `pane_lab` shows how.
+target `portable_pty` off.
 
 ## Example programs
 
@@ -1419,6 +1432,7 @@ A child that records what reaches it, for the tests and the lab.
 | `--modes <list>` | Asks for any of `bracketed-paste`, `application-cursor`, `mouse`, `alternate` before `ready` |
 | `--ask` | Sends each query, one of them in two writes, and logs the answers |
 | `--connect <address>` | Holds a connection open for as long as it lives, after sending its role and its process id. A test so sees the end of each process by itself. |
+| `--as-grandchild <address>` | What a second `echo_input` is started with |
 | `--spawn-child <how>` | First of all, starts a second `echo_input` with a connection of its own: `attached`, in its `own-group`, or `detached` from the console (Windows) |
 | `--print <path>` | Prints a file |
 | `--deaf` | Never reads |
@@ -1511,7 +1525,7 @@ asserted by itself.
 | Lifecycle | A start, an exit code, a second child in the same screen with the first one's rows above it, `StillRunning`, a missing directory, a missing program |
 | Writes | A sequence with a wait and a key typed during it arrive in order, and the wait shows in `recent_writes`. The child ends during the first settle time (`NotSent`) and during the second (`PartlySent`). The same for a shutdown and for `close`. A `--deaf` child and a write larger than its buffer: `PartlySent`. |
 | Results over children | Results of the first child are still there after a shutdown and a second start. No id comes twice. |
-| Paste wait | With 200 ms: a child that never asks gets the plain form, one that asks late gets the marked one from then on |
+| Paste wait | With 1000 ms, counted from the child's start: a child that never asks gets the plain form, one that asks late gets the marked one from then on |
 | Size | `echo_input` logs the new size. An unchanged size returns `false` and logs nothing. |
 | Normal exit, something left | The root ends, the grandchild keeps the terminal: `Exited`, then `StillRunning` from `spawn`, then a shutdown ends the grandchild |
 | Terminate, drop, close | Root and grandchild end after each. After a drop the test only waits for the connections. |
@@ -1522,7 +1536,7 @@ asserted by itself.
 | macOS and Linux | `sh -ic` and `bash -ic` with a command that ignores the hang-up: it is in a group of its own, and ends. The same through `$SHELL -ic`, as dif starts it. |
 | macOS and Linux | A child started with the hang-up and terminate signals ignored reaches the kill stage. One that ended by a signal reports it. An ended child stays uncollected while a grandchild lives, checked with `waitid`. A child the test collects itself is `Lost`, and nothing is signalled. |
 | macOS | A look with only the ended child left: the group test answers "not permitted", and it is not taken as proof alone |
-| Windows | The [proofs](#windows-proofs), and each row of the `.cmd` table |
+| Windows | The [proofs](#windows-proofs), and each row of the `.cmd` table, through the crate's own start with the least that can stand in for a pane. They come before `Pane`, so they are in `src/pane/child/tests/`. |
 
 ### Layer 2: cross-target lint
 
@@ -1541,12 +1555,12 @@ the Windows and Linux targets. CI checks no features, `mouse`, and all.
 
 | # | Slice | Scenario | Asserts | Sets |
 | --- | --- | --- | --- | --- |
-| P1 | pane | Letters, Ctrl+C, arrows, Home, F5, Ctrl+Right | `echo_input` logs the bytes in the table | X T O I W |
-| P2 | pane | Arrows with `application-cursor` | `SS3` forms | X T I W |
+| P1 | pane | Letters, Ctrl+C, arrows, Home, F5, Ctrl+Right (not in iTerm2, where macOS keeps Control with an arrow) | `echo_input` logs the bytes in the table | X T O I W |
+| P2 | pane | Arrows with `application-cursor` | `SS3` forms. On Windows either form, and the report says which. | X T I W |
 | P3 | pane | A paste of two lines, with `bracketed-paste` | One marked paste with both lines, and nothing outside the markers | X T O I W |
-| P4 | pane | The same with a child that never asks, and `--paste-wait 200` | Nothing until the wait is over, then both lines typed | X T O I W |
+| P4 | pane | The same with a child that never asks, and `--paste-wait 1000`, 10 s in iTerm2, measured from the `start` record | Nothing until the wait is over, then both lines typed | X T O I W |
 | P5 | pane | `--ask` | Each answer arrives, the split one too. On Windows only position and device: the console keeps the color questions. | X W |
-| P6 | pane | The window changes size | The child logs the new size, once | X T I W |
+| P6 | pane | The window changes size | The child logs the new size, once for each change of the window. iTerm2 passes several sizes on the way, and the last one counts. | X T I W |
 | P7 | pane | `w` with a 400 ms wait, `w` again and a key typed meanwhile | The records of each sequence at least 400 ms apart, the second sequence after the first, the key last, two results `Written` | X W |
 | P8 | pane | `w`, and the child ends during the wait | One `PartlySent`, one `NotSent` for the sequence behind it | X W |
 | P9 | pane | `r` | The first child's rows are still there, the second logs `ready` | X W |
@@ -1582,8 +1596,8 @@ stops there, this spec is changed openly, and nothing claims the behavior.
 
 | # | It has passed when | The next route |
 | --- | --- | --- |
-| 1, containment | `echo_input --spawn-child` starts its grandchild as its first act. In 200 starts in a row, and 200 more on a runner kept busy, both are in the outer job every time. With the assignment held back for 300 ms by the test, the child has run nothing until then. Held back for 600 ms, `spawn` returns `Contain` and no process is left. | The pane starts `cmd.exe`, which waits for a key (`pause`) before it starts the program. The pane presses it once the job holds `cmd.exe`. |
-| 2, lifetime | Root and grandchild, each by its own connection, are gone and the outer job counts none, after: a normal exit of the root while an attached grandchild holds the console's stream, the same with a detached grandchild, a shutdown that needs the kill stage, a drop, a retried shutdown, and an abort of the app | The job of another library, or a small crate of our own with a reviewed safe interface |
+| 1, containment | `echo_input --spawn-child` starts its grandchild as its first act. In 200 starts in a row, and 200 more on a runner kept busy, both are in the outer job every time. A start that comes too late on the busy runner is refused and has run nothing, and under one in ten may be. With the assignment held back for 300 ms by the test, the child has run nothing until then. Held back for 600 ms, `spawn` returns `Contain` and no process is left. | The pane starts `cmd.exe`, which waits for a key (`pause`) before it starts the program. The pane presses it once the job holds `cmd.exe`. |
+| 2, lifetime | Root and grandchild, each by its own connection, are gone and the outer job counts none, after: a normal exit of the root while an attached grandchild holds the console's stream, the same with a detached grandchild, a shutdown that needs the kill stage, a drop, a retried shutdown, and a kill of the app's process | The job of another library, or a small crate of our own with a reviewed safe interface |
 | 3, paste | A child that asks for bracketed paste makes `modes` say so, and gets a paste of two lines as one start marker, both lines and one end marker. A child that never asks gets the lines typed after the wait. | The markers are sent as the key records the console asks for |
 | 4, `.cmd` | Every row of the [table](#a-cmd-or-bat-on-windows) comes out as it says, through a one-line shim and through one that npm itself wrote, each found by its bare name and by its path, in a directory with a space in its name. After a shutdown neither `cmd.exe` nor the program below it is alive. | One variable per argument in the line |
 | 5, variables | The default names are enough to start a `.cmd` that runs a program from `PATH` | The missing name joins the list here and in `architecture.md` |
