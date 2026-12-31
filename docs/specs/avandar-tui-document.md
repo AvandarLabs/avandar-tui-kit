@@ -1498,7 +1498,7 @@ move to it keeps an app's own route order.
 | --- | --- | --- | --- |
 | `m9a-document-view` | `m4-style` | The survey. The crate with `document`, `markdown`, `row_window`, `surface`, both features, and every dependency but `open`: this is where its direct use of `unicode-segmentation` starts. `docs/document.md`. | Layers 1 and 2 |
 | `m9a-document-open` | `m9a-document-view` | `log`, `target`, `open` and `error`, the two methods that read the cursor's token, the README, the umbrella's `document` and `markdown` | Layers 1 and 2, natively on three platforms |
-| `m9b-document-editing` | `m12-form`, `m9a-document-open` | [Editing](#editing-provisional), `document_lab` and its key fixtures. Then this spec moves to `docs/archive/`. | Layers 1 to 7 |
+| `m9b-document-editing` | `m12-form`, `m9a-document-open` | [Editing](#editing-provisional), `document_lab` and its key fixtures. | Layers 1 to 7 |
 
 The crate is `publish = false` and out of the umbrella until
 `m9a-document-open` lands, when reading and opening documents is complete.

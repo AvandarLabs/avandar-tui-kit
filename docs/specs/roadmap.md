@@ -95,7 +95,7 @@ How the workspace grows:
 | Create a crate | Adds `crates/<name>` with `publish = false` unless the same slice delivers a complete capability, its `[workspace.dependencies]` rows with one-line reasons in `docs/architecture.md`, its row in the crate table, and its own page `docs/<short name>.md`. |
 | Extend a crate | Adds modules, with the features they need. Items that exist never change behavior. |
 | Complete a first capability | The slice in which a part an app can use on its own passes every check removes `publish = false` and adds the umbrella feature with its pass-through features and glue. `style` alone and read-only documents alone are such parts. |
-| Complete a crate | The slice that makes the crate's whole testing row pass runs the full matrix, and moves the spec to `docs/archive/` when no later milestone extends the crate. |
+| Complete a crate | The slice that makes the crate's whole testing row pass runs the full matrix. The crate's spec stays in `docs/specs/`, because it also holds the adoptions that are still to come. |
 
 `publish = false` is what keeps half a capability out of a release that happens
 between two slices. The umbrella never depends on such a crate, so the umbrella
@@ -911,6 +911,7 @@ outcome and interfaces stay the same.
 - **Plans** are in `docs/plans/`, one per slice, with an index. The
   change that finishes a toolkit slice deletes its plan. The plan of a slice
   in an app is deleted here by a docs change once the slice has landed there.
+  The index is not edited for it: a slice whose plan is gone has landed.
 
 ### M2: ready to publish
 
@@ -1074,7 +1075,7 @@ umbrella's `mouse` glue they share.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `roadmap-acceptance` | Acceptance items 1 to 8 are checked and recorded, and the milestones say what is done | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
+| `roadmap-acceptance` | Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
 | `m2-first-release` | The workspace is on crates.io, and the docs say how to depend on it | Starts only when the maintainer has authorized publishing, added the credential and turned it on. May run earlier, between two waves. | `roadmap-acceptance` |
 | `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
 | `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |

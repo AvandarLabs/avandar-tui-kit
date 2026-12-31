@@ -3854,7 +3854,8 @@ Its other keys are the ones named in the outcomes, and anything else is
 | `m12-fields` | `m11-fuzzy-tree` | `text`, `compose`, `confirm`, `choice`, `question`, `dial`, `amount_dial`, `time_dial`, the `jiff` feature here and in the umbrella | 1 and 2 |
 | `m12-form` | `m12-fields`, `m5-charts-tables`, `m6-tasks-process`, `m9a-document-open` | `form` and its files, the crate's `docs/forms.md`, the umbrella's `full` feature, the check below, and a form with a listing and a fuzzy picker in `widget_lab` | The full matrix, 1 to 7, for the whole crate |
 
-`m12-form` completes the crate, and this spec moves to `docs/archive/` with it.
+`m12-form` completes the crate. This spec moves to `docs/archive/` with the
+others, in `roadmap-acceptance`.
 It waits for the last charts, tasks and document slices because `full` names
 their features. `m9b-document-editing` comes after it, and brings key fixtures of its
 own.

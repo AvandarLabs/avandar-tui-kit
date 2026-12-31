@@ -91,8 +91,8 @@ These apply to M1 and M3 to M12, and are not repeated in each.
    rustdoc, which say how it degrades wherever a configuration lacks
    something. Any completed implementation plan in `docs/plans/` is deleted,
    and once a spec is fully implemented it moves from `docs/specs/` to
-   `docs/archive/` (multi-milestone specs such as `avandar-tui-widgets.md` and
-   `avandar-tui-document.md` move when their final milestone completes). Where
+   `docs/archive/` (the crate specs also hold the adoptions, so they move
+   together when the last app is done, in `roadmap-acceptance`). Where
    a crate or module is a light wrapper over upstream crates, its README states
    that upfront, names what specific functionality it adds, and tells visitors
    when to use the base crate instead. Published READMEs, `Cargo.toml`
