@@ -113,9 +113,9 @@ Run:
 ```sh
 for crate in $(cargo metadata --no-deps --format-version 1 \
   | jq -r '.packages[] | select(.publish != []) | .name' | sort); do
-  status="$(curl -s -o /dev/null -w '%{http_code}' \
+  answer="$(curl -s -o /dev/null -w '%{http_code}' \
     "https://index.crates.io/${crate:0:2}/${crate:2:2}/${crate}")"
-  echo "$status $crate"
+  echo "$answer $crate"
 done
 ```
 

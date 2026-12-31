@@ -4739,7 +4739,7 @@ These are all the files that the app lost to the toolkit, in this slice and in
 those before it, and what its own copies were made of:
 
 ```sh
-for path in \
+for file in \
   src/commands/prepared/forms.rs src/listing/layout.rs src/listing/model.rs \
   src/listing/screen.rs src/listing/state.rs src/prompt/dial/draw.rs \
   src/prompt/dial/model.rs src/prompt/dial/terminal.rs \
@@ -4750,7 +4750,7 @@ for path in \
   src/prompt/select/question.rs src/prompt/text.rs \
   src/render/summary/comparison/axis.rs src/render/summary/comparison/plot.rs \
   src/theme/painted.rs src/tui/forms.rs src/tui/version_task.rs
-do test ! -e "$path" || echo "still there: $path"; done
+do test ! -e "$file" || echo "still there: $file"; done
 grep -rnE "enable_raw_mode|AlternateScreen|event::(read|poll)|set_hook|ratatui::(init|restore)" src tests
 grep -rnE "struct (Wheel|Question|QuestionChoice|FormState|FormSession|PreparedForm|MenuState|SelectState|ListingState|TextFieldState|VersionTask)\b" src
 grep -rnE "painted_to_lines|for_screen" src tests

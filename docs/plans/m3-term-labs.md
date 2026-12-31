@@ -2724,8 +2724,8 @@ just iterm2 --tmux stock capability_probe | compare iterm2-tmux-stock
 just iterm2 --tmux full capability_probe | compare iterm2-tmux-full
 just iterm2 --tmux cc-full capability_probe | compare iterm2-tmux-cc
 for mode in none stock full cc-stock cc-full; do
-  options=(); [ "$mode" = none ] || options=(--tmux "$mode")
-  just iterm2 "${options[@]}" term_lab
+  arguments=(); [ "$mode" = none ] || arguments=(--tmux "$mode")
+  just iterm2 "${arguments[@]}" term_lab
 done
 just iterm2 mouse_lab
 just iterm2 --tmux stock mouse_lab
