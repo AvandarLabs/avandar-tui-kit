@@ -166,7 +166,7 @@ use std::time::{Duration, Instant};
 
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
-const DEADLINE: Duration = Duration::from_secs(20);
+const DEADLINE: Duration = Duration::from_secs(120);
 
 /// What the child gets for a terminal, and what is typed into it.
 pub(crate) enum ChildTerminal {

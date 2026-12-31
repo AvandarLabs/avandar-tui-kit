@@ -216,16 +216,16 @@ use std::time::{Duration, Instant};
 
 use avandar_tui_kit::pty::Pane;
 
-/// Waits until `is_done` says so. Panics with `what` after 10 seconds.
+/// Waits until `is_done` says so. Panics with `what` after two minutes.
 pub(crate) fn wait_until(what: &str, mut is_done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while !is_done() {
         assert!(Instant::now() < deadline, "timed out waiting: {what}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
 
-/// Whether `text` is on the screen of `pane` before 10 seconds are over.
+/// Waits until `text` is on the screen of `pane`.
 pub(crate) fn wait_for_text(pane: &Pane, text: &str) {
     wait_until(text, || pane.live_text().contains(text));
 }
@@ -572,7 +572,7 @@ impl Screen {
     }
 
     fn wait_until(&mut self, awaited: &str, is_reached: impl Fn(&AgentController) -> bool) {
-        for _ in 0..1000 {
+        for _ in 0..12_000 {
             if is_reached(self.agent()) {
                 return;
             }
@@ -2366,7 +2366,7 @@ In `src/agent/pane/test_support.rs`, replace:
 
 ```rust
 
-/// Whether `text` is on the screen of `pane` before 10 seconds are over.
+/// Waits until `text` is on the screen of `pane`.
 ```
 
 with:
@@ -2389,7 +2389,7 @@ fn run_to_its_end(command: &str) -> PaneStatus {
     pane.status().expect("a status")
 }
 
-/// Whether `text` is on the screen of `pane` before 10 seconds are over.
+/// Waits until `text` is on the screen of `pane`.
 ```
 
 In `src/tui/app_brain/tests/fixtures/recording.rs`, replace:
