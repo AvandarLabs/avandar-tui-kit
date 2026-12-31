@@ -29,11 +29,14 @@ class LabCliTests(unittest.TestCase):
             binary = Path(directory) / 'debug/examples/mouse_lab'
             binary.parent.mkdir(parents=True)
             binary.touch(mode=0o755)
-            with mock.patch('driver.main.resolve_host_binary', return_value='cargo'), \
-                 mock.patch('driver.main.subprocess.run', return_value=mock.Mock(returncode=0)) as run:
+            description = '{"package": "ratatui-mouse", "features": ["vt100"], "defaultScenario": "mouse"}'
+            with mock.patch('driver.main.resolve_host_binary', side_effect=lambda name, _environment: name), \
+                 mock.patch('driver.main.subprocess.run', return_value=mock.Mock(returncode=0, stdout=description)) as run:
                 self.assertEqual(main.resolve_or_build_program_binary(
                     'mouse_lab', {'CARGO_TARGET_DIR': directory}, main.create_cli_theme(False, {})), binary.resolve())
-            cargo_args = run.call_args.args[0]
+            describe_args, cargo_args = [call.args[0] for call in run.call_args_list]
+            self.assertEqual((describe_args[0], describe_args[-1]), ('node', 'mouse_lab'))
+            self.assertTrue(describe_args[1].endswith('rig/xterm/src/describe_lab.mjs'))
             self.assertIn('--features', cargo_args)
             self.assertIn('vt100', cargo_args)
             self.assertIn('ratatui-mouse', cargo_args)

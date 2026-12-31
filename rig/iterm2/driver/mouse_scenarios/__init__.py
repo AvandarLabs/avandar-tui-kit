@@ -1,8 +1,8 @@
-"""Condition-driven mouse_lab scenarios in the prepared macOS VM.
+"""Condition-driven mouse lab scenarios in the prepared macOS VM.
 
 The lab schema deliberately stays native. F2 is a FIFO fence, ! requests the
 lab panic, and q exits. Probe-specific event readers and F12 are not used.
-`run_mouse_scenario` is the entry point `driver.scenarios` calls; the
+`run_mouse_scenario` is the entry point the lab module calls; the
 submodules hold the bridge, the input, the gestures and the checks.
 """
 from __future__ import annotations
@@ -98,7 +98,7 @@ def execute_session(context, scenario, variant=None):
 
 
 def _run_single(context, scenario):
-    sys.stderr.write(f'==> mouse_lab {scenario} (tmux={context.tmux_mode or "none"})\n')
+    sys.stderr.write(f'==> {context.program} {scenario} (tmux={context.tmux_mode or "none"})\n')
     sys.stderr.flush()
     if scenario != 'x11':
         return execute_session(context, scenario)

@@ -242,7 +242,7 @@ class ScenarioAndCleanupTests(unittest.TestCase):
             mock.patch("driver.main.backup_guest_defaults", return_value=backup),
             mock.patch("driver.main.restore_guest_defaults") as restore_mock,
             mock.patch(
-                "driver.main.run_iterm2_matrix",
+                "driver.labs.capability_probe.run_iterm2_matrix",
                 side_effect=lambda _ctx, restore_callback: (restore_callback(), {"scenario": "matrix"})[1],
             ),
             mock.patch("sys.stdout", captured_stdout),

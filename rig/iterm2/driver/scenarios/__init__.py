@@ -1,6 +1,6 @@
-"""Layer 6 scenario coordinator (`batch`, `osc52`, `interactive`, `panic`, `passthrough`, `all`).
+"""The probe's Layer 6 scenarios, `passthrough`, and the runner of every named scenario.
 
-The state shared across scenarios and the failure screenshot live in
+`driver.lab_registry` finds which scenarios a program has. The state shared across scenarios and the failure screenshot live in
 `driver.scenarios.runtime_context`.
 """
 
@@ -24,6 +24,7 @@ from driver.iterm_window import (
     resolve_session_geometry,
 )
 from driver.iterm_window.guest_defaults import set_guest_natural_scrolling
+from driver.lab_registry import PASSTHROUGH_SCENARIO, find_lab
 from driver.vnc_input import (
     ModifierMap, WindowGeometry, build_chord_tokens, build_click_tokens, cell_center_to_vnc_pixels,
 )
@@ -289,40 +290,18 @@ def execute_passthrough_scenario(context: ScenarioRuntimeContext) -> dict[str, o
         _archive_session_log_if_requested(session.host_log_path, context.artifact_dir, session_id)
 
 
-def execute_all_scenarios(context: ScenarioRuntimeContext) -> dict[str, object]:
-    """Runs `batch`, `osc52`, `interactive`, and `panic` inside one booted VM."""
-    return {
-        "scenario": "all",
-        "batch": execute_batch_scenario(context),
-        "osc52": execute_osc52_scenario(context),
-        "interactive": execute_interactive_scenario(context),
-        "panic": execute_panic_scenario(context),
-    }
-
-
-# Dispatch table mapping non-matrix scenario names to their execution functions.
-DEFAULT_SCENARIO_TABLE: dict[str, Callable[[ScenarioRuntimeContext], dict[str, object]]] = {
-    "batch": execute_batch_scenario,
-    "osc52": execute_osc52_scenario,
-    "interactive": execute_interactive_scenario,
-    "panic": execute_panic_scenario,
-    "passthrough": execute_passthrough_scenario,
-    "all": execute_all_scenarios,
-}
-
-
 def run_named_scenario(
     scenario_name: str,
     context: ScenarioRuntimeContext,
     scenario_overrides: Mapping[str, Callable[[ScenarioRuntimeContext], dict[str, object]]] | None = None,
 ) -> dict[str, object]:
-    """Dispatches `scenario_name` and automatically captures `failure-screenshot.png` on failure."""
-    if scenario_name == "mouse" or scenario_name.startswith("x"):
-        from driver.mouse_scenarios import run_mouse_scenario
-        return run_with_failure_screenshot(context, lambda: run_mouse_scenario(context, scenario_name))
-    table = dict(DEFAULT_SCENARIO_TABLE)
-    if scenario_overrides:
-        table.update(scenario_overrides)
+    """Runs a scenario of the program's lab and captures `failure-screenshot.png` on failure."""
+    lab = find_lab(context.program)
+    table: dict[str, Callable[..., dict[str, object]]] = {PASSTHROUGH_SCENARIO: execute_passthrough_scenario}
+    if lab is not None:
+        table.update({"all": lab.run_all} if lab.in_all else {})
+        table.update(lab.scenarios)
+    table.update(scenario_overrides or {})
     runner = table.get(scenario_name)
     if runner is None:
         raise DriverRuntimeError(f"Unsupported scenario '{scenario_name}'.", "Pass --help for valid scenarios.")

@@ -7,7 +7,7 @@ use std::fs;
 fn help_flags_print_usage_to_stdout_without_side_effects_outside_repo() {
     let temp_dir = TempTestDir::create("help");
     let hermetic = temp_dir.path.join("bin");
-    create_hermetic_bin(&hermetic, &["env", "bash", "uname"]);
+    create_hermetic_bin(&hermetic, &["env", "bash", "uname", "python3"]);
     let empty_cwd = temp_dir.path.join("cwd");
     fs::create_dir_all(&empty_cwd).expect("cwd");
     let path_str = hermetic.to_str().expect("utf8");
@@ -25,6 +25,8 @@ fn help_flags_print_usage_to_stdout_without_side_effects_outside_repo() {
             "Scenarios:",
             "matrix",
             "capability_probe",
+            "mouse_lab",
+            "x14",
         ] {
             assert!(stdout_text.contains(required), "missing {required}");
         }

@@ -22,7 +22,6 @@ from driver.cli_args import (
     parse_cli_args,
 )
 from driver.iterm_window.guest_defaults import backup_guest_defaults, restore_guest_defaults
-from driver.matrix_probes import run_iterm2_matrix
 from driver.scenarios import ScenarioRuntimeContext, run_named_scenario
 from driver.tart_vm import (
     BOOT_PHASE_TIMEOUT_SECONDS,
@@ -58,6 +57,24 @@ def log_error_with_hint(theme: Mapping[str, str], message: str, recovery_hint: s
     sys.stderr.flush()
 
 
+def _read_cargo_scope(program_name: str, environment: Mapping[str, str]) -> list[str]:
+    """Asks the xterm.js harness's lab files which package and features build a program."""
+    describe_script = REPOSITORY_ROOT / "rig" / "xterm" / "src" / "describe_lab.mjs"
+    completed = subprocess.run(
+        [resolve_host_binary("node", environment), str(describe_script), program_name],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=dict(environment), text=True, check=False,
+    )
+    if completed.returncode != 0:
+        raise DriverRuntimeError(
+            f"Could not read how to build '{program_name}'.", "Correct the lab file named above, then retry."
+        )
+    description = json.loads(completed.stdout)
+    if description["package"] is None:
+        return ["--workspace"]
+    features = ["--features", ",".join(description["features"])] if description["features"] else []
+    return ["-p", description["package"], *features]
+
+
 def _build_workspace_example(
     program_name: str, environment: Mapping[str, str], theme: Mapping[str, str]
 ) -> Path:
@@ -68,8 +85,8 @@ def _build_workspace_example(
             f"Workspace Cargo.toml not found at '{manifest_path}'.",
             "Run this script from an intact avandar-tui-kit checkout.",
         )
+    cargo_scope = _read_cargo_scope(program_name, environment)
     log_progress(theme, f"Building workspace example '{program_name}'...")
-    cargo_scope = ["-p", "ratatui-mouse", "--features", "vt100"] if program_name == "mouse_lab" else ["--workspace"]
     try:
         completed = subprocess.run(
             [cargo_binary, "build", "--manifest-path", str(manifest_path), *cargo_scope, "--example", program_name],
@@ -86,7 +103,7 @@ def _build_workspace_example(
     if completed.returncode != 0:
         raise DriverRuntimeError(
             f"Cargo failed to build example '{program_name}' (exit {completed.returncode}).",
-            "Check available example names under rig/probe/examples/ and fix any compile errors above.",
+            f"Check that '{program_name}' is an example of the workspace and fix any compile errors above.",
         )
     target_root = (
         Path(environment["CARGO_TARGET_DIR"]).resolve()
@@ -138,16 +155,14 @@ def _stage_guest_binaries_and_configs(
     }
 
 
-def _install_lab_signal_handlers(program):
-    """Ensures lab interrupts unwind guest defaults before Tart stops the VM."""
+def _install_interrupt_handlers():
+    """Makes an interrupt unwind the scenario, so guest defaults come back before Tart stops the VM."""
     previous_handlers = {}
-    if program != "mouse_lab":
-        return previous_handlers
-    def interrupt_lab(signal_number, _frame):
+    def interrupt_scenario(signal_number, _frame):
         raise SystemExit(128 + signal_number)
     for signal_number in (signal.SIGINT, signal.SIGTERM):
         previous_handlers[signal_number] = signal.getsignal(signal_number)
-        signal.signal(signal_number, interrupt_lab)
+        signal.signal(signal_number, interrupt_scenario)
     return previous_handlers
 
 
@@ -176,19 +191,18 @@ def _run_booted_vm_payload(
         is_initial_natural_scrolling=backup.is_natural_swipe_direction,
     )
     is_defaults_restored = False
-    previous_handlers = _install_lab_signal_handlers(parsed.program)
+    previous_handlers = _install_interrupt_handlers()
     def _restore_defaults_once() -> None:
         nonlocal is_defaults_restored
         if not is_defaults_restored:
             restore_guest_defaults(vm, backup)
             is_defaults_restored = True
 
+    context.restore_guest_defaults = _restore_defaults_once
     try:
         log_progress(
             theme, f"Running Layer 6 scenario '{parsed.scenario}' (tmux={parsed.tmux_mode or 'none'})..."
         )
-        if parsed.scenario == "matrix":
-            return run_iterm2_matrix(context, restore_callback=_restore_defaults_once)
         return run_named_scenario(parsed.scenario, context)
     finally:
         try:
