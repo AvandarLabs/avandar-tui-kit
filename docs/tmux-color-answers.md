@@ -61,7 +61,10 @@ all three channels, ended by BEL or ST, and the device reply (ATK-68).
 In 200 loaded runs at `cee2c0d` (120 full tmux, 40 stock tmux, 40 without tmux)
 every run passed and every tmux run got the background color. In one of the 30
 full tmux groups the four live intervals, 137 to 454 ms long, did not all
-overlap. The proof series as written can therefore fail on overlap even when
+overlap. The end time is written by a process that starts after the program has
+ended, so every interval is somewhat too long (20 to 23 ms on an idle machine).
+A group with a small overlap is inconclusive, and more than one group may have
+missed. The proof series as written can therefore fail on overlap even when
 every probe passes.
 
 ### Missing exit status (ATK-72)
