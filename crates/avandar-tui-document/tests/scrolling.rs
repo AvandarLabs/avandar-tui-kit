@@ -7,8 +7,9 @@ use avandar_tui_document::MarkdownSettings;
 use avandar_tui_document::{
     Document, DocumentMotion, DocumentOutcome, DocumentSettings, DocumentState, LineOverflow,
 };
+#[cfg(feature = "markdown")]
 use avandar_tui_widgets::style::{Palette, Theme};
-use common::{cell, create_view, dark_theme, drawn_rows, lines_to_text, position};
+use common::{cell, create_view, dark_theme, lines_to_text, position};
 use ratatui::layout::{Position, Rect, Size};
 
 const DIGITS: &str = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
@@ -154,19 +155,49 @@ fn it_shows_the_whole_of_a_wide_character_sideways() {
     );
 }
 
+/// Every top row of a table stays at the top when the same text is laid out
+/// again: a grid's border and header start alike, as do a stacked label and
+/// its value.
 #[cfg(feature = "markdown")]
 #[test]
-fn a_stacked_label_at_the_top_stays_there_in_another_theme() {
-    let markdown = "| Name | Status flag | Owner of it | Due |\n|-|-|-|-|\n| a | b | c | d |";
-    let mut state = DocumentState::new(Document::from_markdown(markdown, MarkdownSettings::default()), DocumentSettings::default());
-    let size = Size::new(12, 3);
-    state.lay_out(size, &dark_theme());
-    let label = drawn_rows(&state)
-        .iter()
-        .position(|row| row == "Status flag:")
-        .unwrap_or_else(|| panic!("{:?}", drawn_rows(&state)));
-    let _ = state.scroll_by(i32::try_from(label).unwrap());
-    assert_eq!(state.scroll_offset().row, label);
-    state.lay_out(size, &Theme::from_palette(Palette::Light));
-    assert_eq!(state.scroll_offset().row, label);
+fn every_top_row_of_a_table_stays_there_in_a_new_layout() {
+    let table = "| Name | Status flag | Owner of it | Due |\n|-|-|-|-|\n\
+                 | a | b | c | d |\n| e | f | g | h |";
+    let document = || Document::from_markdown(table, MarkdownSettings::default());
+    let light = Theme::from_palette(Palette::Light);
+    let mut moved = Vec::new();
+    // The wider view draws a grid, and the narrower one stacks the cells.
+    for (width, has_cursor) in [(60, true), (60, false), (12, true), (12, false)] {
+        let mut settings = DocumentSettings::default();
+        settings.has_cursor = has_cursor;
+        let size = Size::new(width, 1);
+        let mut probe = DocumentState::new(document(), settings.clone());
+        probe.lay_out(size, &dark_theme());
+        for row in 0..probe.rows().len() {
+            for change in ["theme", "document", "no cells"] {
+                let mut state = DocumentState::new(document(), settings.clone());
+                state.lay_out(size, &dark_theme());
+                let top = i32::try_from(state.scroll_offset().row).unwrap();
+                let _ = state.scroll_by(i32::try_from(row).unwrap() - top);
+                // A cursor keeps a view of one row off the borders.
+                if has_cursor && state.scroll_offset().row != row {
+                    continue;
+                }
+                assert_eq!(state.scroll_offset().row, row);
+                match change {
+                    "theme" => state.lay_out(size, &light),
+                    "document" => state.replace_document(document()),
+                    _ => {
+                        state.lay_out(Size::ZERO, &dark_theme());
+                        state.lay_out(size, &dark_theme());
+                    }
+                }
+                let after = state.scroll_offset().row;
+                if after != row {
+                    moved.push((width, has_cursor, change, row, after));
+                }
+            }
+        }
+    }
+    assert_eq!(moved, [], "{moved:?}");
 }

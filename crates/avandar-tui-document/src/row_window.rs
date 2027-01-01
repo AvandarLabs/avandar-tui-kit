@@ -36,6 +36,9 @@ struct RowAnchor {
     position: DocumentPosition,
     /// Whether it was the first row of its line, which may be a border.
     is_line_start: bool,
+    /// For a border or a label row, how many rows above it start alike.
+    /// `None` for a row with text of its own.
+    num_alike_above: Option<usize>,
 }
 
 impl Default for RowAnchor {
@@ -44,6 +47,7 @@ impl Default for RowAnchor {
         Self {
             position: DocumentPosition::default(),
             is_line_start: true,
+            num_alike_above: None,
         }
     }
 }
@@ -245,12 +249,17 @@ impl RowWindow {
         };
         let line = first.document_line();
         let above = row.checked_sub(1).and_then(|above| self.rows.get(above));
+        let offset = first.source_range().start;
+        let is_alike = |other: &&DocumentRow| {
+            other.document_line() == line && other.source_range().start == offset
+        };
+        let num_alike_above = first
+            .is_border()
+            .then(|| self.rows[..row].iter().rev().take_while(is_alike).count());
         RowAnchor {
-            position: DocumentPosition {
-                line,
-                offset: first.source_range().start,
-            },
+            position: DocumentPosition { line, offset },
             is_line_start: above.is_none_or(|above| above.document_line() != line),
+            num_alike_above,
         }
     }
 
@@ -261,17 +270,15 @@ impl RowWindow {
         }
         let offset = anchor.position.offset;
         let line_rows = &self.rows[rows.clone()];
-        let first_at = line_rows.partition_point(|row| row.source_range().start < offset);
-        // Rows that start alike, as a stacked label and its value do, show
-        // from the first. Without one, the last row that starts earlier.
-        let is_start_of_row = line_rows
-            .get(first_at)
-            .is_some_and(|row| row.source_range().start == offset);
-        let num_in = if is_start_of_row {
-            first_at
-        } else {
-            first_at.saturating_sub(1)
-        };
+        // A grid's border and header start alike, as do a stacked label and
+        // its value: a row with text is the last of them, and any other row
+        // is found by its place among them.
+        let end = line_rows.partition_point(|row| row.source_range().start <= offset);
+        let last = end.saturating_sub(1);
+        let num_in = anchor.num_alike_above.map_or(last, |num_alike_above| {
+            let first = line_rows.partition_point(|row| row.source_range().start < offset);
+            last.min(first + num_alike_above)
+        });
         rows.start + num_in
     }
 }
