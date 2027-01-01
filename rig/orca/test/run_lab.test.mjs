@@ -64,9 +64,12 @@ test('help wins over other arguments, and missing arguments fail without work', 
   }
 });
 
-test("a help flag among the program's own arguments is the program's", () => {
+test("a help flag among the program's own arguments is the program's", (t) => {
+  // A failed run keeps its log directory, so give it one this test removes.
+  const env = { ...process.env, TMPDIR: createLabDirectory(t, {}) };
   for (const helpFlag of ['--help', '-h']) {
-    const run = runCli('run', 'custom_example', 'passthrough', 'none', '1000', '/no/orca', '', '/no/binary', helpFlag);
+    const run = spawnSync(process.execPath, [SCRIPT_PATH, 'run', 'custom_example', 'passthrough', 'none', '1000',
+      '/no/orca', '', '/no/binary', helpFlag], { encoding: 'utf8', env });
     assert.equal(run.status, 1, helpFlag);
     assert.equal(run.stdout, '');
     assert.match(run.stderr, /\/no\/orca/);
