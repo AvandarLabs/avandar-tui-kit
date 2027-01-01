@@ -23,10 +23,21 @@ fn levels_past_the_most_drawn_are_drawn_at_the_last() {
     for opening in ["- ", "> ", "> - "] {
         let markdown = format!("{}a\\\nb\n\nc", opening.repeat(200));
         let lines = markdown_to_logical_lines(&markdown, MarkdownSettings::default());
-        assert!(lines.iter().any(|line| line.text.ends_with('a')), "{opening}");
+        assert!(
+            lines.iter().any(|line| line.text.ends_with('a')),
+            "{opening}"
+        );
         for line in &lines {
-            assert!(line.prefix.len() <= most + 1, "{opening}: {}", line.prefix.len());
-            assert!(line.text.len() <= 4 * most + 8, "{opening}: {}", line.text.len());
+            assert!(
+                line.prefix.len() <= most + 1,
+                "{opening}: {}",
+                line.prefix.len()
+            );
+            assert!(
+                line.text.len() <= 4 * most + 8,
+                "{opening}: {}",
+                line.text.len()
+            );
         }
     }
 }
@@ -35,7 +46,10 @@ fn levels_past_the_most_drawn_are_drawn_at_the_last() {
 fn a_deep_item_keeps_its_marker() {
     let markdown = format!("{}a", "- ".repeat(containers::MAX_DRAWN_LEVELS + 3));
     let lines = markdown_to_logical_lines(&markdown, MarkdownSettings::default());
-    let last = lines.last().map(|line| line.text.as_str()).unwrap_or_default();
+    let last = lines
+        .last()
+        .map(|line| line.text.as_str())
+        .unwrap_or_default();
     let indent = containers::INDENT.repeat(containers::MAX_DRAWN_LEVELS - 1);
     assert_eq!(last, format!("{indent}{}a", containers::BULLET));
 }

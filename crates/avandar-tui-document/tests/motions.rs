@@ -197,7 +197,11 @@ fn a_chosen_column_does_not_outlive_the_width_it_was_chosen_at() {
         let mut state = create_view(Document::from_text(short), before, 9);
         assert_eq!(cursor_after(&mut state, &[Right(7), Down(1)]), (1, 1));
         state.lay_out(Size::new(after, 9), &dark_theme());
-        assert_eq!(cursor_after(&mut state, &[Down(1)]), (2, 1), "{before} to {after}");
+        assert_eq!(
+            cursor_after(&mut state, &[Down(1)]),
+            (2, 1),
+            "{before} to {after}"
+        );
     }
     // A height or a size without cells changes no column.
     let mut state = create_view(Document::from_text(text), 30, 9);
@@ -218,7 +222,9 @@ fn left_never_moves_forward() {
 
 #[test]
 fn a_motion_with_nowhere_to_go_keeps_the_place_after_the_text() {
-    use DocumentMotion::{Down, HalfPageDown, HalfPageUp, PageDown, PageUp, Right, Up, WordForward};
+    use DocumentMotion::{
+        Down, HalfPageDown, HalfPageUp, PageDown, PageUp, Right, Up, WordForward,
+    };
     for width in [3, 10] {
         for motion in [
             Down(1),
@@ -233,7 +239,11 @@ fn a_motion_with_nowhere_to_go_keeps_the_place_after_the_text() {
             cursor_after(&mut state, &[Right(9)]);
             state.lay_out(Size::new(width, 2), &dark_theme());
             cursor_after(&mut state, &[motion]);
-            assert_eq!(state.cursor(), Some(position(0, 3)), "{motion:?} at {width}");
+            assert_eq!(
+                state.cursor(),
+                Some(position(0, 3)),
+                "{motion:?} at {width}"
+            );
         }
     }
 }
@@ -246,7 +256,11 @@ const STACKED: &str = "| Name | Status flag | Owner of it | Due |\n|-|-|-|-|\n| 
 #[test]
 fn a_word_motion_passes_a_line_that_draws_no_row() {
     use DocumentMotion::{WordBack, WordForward};
-    let mut state = create_view(Document::from_markdown(STACKED, MarkdownSettings::default()), 12, 9);
+    let mut state = create_view(
+        Document::from_markdown(STACKED, MarkdownSettings::default()),
+        12,
+        9,
+    );
     let _ = state.apply(WordForward(1));
     assert_eq!(state.cursor(), Some(position(1, 2)));
     let _ = state.apply(WordBack(1));
@@ -260,7 +274,11 @@ fn a_word_motion_passes_a_line_that_draws_no_row() {
 #[cfg(feature = "markdown")]
 #[test]
 fn a_cursor_on_a_line_without_rows_is_shown_at_the_start_of_the_next() {
-    let mut state = create_view(Document::from_markdown(STACKED, MarkdownSettings::default()), 12, 9);
+    let mut state = create_view(
+        Document::from_markdown(STACKED, MarkdownSettings::default()),
+        12,
+        9,
+    );
     let start = state.cursor_cell();
     state.lay_out(Size::new(60, 9), &dark_theme());
     let _ = state.apply(DocumentMotion::Right(8));

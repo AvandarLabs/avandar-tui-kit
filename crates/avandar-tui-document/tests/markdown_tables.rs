@@ -258,17 +258,19 @@ fn one_row_scrolls_never_stick_at_a_border() {
                 let document = Document::from_markdown(markdown, MarkdownSettings::default());
                 let mut state = DocumentState::new(document, settings);
                 state.lay_out(Size::new(width, height), &dark_theme());
-                let mut first_row = 0;
-                let mut last_row = state.rows().len().saturating_sub(usize::from(height));
                 // A cursor cannot stand on a border, so a view of one row
                 // stops at the first and the last row that says something.
-                if has_cursor && height == 1 {
+                let (first_row, last_row) = if has_cursor && height == 1 {
                     let says_something = |row: &DocumentRow| {
                         (0..u32::from(width)).any(|column| row.source_at(column).is_some())
                     };
-                    first_row = state.rows().iter().position(says_something).unwrap();
-                    last_row = state.rows().iter().rposition(says_something).unwrap();
-                }
+                    (
+                        state.rows().iter().position(says_something).unwrap(),
+                        state.rows().iter().rposition(says_something).unwrap(),
+                    )
+                } else {
+                    (0, state.rows().len().saturating_sub(usize::from(height)))
+                };
                 assert_scrolls_to(&mut state, 1, last_row);
                 assert_eq!(state.scroll_by(1), 0, "{markdown:?} at {width}x{height}");
                 assert_scrolls_to(&mut state, -1, first_row);
@@ -344,10 +346,7 @@ fn cells_a_row_does_not_have_take_no_lines() {
     assert_eq!(state.document().line_text(1), Some("b"));
     // A written empty cell keeps its line.
     let written = "| a | b | c |\n|-|-|-|\n|y||\r\n| z |   |";
-    assert_eq!(
-        rows(written, 6),
-        ["a: y", "b: ", "", "a: z", "b: "]
-    );
+    assert_eq!(rows(written, 6), ["a: y", "b: ", "", "a: z", "b: "]);
     assert_eq!(rows(written, 20)[3], "│ y │   │   │");
 }
 
@@ -388,7 +387,10 @@ fn a_cursor_passes_over_a_row_that_draws_no_character() {
             let _ = state.apply(DocumentMotion::Down(1));
             let place = state.cursor_cell().unwrap();
             let row = &state.rows()[place.row];
-            assert!(row.source_at(place.column).is_some(), "{markdown:?} {place:?}");
+            assert!(
+                row.source_at(place.column).is_some(),
+                "{markdown:?} {place:?}"
+            );
         }
     }
 }

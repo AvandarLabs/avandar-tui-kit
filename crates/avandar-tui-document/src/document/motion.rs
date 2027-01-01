@@ -212,7 +212,10 @@ impl CursorSpace<'_> {
     }
 
     fn round(self, row: &DocumentRow, offset: usize, forward: bool) -> usize {
-        let text = self.document.line_text(row.document_line()).unwrap_or_default();
+        let text = self
+            .document
+            .line_text(row.document_line())
+            .unwrap_or_default();
         snap_offset(text, offset, forward)
     }
 
@@ -246,10 +249,9 @@ impl CursorSpace<'_> {
             .map(|drawn| drawn.source.start)
             .collect();
         let index = starts.len().saturating_sub(usize::from(count));
-        starts.get(index).map_or_else(
-            || stay(cursor),
-            |start| self.at_source(row, *start, false),
-        )
+        starts
+            .get(index)
+            .map_or_else(|| stay(cursor), |start| self.at_source(row, *start, false))
     }
 
     fn land_right(self, cursor: Cursor, cell: DocumentCell, count: u16) -> Cursor {
@@ -266,10 +268,7 @@ impl CursorSpace<'_> {
         if num_left > 0 && self.has_place_after(row) {
             landed = Some(row.next_start());
         }
-        landed.map_or_else(
-            || stay(cursor),
-            |offset| self.at_source(row, offset, true),
-        )
+        landed.map_or_else(|| stay(cursor), |offset| self.at_source(row, offset, true))
     }
 
     /// Whether a cursor can stand after the last character of `row`: the line

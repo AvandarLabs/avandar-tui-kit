@@ -392,7 +392,10 @@ mod tests {
                         end = drawn.source.end;
                     }
                     let source = row.source_range();
-                    assert!(row.next_start() >= source.end, "{text:?} at {width}: {row:?}");
+                    assert!(
+                        row.next_start() >= source.end,
+                        "{text:?} at {width}: {row:?}"
+                    );
                 }
             }
         }

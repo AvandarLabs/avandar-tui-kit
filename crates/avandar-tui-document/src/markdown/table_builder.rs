@@ -66,9 +66,7 @@ impl TableBuilder {
     /// One logical line per row, with the cells the row has.
     pub fn build(self) -> Vec<LogicalLine> {
         let header = self.rows.first().into_iter().flatten();
-        let labels = header
-            .map(|name| build_label(name))
-            .collect();
+        let labels = header.map(|name| build_label(name)).collect();
         let table = Arc::new(Table {
             natural_widths: self.widest_cells(cell_width),
             drawn_widths: self.widest_cells(|cell| cell_width(&text_to_portable(cell))),

@@ -108,7 +108,7 @@ impl Containers {
     }
 
     /// Whether a marker is waiting for a line.
-    pub fn is_marker_waiting(&self) -> bool {
+    pub const fn is_marker_waiting(&self) -> bool {
         !self.waiting.is_empty()
     }
 

@@ -230,7 +230,9 @@ fn find_word(
         if is_in_word {
             start.get_or_insert(cluster_start);
         } else if cluster_start > character.start && start.is_some() {
-            return start.filter(is_in_character).map(|start| start..cluster_start);
+            return start
+                .filter(is_in_character)
+                .map(|start| start..cluster_start);
         } else if cluster_start >= character.end {
             return None;
         } else {

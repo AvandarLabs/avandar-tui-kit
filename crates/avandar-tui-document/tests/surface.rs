@@ -5,9 +5,9 @@ mod common;
 #[path = "../../ratatui-mouse/tests/common/surface_contract.rs"]
 mod surface_contract;
 
-use avandar_tui_document::{Document, DocumentRow};
 #[cfg(feature = "markdown")]
 use avandar_tui_document::MarkdownSettings;
+use avandar_tui_document::{Document, DocumentRow};
 use common::{FAMILY, create_view, create_view_without_cursor};
 use ratatui_mouse::{ContentRange, SelectableSurface, WordCharacters};
 use surface_contract::{

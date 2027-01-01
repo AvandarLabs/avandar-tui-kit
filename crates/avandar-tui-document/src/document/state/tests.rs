@@ -139,8 +139,8 @@ fn a_cursor_motion_brings_borders_along() {
 #[test]
 fn a_cursor_left_out_by_a_resize_brings_its_borders() {
     let mut state = create_bordered_state(6);
-    let rows = (0..10)
-        .flat_map(|line| [true, false, true].map(|is_border| digit_row(line, is_border)));
+    let rows =
+        (0..10).flat_map(|line| [true, false, true].map(|is_border| digit_row(line, is_border)));
     state.window.set_rows(rows.collect());
     state.window.resize(Size::new(5, 6));
     assert_eq!(

@@ -269,7 +269,11 @@ fn a_cell_a_row_never_had_adds_nothing_to_a_copy() {
 #[test]
 fn a_stacked_table_copies_its_cells_and_no_label() {
     let mut state = markdown(SHORT_ROW, 8);
-    assert!(drawn_rows(&state).iter().all(|row| !row.contains('\u{2502}')));
+    assert!(
+        drawn_rows(&state)
+            .iter()
+            .all(|row| !row.contains('\u{2502}'))
+    );
     assert_copies(&mut state, (0, 0), END, "a.rs\nb.rs\tdone");
     let labels: Vec<_> = (0..state.rows().len())
         .filter(|&row| drawn_rows(&state)[row] == "File:")

@@ -43,7 +43,11 @@ fn it_stays_on_its_character_at_every_width() {
 fn it_never_stands_inside_a_wide_character() {
     let flags = "\u{1F1FA}\u{200B}\u{1F1F8}\u{1F1E8}x";
     let mut regrouped = create_view(Document::from_text(flags), 4, 2);
-    for motion in [DocumentMotion::Right(1), DocumentMotion::Right(1), DocumentMotion::Left(1)] {
+    for motion in [
+        DocumentMotion::Right(1),
+        DocumentMotion::Right(1),
+        DocumentMotion::Left(1),
+    ] {
         apply(&mut regrouped, motion);
         assert_ne!(regrouped.cursor(), Some(position(0, 11)));
     }
@@ -169,7 +173,10 @@ fn in_a_row_that_fills_the_view_the_end_is_shown_on_the_last_character() {
     assert_eq!(state.cursor(), Some(position(0, 5)));
     assert_eq!(state.cursor_cell(), Some(cell(0, 4)));
     assert_eq!(state.scroll_offset(), cell(0, 0));
-    assert_eq!(lines_to_text(&state.to_lines(size, &dark_theme())), ["ab cd"]);
+    assert_eq!(
+        lines_to_text(&state.to_lines(size, &dark_theme())),
+        ["ab cd"]
+    );
 
     let mut narrowed = create_view(Document::from_text("abc"), 10, 1);
     apply(&mut narrowed, DocumentMotion::Right(9));
@@ -187,10 +194,7 @@ fn in_a_row_that_fills_the_view_the_end_is_shown_on_the_last_character() {
 fn rows_that_start_inside_a_cluster_do_not_hold_it_back() {
     // A zero width space makes the drawn flags pair up otherwise than the
     // text's own, so the second row starts inside a cluster.
-    for (tail, expected) in [
-        ("x", [0, 1, 2, 2, 1, 0, 0]),
-        ("", [0, 1, 2, 2, 0, 0, 0]),
-    ] {
+    for (tail, expected) in [("x", [0, 1, 2, 2, 1, 0, 0]), ("", [0, 1, 2, 2, 0, 0, 0])] {
         let text = format!("\u{1F1FA}\u{200B}\u{1F1F8}\u{1F1E8}{tail}\ny");
         let mut state = create_view(Document::from_text(text), 2, 9);
         let mut rows = vec![0];

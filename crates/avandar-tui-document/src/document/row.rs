@@ -313,7 +313,9 @@ impl RowBuilder {
 
     /// Whether a cell stands for text.
     pub fn has_text(&self) -> bool {
-        self.runs.iter().any(|run| !matches!(run, CellRun::Added(_)))
+        self.runs
+            .iter()
+            .any(|run| !matches!(run, CellRun::Added(_)))
     }
 
     /// Whether cells were added after the prefix and none stands for text.
