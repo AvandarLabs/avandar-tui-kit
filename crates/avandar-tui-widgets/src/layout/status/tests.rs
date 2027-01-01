@@ -146,3 +146,15 @@ fn without_a_width_every_text_is_as_it_was_given() {
     status.set_hint(None);
     assert_eq!(natural(&status), "\u{1F468}\u{200D}\u{1F469}");
 }
+
+#[test]
+fn without_a_width_equal_neighbors_are_one_span_with_or_without_a_pin() {
+    let mut status = StatusLine::new();
+    status.set_hint(Some(Line::from(vec!["a".red(), "b".red()]).bold()));
+    let merged = Line::from(vec!["ab".red()]).bold();
+    assert_eq!(status.to_lines(WidthLimit::Natural, &THEME), [merged.clone()]);
+    for pinned in [Line::default(), Line::from(Span::raw(""))] {
+        status.set_pinned(Some(pinned));
+        assert_eq!(status.to_lines(WidthLimit::Natural, &THEME), [merged.clone()]);
+    }
+}

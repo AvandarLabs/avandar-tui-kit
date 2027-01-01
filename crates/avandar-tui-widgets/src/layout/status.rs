@@ -228,10 +228,13 @@ fn count_portable_cells(line: &Line<'static>) -> usize {
 
 /// Both texts as the app gave them.
 fn join_natural(message: Line<'static>, pinned: &Line<'static>) -> Line<'static> {
-    if pinned.spans.is_empty() {
-        return message;
-    }
     let mut spans: Vec<Span<'static>> = Vec::new();
+    if pinned.spans.iter().all(|span| span.content.is_empty()) {
+        for span in &message.spans {
+            push_text(&mut spans, &span.content, span.style);
+        }
+        return Line { spans, ..message };
+    }
     for (index, line) in [&message, pinned].into_iter().enumerate() {
         if index > 0 && !spans.is_empty() {
             push_text(&mut spans, NATURAL_GAP, Style::new());
