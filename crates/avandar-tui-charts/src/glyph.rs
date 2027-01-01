@@ -14,6 +14,9 @@ pub const VERTICAL_EIGHTHS: [char; 8] = [
 /// A vertical line: the sides of a strip and the edge of a scale.
 pub const VERTICAL_LINE: char = '\u{2502}';
 
+/// One cell of an average.
+pub const AVERAGE_DOT: char = '\u{B7}';
+
 /// What stands for a value nobody recorded.
 pub const MISSING: &str = "\u{2014}";
 
