@@ -217,8 +217,9 @@ impl StripeChart {
         };
         // Beside the label and the two borders.
         let num_free = usize::from(width).saturating_sub(label + 2);
-        let full = settings
-            .fit_strip(num_free.saturating_sub(figure))
+        let full = num_free
+            .checked_sub(figure)
+            .and_then(|num_free| settings.fit_strip(num_free))
             .map(|strip| Widths {
                 label,
                 strip,

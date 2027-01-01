@@ -287,3 +287,13 @@ fn a_printed_ruler_keeps_each_labels_characters_that_take_no_cell() {
         }
     }
 }
+
+#[test]
+fn a_figure_that_does_not_fit_is_dropped_whole() {
+    let chart = StripeChart::new([StripeRow::new("A", Vec::new()).with_figure("total")])
+        .with_settings(settings(0, 12));
+    for (width, expected) in [(3, "A││"), (5, "A││"), (7, "A││"), (8, "A││total")] {
+        let lines = chart.to_lines(WidthLimit::Cells(width), &theme());
+        assert_eq!(to_texts(&lines), [expected], "{width}");
+    }
+}
