@@ -39,3 +39,9 @@ test('one scenario runs alone, and a program with no lab has passthrough only', 
   await assert.rejects(runScenario('missing', RUNTIME, lab), /Unsupported scenario 'missing'/);
   await assert.rejects(runScenario('all', RUNTIME, null), /Unsupported scenario 'all'/);
 });
+
+test('a report names the scenario asked for when the lab leaves it out', async () => {
+  const { lab } = createRecordingLab(['alpha'], { alpha: { run: async () => ({ answered: true }) } });
+  const report = await runScenario('alpha', RUNTIME, lab);
+  assert.deepEqual([report.scenario, report.answered], ['alpha', true]);
+});

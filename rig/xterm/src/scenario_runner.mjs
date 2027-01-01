@@ -88,6 +88,8 @@ export async function runScenario(scenarioName, rawRuntime, lab = null) {
     arch: process.arch,
     program: runtime.program,
     tmuxConfig: runtime.tmuxMode,
+    // A lab that names its own scenario in the payload replaces this.
+    scenario: scenarioName,
     ...scenarioPayload,
   };
 }

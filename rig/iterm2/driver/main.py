@@ -235,6 +235,17 @@ def _execute_with_vm(
         vm.stop()
 
 
+def _report_usage_error(usage_error: CliUsageError, theme: Mapping[str, str]) -> int:
+    """Writes the help text and the usage error, or why the help text cannot be built."""
+    failure: DriverError = usage_error
+    try:
+        sys.stderr.write(f"{build_help_text(theme)}\n\n")
+    except DriverError as driver_error:
+        failure = driver_error
+    log_error_with_hint(theme, failure.message, failure.recovery_hint)
+    return failure.exit_code
+
+
 def run_cli(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
     """Main CLI execution returning process exit status."""
     active_environment = dict(os.environ if env is None else env)
@@ -265,9 +276,7 @@ def run_cli(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
         log_success(stderr_theme, f"Layer 6 '{parsed.scenario}' completed cleanly.")
         return 0
     except CliUsageError as usage_error:
-        sys.stderr.write(f"{build_help_text(stderr_theme)}\n\n")
-        log_error_with_hint(stderr_theme, usage_error.message, usage_error.recovery_hint)
-        return usage_error.exit_code
+        return _report_usage_error(usage_error, stderr_theme)
     except DriverError as driver_error:
         log_error_with_hint(stderr_theme, driver_error.message, driver_error.recovery_hint)
         return driver_error.exit_code

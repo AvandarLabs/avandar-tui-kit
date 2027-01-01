@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { CliUsageError } from '../../src/args.mjs';
-import { loadLabs } from '../../src/lab_registry.mjs';
+import { createConfiguration, loadLabs } from '../../src/lab_registry.mjs';
 import { parseRunLabsArgs, runLabProcess, runLabs, runLabsCli, selectCiLabs } from '../../src/run_labs.mjs';
 import { createSampleLab, createSampleScenario } from '../fixtures/sample_lab.mjs';
 import { withTempDirectory } from '../fixtures/temp_directory.mjs';
@@ -162,7 +162,9 @@ test('runLabsCli says what it skipped and compared, and ends with one mark per l
 
 // RIG_XTERM_PROGRAM_BIN stops each real run at its build step: no Cargo, browser or tmux.
 test('runLabProcess runs the harness of the tmux mode and logs into the lab directory', async (context) => {
-  const [lab] = await loadLabs();
+  const lab = (await loadLabs()).find((candidate) =>
+    [null, 'full'].every((tmuxMode) => selectCiLabs([candidate], createConfiguration(tmuxMode)).length === 1));
+  assert.ok(lab, 'a lab whose ci entry applies alone and in full tmux');
   const previousBinary = process.env.RIG_XTERM_PROGRAM_BIN;
   context.after(() => {
     if (previousBinary === undefined) delete process.env.RIG_XTERM_PROGRAM_BIN;

@@ -13,7 +13,7 @@ from driver.scenarios.runtime_context import ScenarioRuntimeContext
 
 
 def execute_matrix_scenario(context: ScenarioRuntimeContext) -> dict[str, object]:
-    """Sweeps every measured row, starting tmux itself, and restores the guest defaults."""
+    """Sweeps every measured row, starting tmux itself."""
     return run_iterm2_matrix(context)
 
 

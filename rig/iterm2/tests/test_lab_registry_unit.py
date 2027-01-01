@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 import sys
@@ -63,6 +64,14 @@ class SampleLabTests(unittest.TestCase):
                 with self.assertRaises(DriverRuntimeError) as refused:
                     lab_registry.find_lab("sample_lab")
                 self.assertIn(f"{field} names 'misspelt'", refused.exception.message)
+
+    def test_a_broken_lab_met_while_explaining_a_usage_error_is_reported(self) -> None:
+        module = sys.modules["driver.labs.sample_lab"]
+        with mock.patch.object(module, "IN_ALL", ("misspelt",)), mock.patch("sys.stderr", io.StringIO()) as stderr:
+            status = main.run_cli([], env={"NO_COLOR": "1"})
+        self.assertEqual(status, 1)
+        self.assertIn("IN_ALL names 'misspelt'", stderr.getvalue())
+        self.assertIn("Correct 'rig/iterm2/driver/labs/sample_lab.py'.", stderr.getvalue())
 
     def test_all_runs_its_own_list_in_order_and_only_where_every_part_runs(self) -> None:
         report = run_named_scenario("all", mock.Mock(program="sample_lab"))
