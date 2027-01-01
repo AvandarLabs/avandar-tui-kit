@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { createOrcaDriver, withOrcaSession } from '../labs/support/terminal_session.mjs';
+import { createOrcaDriver, runToExit, withOrcaSession } from '../labs/support/terminal_session.mjs';
 
 function createRuntime(close, overrides = {}) {
   return {
@@ -86,4 +86,45 @@ test('a terminal whose pane is gone is closed without --tab', {
     'terminal close --terminal term_test --tab --json',
     'terminal close --terminal term_test --json',
   ]);
+});
+
+/** A runtime whose program logs `logText` with its ready sentinel, and then ends if `hasEnded`. */
+function createLoggingRuntime(logText, { hasEnded = true } = {}) {
+  const files = {};
+  const create = async (command) => {
+    files.log = command.match(/'--log' '([^']+)'/)[1];
+    writeFileSync(files.log, logText);
+    writeFileSync(`${files.log}.ready`, '');
+    if (hasEnded) writeFileSync(path.join(path.dirname(files.log), 'exit_code'), '0\n');
+    return 'term_test';
+  };
+  return { files, runtime: createRuntime(null, { driver: { create, waitExit: async () => {}, close: async () => {} } }) };
+}
+
+const UNFINISHED_LOG = '{"kind":"ready"}\n{"kind":"summary"}';
+const findSummary = (records) => records.find((record) => record.kind === 'summary');
+
+test('a last record without a newline is read only once the program has ended', async (t) => {
+  for (const logText of [UNFINISHED_LOG, `${UNFINISHED_LOG}\n`]) {
+    assert.equal((await runToExit(createLoggingRuntime(logText).runtime, [])).length, 2);
+    const ended = createLoggingRuntime(logText).runtime;
+    const found = await withOrcaSession(ended, [], (session) => session.waitForRecords(findSummary, 'summary'));
+    assert.equal(found.kind, 'summary');
+  }
+  const { files, runtime } = createLoggingRuntime(UNFINISHED_LOG, { hasEnded: false });
+  await withOrcaSession(runtime, [], async (session) => {
+    assert.equal(session.readRecords().length, 1);
+    appendFileSync(files.log, '\n');
+    assert.equal(session.readRecords().length, 2);
+  });
+});
+
+test('a malformed last record fails the run and keeps the log', async (t) => {
+  for (const scenario of [undefined, (session) => session.waitForRecords(findSummary, 'summary')]) {
+    const { files, runtime } = createLoggingRuntime('{"kind":"ready"}\n{"kind":');
+    t.after(() => rmSync(path.dirname(files.log), { recursive: true, force: true }));
+    const run = scenario ? withOrcaSession(runtime, [], scenario) : runToExit(runtime, []);
+    await assert.rejects(run, { name: 'SyntaxError' });
+    assert.ok(existsSync(files.log), 'the log is gone');
+  }
 });

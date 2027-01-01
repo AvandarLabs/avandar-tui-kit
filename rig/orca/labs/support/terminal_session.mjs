@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   buildReadySentinelPath,
   readCompleteJsonLines,
+  readJsonLines,
   waitForLogRecords,
 } from '../../../xterm/src/ready_waiter.mjs';
 
@@ -80,14 +81,27 @@ export function createOrcaDriver({ orcaBinary, title, timeoutMs, abortSignal }) 
   };
 }
 
+/** Reads the log: every line once the program has ended, and only whole lines before. */
+function readLog({ logPath, exitPath }) {
+  const hasEnded = fs.existsSync(exitPath) && fs.existsSync(logPath);
+  return hasEnded ? readJsonLines(logPath) : readCompleteJsonLines(logPath);
+}
+
 /** Waits for a value from the log, and fails at once when the program has ended. */
 async function waitForRecords({ logPath, exitPath, timeoutMs }, selectValue, description) {
   const found = await waitForLogRecords(logPath, (records) => {
     const value = selectValue(records) ?? null;
     if (value !== null) return { value };
     // Read again: the program may have written its last records just before it ended.
-    return fs.existsSync(exitPath) ? { value: selectValue(readCompleteJsonLines(logPath)) ?? null } : null;
+    if (!fs.existsSync(exitPath)) return null;
+    // A throw here would count as 'not yet' until the wait timed out.
+    try {
+      return { value: selectValue(readLog({ logPath, exitPath })) ?? null };
+    } catch (error) {
+      return { error };
+    }
   }, { timeoutMs, description });
+  if (found.error) throw found.error;
   assert.notEqual(found.value, null, `the program exited before ${description}`);
   return found.value;
 }
@@ -114,8 +128,8 @@ function createSessionHandle(runtime, driver, terminalHandle, paths, socketName)
   const waitOptions = { ...paths, timeoutMs: runtime.timeoutMs };
   return {
     ...paths,
-    /** Returns every whole record the program logged so far. */
-    readRecords: () => readCompleteJsonLines(paths.logPath),
+    /** Returns every record the program logged so far; see `readLog`. */
+    readRecords: () => readLog(paths),
     /** Waits until `selectValue(records)` returns something other than nothing, and returns it. */
     waitForRecords: (selectValue, description) => waitForRecords(waitOptions, selectValue, description),
     /** Waits until the program wrote its ready record and its sentinel file. */
