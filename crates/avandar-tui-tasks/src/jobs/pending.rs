@@ -63,6 +63,9 @@ impl<C> PendingChanges<C> {
 
     /// The app read fresh data on its own. Confirmed and uncertain changes
     /// disappear, and jobs still running keep theirs.
+    ///
+    /// The data must have been read after every job whose change was confirmed
+    /// or marked uncertain had ended.
     pub fn observe_reload(&mut self) {
         self.changes.retain(|_, pending| pending.is_running);
     }
@@ -78,6 +81,9 @@ impl<C> PendingChanges<C> {
     }
 
     /// `data` with every pending change applied, oldest job first.
+    ///
+    /// `data` may already include a pending change, so applying that change
+    /// again must leave it as it is.
     pub fn apply_to<D>(&self, data: D, mut apply: impl FnMut(D, &C) -> D) -> D {
         self.changes
             .values()

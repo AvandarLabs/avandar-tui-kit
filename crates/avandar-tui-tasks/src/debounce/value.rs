@@ -110,6 +110,11 @@ impl<T: Clone + PartialEq> ValueDebouncer<T> {
 
     /// Records an attempt. Success finishes this value. Failure starts the
     /// retry delay from `now`. Ignored when nothing has settled.
+    ///
+    /// It applies to the value observed now, whichever one was acted on. When
+    /// an attempt runs on another thread while [`Self::observe`] goes on,
+    /// record it only if every value observed since it started equals the one
+    /// it acted on.
     pub fn record_attempt(&mut self, now: Instant, has_succeeded: bool) {
         let retry_at = now.checked_add(self.settings.retry_delay);
         if let Some(observed) = self
@@ -122,6 +127,9 @@ impl<T: Clone + PartialEq> ValueDebouncer<T> {
     }
 
     /// The next moment `is_due` can turn true.
+    ///
+    /// An attempt that is running is not known here: until it is recorded, or
+    /// a different value is observed, this stays in the past.
     #[must_use]
     pub fn next_deadline(&self) -> Option<Instant> {
         self.observed.as_ref()?.due_at

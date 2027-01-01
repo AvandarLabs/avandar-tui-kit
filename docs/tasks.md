@@ -31,7 +31,8 @@ stopped from outside. Work that must not overlap goes through a lane.
 3. Draw.
 4. Wait for input no longer than the nearest `next_deadline()`, and no longer
    than the app is willing to leave a finished result lying there. Nothing
-   wakes the app when background work has news.
+   wakes the app when background work has news. Leave a `ValueDebouncer`
+   whose attempt is running out of the wait: its deadline stays in the past.
 
 ## Rules every part follows
 
