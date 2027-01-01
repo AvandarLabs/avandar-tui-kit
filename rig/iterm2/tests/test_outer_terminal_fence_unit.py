@@ -101,6 +101,8 @@ def build_round_trip(phase: str, palette_index: int) -> dict[str, object]:
         "askedIndices": [palette_index],
         "askedAt": 100.0 + palette_index,
         "repliedAt": 100.5 + palette_index,
+        "askedMonotonic": 5.0 + palette_index,
+        "repliedMonotonic": 5.5 + palette_index,
         "reply": build_reply(palette_index),
     }
 
@@ -258,6 +260,10 @@ class FenceCheckTests(unittest.TestCase):
     def test_two_trips_before_and_one_after_are_accepted(self) -> None:
         check_fence_round_trips(build_good_fences())
 
+    def test_a_wall_clock_stepped_back_does_not_fail_an_answered_fence(self) -> None:
+        first, second, last = build_good_fences()
+        check_fence_round_trips([first, second, {**last, "repliedAt": 1.0}])
+
     def test_missing_partial_or_duplicated_evidence_is_rejected(self) -> None:
         first, second, last = build_good_fences()
         bad_evidence = {
@@ -273,7 +279,8 @@ class FenceCheckTests(unittest.TestCase):
             "partial reply": [first, second, {**last, "reply": "\x1b]4;18;rgb:1212/3434/5656"}],
             "partial color": [first, second, {**last, "reply": "\x1b]4;18;rgb:1212/\x07"}],
             "another index": [first, second, {**last, "reply": build_reply(17)}],
-            "reply before ask": [first, second, {**last, "repliedAt": 1.0}],
+            "reply before ask": [first, second, {**last, "repliedMonotonic": 1.0}],
+            "no monotonic time": [first, second, {**last, "askedMonotonic": None}],
             "no reply time": [first, second, {**last, "repliedAt": None}],
         }
         for label, fences in bad_evidence.items():

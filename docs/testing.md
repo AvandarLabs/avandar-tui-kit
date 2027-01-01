@@ -498,6 +498,14 @@ change. `tmux -CC` runs are not fenced: tmux draws nothing for a control client
 and forwards no query through it. `test_outer_terminal_fence_unit.py` runs the
 real PTY runner against a scripted terminal.
 
+The runner's exit record carries `fences`, one entry per answered round trip
+(asked and replied indices, reply bytes, wall-clock and monotonic times), and
+`fenceTrace`, every query sent and reply read, bounded in size. The driver
+prints one `ATK30_TRIP` line per round trip and an `ATK30_FENCES` marker only
+once the replies check out; otherwise it prints the whole record as
+`ATK30_TRACE`. When `RIG_ITERM2_LOG_DIR` is set, each fenced session's record
+is also saved there as `<session>.exit.json`.
+
 A lab with two processes that write one log, as a supervised lab and its child do,
 needs `should_relay_log=True` in its `SessionLaunchSpec`. It is off by default.
 The lab then logs to the guest's own disk and the PTY runner alone writes the copy

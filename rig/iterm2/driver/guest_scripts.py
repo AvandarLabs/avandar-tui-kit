@@ -73,19 +73,19 @@ def has_outer_round_trip(tty_fd, deadline, phase):
     global next_palette_index
     asked_at, reply_buffer = {}, b""
     while time.monotonic() < deadline:
-        asked_at[next_palette_index] = trace_fence(phase, "query", index=next_palette_index)
+        asked_at[next_palette_index] = (trace_fence(phase, "query", index=next_palette_index), time.monotonic())
         os.write(tty_fd, b"\\x1b]4;%d;?\\x1b\\\\" % next_palette_index)
         next_palette_index += 1
         retry_at = min(deadline, time.monotonic() + launch_spec["outer_fence_retry_seconds"])
         while time.monotonic() < retry_at:
             if select.select([tty_fd], [], [], 0.05)[0]:
                 received = os.read(tty_fd, 1024)
-                replied_at = trace_fence(phase, "reply", bytes=received.decode("latin1"))
+                replied_at, replied_monotonic = trace_fence(phase, "reply", bytes=received.decode("latin1")), time.monotonic()
                 reply_buffer += received
                 for reply in re.finditer(rb"\\x1b\\]4;(\\d+);rgb:[0-9a-fA-F/]+(?:\\x07|\\x1b\\\\)", reply_buffer):
                     reply_index = int(reply.group(1))
                     if reply_index in asked_at:
-                        fence_round_trips.append({"phase": phase, "replyIndex": reply_index, "askedIndices": list(asked_at), "askedAt": asked_at[reply_index], "repliedAt": replied_at, "reply": reply.group(0).decode("latin1")})
+                        fence_round_trips.append({"phase": phase, "replyIndex": reply_index, "askedIndices": list(asked_at), "askedAt": asked_at[reply_index][0], "repliedAt": replied_at, "askedMonotonic": asked_at[reply_index][1], "repliedMonotonic": replied_monotonic, "reply": reply.group(0).decode("latin1")})
                         return True
     return False
 

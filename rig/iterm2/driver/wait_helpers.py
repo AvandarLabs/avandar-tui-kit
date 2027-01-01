@@ -155,7 +155,8 @@ def raise_if_pane_runner_failed(exit_info: dict[str, object]) -> None:
 
 def _is_answered_round_trip(trip: Mapping[str, object]) -> bool:
     reply_index, asked_indices = trip.get("replyIndex"), trip.get("askedIndices")
-    asked_at, replied_at = trip.get("askedAt"), trip.get("repliedAt")
+    # Order is judged on the monotonic clock: the guest's wall clock can be stepped mid-fence.
+    asked_at, replied_at = trip.get("askedMonotonic"), trip.get("repliedMonotonic")
     reply = PALETTE_REPLY_PATTERN.fullmatch(str(trip.get("reply", "")))
     return (
         isinstance(reply_index, int)
@@ -163,6 +164,7 @@ def _is_answered_round_trip(trip: Mapping[str, object]) -> bool:
         and reply_index in asked_indices
         and reply is not None
         and int(reply.group(1)) == reply_index
+        and all(isinstance(trip.get(key), float) for key in ("askedAt", "repliedAt"))
         and isinstance(asked_at, float)
         and isinstance(replied_at, float)
         and replied_at >= asked_at
