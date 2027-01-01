@@ -5,7 +5,7 @@ use std::panic::{self, AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use super::response::{PanicResponse, choose_response, respond_to_panic};
+use super::response::{PanicResponse, choose_response, run_hook};
 use super::*;
 use crate::guard::plan::{PlatformRules, UNIX_RULES, WINDOWS_RULES};
 use crate::guard::recording::{Recording, lock_terminal};
@@ -16,6 +16,11 @@ const PREVIOUS_HOOK: &str = "previous hook";
 /// Runs `test` with the hook installed over one that records its calls, and
 /// puts back the hook that was there.
 fn with_hook(test: impl FnOnce(&Recording)) {
+    with_hook_over(|| {}, test);
+}
+
+/// The same, with a previous hook that also does `work` before it returns.
+fn with_hook_over(work: impl Fn() + Send + Sync + 'static, test: impl FnOnce(&Recording)) {
     let _terminal = lock_terminal();
     drop(take_background_panics());
     let recording = Recording::default();
@@ -27,11 +32,13 @@ fn with_hook(test: impl FnOnce(&Recording)) {
     let test_thread = thread::current().id();
     let outer_hook = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
-        respond_to_panic(info);
-        calls.record(PREVIOUS_HOOK);
-        if thread::current().id() == test_thread {
-            *last_panic.lock().unwrap() = info.to_string();
-        }
+        run_hook(info, &|info| {
+            calls.record(PREVIOUS_HOOK);
+            if thread::current().id() == test_thread {
+                *last_panic.lock().unwrap() = info.to_string();
+            }
+            work();
+        });
     }));
     let outcome = catch_unwind(AssertUnwindSafe(|| test(&recording)));
     drop(panic::take_hook());
@@ -122,6 +129,54 @@ fn a_background_panic_is_recorded_and_undoes_nothing() {
         assert_eq!(messages, ["from a thread", "caught there"]);
         assert!(panics[0].location.as_ref().unwrap().contains("tests.rs:"));
         assert_eq!(take_background_panics(), []);
+    });
+}
+
+/// Holds the previous hook of the thread called `slow` until it is released.
+/// Returns the work for the hook, a receiver that hears it has begun, and the
+/// sender that lets it return.
+fn hold_the_previous_hook() -> (impl Fn() + Send + Sync, mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (began, has_begun) = mpsc::channel();
+    let (release, is_released) = mpsc::channel::<()>();
+    let is_released = Mutex::new(is_released);
+    let work = move || {
+        if thread::current().name() == Some("slow") {
+            began.send(()).unwrap();
+            is_released.lock().unwrap().recv().unwrap();
+        }
+    };
+    (work, has_begun, release)
+}
+
+#[test]
+fn an_app_that_looks_while_the_previous_hook_prints_is_told_after_it() {
+    let (work, has_begun, release) = hold_the_previous_hook();
+    with_hook_over(work, |recording| {
+        let guard = enter(recording);
+        let slow = thread::Builder::new().name("slow".to_owned());
+        let worker = slow.spawn(|| panic!("printed slowly")).unwrap();
+        has_begun.recv().unwrap();
+        let told_early = take_background_panics();
+        release.send(()).unwrap();
+        assert!(worker.join().is_err());
+        assert_eq!(told_early, []);
+        assert_eq!(take_background_panics().len(), 1);
+        drop(guard);
+    });
+}
+
+#[test]
+fn a_panic_is_kept_when_the_guard_is_restored_while_the_previous_hook_runs() {
+    let (work, has_begun, release) = hold_the_previous_hook();
+    with_hook_over(work, |recording| {
+        let mut guard = enter(recording);
+        let slow = thread::Builder::new().name("slow".to_owned());
+        let worker = slow.spawn(|| panic!("printed slowly")).unwrap();
+        has_begun.recv().unwrap();
+        guard.restore().unwrap();
+        release.send(()).unwrap();
+        assert!(worker.join().is_err());
+        assert_eq!(take_background_panics().len(), 1);
     });
 }
 

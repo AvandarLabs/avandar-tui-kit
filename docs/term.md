@@ -117,7 +117,7 @@ would take a live screen away for a panic that the app is about to handle. So
 | Guard | The thread that panicked | What the hook does |
 | --- | --- | --- |
 | Active | The one that owns the terminal | Restores, then calls the previous hook |
-| Active | Another one | Keeps a `BackgroundPanic`, then calls the previous hook |
+| Active | Another one | Calls the previous hook, then keeps a `BackgroundPanic` |
 | None | Any | Calls the previous hook |
 
 An app installs it after its own hooks and before it enters the guard. Its hooks
@@ -128,6 +128,14 @@ standard error at once. The app learns of it from `take_background_panics`,
 repaints with `Terminal::resize`, and tells the user in its own way. Holding the
 text back would be worse: a hook cannot keep what it was given, so the app's log
 would never see the panic.
+
+**The notice comes after the text.** Whose terminal it is is decided at the
+moment of the panic. The previous hook then runs, once and with no lock of the
+crate held, and the notice is queued when it has returned, also if the guard was
+restored meanwhile. An earlier notice could bring the only repaint before the
+hook had finished printing. A slow hook delays its own notice, and one that never
+returns leaves none. Concurrent hooks can return in another order than their
+panics, and `take_background_panics` gives the queue's order.
 
 **The owner is a thread.** It is the one that called `enter` or `resume`, until
 another calls `claim_terminal_for_current_thread`. An app whose interface runs

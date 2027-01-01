@@ -41,8 +41,7 @@ pub fn install_panic_hook() {
     INSTALLED.call_once(|| {
         let previous_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            response::respond_to_panic(info);
-            previous_hook(info);
+            response::run_hook(info, &previous_hook);
         }));
     });
 }
@@ -60,9 +59,13 @@ pub fn claim_terminal_for_current_thread() -> bool {
     active::claim_ownership(thread::current().id())
 }
 
-/// Takes the background panics so far, oldest first. When it is not empty the
-/// frame has foreign text in it: repaint with ratatui's `Terminal::resize`.
-/// Works after the guard is gone too.
+/// Takes the background panics so far, in the order they were queued. Each is
+/// queued once the previous hook has returned for it, so concurrent panics may
+/// be queued in another order than they happened in. A slow hook delays its own
+/// panic, and one that never returns leaves none.
+///
+/// When the result is not empty the frame has foreign text in it: repaint with
+/// ratatui's `Terminal::resize`. Works after the guard is gone too.
 #[must_use = "a background panic is lost once it is taken"]
 pub fn take_background_panics() -> Vec<BackgroundPanic> {
     active::take_background_panics()

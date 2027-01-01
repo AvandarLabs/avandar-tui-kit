@@ -183,7 +183,7 @@ pub fn keep_background_panic(background_panic: BackgroundPanic) {
     }
 }
 
-/// Takes the background panics kept so far, oldest first.
+/// Takes the background panics kept so far, in the order they were queued.
 pub fn take_background_panics() -> Vec<BackgroundPanic> {
     std::mem::take(&mut lock(&OWNERSHIP).background_panics)
 }
