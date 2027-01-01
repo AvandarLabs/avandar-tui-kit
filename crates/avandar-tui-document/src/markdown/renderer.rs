@@ -35,6 +35,8 @@ struct Renderer {
     containers: Containers,
     /// Whether a blank row comes before the next line.
     is_blank_due: bool,
+    /// Whether a quote or an item was just opened and holds no line yet.
+    is_at_container_start: bool,
     /// The text of the open code block.
     code: Option<String>,
     /// The open links: their addresses and where their text starts.
@@ -80,7 +82,7 @@ impl Renderer {
         match tag {
             Tag::Heading { level, .. } => {
                 self.finish_line();
-                self.is_blank_due = true;
+                self.is_blank_due |= !self.is_at_container_start;
                 let (role, modifiers) = heading_style(level);
                 self.styles.push(Some(role), modifiers);
             }
@@ -88,6 +90,7 @@ impl Renderer {
                 self.finish_line();
                 self.push_due_blank();
                 self.containers.open_quote();
+                self.is_at_container_start = true;
             }
             Tag::CodeBlock(_) => {
                 self.finish_line();
@@ -102,6 +105,7 @@ impl Renderer {
             Tag::Item => {
                 self.finish_line();
                 self.containers.open_item();
+                self.is_at_container_start = true;
             }
             _ => {}
         }
@@ -131,6 +135,7 @@ impl Renderer {
             TagEnd::BlockQuote(_) => {
                 self.finish_line();
                 self.containers.close();
+                self.is_at_container_start = false;
             }
             TagEnd::CodeBlock => self.close_code_block(),
             TagEnd::List(_) => {
@@ -141,6 +146,7 @@ impl Renderer {
                 self.finish_marker();
                 self.finish_line();
                 self.containers.close();
+                self.is_at_container_start = false;
             }
             _ => {}
         }
@@ -169,6 +175,7 @@ impl Renderer {
     fn close_link(&mut self) {
         if let Some((address, start)) = self.links.pop()
             && self.settings.has_link_addresses
+            && !address.is_empty()
             && self.text().get(start..) != Some(address.as_str())
         {
             self.push_text(&format!(" ({address})"), self.styles.current());
@@ -183,7 +190,9 @@ impl Renderer {
 
     fn push_text(&mut self, text: &str, style: PieceStyle) {
         if !text.is_empty() {
-            self.line.push_piece(text, style);
+            // A line break that was written as a character reference.
+            let text = text.replace(['\n', '\r'], " ");
+            self.line.push_piece(&text, style);
         }
     }
 
@@ -213,6 +222,7 @@ impl Renderer {
     /// place.
     fn push_line(&mut self, line: LogicalLine, is_code: bool) {
         self.push_due_blank();
+        self.is_at_container_start = false;
         let mut prefix = self.containers.take_prefix();
         if is_code {
             prefix.push(repeated_part(INDENT));

@@ -106,11 +106,11 @@ pub fn push_prefix(
     let mut text_end = 0;
     let limit = u32::from(row_width.saturating_sub(1));
     let mut offset = 0;
-    for part in &line.prefix {
+    'prefix: for part in &line.prefix {
         for (start, cluster) in part.text.grapheme_indices(true) {
             let num_cells = cell_width(cluster);
             if builder.num_cells() + to_columns(num_cells) > limit {
-                break;
+                break 'prefix;
             }
             let source = offset + start..offset + start + cluster.len();
             match (is_first_row, part) {

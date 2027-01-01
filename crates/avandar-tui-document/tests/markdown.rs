@@ -5,7 +5,7 @@ mod common;
 
 use avandar_tui_document::{Document, MarkdownSettings, markdown_to_lines};
 use avandar_tui_widgets::style::{Palette, Role, Theme, WidthLimit};
-use common::{create_view, dark_theme, drawn_rows, lines_to_text};
+use common::{create_view, dark_theme, drawn_rows, line_to_text, lines_to_text};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 
@@ -306,11 +306,73 @@ fn a_blank_row_in_a_list_says_nothing() {
 
 #[test]
 fn a_heading_in_a_quoted_item_has_the_marker() {
-    let expected = ["a", "", "  │ ", "• │ H"];
-    assert_eq!(rows("a\n\n- > # H", 20), expected);
+    assert_eq!(rows("a\n\n- > # H", 20), ["a", "", "• │ H"]);
+}
+
+#[test]
+fn a_heading_that_starts_a_container_has_no_blank_row_of_its_own() {
+    assert_eq!(rows("a\n\n> ## Note", 20), ["a", "", "│ Note"]);
+    assert_eq!(rows("- a\n- ## H", 20), ["• a", "• H"]);
+    assert_eq!(rows("> a\n>\n> # H", 20), ["│ a", "│ ", "│ H"]);
 }
 
 #[test]
 fn an_html_block_ends_the_line_before_it() {
     assert_eq!(rows("- a\n  <!-- c -->\n  b", 10), ["• a", "  b"]);
+}
+
+#[test]
+fn a_quote_bar_keeps_its_column_on_blank_rows() {
+    let numbered = ["10. a", "    │ H", "    │ ", "    │ b"];
+    assert_eq!(rows("10. a\n    > # H\n    > b", 20), numbered);
+    let task = ["• [x] a", "      │ H", "      │ ", "      │ b"];
+    assert_eq!(rows("- [x] a\n  > # H\n  > b", 20), task);
+    let code = ["1. a", "   │   x", "   │ ", "   │ b"];
+    let markdown = "1. a\n   > ```\n   > x\n   > ```\n   > b";
+    assert_eq!(rows(markdown, 20), code);
+    let tight = ["1. a", "   │ q", "   │ • b"];
+    assert_eq!(rows("1. a\n   > q\n   > - b", 20), tight);
+}
+
+#[test]
+fn a_decoded_line_break_is_a_space() {
+    let settings = MarkdownSettings::default();
+    for markdown in ["a&#10;b", "a&#13;b", "# a&#10;b"] {
+        let lines = markdown_to_lines(markdown, WidthLimit::Natural, &dark_theme(), &settings);
+        assert_eq!(lines_to_text(&lines), ["a b"], "{markdown}");
+    }
+}
+
+#[test]
+fn bounded_rows_have_no_control_characters() {
+    for markdown in ["a&#27;[31mb", "a&#10;b", "`x`&#27;&#10;"] {
+        for row in rows(markdown, 20) {
+            assert!(!row.contains(char::is_control), "{markdown}: {row:?}");
+        }
+    }
+}
+
+#[test]
+fn an_empty_link_address_is_not_written() {
+    let mut settings = MarkdownSettings::default();
+    settings.has_link_addresses = true;
+    let lines = markdown_to_lines("[t]()", WidthLimit::Cells(20), &dark_theme(), &settings);
+    assert_eq!(lines_to_text(&lines), ["t"]);
+}
+
+#[test]
+fn cells_point_at_their_text_past_nested_markers() {
+    let markdown = "> - - ab\n\n10. - [x] cd";
+    let document = Document::from_markdown(markdown, MarkdownSettings::default());
+    let view = create_view(document.clone(), 30, 10);
+    for row in view.rows() {
+        let text = document.line_text(row.document_line()).expect("a line");
+        let drawn = line_to_text(row.line());
+        for (column, character) in (0..).zip(drawn.chars()) {
+            if let Some(source) = row.source_at(column) {
+                assert_eq!(text[source], character.to_string(), "{drawn:?} {column}");
+            }
+        }
+        assert!(row.source_range().end <= text.len(), "{drawn:?}");
+    }
 }
