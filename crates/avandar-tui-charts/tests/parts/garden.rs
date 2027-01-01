@@ -1,8 +1,15 @@
 //! The invented table that the data table's tests browse.
 
-use avandar_tui_charts::{DataTable, TableColumn, TableRow};
+use avandar_tui_charts::{DataTable, DataTableState, TableColumn, TableRow};
 use avandar_tui_widgets::style::theme::{Palette, Role, Theme};
-use ratatui::text::Line;
+use ratatui::{
+    buffer::Buffer,
+    layout::{Rect, Size},
+    text::Line,
+    widgets::{StatefulWidget, Widget},
+};
+
+use crate::support::to_texts;
 
 pub const fn theme() -> Theme {
     Theme::from_palette(Palette::Dark)
@@ -43,4 +50,45 @@ pub fn create_garden() -> DataTable {
     DataTable::new(create_garden_columns(), rows)
         .with_label_column("Day", 5)
         .with_notes(vec![Line::raw(note)])
+}
+
+/// `num_rows` rows and `num_columns` columns, each cell with its position.
+pub fn create_grid(num_rows: usize, num_columns: usize) -> DataTable {
+    let columns = (0..num_columns).map(|column| {
+        TableColumn::new(format!("c{column}"), 6)
+            .with_group(format!("g{}", column / 5))
+            .with_subgroup(format!("s{}", column / 2))
+    });
+    let rows = (0..num_rows).map(|row| {
+        let cells = (0..num_columns).map(|column| Some(format!("{row}.{column}")));
+        TableRow::new(format!("row {row}"), cells.collect())
+    });
+    DataTable::new(columns.collect(), rows.collect())
+}
+
+/// Records the size and draws, as a host that uses the lines alone does.
+pub fn browse(
+    table: &DataTable,
+    state: &mut DataTableState,
+    width: u16,
+    height: u16,
+) -> Vec<String> {
+    let size = Size::new(width, height);
+    state.record_size(table, size);
+    to_texts(&table.browse(state).to_lines(size, &theme()))
+}
+
+/// A data table's widget with the state it is drawn with, so the checks for
+/// every part take it too.
+pub struct WidgetWithState<'a> {
+    pub table: &'a DataTable,
+    pub state: DataTableState,
+    pub theme: Theme,
+}
+
+impl Widget for WidgetWithState<'_> {
+    fn render(mut self, area: Rect, buffer: &mut Buffer) {
+        let widget = self.table.to_widget(&self.theme);
+        StatefulWidget::render(widget, area, buffer, &mut self.state);
+    }
 }

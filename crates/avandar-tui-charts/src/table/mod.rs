@@ -5,7 +5,11 @@ mod data;
 mod header;
 mod record;
 mod sheet;
+mod state;
+#[cfg(test)]
+mod tests;
 mod window;
 
-pub use data::{DataTable, TableColumn, TableRow};
+pub use data::{BrowsedTable, DataTable, TableColumn, TableRow};
 pub use record::{RecordTable, StackedLabels};
+pub use state::{DataTableMotion, DataTableOutcome, DataTableState};

@@ -3,10 +3,22 @@
 use avandar_tui_widgets::style::{
     theme::{Paint, Role, Theme},
     width::WidthLimit,
+    wrap::wrap_line,
 };
-use ratatui::text::Line;
+use ratatui::{
+    buffer::Buffer,
+    layout::{Rect, Size},
+    text::Line,
+    widgets::StatefulWidget,
+};
 
-use super::{header::list_levels, sheet::Sheet, window::ColumnWidths};
+use super::{
+    header::{Level, list_levels},
+    sheet::Sheet,
+    state::DataTableState,
+    window::ColumnWidths,
+};
+use crate::widget::{ChartWidget, draw_lines};
 
 /// A column of a [`DataTable`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,5 +201,87 @@ impl DataTable {
             .map(|level| sheet.draw_header(level, theme))
             .chain((0..self.rows.len()).map(|row| sheet.draw_row(row, theme)))
             .collect()
+    }
+
+    /// The table as it is being browsed.
+    #[must_use]
+    pub const fn browse<'a>(&'a self, state: &'a DataTableState) -> BrowsedTable<'a> {
+        BrowsedTable { table: self, state }
+    }
+
+    /// A stateful widget that records the size in its state and then draws
+    /// [`Self::browse`].
+    #[must_use]
+    pub const fn to_widget(&self, theme: &Theme) -> ChartWidget<'_, Self> {
+        ChartWidget::new(self, theme)
+    }
+
+    /// The heading rows in a panel `height` rows high.
+    pub(super) fn list_header(&self, height: u16) -> Vec<Level> {
+        list_levels(self, usize::from(height))
+    }
+
+    /// The notes as rows no wider than `width`.
+    pub(super) fn wrap_notes(&self, width: u16) -> Vec<Line<'static>> {
+        self.notes
+            .iter()
+            .flat_map(|note| wrap_line(note, width))
+            .collect()
+    }
+}
+
+/// A [`DataTable`] at the place its state says.
+#[derive(Debug, Clone, Copy)]
+pub struct BrowsedTable<'a> {
+    table: &'a DataTable,
+    state: &'a DataTableState,
+}
+
+impl BrowsedTable<'_> {
+    /// The headings, and the rows and notes from the scroll offset on. The same
+    /// rows whether or not [`DataTableState::record_size`] came first. Returns
+    /// `size.height` lines, blank past the end, none wider than `size.width`.
+    /// Notes are wrapped to the width, unlike in [`DataTable::to_lines`].
+    #[must_use]
+    pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>> {
+        let mut state = self.state.clone();
+        state.record_size(self.table, size);
+        let limit = WidthLimit::Cells(size.width);
+        let window = state.visible_columns();
+        let mut widths = ColumnWidths::measure(self.table, limit);
+        widths.narrow(&window, usize::from(size.width));
+        let sheet = Sheet {
+            table: self.table,
+            limit,
+            widths,
+            window,
+            selected_row: state.selected_row(self.table),
+            selected_column: state.selected_column(self.table),
+        };
+        let header = self.table.list_header(size.height).into_iter();
+        let offset = state.scroll_position().0;
+        let num_rows = self.table.rows.len();
+        let rows = (offset..num_rows).map(|row| sheet.draw_row(row, theme));
+        let notes = self.table.wrap_notes(size.width).into_iter();
+        let body = rows.chain(notes.skip(offset.saturating_sub(num_rows)));
+        header
+            .map(|level| sheet.draw_header(level, theme))
+            .chain(body)
+            .chain(std::iter::repeat_with(Line::default))
+            .take(usize::from(size.height))
+            .collect()
+    }
+}
+
+impl StatefulWidget for ChartWidget<'_, DataTable> {
+    type State = DataTableState;
+
+    fn render(self, area: Rect, buffer: &mut Buffer, state: &mut Self::State) {
+        state.record_size(self.part, area.as_size());
+        let lines = self
+            .part
+            .browse(state)
+            .to_lines(area.as_size(), &self.theme);
+        draw_lines(&lines, area, buffer);
     }
 }

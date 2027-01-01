@@ -20,6 +20,13 @@ use crate::{
     row::{RowBuilder, to_drawn_text},
 };
 
+#[cfg(test)]
+thread_local! {
+    /// The rows [`Sheet::draw_row`] drew on this thread, for the tests.
+    pub static DRAWN_ROWS: std::cell::RefCell<Vec<usize>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// A table with its widths and window settled. Positions are those of the
 /// whole table.
 pub struct Sheet<'a> {
@@ -61,6 +68,8 @@ impl Sheet<'_> {
     }
 
     pub fn draw_row(&self, row_index: usize, theme: &Theme) -> Line<'static> {
+        #[cfg(test)]
+        DRAWN_ROWS.with_borrow_mut(|rows| rows.push(row_index));
         let row = &self.table.rows[row_index];
         let style = row.paint.to_style(theme);
         let mut line = RowBuilder::default();
