@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { isTmux33Version } from '../../../xterm/src/tmux_version.mjs';
+import { appendIntervalMark } from './run_record.mjs';
 
 // The device attributes query behind it is always answered, and in order.
 const COLOR_QUERY = '\x1b]11;?\x07\x1b[c';
@@ -56,7 +57,14 @@ export function isColorWaitNeeded({ isTerminal, tmuxVersion }) {
   return isTerminal && !isTmux33Version(`tmux ${tmuxVersion}`);
 }
 
-async function main([timeoutText]) {
+/** Runs the gate, and marks the ready time of a timed batch once it passed. */
+async function main([timeoutText, intervalPath]) {
+  const status = await passGate(timeoutText);
+  if (status === 0 && intervalPath !== undefined) appendIntervalMark(intervalPath, 'ready');
+  return status;
+}
+
+async function passGate(timeoutText) {
   const isTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   // tmux names its version in the environment of every pane.
   if (!isColorWaitNeeded({ isTerminal, tmuxVersion: process.env.TERM_PROGRAM_VERSION })) return 0;

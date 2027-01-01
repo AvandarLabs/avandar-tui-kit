@@ -16,6 +16,10 @@ import {
   waitForLogRecords,
 } from '../../../xterm/src/ready_waiter.mjs';
 import { toShellQuoted } from '../../../xterm/src/shell_quote.mjs';
+import {
+  buildStartMarkerPrefix, describeMissingStatus, recordCreateReturn, recordCreateStart, reportInterval,
+  RUN_RECORD_PATH, saveTerminalText,
+} from './run_record.mjs';
 
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..',
@@ -71,6 +75,12 @@ export function createOrcaDriver({ orcaBinary, title, timeoutMs, abortSignal }) 
       assert.equal(terminal?.source, 'screen', 'Orca returned no rendered screen');
       return terminal.tail;
     },
+    /** The rendered screen, and the retained output behind it. */
+    async readTranscripts(handle) {
+      const read = (readArgs) => call(['read', '--terminal', handle, ...readArgs])
+        .catch((error) => ({ error: error.message }));
+      return { screen: await read(['--screen']), scrollback: await read(['--limit', '2000']) };
+    },
     send: (handle, text) => call(['send', '--terminal', handle, '--text', text]),
     async waitExit(handle) {
       // Orca gets more time to answer than the wait it is asked for.
@@ -118,18 +128,31 @@ async function waitForRecords({ logPath, exitPath, timeoutMs }, selectValue, des
 
 /**
  * The command that holds a tmux pane's program back until tmux can answer color
- * queries (`color_gate.mjs`). It is empty without tmux.
+ * queries (`color_gate.mjs`). It is empty without tmux. With `intervalPath`, the
+ * gate marks the ready time there.
  */
-function buildColorGatePrefix({ tmuxMode, timeoutMs }, logPath) {
+function buildColorGatePrefix({ tmuxMode, timeoutMs }, logPath, intervalPath) {
   if (tmuxMode === null) return '';
   // Half of the run's own wait, so a gate that fails is still reported.
-  const gate = [process.execPath, COLOR_GATE_PATH, String(Math.ceil(timeoutMs / 2))].map(toShellQuoted).join(' ');
+  const gateArgs = [process.execPath, COLOR_GATE_PATH, String(Math.ceil(timeoutMs / 2)),
+    ...(intervalPath === null ? [] : [intervalPath])];
+  const gate = gateArgs.map(toShellQuoted).join(' ');
   return `${gate} 2>${toShellQuoted(path.join(path.dirname(logPath), 'color_gate.log'))} && `;
 }
 
+/** The interval file of a timed batch, or null. */
+function buildIntervalPath({ isTimedBatch }, logPath) {
+  return isTimedBatch ? path.join(path.dirname(logPath), 'interval') : null;
+}
+
+/** What the pane runs: its start marker, the gate and then the program. */
 function buildProgramCommand(runtime, programArgs, { logPath, exitPath }) {
   const program = [runtime.binaryPath, '--log', logPath, ...programArgs].map(toShellQuoted).join(' ');
-  return `${buildColorGatePrefix(runtime, logPath)}${program}; printf '%s\\n' "$?" > ${toShellQuoted(exitPath)}`;
+  const intervalPath = buildIntervalPath(runtime, logPath);
+  const endMark = intervalPath === null ? ''
+    : `; ${[process.execPath, RUN_RECORD_PATH, intervalPath, 'end'].map(toShellQuoted).join(' ')}`;
+  return `${buildStartMarkerPrefix(path.dirname(logPath))}${buildColorGatePrefix(runtime, logPath, intervalPath)}`
+    + `${program}; printf '%s\\n' "$?" > ${toShellQuoted(exitPath)}${endMark}`;
 }
 
 function wrapInTmux(programCommand, { tmuxBinary, tmuxMode }, socketName) {
@@ -175,7 +198,11 @@ function createSessionHandle(runtime, driver, terminalHandle, paths, socketName)
      */
     async waitForExit() {
       await driver.waitExit(terminalHandle);
-      assert.ok(fs.existsSync(paths.exitPath), 'the program exited without recording an exit status');
+      if (!fs.existsSync(paths.exitPath)) {
+        const directory = path.dirname(paths.exitPath);
+        await saveTerminalText(driver, terminalHandle, directory);
+        assert.fail(describeMissingStatus(directory));
+      }
       return Number.parseInt(fs.readFileSync(paths.exitPath, 'utf8'), 10);
     },
   };
@@ -251,7 +278,10 @@ export async function withOrcaSession(runtime, programArgs, runWithSession) {
   let terminalHandle = null;
   let result;
   try {
-    terminalHandle = await driver.create(`${command}; exit`);
+    const typedCommand = `${command}; exit`;
+    recordCreateStart(directory, typedCommand);
+    terminalHandle = await driver.create(typedCommand);
+    recordCreateReturn(directory, terminalHandle);
     // A signal during `create` waited for the handle, so the terminal can be
     // closed.
     stopWatch.signal.throwIfAborted();
@@ -281,6 +311,8 @@ export function runToExit(runtime, programArgs) {
     assert.ok(fs.existsSync(buildReadySentinelPath(session.logPath)), 'the program never wrote its ready sentinel');
     const records = session.readRecords();
     assert.ok(records.some((record) => record.kind === 'ready'), 'the log has no ready record');
+    const intervalPath = buildIntervalPath(runtime, session.logPath);
+    if (intervalPath !== null) reportInterval(intervalPath);
     return records;
   });
 }

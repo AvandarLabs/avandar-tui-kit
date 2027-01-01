@@ -374,6 +374,15 @@ sends no reply, not even a late one. `tmux 3.3` never asks for the colors, so
 there is nothing to wait for. A probe that gets no color after this wait has
 another cause: [what is known](tmux-color-answers.md) about it is still open.
 
+Each run writes into its temporary directory, which only a failed run keeps:
+`command.txt`, `session.json` (the terminal's handle and times) and `started`,
+which the pane writes before anything else. A terminal that ended without an
+exit status and without `started` is reported as never having run its command.
+Either way `screen.json` holds what `orca terminal read` showed before the
+terminal was closed. A `capability_probe` batch in full tmux also writes one
+`ATK30_INTERVAL <ready_ns> <end_ns>` line to stderr, and fails without both
+times (see the [procedure](tmux-color-answers.md)).
+
 Proved: `capability_probe` ran in live Orca `1.4.258`, alone and inside `tmux
 3.8`, reported `xterm.js(6.0.0)`, and matched both baselines.
 
