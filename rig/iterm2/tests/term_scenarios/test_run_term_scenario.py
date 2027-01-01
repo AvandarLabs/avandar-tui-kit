@@ -23,7 +23,7 @@ class RunTermScenarioTests(unittest.TestCase):
             self.assertTrue(plan["runs"], scenario)
             self.assertEqual(plan["stepsAfterExit"][-1]["until"], {"kind": "line_after_exit"})
 
-    def test_each_run_is_checked_and_the_guest_clipboard_comes_back(self) -> None:
+    def test_a_failed_check_names_its_run_and_the_guest_clipboard_comes_back(self) -> None:
         context = mock.Mock(program="term_lab", tmux_mode=None)
         context.vm.read_guest_clipboard.return_value = "kept"
         evidence = {"records": [], "looks": {}, "exitCode": 1}

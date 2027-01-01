@@ -11,6 +11,8 @@ use crate::guard::plan::{PlatformRules, UNIX_RULES, WINDOWS_RULES};
 use crate::guard::recording::{Recording, lock_terminal};
 use crate::guard::{TerminalGuard, TerminalSettings, TerminalStep};
 
+mod release;
+
 const PREVIOUS_HOOK: &str = "previous hook";
 
 /// Runs `test` with the hook installed over one that records its calls, and
@@ -49,7 +51,7 @@ fn with_hook_over(work: impl Fn() + Send + Sync + 'static, test: impl FnOnce(&Re
     }
 }
 
-fn enter(recording: &Recording) -> TerminalGuard {
+fn create_entered_guard(recording: &Recording) -> TerminalGuard {
     let settings = TerminalSettings::full_screen().without_step(TerminalStep::Paste);
     let guard = recording.enter(&settings).unwrap();
     recording.take_events();
@@ -72,7 +74,7 @@ fn panic_on_a_thread(name: &str, message: &'static str) {
 
 const UNDONE: [&str; 3] = ["-the hidden cursor", "-the alternate screen", "-raw mode"];
 
-fn undone_then_previous_hook() -> Vec<&'static str> {
+fn build_undone_then_previous_hook_events() -> Vec<&'static str> {
     [&UNDONE[..], &[PREVIOUS_HOOK]].concat()
 }
 
@@ -88,9 +90,12 @@ fn the_response_follows_the_owner() {
 #[test]
 fn the_owner_restores_before_the_previous_hook_and_can_resume() {
     with_hook(|recording| {
-        let mut guard = enter(recording);
+        let mut guard = create_entered_guard(recording);
         panic_here("on the owner");
-        assert_eq!(recording.take_events(), undone_then_previous_hook());
+        assert_eq!(
+            recording.take_events(),
+            build_undone_then_previous_hook_events()
+        );
         assert!(!guard.is_active());
         assert_eq!(take_background_panics(), []);
 
@@ -105,7 +110,7 @@ fn the_owner_restores_before_the_previous_hook_and_can_resume() {
 #[test]
 fn a_background_panic_is_recorded_and_undoes_nothing() {
     with_hook(|recording| {
-        let guard = enter(recording);
+        let guard = create_entered_guard(recording);
         panic_on_a_thread("worker", "from a thread");
         thread::Builder::new()
             .name("catcher".to_owned())
@@ -135,7 +140,7 @@ fn a_background_panic_is_recorded_and_undoes_nothing() {
 /// Holds the previous hook of the thread called `slow` until it is released.
 /// Returns the work for the hook, a receiver that hears it has begun, and the
 /// sender that lets it return.
-fn hold_the_previous_hook() -> (
+fn create_held_previous_hook() -> (
     impl Fn() + Send + Sync,
     mpsc::Receiver<()>,
     mpsc::Sender<()>,
@@ -154,9 +159,9 @@ fn hold_the_previous_hook() -> (
 
 #[test]
 fn an_app_that_looks_while_the_previous_hook_prints_is_told_after_it() {
-    let (work, has_begun, release) = hold_the_previous_hook();
+    let (work, has_begun, release) = create_held_previous_hook();
     with_hook_over(work, |recording| {
-        let guard = enter(recording);
+        let guard = create_entered_guard(recording);
         let slow = thread::Builder::new().name("slow".to_owned());
         let worker = slow.spawn(|| panic!("printed slowly")).unwrap();
         has_begun.recv().unwrap();
@@ -171,9 +176,9 @@ fn an_app_that_looks_while_the_previous_hook_prints_is_told_after_it() {
 
 #[test]
 fn a_panic_is_kept_when_the_guard_is_restored_while_the_previous_hook_runs() {
-    let (work, has_begun, release) = hold_the_previous_hook();
+    let (work, has_begun, release) = create_held_previous_hook();
     with_hook_over(work, |recording| {
-        let mut guard = enter(recording);
+        let mut guard = create_entered_guard(recording);
         let slow = thread::Builder::new().name("slow".to_owned());
         let worker = slow.spawn(|| panic!("printed slowly")).unwrap();
         has_begun.recv().unwrap();
@@ -187,7 +192,7 @@ fn a_panic_is_kept_when_the_guard_is_restored_while_the_previous_hook_runs() {
 #[test]
 fn a_payload_that_is_not_text_is_recorded_without_a_message() {
     with_hook(|recording| {
-        let _guard = enter(recording);
+        let _guard = create_entered_guard(recording);
         let result = thread::spawn(|| panic::panic_any(7_i32)).join();
         assert!(result.is_err());
         assert_eq!(take_background_panics()[0].message, None);
@@ -197,7 +202,7 @@ fn a_payload_that_is_not_text_is_recorded_without_a_message() {
 #[test]
 fn sixteen_panics_are_kept_and_every_one_reaches_the_previous_hook() {
     with_hook(|recording| {
-        let _guard = enter(recording);
+        let _guard = create_entered_guard(recording);
         for _ in 0..=MAX_BACKGROUND_PANICS {
             panic_on_a_thread("worker", "again");
         }
@@ -209,21 +214,24 @@ fn sixteen_panics_are_kept_and_every_one_reaches_the_previous_hook() {
 #[test]
 fn an_interface_on_another_thread_restores_only_with_a_claim() {
     with_hook(|recording| {
-        let guard = enter(recording);
+        let guard = create_entered_guard(recording);
         panic_on_a_thread("interface", "without a claim");
         assert_eq!(recording.take_events(), [PREVIOUS_HOOK]);
         assert_eq!(take_background_panics().len(), 1);
         drop(guard);
         assert_eq!(recording.take_events(), UNDONE);
 
-        let guard = enter(recording);
+        let guard = create_entered_guard(recording);
         let result = thread::spawn(|| {
             assert!(claim_terminal_for_current_thread());
             panic!("with a claim");
         })
         .join();
         assert!(result.is_err());
-        assert_eq!(recording.take_events(), undone_then_previous_hook());
+        assert_eq!(
+            recording.take_events(),
+            build_undone_then_previous_hook_events()
+        );
         assert!(!guard.is_active());
         assert_eq!(take_background_panics(), []);
     });
@@ -232,7 +240,7 @@ fn an_interface_on_another_thread_restores_only_with_a_claim() {
 #[test]
 fn only_the_latest_claim_counts() {
     with_hook(|recording| {
-        let _guard = enter(recording);
+        let _guard = create_entered_guard(recording);
         thread::spawn(|| assert!(claim_terminal_for_current_thread()))
             .join()
             .unwrap();
@@ -251,7 +259,10 @@ fn only_the_latest_claim_counts() {
 
         sender.send(()).unwrap();
         assert!(interface.join().is_err());
-        assert_eq!(recording.take_events(), undone_then_previous_hook());
+        assert_eq!(
+            recording.take_events(),
+            build_undone_then_previous_hook_events()
+        );
     });
 }
 
@@ -269,7 +280,7 @@ fn without_a_guard_the_previous_hook_is_all_that_runs() {
 #[test]
 fn a_panic_while_the_guard_is_working_does_not_wait_and_the_drop_restores() {
     with_hook(|recording| {
-        let mut guard = enter(recording);
+        let mut guard = create_entered_guard(recording);
         recording.panic_in_undos(&[TerminalStep::AlternateScreen]);
         let result = catch_unwind(AssertUnwindSafe(|| guard.restore()));
         assert!(result.is_err());
@@ -315,111 +326,16 @@ fn drop_after_a_leave_that_failed_in_the_hook(
 #[test]
 fn the_app_step_is_left_first_and_again_when_it_failed_in_the_hook() {
     with_hook(|recording| {
-        let dropped = drop_after_a_leave_that_failed_in_the_hook(recording, UNIX_RULES);
-        assert_eq!(dropped, APP_LEFT);
+        let drop_events = drop_after_a_leave_that_failed_in_the_hook(recording, UNIX_RULES);
+        assert_eq!(drop_events, APP_LEFT);
     });
 }
 
 #[test]
 fn on_windows_a_leave_that_failed_in_the_hook_is_followed_by_raw_mode() {
     with_hook(|recording| {
-        let dropped = drop_after_a_leave_that_failed_in_the_hook(recording, WINDOWS_RULES);
-        assert_eq!(dropped, [&APP_LEFT[..], &["-raw mode"]].concat());
-    });
-}
-
-/// A dropped guard leaves no owner: nothing to claim, and nothing is kept of a
-/// panic elsewhere.
-fn assert_nobody_owns_the_terminal(recording: &Recording) {
-    recording.take_events();
-    assert!(!claim_terminal_for_current_thread());
-    panic_on_a_thread("worker", "after the drop");
-    assert_eq!(recording.take_events(), [PREVIOUS_HOOK]);
-    assert_eq!(take_background_panics(), []);
-}
-
-#[test]
-fn a_guard_that_is_dropped_leaves_no_owner() {
-    with_hook(|recording| {
-        drop(enter(recording));
-        assert_nobody_owns_the_terminal(recording);
-    });
-}
-
-#[test]
-fn a_drop_whose_undo_panicked_leaves_no_owner() {
-    with_hook(|recording| {
-        let guard = enter(recording);
-        recording.panic_in_undos(&[TerminalStep::AlternateScreen]);
-        let result = catch_unwind(AssertUnwindSafe(|| drop(guard)));
-        assert!(result.is_err());
-        assert_nobody_owns_the_terminal(recording);
-    });
-}
-
-#[test]
-fn dropping_a_restored_guard_keeps_the_owner_of_the_active_one() {
-    with_hook(|recording| {
-        let mut restored = enter(recording);
-        restored.restore().unwrap();
-        let active = enter(recording);
-        drop(restored);
-        assert_eq!(recording.take_events(), Vec::<String>::new());
-        panic_here("on the owner");
-        assert_eq!(recording.take_events(), undone_then_previous_hook());
-        assert!(!active.is_active());
-    });
-}
-
-#[test]
-fn a_resume_of_a_guard_in_force_takes_the_claim_back() {
-    with_hook(|recording| {
-        let mut guard = enter(recording);
-        thread::spawn(|| assert!(claim_terminal_for_current_thread()))
-            .join()
-            .unwrap();
-        guard.resume().unwrap();
-        assert_eq!(recording.take_events(), Vec::<String>::new());
-        panic_here("on the resuming thread");
-        assert_eq!(recording.take_events(), undone_then_previous_hook());
-    });
-}
-
-/// Keyboard flags count only once written, so a resume that panics in them
-/// holds nothing, and the next restore has to let go of the terminal.
-#[test]
-fn a_restore_after_a_resume_that_panicked_with_nothing_held_leaves_no_owner() {
-    with_hook(|recording| {
-        let settings = TerminalSettings::inline_prompt()
-            .without_step(TerminalStep::RawMode)
-            .without_step(TerminalStep::Paste)
-            .with_step(TerminalStep::KeyboardFlags);
-        let mut guard = recording.enter_on(&settings, UNIX_RULES).unwrap();
-        guard.restore().unwrap();
-        recording.panic_in_takes(&[TerminalStep::KeyboardFlags]);
-        let result = catch_unwind(AssertUnwindSafe(|| guard.resume()));
-        assert!(result.is_err());
-        guard.restore().unwrap();
-        assert_nobody_owns_the_terminal(recording);
-    });
-}
-
-/// The first panic finds the sessions locked and leaves the owner behind. The
-/// next one finds nothing held and has to let go of the terminal.
-#[test]
-fn a_panic_after_a_resume_that_panicked_with_nothing_held_leaves_no_owner() {
-    with_hook(|recording| {
-        let settings = TerminalSettings::inline_prompt()
-            .without_step(TerminalStep::RawMode)
-            .without_step(TerminalStep::Paste)
-            .with_step(TerminalStep::KeyboardFlags);
-        let mut guard = recording.enter_on(&settings, UNIX_RULES).unwrap();
-        guard.restore().unwrap();
-        recording.panic_in_takes(&[TerminalStep::KeyboardFlags]);
-        let result = catch_unwind(AssertUnwindSafe(|| guard.resume()));
-        assert!(result.is_err());
-        panic_here("on the owner");
-        assert!(!claim_terminal_for_current_thread());
+        let drop_events = drop_after_a_leave_that_failed_in_the_hook(recording, WINDOWS_RULES);
+        assert_eq!(drop_events, [&APP_LEFT[..], &["-raw mode"]].concat());
     });
 }
 
@@ -432,10 +348,13 @@ fn installing_twice_calls_the_previous_hook_once() {
     panic::set_hook(Box::new(move |_| calls.record(PREVIOUS_HOOK)));
     install_panic_hook();
     install_panic_hook();
-    let guard = enter(&recording);
+    let guard = create_entered_guard(&recording);
     panic_here("once");
     drop(panic::take_hook());
     panic::set_hook(outer_hook);
-    assert_eq!(recording.take_events(), undone_then_previous_hook());
+    assert_eq!(
+        recording.take_events(),
+        build_undone_then_previous_hook_events()
+    );
     assert!(!guard.is_active());
 }

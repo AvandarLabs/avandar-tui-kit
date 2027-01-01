@@ -11,8 +11,8 @@ use crate::error::TermError;
 /// Held by every test that uses a guard or the hook, because both belong to the
 /// whole process.
 pub fn lock_terminal() -> MutexGuard<'static, ()> {
-    static TERMINAL: Mutex<()> = Mutex::new(());
-    TERMINAL.lock().unwrap_or_else(PoisonError::into_inner)
+    static TERMINAL_LOCK: Mutex<()> = Mutex::new(());
+    TERMINAL_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[derive(Debug, Default)]
@@ -35,10 +35,20 @@ impl Recording {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Enters a guard over this recording, with the rules of this build.
+    ///
+    /// # Errors
+    ///
+    /// What [`TerminalGuard::enter`] gives when a step fails.
     pub fn enter(&self, settings: &TerminalSettings) -> Result<TerminalGuard, TermError> {
         self.enter_on(settings, CURRENT_RULES)
     }
 
+    /// Enters with the rules of one platform, so that a test reads both.
+    ///
+    /// # Errors
+    ///
+    /// What [`TerminalGuard::enter`] gives when a step fails.
     pub fn enter_on(
         &self,
         settings: &TerminalSettings,
@@ -52,6 +62,7 @@ impl Recording {
         std::mem::take(&mut self.state().events)
     }
 
+    /// Adds `event` to what happened, among the steps.
     pub fn record(&self, event: &str) {
         self.state().events.push(event.to_owned());
     }
@@ -76,7 +87,7 @@ impl Recording {
         self.state().panicking_undos = steps.to_vec();
     }
 
-    fn finish(steps: &[TerminalStep], step: TerminalStep) -> io::Result<()> {
+    fn fail_if_listed(steps: &[TerminalStep], step: TerminalStep) -> io::Result<()> {
         if steps.contains(&step) {
             return Err(io::Error::other(format!("no {}", step.name())));
         }
@@ -91,10 +102,10 @@ impl TerminalOperations for Recording {
             !self.state().panicking_takes.contains(&step),
             "the writer panicked"
         );
-        if let (TerminalStep::App, Some(app)) = (step, settings.app_step) {
-            (app.enter)(self)?;
+        if let (TerminalStep::App, Some(app_step)) = (step, settings.app_step) {
+            (app_step.enter)(self)?;
         }
-        Self::finish(&self.state().failing_takes, step)
+        Self::fail_if_listed(&self.state().failing_takes, step)
     }
 
     fn undo(&mut self, step: TerminalStep, settings: &TerminalSettings) -> io::Result<()> {
@@ -103,10 +114,10 @@ impl TerminalOperations for Recording {
             !self.state().panicking_undos.contains(&step),
             "the writer panicked"
         );
-        if let (TerminalStep::App, Some(app)) = (step, settings.app_step) {
-            (app.leave)(self)?;
+        if let (TerminalStep::App, Some(app_step)) = (step, settings.app_step) {
+            (app_step.leave)(self)?;
         }
-        Self::finish(&self.state().failing_undos, step)
+        Self::fail_if_listed(&self.state().failing_undos, step)
     }
 }
 

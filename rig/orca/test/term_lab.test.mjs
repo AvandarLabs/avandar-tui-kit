@@ -17,10 +17,12 @@ function readCommandPaths(command) {
 }
 
 /** The records with the keyboard flags Orca was measured to answer. */
-const withFlags = (records, flags) => records.map(
+const createRecordsWithFlags = (records, flags) => records.map(
   (record) => (record.kind === 'terminal_state' ? { ...record, keyboard_flags: flags } : record));
 
-/** A terminal that behaves like the laboratory, whose last line is `lastLine`. */
+/**
+ * A terminal that behaves like the laboratory, whose last line is `lastLine`.
+ */
 function createFakeDriver(calls, lastLine) {
   let paths = null;
   let rows = [...FRAME_ROWS];
@@ -30,7 +32,7 @@ function createFakeDriver(calls, lastLine) {
     async create(command) {
       calls.push(['create', command]);
       paths = readCommandPaths(command);
-      record(withFlags(createRecordsUntilReady(), 1));
+      record(createRecordsWithFlags(createRecordsUntilReady(), 1));
       writeFileSync(`${paths.logPath}.ready`, 'ready');
       return 'term_test';
     },
@@ -39,7 +41,7 @@ function createFakeDriver(calls, lastLine) {
       calls.push(['send', text]);
       if (text === 'q') {
         rows = ['$ lab', TEXTS.result];
-        record(withFlags(createRecordsAfterExit(0), 0));
+        record(createRecordsWithFlags(createRecordsAfterExit(0), 0));
       }
       if (text === '\r') {
         record([lastLine]);

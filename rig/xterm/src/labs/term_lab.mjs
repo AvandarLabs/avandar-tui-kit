@@ -1,5 +1,3 @@
-/** The terminal laboratory: borrowing the terminal and giving it back. */
-
 import { runTermScenario } from './term_lab/run_scenario.mjs';
 import { SCENARIO_SUMMARIES } from './term_lab/runs.mjs';
 import { createXtermDriver } from './term_lab/xterm_driver.mjs';
@@ -14,6 +12,7 @@ function createScenario(scenarioName) {
   };
 }
 
+/** The terminal laboratory: borrowing the terminal and giving it back. */
 export default Object.freeze({
   package: 'avandar-tui-term',
   features: ['mouse'],

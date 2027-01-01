@@ -19,10 +19,10 @@ pub(super) enum PanicResponse {
 
 /// Decides by the thread that owns the terminal, which is `None` with no guard
 /// active, and the one that panicked.
-pub(super) fn choose_response(owner: Option<ThreadId>, panicked: ThreadId) -> PanicResponse {
+pub(super) fn choose_response(owner: Option<ThreadId>, panicked_thread: ThreadId) -> PanicResponse {
     match owner {
         None => PanicResponse::Nothing,
-        Some(owner) if owner == panicked => PanicResponse::Restore,
+        Some(owner) if owner == panicked_thread => PanicResponse::Restore,
         Some(_) => PanicResponse::Record,
     }
 }

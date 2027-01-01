@@ -9,7 +9,8 @@ const KEY_BYTES = Object.freeze({ Enter: '\r', F2: '\x1bOQ' });
 function createActions(session) {
   return {
     press: ({ value }) => session.send(KEY_BYTES[value] ?? value),
-    // Typed and not pasted. The modes are asked for, and nothing here can paste.
+    // Typed and not pasted. The modes are asked for, and nothing here can
+    // paste.
     paste: ({ value }) => session.send(value),
     // Orca's command line has no pointer and cannot take the focus away.
     click: async () => {},
@@ -18,7 +19,10 @@ function createActions(session) {
   };
 }
 
-/** What a read says while the background terminal or its tmux server is starting. */
+/**
+ * What a read says while the background terminal or its tmux server is
+ * starting.
+ */
 const NOT_THERE_YET = /no rendered screen|capture-pane/;
 
 /**
@@ -44,7 +48,10 @@ function createSession(session, timeoutMs) {
   };
 }
 
-/** Creates the driver for the configuration of `runtime`. */
+/**
+ * Creates the driver for the configuration of `runtime`, for the laboratory's
+ * scenarios in Orca.
+ */
 export function createOrcaTermDriver(runtime) {
   const configuration = { terminal: 'orca', ...createConfiguration(runtime.tmuxMode) };
   return {

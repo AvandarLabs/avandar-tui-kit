@@ -16,6 +16,7 @@ const MODES: [u16; 8] = [25, 1000, 1002, 1003, 1004, 1006, 1049, 2004];
 const LAST_QUESTION: &str = "\x1b[c";
 const LONGEST_WAIT: Duration = Duration::from_secs(10);
 
+/// The line settings of the controlling terminal, to compare before and after.
 pub fn read_line_settings() -> io::Result<LineSettings> {
     let settings = tcgetattr(open_terminal()?)?;
     // The system's own mark for input it still has to look at again.
@@ -30,6 +31,7 @@ pub fn read_line_settings() -> io::Result<LineSettings> {
     })
 }
 
+/// Asks the controlling terminal which modes and keyboard flags are on.
 pub fn ask_terminal() -> io::Result<TerminalAnswers> {
     let mut terminal = open_terminal()?;
     let previous_settings = tcgetattr(&terminal)?;
@@ -79,8 +81,7 @@ fn list_answers(reply: &str) -> impl Iterator<Item = &str> {
 }
 
 fn parse_reply(reply: &str) -> TerminalAnswers {
-    let mut answers = TerminalAnswers::default();
-    for answer in list_answers(reply) {
+    list_answers(reply).fold(TerminalAnswers::default(), |mut answers, answer| {
         if let Some((mode, state)) = answer
             .strip_suffix("$y")
             .and_then(|numbers| numbers.split_once(';'))
@@ -90,6 +91,6 @@ fn parse_reply(reply: &str) -> TerminalAnswers {
         } else if let Some(flags) = answer.strip_suffix('u') {
             answers.keyboard_flags = flags.parse().ok();
         }
-    }
-    answers
+        answers
+    })
 }

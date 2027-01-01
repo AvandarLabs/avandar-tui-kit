@@ -89,14 +89,14 @@ def run_term_scenario(context: ScenarioRuntimeContext, scenario: str) -> dict[st
     """Runs every run of a scenario in the active tmux mode and checks each one."""
     configuration = {"terminal": "iterm2", "platform": "macos", "tmux": context.tmux_mode or "none"}
     plan = json.loads(run_check_script(["runs", scenario, json.dumps(configuration)]))
-    measured = read_measured(context.tmux_mode)
+    measured_answers = read_measured(context.tmux_mode)
     clipboard = context.vm.read_guest_clipboard()
     reports = []
     try:
         for run in plan["runs"]:
             sys.stderr.write(f"==> {context.program} {run['name']} (tmux={configuration['tmux']})\n")
             evidence = _collect_evidence(context, run, plan["stepsAfterExit"])
-            _check_evidence(scenario, {"run": run, "configuration": configuration, "measured": measured, **evidence})
+            _check_evidence(scenario, {"run": run, "configuration": configuration, "measured": measured_answers, **evidence})
             reports.append({"run": run["name"], "exitCode": evidence["exitCode"]})
     finally:
         context.vm.write_guest_clipboard(clipboard)

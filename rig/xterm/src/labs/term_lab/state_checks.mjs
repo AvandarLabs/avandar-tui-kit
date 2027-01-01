@@ -2,7 +2,10 @@
 
 import assert from 'node:assert/strict';
 
-/** Every mode the guard can turn on: its state in force, and released where that is not 2. */
+/**
+ * Every mode the guard can turn on: its state in force, and released where that
+ * is not 2.
+ */
 const MODES = Object.freeze({
   'alternate-screen': [{ mode: 1049, held: 1 }],
   'hidden-cursor': [{ mode: 25, held: 2, released: 1 }],
@@ -10,47 +13,58 @@ const MODES = Object.freeze({
   focus: [{ mode: 1004, held: 1 }],
   mouse: [{ mode: 1002, held: 1 }, { mode: 1006, held: 1 }],
 });
-const NOTHING_HELD = Object.freeze(Object.fromEntries(Object.keys(MODES).map((step) => [step, false])));
-// Answered as reset in every phase: 1000 shares 1002's setting, and 1003 would make every
-// pointer move an event.
+/**
+ * No step in force: what `checkNothingLeft` and the checks of a scenario
+ * expect.
+ */
+export const NOTHING_HELD = Object.freeze(Object.fromEntries(Object.keys(MODES).map((step) => [step, false])));
+// Answered as reset in every phase: 1000 shares 1002's setting, and 1003 would
+// make every pointer move an event.
 const RESET_MODES = [1000, 1003];
 
-/** Finds the only record of a kind and phase. */
+/**
+ * Finds the only record of a kind and phase, for `checkAnswers`,
+ * `checkNothingLeft` and the scenario checks.
+ */
 export function findRecord(records, kind, phase) {
   const found = records.filter((record) => record.kind === kind && record.phase === phase);
   assert.equal(found.length, 1, `one '${kind}' record of phase '${phase}'`);
   return found[0];
 }
 
-/** Whether this terminal answers questions about its modes. */
+/** Whether this terminal answers about its modes, for `checkStateAnswers`. */
 export function isModeAnswered({ measured }) {
   return measured.modes.bracketed_paste.after_enable !== null;
 }
 
 function checkAnsweredModes(modes, steps, phase) {
-  for (const [step, isHeld] of Object.entries(steps)) {
-    if (isHeld === null) continue;
-    for (const { mode, held, released = 2 } of MODES[step]) {
+  Object.entries(steps).forEach(([step, isHeld]) => {
+    if (isHeld === null) return;
+    MODES[step].forEach(({ mode, held, released = 2 }) => {
       const state = modes[mode];
       const label = `${phase}: mode ${mode} of '${step}'`;
       assert.ok(state !== undefined, `${label} has no answer`);
       if (isHeld) assert.equal(state, held, label);
       else assert.equal(state, released, label);
-    }
-  }
-  for (const mode of RESET_MODES) assert.equal(modes[mode], 2, `${phase}: mode ${mode}`);
+    });
+  });
+  RESET_MODES.forEach((mode) => assert.equal(modes[mode], 2, `${phase}: mode ${mode}`));
 }
 
 /**
- * Checks what the terminal answered in one state record about each step of `steps`,
- * which says for each whether it is in force, or `null` for one that is not checked.
+ * Checks what the terminal answered in one state record about each step of
+ * `steps`, which says for each whether it is in force, or `null` for one that
+ * is not checked. `checkAnswers` and the paste switch check use it.
  */
 export function checkStateAnswers(evidence, { modes }, phase, steps) {
   if (isModeAnswered(evidence)) checkAnsweredModes(modes, steps, phase);
   else assert.deepEqual(modes, {}, `${phase}: this terminal was measured to answer nothing`);
 }
 
-/** The same check for the only state record of a phase. */
+/**
+ * The same check for the only state record of a phase, for the scenario checks
+ * and `checkNothingLeft`.
+ */
 export function checkAnswers(evidence, phase, steps) {
   checkStateAnswers(evidence, findRecord(evidence.records, 'terminal_state', phase), phase, steps);
 }
@@ -77,7 +91,10 @@ function checkHeldPane(flags, steps, name) {
   }
 }
 
-/** Checks the modes seen from outside in the look `name`, where they can be seen. */
+/**
+ * Checks the modes seen from outside in the look `name`, where they can be
+ * seen. The scenario checks and `checkNothingLeft` use it.
+ */
 export function checkLook({ looks, configuration }, name, steps) {
   const { terminalState, paneFlags } = looks[name];
   if (terminalState !== null) checkHeldTerminal(terminalState, steps, configuration, name);
@@ -87,10 +104,10 @@ export function checkLook({ looks, configuration }, name, steps) {
 /** Checks that the lab left the terminal as it found it. */
 export function checkNothingLeft(evidence) {
   const { records, looks, configuration } = evidence;
-  const before = findRecord(records, 'line_settings', 'before');
-  const after = findRecord(records, 'line_settings', 'after');
-  assert.equal(after.every_setting, before.every_setting, 'line settings before and after');
-  assert.ok(after.is_echo && after.is_line_mode, 'typed text is echoed and read by line');
+  const lineSettingsBefore = findRecord(records, 'line_settings', 'before');
+  const lineSettingsAfter = findRecord(records, 'line_settings', 'after');
+  assert.equal(lineSettingsAfter.every_setting, lineSettingsBefore.every_setting, 'line settings before and after');
+  assert.ok(lineSettingsAfter.is_echo && lineSettingsAfter.is_line_mode, 'typed text is echoed and read by line');
   checkAnswers(evidence, 'after', NOTHING_HELD);
   const { keyboard_flags: keyboardFlags } = findRecord(records, 'terminal_state', 'after');
   assert.equal(keyboardFlags, evidence.measured.kitty_keyboard.popped_flags, `keyboard flags left: ${keyboardFlags}`);
@@ -98,7 +115,8 @@ export function checkNothingLeft(evidence) {
   const seenSteps = configuration.platform === 'windows' ? { ...NOTHING_HELD, focus: null } : NOTHING_HELD;
   checkLook(evidence, 'after', seenSteps);
   if (terminalState === null) return;
-  // On Windows too: only the screen held during the run has not been measured there.
+  // On Windows too: only the screen held during the run has not been measured
+  // there.
   assert.equal(terminalState.activeBuffer, 'normal', 'screen of the terminal');
   assert.equal(terminalState.mouseTrackingMode, 'none', 'mouse of the terminal');
 }

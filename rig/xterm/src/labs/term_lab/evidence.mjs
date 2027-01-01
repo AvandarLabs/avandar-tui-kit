@@ -1,4 +1,7 @@
-/** Drives one run of the terminal laboratory and collects what there is to check. */
+/**
+ * Drives one run of the terminal laboratory and collects what there is to
+ * check.
+ */
 
 import assert from 'node:assert/strict';
 
@@ -17,6 +20,7 @@ export function matchesPattern(value, pattern) {
 /**
  * Checks whether a look shows what it should: the last frame row by row, or one
  * text on the shell's screen. A terminal whose rows cannot be read shows it.
+ * The checks, `isFrameShown` and `collectEvidence` judge a look with it.
  */
 export function isShown(look, { frameRows = null, text = null }) {
   if (look.rows === null) return true;
@@ -29,7 +33,10 @@ export function isShown(look, { frameRows = null, text = null }) {
     : frameRows.every((row, index) => row === (rows[index] ?? '')) && rows.length <= frameRows.length;
 }
 
-/** The records after the paste switch of that number, from 1, and none before it happened. */
+/**
+ * The records after the paste switch of that number, from 1, and none before it
+ * happened.
+ */
 function listRecordsAfterSwitch(records, switchNumber) {
   const switched = records.filter(
     (record) => record.kind === 'terminal_state' && record.phase === 'paste-switched')[switchNumber - 1];
@@ -37,19 +44,22 @@ function listRecordsAfterSwitch(records, switchNumber) {
 }
 
 /**
- * Whether a look shows a logged frame, from the first drawn for the key it is `drawnFor`, if any,
- * and after the paste switch it names.
+ * Whether a look shows a logged frame, from the first drawn for the key it is
+ * `drawnFor`, if any, and after the paste switch it names. The wait of a step
+ * and `checkFrameSeen` share it.
  */
 export function isFrameShown(look, records, drawnFor = null) {
-  const since = drawnFor?.paste_switch === undefined
+  const searchedRecords = drawnFor?.paste_switch === undefined
     ? records : listRecordsAfterSwitch(records, drawnFor.paste_switch);
-  const frames = since.filter((record) => record.kind === 'frame');
-  const start = drawnFor === null ? 0 : frames.findIndex((frame) => (!drawnFor.is_repaint || frame.is_repaint)
+  const frames = searchedRecords.filter((record) => record.kind === 'frame');
+  const firstFrameIndex = drawnFor === null ? 0 : frames.findIndex((frame) => (!drawnFor.is_repaint || frame.is_repaint)
     && frame.rows.some((row) => row.includes(`last event: ${drawnFor.last_event}`)));
-  return start >= 0 && frames.slice(start).some((frame) => isShown(look, { frameRows: frame.rows }));
+  return firstFrameIndex >= 0 && frames.slice(firstFrameIndex).some((frame) => isShown(look, { frameRows: frame.rows }));
 }
 
-/** Looks until the terminal has caught up, and returns the last look either way. */
+/**
+ * Looks until the terminal has caught up, and returns the last look either way.
+ */
 async function lookUntil(session, isExpected) {
   const deadline = Date.now() + session.timeoutMs;
   let look = await session.look();
@@ -103,7 +113,7 @@ export function isShellState({ terminalState, paneFlags, isOuterPasteOn = false,
 /**
  * Runs the lab as `run` says over a driver's session, and returns its records,
  * each look at the screen by name, and the exit code. `after` is the look once
- * the lab has ended.
+ * the lab has ended. `runTermScenario` checks what it returns.
  */
 export async function collectEvidence(session, run) {
   const looks = {};

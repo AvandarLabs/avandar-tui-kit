@@ -13,17 +13,17 @@ for (const problem of ['missing manifest', 'invalid descriptor']) {
   test(`signal checks stop on ${problem}`, { skip }, (context) => {
     const copy = mkdtempSync(path.join(tmpdir(), 'runner-exit-'));
     context.after(() => rmSync(copy, { force: true, recursive: true }));
-    for (const part of ['rig/orca', 'rig/xterm/src']) {
+    ['rig/orca', 'rig/xterm/src'].forEach((part) => {
       cpSync(path.join(root, part), path.join(copy, part), { recursive: true });
-    }
+    });
     if (problem === 'invalid descriptor') {
       cpSync(path.join(root, 'Cargo.toml'), path.join(copy, 'Cargo.toml'));
       writeFileSync(path.join(copy, 'rig/xterm/src/labs/unfinished.mjs'), 'export default {};');
     }
-    const env = { ...process.env };
-    delete env.NODE_TEST_CONTEXT;
+    const environment = { ...process.env };
+    delete environment.NODE_TEST_CONTEXT;
     const result = spawnSync(process.execPath, ['rig/orca/test/signals.test.mjs'], {
-      cwd: copy, env, encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL',
+      cwd: copy, env: environment, encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL',
     });
     assert.ifError(result.error);
     assert.equal(result.status, 1);

@@ -143,16 +143,17 @@ const DEVICE_REPLY = '\x1b[?1;2;4c';
 
 /**
  * A tmux pane's terminal: a color query gets no color until the outer terminal
- * has told tmux its own, which here happens after `unansweredCount` queries.
+ * has told tmux its own, which here happens after `numUnansweredQueries`
+ * queries.
  */
-function createPaneTerminal(unansweredCount) {
+function createPaneTerminal(numUnansweredQueries) {
   const events = [];
   let listener = null;
   return {
     events,
     onData: (dataListener) => { listener = dataListener; },
     write() {
-      const isColorKnown = events.filter((event) => event === 'asked').length >= unansweredCount;
+      const isColorKnown = events.filter((event) => event === 'asked').length >= numUnansweredQueries;
       events.push('asked');
       setImmediate(() => {
         if (isColorKnown) events.push('color');

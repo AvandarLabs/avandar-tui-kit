@@ -340,8 +340,8 @@ class TartVmSession:
         """Writes UTF-8 `content` into the macOS guest pasteboard."""
         # Inside the command: the guest can still see a shared file's old content
         # after the host has rewritten it, and would paste that.
-        encoded = base64.b64encode(content.encode("utf-8")).decode("ascii")
-        self.exec_guest(f"printf %s '{encoded}' | base64 -d | LANG=en_US.UTF-8 pbcopy", 10.0)
+        encoded_content = base64.b64encode(content.encode("utf-8")).decode("ascii")
+        self.exec_guest(f"printf %s '{encoded_content}' | base64 -d | LANG=en_US.UTF-8 pbcopy", 10.0)
 
     def _stop_active_vm(self) -> None:
         did_tart_stop = False

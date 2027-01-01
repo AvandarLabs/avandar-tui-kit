@@ -42,9 +42,12 @@ const FULL_MODES = Object.freeze({
 /** The cell every click goes to. */
 export const CLICKED_CELL = Object.freeze({ column: 4, row: 4 });
 
-const press = (key, until = null) => ({ action: 'press', value: key, until });
-/** Waits until a frame is on the screen, one drawn for a key if named, and keeps what is seen. */
-const lookAs = (name, drawnFor = null) => ({ action: 'look', value: name, drawn_for: drawnFor });
+const createPressStep = (key, until = null) => ({ action: 'press', value: key, until });
+/**
+ * Waits until a frame is on the screen, one drawn for a key if named, and keeps
+ * what is seen.
+ */
+const createLookStep = (name, drawnFor = null) => ({ action: 'look', value: name, drawn_for: drawnFor });
 const PRESSED = Object.freeze({ kind: 'event', event: { kind: 'Key', key_kind: 'Press' } });
 
 /** What happens once the lab has given the terminal back and reads one line. */
@@ -53,7 +56,7 @@ export const STEPS_AFTER_EXIT = Object.freeze([
   { action: 'click', value: CLICKED_CELL },
   { action: 'blur' },
   { action: 'focus' },
-  press('Enter', { kind: 'line_after_exit' }),
+  createPressStep('Enter', { kind: 'line_after_exit' }),
 ]);
 
 /**
@@ -61,13 +64,13 @@ export const STEPS_AFTER_EXIT = Object.freeze([
  * and a normal end that shows the result.
  */
 function createRun(name, overrides = {}) {
-  const { args = [], steps = [press('q')], ...rest } = overrides;
+  const { args = [], steps = [createPressStep('q')], ...rest } = overrides;
   return {
     name,
     args: ['--supervise', ...args],
     isReadyExpected: true,
     modes: FULL_MODES,
-    steps: rest.isReadyExpected === false ? steps : [lookAs('entered'), ...steps],
+    steps: rest.isReadyExpected === false ? steps : [createLookStep('entered'), ...steps],
     exitCode: 0,
     finalText: TEXTS.result,
     ...rest,
@@ -82,7 +85,7 @@ function listRedirectedRuns() {
   return ['stderr', 'tty'].map((screen) => createRun(`redirected-${screen}`, {
     args: ['--screen', screen, '--redirect-stdout'],
     // A key that arrives with no Enter shows that raw mode holds.
-    steps: [press('x', PRESSED), lookAs('typed', { last_event: "Char('x')" }), press('q')],
+    steps: [createPressStep('x', PRESSED), createLookStep('typed', { last_event: "Char('x')" }), createPressStep('q')],
     // The result is in the file, so nothing of the lab is left on the screen.
     finalText: null,
   }));
@@ -99,48 +102,50 @@ function listSetupFailures({ platform }) {
 
 function listOtherThreadRuns() {
   return ['other', 'other-claimed'].map((thread) => createRun(`interface-thread-${thread}`, {
-    args: ['--ui-thread', thread], steps: [press('!')], exitCode: 1, finalText: TEXTS.interfacePanic,
+    args: ['--ui-thread', thread], steps: [createPressStep('!')], exitCode: 1, finalText: TEXTS.interfacePanic,
   }));
 }
 
 function listAppStepRuns() {
-  const shared = { modes: APP_STEP_MODES };
+  const sharedOverrides = { modes: APP_STEP_MODES };
   return [
-    createRun('app-step', { ...shared, args: ['--app-step', '--log-output'] }),
+    createRun('app-step', { ...sharedOverrides, args: ['--app-step', '--log-output'] }),
     createRun('app-step-panic', {
-      ...shared, ...PANIC_END, args: ['--app-step', '--log-output'], steps: [press('!')],
+      ...sharedOverrides, ...PANIC_END, args: ['--app-step', '--log-output'], steps: [createPressStep('!')],
     }),
     createRun('app-step-enter-fails', {
-      ...shared, args: ['--app-step=fail', '--log-output'], isReadyExpected: false, steps: [],
+      ...sharedOverrides, args: ['--app-step=fail', '--log-output'], isReadyExpected: false, steps: [],
       exitCode: 1, finalText: TEXTS.appStepError,
     }),
-    createRun('app-step-leave-fails', { ...shared, args: ['--app-step=fail-leave', '--log-output'] }),
+    createRun('app-step-leave-fails', { ...sharedOverrides, args: ['--app-step=fail-leave', '--log-output'] }),
   ];
 }
 
 function listPasteRuns() {
-  const shared = { args: ['--without', 'paste'], modes: PASTE_OFF_MODES, isOuterPasteMatched: true };
+  const sharedOverrides = { args: ['--without', 'paste'], modes: PASTE_OFF_MODES, isOuterPasteMatched: true };
   const switchPaste = (name, switchNumber) => [
-    press('p', { kind: 'terminal_state', phase: 'paste-switched' }),
-    lookAs(name, { last_event: "Char('p')", paste_switch: switchNumber }),
+    createPressStep('p', { kind: 'terminal_state', phase: 'paste-switched' }),
+    createLookStep(name, { last_event: "Char('p')", paste_switch: switchNumber }),
   ];
   return [
     createRun('paste-switch', {
-      ...shared,
-      steps: [...switchPaste('on', 1), ...switchPaste('off', 2), ...switchPaste('on-again', 3), press('q')],
+      ...sharedOverrides,
+      steps: [...switchPaste('on', 1), ...switchPaste('off', 2), ...switchPaste('on-again', 3), createPressStep('q')],
     }),
-    createRun('paste-switch-panic', { ...shared, ...PANIC_END, steps: [...switchPaste('on', 1), press('!')] }),
+    createRun('paste-switch-panic', { ...sharedOverrides, ...PANIC_END, steps: [...switchPaste('on', 1), createPressStep('!')] }),
   ];
 }
 
-/** Orca's command line sends text only: no pointer, no focus and no Shift+Enter. */
+/**
+ * Orca's command line sends text only: no pointer, no focus and no Shift+Enter.
+ */
 const canSendTextOnly = ({ terminal }) => terminal === 'orca';
 
 function listMouseRuns(configuration) {
   const click = {
     action: 'click', value: CLICKED_CELL, until: { kind: 'event', event: { mouse_kind: 'Up(Left)' } },
   };
-  return [createRun('mouse', { steps: [...(canSendTextOnly(configuration) ? [] : [click]), press('q')] })];
+  return [createRun('mouse', { steps: [...(canSendTextOnly(configuration) ? [] : [click]), createPressStep('q')] })];
 }
 
 function listFocusRuns(configuration) {
@@ -151,8 +156,8 @@ function listFocusRuns(configuration) {
     steps: [
       { action: 'blur', until: expect('FocusLost') },
       { action: 'focus', until: expect('FocusGained') },
-      press('F2', { kind: 'fence' }),
-      press('q'),
+      createPressStep('F2', { kind: 'fence' }),
+      createPressStep('q'),
     ],
   })];
 }
@@ -160,25 +165,25 @@ function listFocusRuns(configuration) {
 const RUN_LISTS = Object.freeze({
   'exit-clean': () => [createRun('exit-clean')],
   'exit-error': () => [createRun('exit-error', {
-    steps: [press('e')], exitCode: 1, finalText: TEXTS.interfaceError,
+    steps: [createPressStep('e')], exitCode: 1, finalText: TEXTS.interfaceError,
   })],
-  'exit-panic': () => [createRun('exit-panic', { ...PANIC_END, steps: [press('!')] })],
+  'exit-panic': () => [createRun('exit-panic', { ...PANIC_END, steps: [createPressStep('!')] })],
   'setup-fails': listSetupFailures,
   redirected: listRedirectedRuns,
   inline: () => [createRun('inline', {
     args: ['--profile', 'inline', '--log-output'],
     modes: { 'alternate-screen': false, 'hidden-cursor': false, paste: true, focus: false, mouse: false },
-    steps: [press('x', PRESSED), lookAs('typed', { last_event: "Char('x')" }), press('q')],
+    steps: [createPressStep('x', PRESSED), createLookStep('typed', { last_event: "Char('x')" }), createPressStep('q')],
   })],
   'child-program': () => [createRun('child-program', {
     args: ['--log-output'],
-    steps: [press('s', { kind: 'frame', is_repaint: true }), lookAs('resumed', { last_event: "Char('s')", is_repaint: true }), press('q')],
+    steps: [createPressStep('s', { kind: 'frame', is_repaint: true }), createLookStep('resumed', { last_event: "Char('s')", is_repaint: true }), createPressStep('q')],
   })],
   'panic-background': () => [createRun('panic-background', {
     args: ['--log-output'],
     steps: [
-      press('t', { kind: 'frame', is_repaint: true }), lookAs('repainted', { last_event: "Char('t')", is_repaint: true }),
-      press('x', PRESSED), press('q'),
+      createPressStep('t', { kind: 'frame', is_repaint: true }), createLookStep('repainted', { last_event: "Char('t')", is_repaint: true }),
+      createPressStep('x', PRESSED), createPressStep('q'),
     ],
   })],
   'panic-other-thread': listOtherThreadRuns,
@@ -188,13 +193,16 @@ const RUN_LISTS = Object.freeze({
   focus: listFocusRuns,
   'keyboard-flags': (configuration) => [createRun('keyboard-flags', {
     steps: [
-      ...(canSendTextOnly(configuration) ? [] : [press('Shift+Enter', { kind: 'event', event: { code: 'Enter' } })]),
-      press('q'),
+      ...(canSendTextOnly(configuration) ? [] : [createPressStep('Shift+Enter', { kind: 'event', event: { code: 'Enter' } })]),
+      createPressStep('q'),
     ],
   })],
 });
 
-/** Lists the runs of a scenario in a `{ terminal, platform, tmux }` configuration. */
+/**
+ * Lists the runs of a scenario in a `{ terminal, platform, tmux }`
+ * configuration, for `runTermScenario` and `runTermLabCli`.
+ */
 export function listRuns(scenarioName, configuration) {
   return RUN_LISTS[scenarioName](configuration);
 }

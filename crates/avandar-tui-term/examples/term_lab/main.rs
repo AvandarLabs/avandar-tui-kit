@@ -32,7 +32,7 @@ fn main() -> ExitCode {
         Ok(exit_code) => exit_code,
         Err(error) => {
             log::record_if_open(&record::create_error_record(error.as_ref()));
-            eprintln!("❌ term_lab: {}", record::describe_error(error.as_ref()));
+            eprintln!("❌ term_lab: {}", record::error_to_sentence(error.as_ref()));
             ExitCode::FAILURE
         }
     }

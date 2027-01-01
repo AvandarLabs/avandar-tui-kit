@@ -20,9 +20,9 @@ struct State {
 }
 
 #[derive(Clone, Default)]
-struct Buffering(Arc<Mutex<State>>);
+struct BufferingWriter(Arc<Mutex<State>>);
 
-impl Write for Buffering {
+impl Write for BufferingWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let mut state = self.0.lock().unwrap();
         let text = std::str::from_utf8(bytes).unwrap();
@@ -41,11 +41,11 @@ impl Write for Buffering {
 
     fn flush(&mut self) -> io::Result<()> {
         let mut state = self.0.lock().unwrap();
-        let failing = state
+        let failing_flush_index = state
             .failing_flushes
             .iter()
             .position(|&held| state.buffer.contains(held));
-        if let Some(index) = failing {
+        if let Some(index) = failing_flush_index {
             state.failing_flushes.remove(index);
             return Err(io::ErrorKind::WouldBlock.into());
         }
@@ -56,7 +56,7 @@ impl Write for Buffering {
     }
 }
 
-fn enter_with_flags(writer: &Buffering) -> TerminalGuard {
+fn create_guard_with_flags(writer: &BufferingWriter) -> TerminalGuard {
     let settings = TerminalSettings::inline_prompt()
         .without_step(TerminalStep::RawMode)
         .without_step(TerminalStep::Paste)
@@ -65,7 +65,7 @@ fn enter_with_flags(writer: &Buffering) -> TerminalGuard {
 }
 
 /// How many pushes and pops reached the terminal.
-fn count_sent(writer: &Buffering) -> (usize, usize) {
+fn count_sent(writer: &BufferingWriter) -> (usize, usize) {
     let sent = &writer.0.lock().unwrap().sent;
     (sent.matches(PUSH).count(), sent.matches(POP).count())
 }
@@ -73,32 +73,32 @@ fn count_sent(writer: &Buffering) -> (usize, usize) {
 #[test]
 fn a_flush_that_fails_leaves_one_pop_for_one_push() {
     let _terminal = lock_terminal();
-    for failing in [vec![PUSH], vec![POP], vec![PUSH, POP]] {
-        let writer = Buffering::default();
+    for failing_flushes in [vec![PUSH], vec![POP], vec![PUSH, POP]] {
+        let writer = BufferingWriter::default();
         writer
             .0
             .lock()
             .unwrap()
             .failing_flushes
-            .clone_from(&failing);
-        let mut guard = enter_with_flags(&writer);
+            .clone_from(&failing_flushes);
+        let mut guard = create_guard_with_flags(&writer);
         assert_eq!(
             guard.report().active_steps,
             [TerminalStep::KeyboardFlags],
-            "{failing:?}"
+            "{failing_flushes:?}"
         );
         guard.restore().unwrap();
         drop(guard);
-        assert_eq!(count_sent(&writer), (1, 1), "{failing:?}");
+        assert_eq!(count_sent(&writer), (1, 1), "{failing_flushes:?}");
     }
 }
 
 #[test]
 fn a_push_whose_write_is_refused_has_no_pop() {
     let _terminal = lock_terminal();
-    let writer = Buffering::default();
+    let writer = BufferingWriter::default();
     writer.0.lock().unwrap().refused_writes = vec!["\x1b[>"];
-    let guard = enter_with_flags(&writer);
+    let guard = create_guard_with_flags(&writer);
     assert_eq!(guard.report().active_steps, []);
     drop(guard);
     assert_eq!(count_sent(&writer), (0, 0));
@@ -107,9 +107,9 @@ fn a_push_whose_write_is_refused_has_no_pop() {
 #[test]
 fn a_pop_whose_write_is_refused_is_tried_again() {
     let _terminal = lock_terminal();
-    let writer = Buffering::default();
+    let writer = BufferingWriter::default();
     writer.0.lock().unwrap().refused_writes = vec!["\x1b[<"];
-    let mut guard = enter_with_flags(&writer);
+    let mut guard = create_guard_with_flags(&writer);
     assert!(guard.restore().is_err());
     guard.restore().unwrap();
     assert_eq!(count_sent(&writer), (1, 1));

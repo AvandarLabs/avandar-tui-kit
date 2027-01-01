@@ -42,17 +42,19 @@ impl<W: Write + Send> TerminalOperations for CrosstermOperations<W> {
             TerminalStep::RawMode => enable_raw_mode(),
             TerminalStep::AlternateScreen => execute(writer, EnterAlternateScreen),
             TerminalStep::HiddenCursor => execute(writer, Hide),
-            TerminalStep::Paste => enable_paste_reporting(writer).map_err(into_cause),
-            TerminalStep::Focus => enable_focus_reporting(writer).map_err(into_cause),
+            TerminalStep::Paste => enable_paste_reporting(writer).map_err(term_error_to_cause),
+            TerminalStep::Focus => enable_focus_reporting(writer).map_err(term_error_to_cause),
             TerminalStep::KeyboardFlags => write_flags(
                 writer,
                 PushKeyboardEnhancementFlags(settings.keyboard_flags),
             ),
             #[cfg(feature = "mouse")]
             TerminalStep::Mouse => {
-                ratatui_mouse::enable_mouse_reporting(writer).map_err(into_mouse_cause)
+                ratatui_mouse::enable_mouse_reporting(writer).map_err(mouse_error_to_cause)
             }
-            TerminalStep::App => settings.app_step.map_or(Ok(()), |app| (app.enter)(writer)),
+            TerminalStep::App => settings
+                .app_step
+                .map_or(Ok(()), |app_step| (app_step.enter)(writer)),
         }
     }
 
@@ -62,14 +64,16 @@ impl<W: Write + Send> TerminalOperations for CrosstermOperations<W> {
             TerminalStep::RawMode => disable_raw_mode(),
             TerminalStep::AlternateScreen => execute(writer, LeaveAlternateScreen),
             TerminalStep::HiddenCursor => execute(writer, Show),
-            TerminalStep::Paste => disable_paste_reporting(writer).map_err(into_cause),
-            TerminalStep::Focus => disable_focus_reporting(writer).map_err(into_cause),
+            TerminalStep::Paste => disable_paste_reporting(writer).map_err(term_error_to_cause),
+            TerminalStep::Focus => disable_focus_reporting(writer).map_err(term_error_to_cause),
             TerminalStep::KeyboardFlags => write_flags(writer, PopKeyboardEnhancementFlags),
             #[cfg(feature = "mouse")]
             TerminalStep::Mouse => {
-                ratatui_mouse::disable_mouse_reporting(writer).map_err(into_mouse_cause)
+                ratatui_mouse::disable_mouse_reporting(writer).map_err(mouse_error_to_cause)
             }
-            TerminalStep::App => settings.app_step.map_or(Ok(()), |app| (app.leave)(writer)),
+            TerminalStep::App => settings
+                .app_step
+                .map_or(Ok(()), |app_step| (app_step.leave)(writer)),
         }
     }
 }
@@ -90,7 +94,7 @@ fn write_flags(writer: &mut impl Write, command: impl Command) -> io::Result<()>
 
 /// The cause inside an error of [`crate::keyboard`], so that
 /// [`TermError::Enter`] does not name the failure twice.
-fn into_cause(error: TermError) -> io::Error {
+fn term_error_to_cause(error: TermError) -> io::Error {
     match error {
         TermError::Write { source } => source,
         other => io::Error::other(other),
@@ -99,7 +103,7 @@ fn into_cause(error: TermError) -> io::Error {
 
 /// The same for the mouse step.
 #[cfg(feature = "mouse")]
-fn into_mouse_cause(error: MouseError) -> io::Error {
+fn mouse_error_to_cause(error: MouseError) -> io::Error {
     match error {
         MouseError::EnableReporting(source) | MouseError::DisableReporting(source) => source,
         other => io::Error::other(other),

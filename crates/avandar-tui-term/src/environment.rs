@@ -7,7 +7,8 @@ use std::{env, fmt, io};
 #[cfg(test)]
 mod tests;
 
-/// `NO_COLOR` is present and not empty.
+/// `NO_COLOR` is present and not empty. Ask it, for example, before picking a
+/// theme.
 #[must_use]
 pub fn is_color_disabled(no_color: Option<&OsStr>) -> bool {
     no_color.is_some_and(|value| !value.is_empty())
@@ -137,7 +138,8 @@ impl TerminalEnvironment {
         }
     }
 
-    /// `TERM` is `dumb`.
+    /// `TERM` is `dumb`. An app can use it, for example, to print plain lines
+    /// instead of opening a screen.
     #[must_use]
     pub fn is_dumb(&self) -> bool {
         self.term.as_deref() == Some("dumb")

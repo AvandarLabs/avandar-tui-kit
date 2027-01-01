@@ -136,9 +136,12 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_error_says_what_was_being_done_and_keeps_the_first_cause() {
-        let cases = [
+    /// An error, its sentence and the cause it keeps.
+    type ErrorCase = (TermError, &'static str, Option<&'static str>);
+
+    /// The errors of borrowing the terminal.
+    fn create_borrow_error_cases() -> [ErrorCase; 5] {
+        [
             (
                 TermError::NoTerminal {
                     choice: ScreenChoice::Stderr,
@@ -178,6 +181,12 @@ mod tests {
                 "Could not turn on the app's own step, and raw mode could not be undone",
                 Some("closed"),
             ),
+        ]
+    }
+
+    /// The errors of using it and giving it back.
+    fn create_use_error_cases() -> [ErrorCase; 4] {
+        [
             (
                 TermError::Restore {
                     failures: vec![
@@ -209,7 +218,14 @@ mod tests {
                 "This platform has no keyboard flags",
                 None,
             ),
-        ];
+        ]
+    }
+
+    #[test]
+    fn every_error_says_what_was_being_done_and_keeps_the_first_cause() {
+        let cases = create_borrow_error_cases()
+            .into_iter()
+            .chain(create_use_error_cases());
         for (error, message, cause) in cases {
             assert_eq!(error.to_string(), message);
             assert_eq!(

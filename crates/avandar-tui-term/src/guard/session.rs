@@ -192,6 +192,8 @@ impl Session {
         result
     }
 
+    /// Marks raw mode as in force again before an undo that can put it back.
+    ///
     /// When raw mode was already undone, undoing `step` may put it back,
     /// whether it succeeds, fails or panics, so this is marked beforehand. Raw
     /// mode comes last in the reverse order, so the same pass undoes it.

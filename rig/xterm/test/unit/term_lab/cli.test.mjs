@@ -37,10 +37,10 @@ test('check accepts evidence that holds and says what does not', (context) => {
 });
 
 test('missing and unknown arguments are refused with the usage', () => {
-  for (const argv of [[], ['runs', 'exit-clean'], ['runs', 'unknown', '{}'], ['other', 'exit-clean', '{}']]) {
+  [[], ['runs', 'exit-clean'], ['runs', 'unknown', '{}'], ['other', 'exit-clean', '{}']].forEach((argv) => {
     const refused = runCli(argv);
     assert.equal(refused.status, 2);
     assert.match(refused.stderr, /Usage:/);
-  }
+  });
   assert.match(runCli(['--help']).stdout, /^Usage:/);
 });

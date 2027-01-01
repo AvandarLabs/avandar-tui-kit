@@ -4,13 +4,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::*;
 
-const UNDONE_FULL_SCREEN: [&str; 4] = [
-    "-paste reporting",
-    "-the hidden cursor",
-    "-the alternate screen",
-    "-raw mode",
-];
-
 /// The next guard of the process must not find the terminal taken.
 fn assert_next_guard_is_accepted() {
     drop(
@@ -108,15 +101,9 @@ fn a_writer_that_panics_while_entering_is_rolled_back_by_the_drop() {
     .map(|_| ())
     .unwrap_err();
     assert_eq!(payload.downcast_ref(), Some(&"the writer panicked"));
-    let taken = [
-        "+raw mode",
-        "+the alternate screen",
-        "+the hidden cursor",
-        "+paste reporting",
-    ];
     assert_eq!(
         recording.take_events(),
-        [&taken[..], &UNDONE_FULL_SCREEN[..]].concat()
+        [&FULL_SCREEN[..], &UNDONE_FULL_SCREEN[..]].concat()
     );
     assert_next_guard_is_accepted();
 }

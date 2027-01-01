@@ -17,20 +17,6 @@ fn fail_to_enter(writer: &mut dyn Write) -> io::Result<()> {
     Err(io::Error::other("the app failed"))
 }
 
-const FULL_SCREEN: [&str; 4] = [
-    "+raw mode",
-    "+the alternate screen",
-    "+the hidden cursor",
-    "+paste reporting",
-];
-
-const UNDONE_FULL_SCREEN: [&str; 4] = [
-    "-paste reporting",
-    "-the hidden cursor",
-    "-the alternate screen",
-    "-raw mode",
-];
-
 /// Everything else is in force when `enter` runs, and still when `leave` runs.
 #[test]
 fn enter_comes_after_every_other_step_and_leave_before_them() {

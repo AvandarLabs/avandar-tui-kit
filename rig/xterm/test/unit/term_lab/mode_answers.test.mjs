@@ -1,39 +1,46 @@
-/** Where a terminal answers, a mode the guard does not hold is exactly released. */
+/**
+ * Where a terminal answers, a mode the guard does not hold is exactly released.
+ */
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { checkRun } from '../../../src/labs/term_lab/checks.mjs';
 import { listRuns, TEXTS } from '../../../src/labs/term_lab/runs.mjs';
-import { createEvidence, DIRECT_CONFIGURATION, FRAME_ROWS } from '../../fixtures/term_lab_evidence.mjs';
+import {
+  BACKGROUND_PANIC_RECORDS, createEvidence, DIRECT_CONFIGURATION, findKind, FRAME_ROWS,
+} from '../../fixtures/term_lab_evidence.mjs';
 
-const ORCA = { terminal: 'orca', platform: 'macos', tmux: 'none' };
-const [cleanRun] = listRuns('exit-clean', ORCA);
+const ORCA_CONFIGURATION = { terminal: 'orca', platform: 'macos', tmux: 'none' };
+const [cleanRun] = listRuns('exit-clean', ORCA_CONFIGURATION);
 
-/** A faultless clean run on the Orca baseline, which answers modes and keyboard flags. */
+/**
+ * A faultless clean run on the Orca baseline, which answers modes and keyboard
+ * flags.
+ */
 function checkOnOrca(alter) {
   const evidence = createEvidence(cleanRun);
-  evidence.configuration = ORCA;
+  evidence.configuration = ORCA_CONFIGURATION;
   evidence.measured.kitty_keyboard = { pushed_flags: 1, popped_flags: 0 };
-  const [entered, after] = evidence.records.filter((record) => record.kind === 'terminal_state');
-  Object.assign(entered, { keyboard_flags: 1 });
-  Object.assign(after, { keyboard_flags: 0, modes: { ...after.modes } });
-  alter(after);
+  const [enteredState, afterState] = evidence.records.filter((record) => record.kind === 'terminal_state');
+  Object.assign(enteredState, { keyboard_flags: 1 });
+  Object.assign(afterState, { keyboard_flags: 0, modes: { ...afterState.modes } });
+  alter(afterState);
   checkRun('exit-clean', cleanRun, evidence);
 }
 
 test('a released terminal on the Orca baseline passes', () => checkOnOrca(() => {}));
 
 const BAD_ANSWERS = [
-  ['mode 1000 is set', /mode 1000/, (after) => { after.modes[1000] = 1; }],
-  ['mode 1003 has no answer', /mode 1003/, (after) => { delete after.modes[1003]; }],
-  ['pastes are answered as unknown', /mode 2004/, (after) => { after.modes[2004] = 0; }],
-  ['pastes are answered as set for good', /mode 2004/, (after) => { after.modes[2004] = 3; }],
-  ['pastes are answered as reset for good', /mode 2004/, (after) => { after.modes[2004] = 4; }],
-  ['the cursor stays hidden for good', /mode 25/, (after) => { after.modes[25] = 0; }],
-  ['the screen is answered as unknown', /mode 1049/, (after) => { after.modes[1049] = 0; }],
-  ['the screen is answered as set for good', /mode 1049/, (after) => { after.modes[1049] = 3; }],
-  ['the keyboard flags have no answer', /keyboard flags left: null/, (after) => { after.keyboard_flags = null; }],
+  ['mode 1000 is set', /mode 1000/, (afterState) => { afterState.modes[1000] = 1; }],
+  ['mode 1003 has no answer', /mode 1003/, (afterState) => { delete afterState.modes[1003]; }],
+  ['pastes are answered as unknown', /mode 2004/, (afterState) => { afterState.modes[2004] = 0; }],
+  ['pastes are answered as set for good', /mode 2004/, (afterState) => { afterState.modes[2004] = 3; }],
+  ['pastes are answered as reset for good', /mode 2004/, (afterState) => { afterState.modes[2004] = 4; }],
+  ['the cursor stays hidden for good', /mode 25/, (afterState) => { afterState.modes[25] = 0; }],
+  ['the screen is answered as unknown', /mode 1049/, (afterState) => { afterState.modes[1049] = 0; }],
+  ['the screen is answered as set for good', /mode 1049/, (afterState) => { afterState.modes[1049] = 3; }],
+  ['the keyboard flags have no answer', /keyboard flags left: null/, (afterState) => { afterState.keyboard_flags = null; }],
 ];
 
 for (const [name, message, alter] of BAD_ANSWERS) {
@@ -46,14 +53,14 @@ test('a child program run asks for every keyboard flag back', () => {
   const frame = { kind: 'frame', number: 2, is_repaint: true, rows: ["00 last event: Char('s')"] };
   const check = (restoredFlags, resumedFlags) => {
     const evidence = createEvidence(run);
-    const state = evidence.records.find((record) => record.kind === 'terminal_state' && record.phase === 'entered');
-    const after = evidence.records.find((record) => record.kind === 'terminal_state' && record.phase === 'after');
+    const enteredState = evidence.records.find((record) => record.kind === 'terminal_state' && record.phase === 'entered');
+    const afterState = evidence.records.find((record) => record.kind === 'terminal_state' && record.phase === 'after');
     evidence.measured.kitty_keyboard = { pushed_flags: 1, popped_flags: 0 };
-    Object.assign(state, { keyboard_flags: 1 });
-    Object.assign(after, { keyboard_flags: 0 });
+    Object.assign(enteredState, { keyboard_flags: 1 });
+    Object.assign(afterState, { keyboard_flags: 0 });
     evidence.records.push(frame,
-      { ...after, phase: 'restored', keyboard_flags: restoredFlags },
-      { ...state, phase: 'resumed', keyboard_flags: resumedFlags });
+      { ...afterState, phase: 'restored', keyboard_flags: restoredFlags },
+      { ...enteredState, phase: 'resumed', keyboard_flags: resumedFlags });
     evidence.looks.resumed = { ...evidence.looks.entered, rows: frame.rows };
     evidence.looks.entered = { ...evidence.looks.entered, rows: [...FRAME_ROWS] };
     evidence.looks.after = { ...evidence.looks.after, rows: [TEXTS.child, run.finalText] };
@@ -64,54 +71,56 @@ test('a child program run asks for every keyboard flag back', () => {
   assert.throws(() => check(0, 0), /resumed: keyboard flags/);
 });
 
-const UNANSWERED = { terminal: 'xterm', platform: 'linux', tmux: 'stock' };
-const findState = (evidence, phase) => evidence.records.find(
-  (record) => record.kind === 'terminal_state' && record.phase === phase);
+const UNANSWERED_CONFIGURATION = { terminal: 'xterm', platform: 'linux', tmux: 'stock' };
 
-/** Turns faultless evidence into that of a terminal of `configuration`, which may answer nothing. */
-function asTerminal(evidence, configuration) {
-  const isAnswering = configuration === ORCA;
+/**
+ * Turns faultless evidence into that of a terminal of `configuration`, which
+ * may answer nothing.
+ */
+function changeEvidenceToTerminal(evidence, configuration) {
+  const isAnswering = configuration === ORCA_CONFIGURATION;
   const flags = isAnswering ? 1 : null;
   evidence.configuration = configuration;
   evidence.measured.kitty_keyboard = { pushed_flags: flags, popped_flags: isAnswering ? 0 : null };
-  findState(evidence, 'entered').keyboard_flags = flags;
-  findState(evidence, 'after').keyboard_flags = isAnswering ? 0 : null;
+  findKind(evidence, 'terminal_state', 'entered').keyboard_flags = flags;
+  findKind(evidence, 'terminal_state', 'after').keyboard_flags = isAnswering ? 0 : null;
   if (!isAnswering) {
     evidence.measured.modes.bracketed_paste.after_enable = null;
-    for (const record of evidence.records) if (record.kind === 'terminal_state') record.modes = {};
+    evidence.records.forEach((record) => { if (record.kind === 'terminal_state') record.modes = {}; });
   }
-  for (const look of Object.values(evidence.looks)) Object.assign(look, { terminalState: null, paneFlags: null });
+  Object.values(evidence.looks)
+    .forEach((look) => Object.assign(look, { terminalState: null, paneFlags: null }));
 }
 
 function checkBackgroundPanic(configuration, flags) {
   const [run] = listRuns('panic-background', configuration);
   const rows = ["00 last event: Char('t')"];
   const evidence = createEvidence(run, [
-    { kind: 'output', writer: 'frame', text: 'half \x1b[' },
-    { kind: 'hook', thread: 'worker', message: TEXTS.backgroundPanic, is_guard_active: true },
-    { kind: 'background_panic', thread: 'worker', message: TEXTS.backgroundPanic, location: 'interface.rs:1:1' },
+    ...BACKGROUND_PANIC_RECORDS,
     { kind: 'terminal_state', phase: 'after-background-panic' },
     { kind: 'frame', number: 2, is_repaint: true, rows },
   ]);
-  const panicked = findState(evidence, 'after-background-panic');
-  panicked.modes = { ...findState(evidence, 'entered').modes };
+  const panickedState = findKind(evidence, 'terminal_state', 'after-background-panic');
+  panickedState.modes = { ...findKind(evidence, 'terminal_state', 'entered').modes };
   evidence.looks.repainted = { ...evidence.looks.entered, rows };
-  asTerminal(evidence, configuration);
-  panicked.keyboard_flags = flags;
+  changeEvidenceToTerminal(evidence, configuration);
+  panickedState.keyboard_flags = flags;
   checkRun('panic-background', run, evidence);
 }
 
 test('the keyboard flags have to survive a panic on another thread', () => {
-  checkBackgroundPanic(ORCA, 1);
-  checkBackgroundPanic(UNANSWERED, null);
-  for (const flags of [0, null]) {
-    assert.throws(() => checkBackgroundPanic(ORCA, flags), /after-background-panic: keyboard flags/);
-  }
+  checkBackgroundPanic(ORCA_CONFIGURATION, 1);
+  checkBackgroundPanic(UNANSWERED_CONFIGURATION, null);
+  [0, null].forEach((flags) => {
+    assert.throws(() => checkBackgroundPanic(ORCA_CONFIGURATION, flags), /after-background-panic: keyboard flags/);
+  });
 });
 
 const SWITCHES = ['on', 'off', 'on-again'];
 
-/** A paste switch run with the answers of each switch, which `alter` may spoil. */
+/**
+ * A paste switch run with the answers of each switch, which `alter` may spoil.
+ */
 function checkPasteAnswers(configuration, alter = () => {}) {
   const [run] = listRuns('paste-switch', configuration);
   const rows = ["00 last event: Char('p')"];
@@ -120,24 +129,26 @@ function checkPasteAnswers(configuration, alter = () => {}) {
     { kind: 'terminal_state', phase: 'paste-switched' },
     { kind: 'frame', number: 2, is_repaint: false, rows },
   ]));
-  const entered = findState(evidence, 'entered');
+  const enteredState = findKind(evidence, 'terminal_state', 'entered');
   const states = evidence.records.filter((record) => record.phase === 'paste-switched' && record.kind !== 'guard');
-  states.forEach((state, index) => { state.modes = { ...entered.modes, 2004: index === 1 ? 2 : 1 }; });
-  entered.modes = { ...entered.modes, 2004: 2 };
-  for (const name of SWITCHES) evidence.looks[name] = { ...evidence.looks.entered, rows };
-  asTerminal(evidence, configuration);
+  states.forEach((state, index) => { state.modes = { ...enteredState.modes, 2004: index === 1 ? 2 : 1 }; });
+  enteredState.modes = { ...enteredState.modes, 2004: 2 };
+  SWITCHES.forEach((name) => { evidence.looks[name] = { ...evidence.looks.entered, rows }; });
+  changeEvidenceToTerminal(evidence, configuration);
   alter(states);
   checkRun('paste-switch', run, evidence);
 }
 
 test('every paste switch is answered in full where the terminal answers', () => {
-  checkPasteAnswers(ORCA);
-  checkPasteAnswers(UNANSWERED);
+  checkPasteAnswers(ORCA_CONFIGURATION);
+  checkPasteAnswers(UNANSWERED_CONFIGURATION);
   const faults = [
     [/on: mode \d+ .*has no answer/, ([on]) => { on.modes = {}; }],
     [/off: mode \d+ .*has no answer/, ([, off]) => { off.modes = {}; }],
     [/on: mode 1000/, ([on]) => { on.modes[1000] = 1; }],
     [/on: mode 2004/, ([on]) => { on.modes[2004] = 2; }],
   ];
-  for (const [message, alter] of faults) assert.throws(() => checkPasteAnswers(ORCA, alter), message);
+  faults.forEach(([message, alter]) => {
+    assert.throws(() => checkPasteAnswers(ORCA_CONFIGURATION, alter), message);
+  });
 });

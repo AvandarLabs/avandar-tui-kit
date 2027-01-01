@@ -46,19 +46,19 @@ class LabSessionTests(unittest.TestCase):
             self.session.take_step({"action": "press", "value": key, "until": None})
         self.session.take_step({"action": "paste", "value": "é界"})
         self.context.vm.write_guest_clipboard.assert_called_once_with("é界")
-        plain, enter, shift_enter, exclamation, paste = self._get_sent_tokens()
-        self.assertEqual((plain, enter), (["key", "q"], ["key", "enter"]))
-        self.assertEqual(shift_enter, lab_session.build_chord_tokens("enter", ("shift",)))
-        self.assertEqual(exclamation, lab_session.build_chord_tokens("1", ("shift",)))
-        self.assertEqual(paste, lab_session.build_chord_tokens("v", ("super",)))
+        plain_tokens, enter_tokens, shift_enter_tokens, exclamation_tokens, paste_tokens = self._get_sent_tokens()
+        self.assertEqual((plain_tokens, enter_tokens), (["key", "q"], ["key", "enter"]))
+        self.assertEqual(shift_enter_tokens, lab_session.build_chord_tokens("enter", ("shift",)))
+        self.assertEqual(exclamation_tokens, lab_session.build_chord_tokens("1", ("shift",)))
+        self.assertEqual(paste_tokens, lab_session.build_chord_tokens("v", ("super",)))
 
     def test_a_step_waits_for_a_record_that_comes_after_it(self) -> None:
         self._record({"kind": "event", "event": {"code": "Enter"}})
         step = {"action": "press", "value": "Enter", "until": {"kind": "event", "event": {"code": "Enter"}}}
         with self.assertRaises(DriverRuntimeError):
             self.session.take_step(step)
-        answer = {"kind": "event", "event": {"code": "Enter", "kind": "Key"}}
-        self.context.vnc.run_tokens.side_effect = lambda _tokens: self._record(answer)
+        answer_record = {"kind": "event", "event": {"code": "Enter", "kind": "Key"}}
+        self.context.vnc.run_tokens.side_effect = lambda _tokens: self._record(answer_record)
         self.session.take_step(step)
 
     def test_a_wait_ends_as_soon_as_the_lab_has(self) -> None:
@@ -95,33 +95,33 @@ class LabSessionTests(unittest.TestCase):
             self.session.take_step(step)
 
     def test_a_look_after_a_paste_switch_needs_a_frame_drawn_since_that_switch(self) -> None:
-        def row(number: int) -> str:
-            return f"frame {number}, last event: Char('p')"
+        def build_frame_row(frame_number: int) -> str:
+            return f"frame {frame_number}, last event: Char('p')"
 
-        def look(switch: int, screen: str) -> None:
+        def look(switch_number: int, screen: str) -> None:
             step = {"action": "look", "value": "switched",
-                    "drawn_for": {"last_event": "Char('p')", "paste_switch": switch}}
+                    "drawn_for": {"last_event": "Char('p')", "paste_switch": switch_number}}
             with mock.patch.object(lab_session, "read_tmux_rows", return_value=[screen]):
                 self.session.take_step(step)
 
-        switched = {"kind": "terminal_state", "phase": "paste-switched"}
-        self._record({"kind": "frame", "rows": [row(1)]})
+        switch_record = {"kind": "terminal_state", "phase": "paste-switched"}
+        self._record({"kind": "frame", "rows": [build_frame_row(1)]})
         with self.assertRaisesRegex(DriverRuntimeError, "never saw"):
-            look(1, row(1))
-        self._record(switched, {"kind": "frame", "rows": [row(2)]}, switched,
-                     {"kind": "frame", "rows": [row(3)]}, {"kind": "frame", "rows": [row(4)]})
-        look(1, row(2))
-        look(2, row(4))
+            look(1, build_frame_row(1))
+        self._record(switch_record, {"kind": "frame", "rows": [build_frame_row(2)]}, switch_record,
+                     {"kind": "frame", "rows": [build_frame_row(3)]}, {"kind": "frame", "rows": [build_frame_row(4)]})
+        look(1, build_frame_row(2))
+        look(2, build_frame_row(4))
         with self.assertRaisesRegex(DriverRuntimeError, "never saw"):
-            look(2, row(2))
-        self._record(switched, {"kind": "frame", "rows": [row(5)]})
+            look(2, build_frame_row(2))
+        self._record(switch_record, {"kind": "frame", "rows": [build_frame_row(5)]})
         with self.assertRaisesRegex(DriverRuntimeError, "never saw"):
-            look(3, row(3))
+            look(3, build_frame_row(3))
 
     def test_a_screen_that_cannot_be_captured_yet_is_looked_at_again(self) -> None:
         self._record({"kind": "frame", "rows": ["$"]})
-        not_started = DriverRuntimeError("no tmux server yet", "Wait.")
-        with mock.patch.object(lab_session, "read_tmux_rows", side_effect=[not_started, ["$"]]):
+        not_started_error = DriverRuntimeError("no tmux server yet", "Wait.")
+        with mock.patch.object(lab_session, "read_tmux_rows", side_effect=[not_started_error, ["$"]]):
             self.session.take_step({"action": "look", "value": "entered"})
         self.assertEqual(self.session.looks["entered"]["rows"], ["$"])
 

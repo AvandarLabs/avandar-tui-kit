@@ -21,6 +21,7 @@ from driver.wait_helpers import poll_until, read_complete_jsonl_records
 if TYPE_CHECKING:
     from driver.scenarios.runtime_context import ScenarioRuntimeContext
 
+# The key names of a scenario step, as the VNC client spells them.
 NAMED_KEYS = {"Enter": "enter", "F2": "f2"}
 
 
@@ -34,24 +35,30 @@ def matches_pattern(value: object, pattern: object) -> bool:
 
 
 def is_shown(rows: list[str] | None, frame_rows: list[str] | None, text: str | None) -> bool:
-    """Checks for the whole last frame, or one text. Rows that cannot be read show it."""
+    """Checks for the whole last frame, or one text. Rows that cannot be read show it.
+
+    `is_frame_shown` and `LabSession.look_at_text` judge a look with it.
+    """
     if rows is None:
         return True
-    trimmed = [row.rstrip() for row in rows]
+    trimmed_rows = [row.rstrip() for row in rows]
     if text is not None:
-        return any(text in row for row in trimmed)
+        return any(text in row for row in trimmed_rows)
     if frame_rows is None:
         return True
     if len(frame_rows) == 1:
-        return frame_rows[0] in trimmed
+        return frame_rows[0] in trimmed_rows
     # A prompt is one row somewhere on the screen, and a frame is all of it.
-    missing_rows = [""] * (len(frame_rows) - len(trimmed))
-    return trimmed + missing_rows == frame_rows
+    missing_rows = [""] * (len(frame_rows) - len(trimmed_rows))
+    return trimmed_rows + missing_rows == frame_rows
 
 
 def list_records_after_switch(records: list[dict[str, object]],
                               switch_number: int) -> list[dict[str, object]]:
-    """The records after the paste switch of that number, from 1, and none before it happened."""
+    """The records after the paste switch of that number, from 1, and none before it happened.
+
+    `is_frame_shown` uses it to pass over frames drawn before a switch.
+    """
     switches = [index for index, record in enumerate(records)
                 if record["kind"] == "terminal_state" and record.get("phase") == "paste-switched"]
     return records[switches[switch_number - 1] + 1:] if len(switches) >= switch_number else []
@@ -59,16 +66,16 @@ def list_records_after_switch(records: list[dict[str, object]],
 
 def is_frame_shown(rows: list[str] | None, records: list[dict[str, object]],
                    drawn_for: Mapping[str, object] | None) -> bool:
-    """The rule of `isFrameShown` in the shared checks."""
+    """The rule of `isFrameShown` in the shared checks, for `LabSession.look_at_frame`."""
     if drawn_for is not None and "paste_switch" in drawn_for:
         records = list_records_after_switch(records, drawn_for["paste_switch"])  # type: ignore[arg-type]
     frames = [record for record in records if record["kind"] == "frame"]
     if drawn_for is not None:
-        named = f"last event: {drawn_for['last_event']}"
-        start = next((index for index, frame in enumerate(frames)
-                      if (not drawn_for.get("is_repaint") or frame["is_repaint"])
-                      and any(named in row for row in frame["rows"])), len(frames))  # type: ignore[union-attr]
-        frames = frames[start:]
+        event_marker = f"last event: {drawn_for['last_event']}"
+        first_frame_index = next((index for index, frame in enumerate(frames)
+                                  if (not drawn_for.get("is_repaint") or frame["is_repaint"])
+                                  and any(event_marker in row for row in frame["rows"])), len(frames))  # type: ignore[union-attr]
+        frames = frames[first_frame_index:]
     return any(is_shown(rows, frame["rows"], None) for frame in frames)  # type: ignore[arg-type]
 
 
@@ -89,12 +96,11 @@ class LabSession:
         """Waits for a record like `pattern` after the first `num_skipped`."""
 
         def find() -> dict[str, object] | None:
-            for record in self.read_records()[num_skipped:]:
-                if matches_pattern(record, pattern):
-                    return record
-            if self.session.host_exit_path.is_file():
+            new_records = self.read_records()[num_skipped:]
+            record = next((record for record in new_records if matches_pattern(record, pattern)), None)
+            if record is None and self.session.host_exit_path.is_file():
                 raise DriverRuntimeError(f"The lab ended before {dict(pattern)}.", "Inspect the archived lab log.")
-            return None
+            return record
 
         return poll_until(find, self.context.timeout_seconds, f"a record like {dict(pattern)}")
 

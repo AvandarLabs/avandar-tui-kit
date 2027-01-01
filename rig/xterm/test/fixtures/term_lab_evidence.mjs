@@ -1,7 +1,11 @@
-/** What a faultless run of the terminal laboratory leaves behind, for tests of its checks. */
+/**
+ * What a faultless run of the terminal laboratory leaves behind, for tests of
+ * its checks.
+ */
 
 import { TEXTS } from '../../src/labs/term_lab/runs.mjs';
 
+/** xterm.js on macOS without tmux, which the evidence here comes from. */
 export const DIRECT_CONFIGURATION = Object.freeze({ terminal: 'xterm', platform: 'macos', tmux: 'none' });
 
 const HELD_MODES = { 25: 2, 1000: 2, 1002: 1, 1003: 2, 1004: 1, 1006: 1, 1049: 1, 2004: 1 };
@@ -19,18 +23,19 @@ const MEASURED = {
   kitty_keyboard: { pushed_flags: null, popped_flags: null },
 };
 
+/** The rows of the first frame, on the screen at the first look. */
 export const FRAME_ROWS = Object.freeze(['00 term_lab frame 1', '01 é界']);
 
-const lineSettings = (phase, isCooked) => ({
+const createLineSettingsRecord = (phase, isCooked) => ({
   kind: 'line_settings', phase, is_echo: isCooked, is_line_mode: isCooked, every_setting: String(isCooked),
 });
 
 /** The records from the start up to `ready`. */
 export function createRecordsUntilReady() {
   return [
-    lineSettings('before', true),
+    createLineSettingsRecord('before', true),
     { kind: 'guard', phase: 'entered', is_active: true, active_steps: ['raw-mode'], skipped_steps: [] },
-    lineSettings('held', false),
+    createLineSettingsRecord('held', false),
     { kind: 'terminal_state', phase: 'entered', modes: HELD_MODES, keyboard_flags: null },
     { kind: 'frame', number: 1, is_repaint: false, rows: [...FRAME_ROWS] },
     { kind: 'ready' },
@@ -41,12 +46,13 @@ export function createRecordsUntilReady() {
 export function createRecordsAfterExit(exitCode) {
   return [
     { kind: 'child_exit', exit_code: exitCode },
-    lineSettings('after', true),
+    createLineSettingsRecord('after', true),
     { kind: 'terminal_state', phase: 'after', modes: SHELL_MODES, keyboard_flags: null },
     { kind: 'supervised' },
   ];
 }
 
+/** What the lab logs for the line typed after it has ended. */
 export const LINE_AFTER_EXIT = Object.freeze({ kind: 'line_after_exit', text: TEXTS.afterExit });
 
 /** The evidence of `run` with `records` between readiness and the end. */
@@ -63,4 +69,17 @@ export function createEvidence(run, records = []) {
     },
     exitCode: run.exitCode,
   });
+}
+
+/** What a panic on a background thread leaves in the log. */
+export const BACKGROUND_PANIC_RECORDS = Object.freeze([
+  { kind: 'output', writer: 'frame', text: 'half \x1b[' },
+  { kind: 'hook', thread: 'worker', message: TEXTS.backgroundPanic, is_guard_active: true },
+  { kind: 'background_panic', thread: 'worker', message: TEXTS.backgroundPanic, location: 'interface.rs:1:1' },
+]);
+
+/** The first record of a kind, and of a phase when one is named. */
+export function findKind(evidence, kind, phase) {
+  return evidence.records.find(
+    (record) => record.kind === kind && (phase === undefined || record.phase === phase));
 }

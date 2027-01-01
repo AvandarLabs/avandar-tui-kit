@@ -5,6 +5,8 @@ use std::fmt;
 use std::panic::PanicHookInfo;
 use std::thread;
 
+use crate::char_boundary::find_char_boundary_at_or_before;
+
 /// The most panics kept until they are taken. Later ones reach the previous
 /// hook and are not kept.
 pub const MAX_BACKGROUND_PANICS: usize = 16;
@@ -70,10 +72,7 @@ fn find_message(payload: &(dyn Any + Send)) -> Option<&str> {
 }
 
 fn shorten_message(message: &str) -> String {
-    let mut length = message.len().min(MAX_MESSAGE_BYTES);
-    while !message.is_char_boundary(length) {
-        length -= 1;
-    }
+    let length = find_char_boundary_at_or_before(message, MAX_MESSAGE_BYTES);
     message[..length].to_owned()
 }
 
@@ -107,15 +106,18 @@ mod tests {
             background_panic.to_string(),
             "Thread 'worker' panicked at src/main.rs:7:9"
         );
-        let shown = format!("{background_panic:?}");
-        assert!(!shown.contains("marker-7f3a"), "{shown}");
-        assert!(shown.contains("message_bytes: Some(11)"), "{shown}");
+        let debug_text = format!("{background_panic:?}");
+        assert!(!debug_text.contains("marker-7f3a"), "{debug_text}");
+        assert!(
+            debug_text.contains("message_bytes: Some(11)"),
+            "{debug_text}"
+        );
 
-        let unnamed = BackgroundPanic {
+        let unnamed_panic = BackgroundPanic {
             thread_name: None,
             location: None,
             message: None,
         };
-        assert_eq!(unnamed.to_string(), "A thread panicked");
+        assert_eq!(unnamed_panic.to_string(), "A thread panicked");
     }
 }

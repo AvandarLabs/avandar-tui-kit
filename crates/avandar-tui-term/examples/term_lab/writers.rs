@@ -17,6 +17,7 @@ pub struct LoggedWriter<W> {
 }
 
 impl<W: Write> LoggedWriter<W> {
+    /// Logs `inner`'s output under `name`.
     pub const fn new(inner: W, name: Option<&'static str>) -> Self {
         Self {
             inner,
@@ -55,6 +56,7 @@ pub struct FailingWriter<W> {
 }
 
 impl<W: Write> FailingWriter<W> {
+    /// Fails the write that follows `awaited_bytes`, if any are given.
     pub const fn new(inner: W, awaited_bytes: Option<&'static [u8]>) -> Self {
         Self {
             inner,
@@ -94,6 +96,7 @@ pub struct InterruptedWriter<W> {
 }
 
 impl<W: Write> InterruptedWriter<W> {
+    /// Runs `interrupt` in a sequence whenever `is_interrupt_due` is set.
     pub const fn new(inner: W, interrupt: fn(), is_interrupt_due: Arc<AtomicBool>) -> Self {
         Self {
             inner,

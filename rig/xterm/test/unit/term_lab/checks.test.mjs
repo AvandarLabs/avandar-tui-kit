@@ -3,12 +3,12 @@ import test from 'node:test';
 
 import { checkRun } from '../../../src/labs/term_lab/checks.mjs';
 import { listRuns, TEXTS } from '../../../src/labs/term_lab/runs.mjs';
-import { createEvidence, DIRECT_CONFIGURATION, FRAME_ROWS } from '../../fixtures/term_lab_evidence.mjs';
+import {
+  createEvidence, DIRECT_CONFIGURATION, findKind, FRAME_ROWS,
+} from '../../fixtures/term_lab_evidence.mjs';
 
 const [cleanRun] = listRuns('exit-clean', DIRECT_CONFIGURATION);
 const [panicRun] = listRuns('exit-panic', DIRECT_CONFIGURATION);
-const findKind = (evidence, kind, phase) => evidence.records.find(
-  (record) => record.kind === kind && (phase === undefined || record.phase === phase));
 
 function checkClean(alter = () => {}) {
   const evidence = createEvidence(cleanRun);
@@ -64,16 +64,16 @@ test('a panic counts only when the hook of the app ran once, after the restore',
     kind: 'hook', thread: 'main', message: TEXTS.interfacePanic, is_guard_active: isGuardActive,
   });
   checkRun('exit-panic', panicRun, createEvidence(panicRun, [createCall(false)]));
-  for (const calls of [[], [createCall(true)], [createCall(false), createCall(false)]]) {
+  [[], [createCall(true)], [createCall(false), createCall(false)]].forEach((calls) => {
     assert.throws(() => checkRun('exit-panic', panicRun, createEvidence(panicRun, calls)), /calls of the app's hook/);
-  }
+  });
 });
 
 test('the app step has to come last and to go first', () => {
   const [run] = listRuns('app-step', DIRECT_CONFIGURATION);
-  const output = (text) => ({ kind: 'output', writer: 'guard', text });
-  const setup = output('\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1004h\x1b[>1u');
-  const teardown = output('\x1b[<1u\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[?1049l');
+  const createGuardOutput = (text) => ({ kind: 'output', writer: 'guard', text });
+  const setup = createGuardOutput('\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1004h\x1b[>1u');
+  const teardown = createGuardOutput('\x1b[<1u\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[?1049l');
   const [enter, leave] = ['enter', 'leave'].map((half) => ({ kind: 'app_step', half }));
   const check = (records) => checkRun('app-step', run, createEvidence(run, records));
   check([setup, enter, leave, teardown]);
@@ -87,9 +87,9 @@ function createWindowsEvidence(run = cleanRun, records = []) {
   const evidence = createEvidence(run, records);
   evidence.configuration = { ...DIRECT_CONFIGURATION, platform: 'windows' };
   evidence.measured.modes.bracketed_paste.after_enable = null;
-  for (const record of evidence.records) {
+  evidence.records.forEach((record) => {
     if (record.kind === 'terminal_state') record.modes = {};
-  }
+  });
   findKind(evidence, 'guard', 'entered').skipped_steps = [
     { step: 'paste', reason: 'unsupported' },
     { step: 'focus', reason: 'always-on' },
@@ -118,7 +118,7 @@ test('on Windows a resize right after ready may redraw before the first look', (
 
 test('on Windows a paste switched on is listed as skipped after the other steps', () => {
   const [run] = listRuns('paste-switch', { ...DIRECT_CONFIGURATION, platform: 'windows' });
-  const others = [{ step: 'focus', reason: 'always-on' }, { step: 'keyboard-flags', reason: 'unsupported' }];
+  const otherSkips = [{ step: 'focus', reason: 'always-on' }, { step: 'keyboard-flags', reason: 'unsupported' }];
   const paste = { step: 'paste', reason: 'unsupported' };
   const check = (skippedLists) => {
     const rows = ["00 last event: Char('p')"];
@@ -127,13 +127,13 @@ test('on Windows a paste switched on is listed as skipped after the other steps'
       { kind: 'terminal_state', phase: 'paste-switched', modes: {} },
       { kind: 'frame', number: 2, is_repaint: false, rows },
     ]));
-    findKind(evidence, 'guard', 'entered').skipped_steps = others;
-    for (const name of ['on', 'off', 'on-again']) evidence.looks[name] = { ...evidence.looks.entered, rows };
+    findKind(evidence, 'guard', 'entered').skipped_steps = otherSkips;
+    ['on', 'off', 'on-again'].forEach((name) => { evidence.looks[name] = { ...evidence.looks.entered, rows }; });
     checkRun('paste-switch', run, evidence);
   };
-  check([[...others, paste], others, [...others, paste]]);
-  assert.throws(() => check([others, others, [...others, paste]]), /on: step listed as skipped/);
-  assert.throws(() => check([[...others, paste], [...others, paste], [...others, paste]]), /off: step listed as skipped/);
+  check([[...otherSkips, paste], otherSkips, [...otherSkips, paste]]);
+  assert.throws(() => check([otherSkips, otherSkips, [...otherSkips, paste]]), /on: step listed as skipped/);
+  assert.throws(() => check([[...otherSkips, paste], [...otherSkips, paste], [...otherSkips, paste]]), /off: step listed as skipped/);
 });
 
 test('a redirected run has to draw a frame after the typed key', () => {

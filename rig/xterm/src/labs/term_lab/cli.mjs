@@ -24,21 +24,21 @@ The configuration has 'terminal', 'platform' and 'tmux'. The evidence file has
 
 /** Runs one command and returns its exit code. */
 export function runTermLabCli(argv, { stdout = process.stdout, stderr = process.stderr } = {}) {
-  const [command, scenarioName, value] = argv;
+  const [command, scenarioName, configurationJsonOrEvidencePath] = argv;
   if (command === '--help') {
     stdout.write(HELP_TEXT);
     return 0;
   }
-  if (!['runs', 'check'].includes(command) || !Object.hasOwn(SCENARIO_SUMMARIES, scenarioName ?? '') || !value) {
+  if (!['runs', 'check'].includes(command) || !Object.hasOwn(SCENARIO_SUMMARIES, scenarioName ?? '') || !configurationJsonOrEvidencePath) {
     stderr.write(`\u274c cli.mjs: missing or unknown arguments.\n${HELP_TEXT}`);
     return 2;
   }
   if (command === 'runs') {
-    const runs = listRuns(scenarioName, JSON.parse(value));
+    const runs = listRuns(scenarioName, JSON.parse(configurationJsonOrEvidencePath));
     stdout.write(`${JSON.stringify({ runs, stepsAfterExit: STEPS_AFTER_EXIT })}\n`);
     return 0;
   }
-  const { run, ...evidence } = JSON.parse(fs.readFileSync(value, 'utf8'));
+  const { run, ...evidence } = JSON.parse(fs.readFileSync(configurationJsonOrEvidencePath, 'utf8'));
   try {
     checkRun(scenarioName, run, evidence);
     return 0;

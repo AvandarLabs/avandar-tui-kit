@@ -22,6 +22,20 @@ const EVERY_COMMON_STEP: [TerminalStep; 6] = [
     TerminalStep::KeyboardFlags,
 ];
 
+const FULL_SCREEN: [&str; 4] = [
+    "+raw mode",
+    "+the alternate screen",
+    "+the hidden cursor",
+    "+paste reporting",
+];
+
+const UNDONE_FULL_SCREEN: [&str; 4] = [
+    "-paste reporting",
+    "-the hidden cursor",
+    "-the alternate screen",
+    "-raw mode",
+];
+
 fn create_full_settings() -> TerminalSettings {
     TerminalSettings::full_screen()
         .with_step(TerminalStep::Focus)
@@ -29,7 +43,7 @@ fn create_full_settings() -> TerminalSettings {
 }
 
 /// What the recording shows for undoing `events` in the exact reverse.
-fn reverse_events(events: &[String]) -> Vec<String> {
+fn build_undo_events(events: &[String]) -> Vec<String> {
     events
         .iter()
         .rev()
@@ -61,7 +75,7 @@ fn a_full_screen_is_taken_in_order_and_undone_in_the_exact_reverse() {
     );
 
     guard.restore().unwrap();
-    assert_eq!(recording.take_events(), reverse_events(&taken));
+    assert_eq!(recording.take_events(), build_undo_events(&taken));
     assert!(!guard.is_active());
     assert_eq!(guard.report().active_steps, []);
     guard.restore().unwrap();
@@ -141,7 +155,7 @@ fn a_step_that_fails_is_undone_with_every_step_before_it() {
 
         let events = recording.take_events();
         let (taken, undone) = events.split_at(index + 1);
-        let mut expected = reverse_events(taken);
+        let mut expected = build_undo_events(taken);
         let cursor = "-the hidden cursor".to_owned();
         if index == 1 {
             // The cursor is always shown once anything was taken.
@@ -210,7 +224,7 @@ fn a_restore_that_fails_goes_on_and_the_next_one_retries_only_that() {
     recording.fail_undos(&failing_steps);
 
     let error = guard.restore().unwrap_err();
-    assert_eq!(recording.take_events(), reverse_events(&taken));
+    assert_eq!(recording.take_events(), build_undo_events(&taken));
     assert_eq!(
         error.to_string(),
         "Could not undo focus reporting, the alternate screen"

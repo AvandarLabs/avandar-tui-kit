@@ -45,7 +45,10 @@ function createSession(context) {
   };
 }
 
-/** Creates the driver for the configuration of `runtime`. */
+/**
+ * Creates the driver for the configuration of `runtime`, for the laboratory's
+ * scenarios in xterm.js.
+ */
 export function createXtermDriver(runtime) {
   const configuration = { terminal: 'xterm', ...runtime.configuration };
   return {

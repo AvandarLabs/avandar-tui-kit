@@ -3,6 +3,8 @@
 use std::io::{self, Write};
 use std::str;
 
+use crate::char_boundary::find_char_boundary_at_or_before;
+
 /// The most bytes given to the sink at once. A console refuses a call that is
 /// too large for its buffer.
 const MAX_CALL_BYTES: usize = 4096;
@@ -32,14 +34,15 @@ impl<S: TextSink> WholeText<S> {
     fn write_pending(&mut self) -> io::Result<()> {
         let bytes = std::mem::take(&mut self.pending);
         let whole_length = find_whole_length(&bytes)?;
-        let (whole, rest) = bytes.split_at(whole_length);
-        let mut text = str::from_utf8(whole).map_err(io::Error::other)?;
+        let (whole_bytes, rest_bytes) = bytes.split_at(whole_length);
+        let mut text = str::from_utf8(whole_bytes).map_err(io::Error::other)?;
         while !text.is_empty() {
-            let (call, later) = text.split_at(find_call_length(text));
-            self.sink.write_text(call)?;
-            text = later;
+            let call_length = find_char_boundary_at_or_before(text, MAX_CALL_BYTES);
+            let (call_text, later_text) = text.split_at(call_length);
+            self.sink.write_text(call_text)?;
+            text = later_text;
         }
-        self.pending = rest.to_vec();
+        self.pending = rest_bytes.to_vec();
         Ok(())
     }
 }
@@ -54,15 +57,6 @@ impl<S: TextSink> Write for WholeText<S> {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
-}
-
-/// How much of `text` one call takes without splitting a character.
-fn find_call_length(text: &str) -> usize {
-    let mut length = text.len().min(MAX_CALL_BYTES);
-    while !text.is_char_boundary(length) {
-        length -= 1;
-    }
-    length
 }
 
 /// How many bytes at the start are whole characters. What follows them is the

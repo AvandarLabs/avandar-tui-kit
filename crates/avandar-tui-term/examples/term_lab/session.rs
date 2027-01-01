@@ -44,16 +44,17 @@ pub fn run_session(options: &LabOptions) -> LabResult<()> {
 }
 
 fn build_settings(options: &LabOptions) -> TerminalSettings {
-    let mut settings = match options.profile {
+    let settings = match options.profile {
         Profile::Full => TerminalSettings::full_screen()
             .with_step(TerminalStep::Focus)
             .with_step(TerminalStep::KeyboardFlags)
             .with_step(TerminalStep::Mouse),
         Profile::Inline => TerminalSettings::inline_prompt(),
     };
-    for step in &options.left_out_steps {
-        settings = settings.without_step(*step);
-    }
+    let settings = options
+        .left_out_steps
+        .iter()
+        .fold(settings, |settings, step| settings.without_step(*step));
     options.app_step.map_or(settings, |app_step| {
         // One way to set up the mouse, never both.
         add_app_step(settings.without_step(TerminalStep::Mouse), app_step)
@@ -68,9 +69,9 @@ fn enter_guard(options: &LabOptions) -> Result<TerminalGuard, TermError> {
         return TerminalGuard::enter(options.screen, &settings);
     }
     let output = TerminalOutput::open(options.screen)?;
-    let name = options.should_log_output.then_some("guard");
+    let writer_name = options.should_log_output.then_some("guard");
     let awaited_bytes = options.failing_after.map(step_to_last_bytes);
-    let writer = FailingWriter::new(LoggedWriter::new(output, name), awaited_bytes);
+    let writer = FailingWriter::new(LoggedWriter::new(output, writer_name), awaited_bytes);
     TerminalGuard::enter_with(writer, &settings)
 }
 
@@ -117,6 +118,7 @@ fn record_guard(log: &Log, phase: &str, guard: &Mutex<TerminalGuard>) -> std::io
     log.record(create_guard_record(phase, is_active, &report))
 }
 
-fn lock(guard: &Mutex<TerminalGuard>) -> std::sync::MutexGuard<'_, TerminalGuard> {
+/// Locks the guard, also after a thread panicked while it held the lock.
+pub fn lock(guard: &Mutex<TerminalGuard>) -> std::sync::MutexGuard<'_, TerminalGuard> {
     guard.lock().unwrap_or_else(PoisonError::into_inner)
 }

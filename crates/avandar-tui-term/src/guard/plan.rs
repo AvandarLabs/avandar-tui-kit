@@ -93,13 +93,21 @@ pub(super) fn plan_steps(
     settings: &TerminalSettings,
     rules: PlatformRules,
 ) -> (Vec<TerminalStep>, Vec<SkippedStep>) {
-    let mut taken_steps = Vec::new();
-    let mut skipped_steps = Vec::new();
-    for &step in STEP_ORDER.iter().filter(|&&step| settings.has_step(step)) {
-        match rules.skip_reason(step) {
-            Some(reason) => skipped_steps.push(SkippedStep { step, reason }),
-            None => taken_steps.push(step),
-        }
-    }
+    let asked_steps = || {
+        STEP_ORDER
+            .iter()
+            .copied()
+            .filter(|&step| settings.has_step(step))
+    };
+    let taken_steps = asked_steps()
+        .filter(|&step| rules.skip_reason(step).is_none())
+        .collect();
+    let skipped_steps = asked_steps()
+        .filter_map(|step| {
+            rules
+                .skip_reason(step)
+                .map(|reason| SkippedStep { step, reason })
+        })
+        .collect();
     (taken_steps, skipped_steps)
 }

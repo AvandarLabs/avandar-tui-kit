@@ -73,13 +73,13 @@ pub fn create_background_panic_record(background_panic: &BackgroundPanic) -> Val
 
 /// An error with everything that caused it, for example what `main` returns.
 pub fn create_error_record(error: &(dyn Error + 'static)) -> Value {
-    json!({"kind": "error", "message": describe_error(error)})
+    json!({"kind": "error", "message": error_to_sentence(error)})
 }
 
 /// An error and its causes in one sentence.
-pub fn describe_error(error: &(dyn Error + 'static)) -> String {
+pub fn error_to_sentence(error: &(dyn Error + 'static)) -> String {
     error.source().map_or_else(
         || error.to_string(),
-        |source| format!("{error}: {}", describe_error(source)),
+        |source| format!("{error}: {}", error_to_sentence(source)),
     )
 }

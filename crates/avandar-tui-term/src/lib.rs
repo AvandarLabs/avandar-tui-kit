@@ -18,6 +18,7 @@
 #[doc = include_str!("../README.md")]
 struct ReadmeExamples;
 
+mod char_boundary;
 pub mod environment;
 pub mod error;
 pub mod guard;

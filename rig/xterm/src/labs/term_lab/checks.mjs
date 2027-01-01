@@ -5,18 +5,20 @@ import assert from 'node:assert/strict';
 import { isFrameShown, isShown } from './evidence.mjs';
 import { CLICKED_CELL, TEXTS } from './runs.mjs';
 import {
-  checkAnswers, checkLook, checkNothingLeft, checkStateAnswers, findRecord,
+  checkAnswers, checkLook, checkNothingLeft, checkStateAnswers, findRecord, NOTHING_HELD,
 } from './state_checks.mjs';
 
-const ofKind = (records, kind) => records.filter((record) => record.kind === kind);
-const listEvents = (records, kind) => ofKind(records, 'event')
+const getRecordsOfKind = (records, kind) => records.filter((record) => record.kind === kind);
+const listEvents = (records, kind) => getRecordsOfKind(records, 'event')
   .map((record) => record.event).filter((event) => event.kind === kind);
-const joinOutput = (records, writer) => ofKind(records, 'output')
+const joinOutput = (records, writer) => getRecordsOfKind(records, 'output')
   .filter((record) => writer === undefined || record.writer === writer).map((record) => record.text).join('');
 
-/** The panic hook of the lab ran once, and with the terminal borrowed or not. */
+/**
+ * The panic hook of the lab ran once, and with the terminal borrowed or not.
+ */
 function checkHookCalledOnce(records, { thread, message, isGuardActive }) {
-  const calls = ofKind(records, 'hook')
+  const calls = getRecordsOfKind(records, 'hook')
     .map(({ thread: name, message: text, is_guard_active: isActive }) => ({ name, text, isActive }));
   assert.deepEqual(calls, [{ name: thread, text: message, isActive: isGuardActive }], 'calls of the app\'s hook');
 }
@@ -40,13 +42,14 @@ function checkSkippedSteps({ records, configuration }, run) {
 function checkEveryRun(run, evidence) {
   const { records, looks, exitCode, configuration } = evidence;
   assert.equal(exitCode, run.exitCode, 'exit code');
-  assert.equal(ofKind(records, 'child_exit')[0].exit_code, run.exitCode, 'exit code of the lab itself');
+  assert.equal(getRecordsOfKind(records, 'child_exit')[0].exit_code, run.exitCode, 'exit code of the lab itself');
   if (run.isReadyExpected) {
     checkSkippedSteps(evidence, run);
     const held = findRecord(records, 'line_settings', 'held');
     assert.ok(!held.is_echo && !held.is_line_mode, 'raw mode holds');
     checkAnswers(evidence, 'entered', run.modes);
-    // Any logged frame: Windows sends a resize at startup, which redraws before the look.
+    // Any logged frame: Windows sends a resize at startup, which redraws before
+    // the look.
     checkFrameSeen(evidence, run, 'entered');
     checkLook(evidence, 'entered', run.modes);
   }
@@ -54,54 +57,57 @@ function checkEveryRun(run, evidence) {
   const unread = Object.keys(looks).find((name) => looks[name].rows === null);
   assert.ok(unread === undefined || (configuration.terminal === 'iterm2' && configuration.tmux === 'none'),
     `the rows of '${unread}' cannot be read`);
-  // One run fails its app step's first leave on purpose, and asserts that error itself.
+  // One run fails its app step's first leave on purpose, and asserts that error
+  // itself.
   if (run.exitCode === 0 && run.name !== 'app-step-leave-fails') {
-    assert.deepEqual(ofKind(records, 'error'), [], 'errors of a run that ends well');
+    assert.deepEqual(getRecordsOfKind(records, 'error'), [], 'errors of a run that ends well');
   }
   checkNothingLeft(evidence);
   assert.ok(isShown(looks.after, { text: run.finalText }), `'${run.finalText}' is on the shell's screen`);
-  assert.equal(ofKind(records, 'line_after_exit')[0].text, TEXTS.afterExit, 'what the shell reads afterwards');
+  assert.equal(getRecordsOfKind(records, 'line_after_exit')[0].text, TEXTS.afterExit, 'what the shell reads afterwards');
 }
 
-/** The look shows a frame the run's step waits for, by the same rule as the wait. */
+/**
+ * The look shows a frame the run's step waits for, by the same rule as the
+ * wait.
+ */
 function checkFrameSeen({ records, looks }, run, name) {
   const { drawn_for: drawnFor } = run.steps.find((step) => step.action === 'look' && step.value === name);
   assert.ok(isFrameShown(looks[name], records, drawnFor), `a logged frame is whole in '${name}'`);
 }
 
 function checkSetupFails(run, { records }) {
-  const errors = ofKind(records, 'error').map((record) => record.message);
+  const errors = getRecordsOfKind(records, 'error').map((record) => record.message);
   const failedStep = run.name.endsWith('alternate-screen') ? 'the hidden cursor' : 'mouse reporting';
   assert.deepEqual(errors, [`Could not turn on ${failedStep}: ${TEXTS.writerError}`], 'the first error');
 }
 
 function checkRedirected(run, evidence) {
-  const [redirected] = ofKind(evidence.records, 'redirected_stdout');
+  const [redirected] = getRecordsOfKind(evidence.records, 'redirected_stdout');
   assert.equal(redirected.text, `${TEXTS.result}\n`, 'standard output holds only the result');
   const { records } = evidence;
   const keyIndex = records.findIndex((record) => record.kind === 'event' && record.event.key_kind === 'Press');
-  assert.ok(keyIndex >= 0 && ofKind(records.slice(keyIndex), 'frame').length > 0, 'a frame is drawn after the key');
+  assert.ok(keyIndex >= 0 && getRecordsOfKind(records.slice(keyIndex), 'frame').length > 0, 'a frame is drawn after the key');
   checkFrameSeen(evidence, run, 'typed');
 }
 
 function checkInline(run, evidence) {
   const output = joinOutput(evidence.records);
-  for (const [label, sequence] of [['alternate screen', '1049'], ['cursor query', '\x1b[6n'], ['clear', '\x1b[2J']]) {
+  [['alternate screen', '1049'], ['cursor query', '\x1b[6n'], ['clear', '\x1b[2J']].forEach(([label, sequence]) => {
     assert.ok(!output.includes(sequence), `${label} in the output of a prompt`);
-  }
+  });
   assert.ok(output.includes('\x1b[?25h'), 'the cursor is always shown');
   checkFrameSeen(evidence, run, 'typed');
 }
 
 function checkChildProgram(run, evidence) {
   const { records, looks } = evidence;
-  const nothing = Object.fromEntries(Object.keys(run.modes).map((step) => [step, false]));
-  checkAnswers(evidence, 'restored', nothing);
+  checkAnswers(evidence, 'restored', NOTHING_HELD);
   checkAnswers(evidence, 'resumed', run.modes);
   const { pushed_flags: pushed, popped_flags: popped } = evidence.measured.kitty_keyboard;
-  for (const [phase, flags] of [['restored', popped], ['resumed', pushed]]) {
+  [['restored', popped], ['resumed', pushed]].forEach(([phase, flags]) => {
     assert.equal(findRecord(records, 'terminal_state', phase).keyboard_flags, flags, `${phase}: keyboard flags`);
-  }
+  });
   checkLook(evidence, 'resumed', run.modes);
   checkFrameSeen(evidence, run, 'resumed');
   assert.ok(isShown(looks.after, { text: TEXTS.child }), 'the line of the child on the shell\'s screen');
@@ -113,11 +119,11 @@ function checkPanicBackground(run, evidence) {
   checkHookCalledOnce(records, { thread: 'worker', message: TEXTS.backgroundPanic, isGuardActive: true });
   const hookIndex = records.findIndex((record) => record.kind === 'hook');
   assert.ok(records[hookIndex - 1].text.endsWith('\x1b['), 'the panic came in the middle of a sequence');
-  const [kept, ...others] = ofKind(records, 'background_panic');
-  assert.equal(others.length, 0, 'one panic is kept');
-  assert.equal(kept.thread, 'worker');
-  assert.equal(kept.message, TEXTS.backgroundPanic);
-  assert.match(kept.location, /interface\.rs:\d+:\d+$/);
+  const [keptPanic, ...extraPanics] = getRecordsOfKind(records, 'background_panic');
+  assert.equal(extraPanics.length, 0, 'one panic is kept');
+  assert.equal(keptPanic.thread, 'worker');
+  assert.equal(keptPanic.message, TEXTS.backgroundPanic);
+  assert.match(keptPanic.location, /interface\.rs:\d+:\d+$/);
   checkAnswers(evidence, 'after-background-panic', run.modes);
   assert.equal(findRecord(records, 'terminal_state', 'after-background-panic').keyboard_flags,
     evidence.measured.kitty_keyboard.pushed_flags, 'after-background-panic: keyboard flags');
@@ -129,8 +135,8 @@ function checkPanicOtherThread(run, { records }) {
   const isClaimed = run.name.endsWith('claimed');
   checkInterfacePanic(records, 'interface', !isClaimed);
   assert.equal(findRecord(records, 'guard', 'dropped').is_active, false, 'the holder gave the terminal back');
-  const kept = ofKind(records, 'background_panic').map((record) => record.message);
-  assert.deepEqual(kept, isClaimed ? [] : [TEXTS.interfacePanic], 'panics kept for the holder');
+  const keptMessages = getRecordsOfKind(records, 'background_panic').map((record) => record.message);
+  assert.deepEqual(keptMessages, isClaimed ? [] : [TEXTS.interfacePanic], 'panics kept for the holder');
 }
 
 /** The sequences of the guard's other steps, as they are written and undone. */
@@ -143,7 +149,10 @@ function listStepSequences({ platform }) {
     };
 }
 
-/** `enter` came after every other step was written, and `leave` before any was undone. */
+/**
+ * `enter` came after every other step was written, and `leave` before any was
+ * undone.
+ */
 function checkAppStepOrder({ records, configuration }) {
   const { setup, teardown } = listStepSequences(configuration);
   const written = records
@@ -161,9 +170,9 @@ function checkAppStep(run, evidence) {
   const { records } = evidence;
   checkAppStepOrder(evidence);
   const isLeaveFailing = run.name === 'app-step-leave-fails';
-  assert.deepEqual(ofKind(records, 'app_step').map((record) => record.half),
+  assert.deepEqual(getRecordsOfKind(records, 'app_step').map((record) => record.half),
     ['enter', 'leave', ...(isLeaveFailing ? ['leave'] : [])], 'halves of the app\'s step');
-  const errors = ofKind(records, 'error').map((record) => record.message);
+  const errors = getRecordsOfKind(records, 'error').map((record) => record.message);
   if (run.name === 'app-step-panic') checkInterfacePanic(records, 'main', false);
   if (run.name === 'app-step-enter-fails') {
     assert.deepEqual(errors, [`Could not turn on the app's own step: ${TEXTS.appStepError}`]);
@@ -199,11 +208,11 @@ function checkMouse(run, { records }) {
   const clicks = listEvents(records, 'Mouse').filter((event) => /^(Down|Up)/.test(event.mouse_kind));
   const expected = hasStep(run, 'click') ? ['Down(Left)', 'Up(Left)'] : [];
   assert.deepEqual(clicks.map((event) => event.mouse_kind), expected);
-  for (const { column, row } of clicks) assert.deepEqual({ column, row }, CLICKED_CELL);
+  clicks.forEach(({ column, row }) => assert.deepEqual({ column, row }, CLICKED_CELL));
 }
 
 function checkFocus(run, { records, configuration }) {
-  const kinds = ofKind(records, 'event').map((record) => record.event.kind).filter((kind) => kind.startsWith('Focus'));
+  const kinds = getRecordsOfKind(records, 'event').map((record) => record.event.kind).filter((kind) => kind.startsWith('Focus'));
   const isExpected = hasStep(run, 'blur') && configuration.tmux !== 'stock';
   // Windows may report the focus the terminal already had when the lab starts.
   const sinceBlur = kinds.slice(Math.max(kinds.indexOf('FocusLost'), 0));
@@ -222,7 +231,7 @@ function checkKeyboardFlags(run, { records, measured }) {
 const CHECKS = Object.freeze({
   'exit-clean': () => {},
   'exit-error': (run, { records }) => {
-    assert.deepEqual(ofKind(records, 'error').map((record) => record.message), [TEXTS.interfaceError]);
+    assert.deepEqual(getRecordsOfKind(records, 'error').map((record) => record.message), [TEXTS.interfaceError]);
   },
   'exit-panic': (run, { records }) => checkInterfacePanic(records, 'main', false),
   'setup-fails': checkSetupFails,
@@ -238,7 +247,10 @@ const CHECKS = Object.freeze({
   'keyboard-flags': checkKeyboardFlags,
 });
 
-/** Checks one run, and names it in the error when something does not hold. */
+/**
+ * Checks one run, and names it in the error when something does not hold.
+ * `runTermScenario` and `runTermLabCli` judge each run's evidence with it.
+ */
 export function checkRun(scenarioName, run, evidence) {
   try {
     checkEveryRun(run, evidence);

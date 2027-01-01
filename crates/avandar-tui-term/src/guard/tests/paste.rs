@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn enter_without_paste(recording: &Recording, rules: PlatformRules) -> TerminalGuard {
+fn create_guard_without_paste(recording: &Recording, rules: PlatformRules) -> TerminalGuard {
     let settings = TerminalSettings::full_screen().without_step(TerminalStep::Paste);
     let guard = recording.enter_on(&settings, rules).unwrap();
     recording.take_events();
@@ -13,7 +13,7 @@ fn enter_without_paste(recording: &Recording, rules: PlatformRules) -> TerminalG
 fn turning_pastes_on_writes_at_once_and_is_undone_like_any_other_step() {
     let _terminal = lock_terminal();
     let recording = Recording::default();
-    let mut guard = enter_without_paste(&recording, UNIX_RULES);
+    let mut guard = create_guard_without_paste(&recording, UNIX_RULES);
     guard.set_paste_enabled(true).unwrap();
     guard.set_paste_enabled(true).unwrap();
     assert_eq!(recording.take_events(), ["+paste reporting"]);
@@ -40,7 +40,7 @@ fn turning_pastes_on_writes_at_once_and_is_undone_like_any_other_step() {
 fn a_restored_guard_remembers_it_for_resume_and_writes_nothing() {
     let _terminal = lock_terminal();
     let recording = Recording::default();
-    let mut guard = enter_without_paste(&recording, UNIX_RULES);
+    let mut guard = create_guard_without_paste(&recording, UNIX_RULES);
     guard.restore().unwrap();
     recording.take_events();
     guard.set_paste_enabled(true).unwrap();
@@ -57,7 +57,7 @@ fn a_restored_guard_remembers_it_for_resume_and_writes_nothing() {
 fn a_failed_write_is_an_error_and_restore_still_turns_pastes_off() {
     let _terminal = lock_terminal();
     let recording = Recording::default();
-    let mut guard = enter_without_paste(&recording, UNIX_RULES);
+    let mut guard = create_guard_without_paste(&recording, UNIX_RULES);
     recording.fail_takes(&[TerminalStep::Paste]);
     assert!(matches!(
         guard.set_paste_enabled(true),
@@ -73,7 +73,7 @@ fn a_failed_write_is_an_error_and_restore_still_turns_pastes_off() {
 fn windows_lists_it_as_skipped_while_it_is_wanted() {
     let _terminal = lock_terminal();
     let recording = Recording::default();
-    let mut guard = enter_without_paste(&recording, WINDOWS_RULES);
+    let mut guard = create_guard_without_paste(&recording, WINDOWS_RULES);
     assert_eq!(guard.report().skipped_steps, []);
     guard.set_paste_enabled(true).unwrap();
     guard.set_paste_enabled(true).unwrap();
@@ -157,7 +157,7 @@ fn a_guard_entered_with_no_steps_still_lets_pastes_be_turned_on() {
 fn a_failed_disable_leaves_the_step_in_force_for_a_later_call_restore_or_drop() {
     let _terminal = lock_terminal();
     let recording = Recording::default();
-    let mut guard = enter_without_paste(&recording, UNIX_RULES);
+    let mut guard = create_guard_without_paste(&recording, UNIX_RULES);
     guard.set_paste_enabled(true).unwrap();
     recording.fail_undos(&[TerminalStep::Paste]);
     for _ in 0..2 {

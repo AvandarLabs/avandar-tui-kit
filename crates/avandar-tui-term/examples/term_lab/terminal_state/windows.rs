@@ -10,6 +10,7 @@ use super::{LineSettings, TerminalAnswers};
 const ENABLE_LINE_INPUT: u32 = 0x0002;
 const ENABLE_ECHO_INPUT: u32 = 0x0004;
 
+/// The console's input mode, to compare before and after.
 pub fn read_line_settings() -> io::Result<LineSettings> {
     let mode = ConsoleMode::from(Handle::current_in_handle()?).mode()?;
     Ok(LineSettings {
@@ -19,6 +20,7 @@ pub fn read_line_settings() -> io::Result<LineSettings> {
     })
 }
 
+/// Answers nothing: the console has no modes to be asked about.
 #[expect(
     clippy::unnecessary_wraps,
     reason = "matches the other platforms, where asking can fail"

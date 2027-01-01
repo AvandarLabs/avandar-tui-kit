@@ -15,7 +15,10 @@ const CONFIGURATIONS = [
   { terminal: 'iterm2', platform: 'macos', tmux: 'cc-stock' },
 ];
 
-/** A session whose lab answers `keys` with records, and shows a frame one look late. */
+/**
+ * A session whose lab answers `keys` with records, and shows a frame one look
+ * late.
+ */
 function createFakeSession(records, answers, finalLook) {
   const actions = [];
   let numLooks = 0;
@@ -43,20 +46,20 @@ function createFakeSession(records, answers, finalLook) {
 }
 
 test('every run is plain data with a name of its own', () => {
-  for (const configuration of CONFIGURATIONS) {
+  CONFIGURATIONS.forEach((configuration) => {
     const runs = Object.keys(SCENARIO_SUMMARIES).flatMap((name) => listRuns(name, configuration));
     assert.deepEqual(JSON.parse(JSON.stringify(runs)), runs);
     assert.equal(new Set(runs.map((run) => run.name)).size, runs.length);
     assert.ok(runs.every((run) => run.args[0] === '--supervise'));
-  }
+  });
 });
 
 test('Orca, which sends text only, is asked for no pointer, focus or modified key', () => {
   const configuration = { terminal: 'orca', platform: 'macos', tmux: 'none' };
-  for (const scenarioName of ['mouse', 'focus', 'keyboard-flags']) {
+  ['mouse', 'focus', 'keyboard-flags'].forEach((scenarioName) => {
     const [run] = listRuns(scenarioName, configuration);
     assert.deepEqual(run.steps.map((step) => step.value), ['entered', 'q']);
-  }
+  });
 });
 
 test('a pattern matches a record that has at least its fields', () => {
@@ -110,7 +113,7 @@ test('a run is driven step by step, and looks again until the screen has caught 
 
 test('a step waits for a record that comes after it, not for one from before', async () => {
   const [run] = listRuns('paste-switch', DIRECT_CONFIGURATION);
-  const earlier = { kind: 'terminal_state', phase: 'paste-switched' };
-  const session = createFakeSession([...createRecordsUntilReady(), earlier], {}, null);
+  const earlierSwitchRecord = { kind: 'terminal_state', phase: 'paste-switched' };
+  const session = createFakeSession([...createRecordsUntilReady(), earlierSwitchRecord], {}, null);
   await assert.rejects(collectEvidence(session, run), /nothing for .*paste-switched.* after press "p"/);
 });

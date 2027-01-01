@@ -25,12 +25,15 @@ fn the_presets_hold_what_their_names_say() {
 
 #[test]
 fn steps_are_added_and_left_out_one_by_one() {
-    let mut settings = TerminalSettings::inline_prompt();
-    for step in EVERY_COMMON_STEP {
-        settings = settings.with_step(step);
-        assert!(settings.has_step(step));
-        assert!(!settings.without_step(step).has_step(step));
-    }
+    let settings =
+        EVERY_COMMON_STEP
+            .into_iter()
+            .fold(TerminalSettings::inline_prompt(), |settings, step| {
+                let settings = settings.with_step(step);
+                assert!(settings.has_step(step));
+                assert!(!settings.without_step(step).has_step(step));
+                settings
+            });
     assert_eq!(list_steps(&settings), EVERY_COMMON_STEP);
 }
 
@@ -62,16 +65,27 @@ fn keyboard_flags_come_with_their_step() {
 }
 
 #[cfg(feature = "mouse")]
-#[test]
-fn the_mouse_comes_after_the_keyboard_flags_and_is_never_undone_untried_on_windows() {
-    let settings = TerminalSettings::full_screen()
+fn create_mouse_settings() -> TerminalSettings {
+    TerminalSettings::full_screen()
         .with_step(TerminalStep::Mouse)
-        .with_step(TerminalStep::KeyboardFlags);
+        .with_step(TerminalStep::KeyboardFlags)
+}
+
+#[cfg(feature = "mouse")]
+#[test]
+fn the_mouse_comes_after_the_keyboard_flags() {
+    let settings = create_mouse_settings();
     let steps = list_steps(&settings);
     assert_eq!(
         steps[steps.len() - 2..],
         [TerminalStep::KeyboardFlags, TerminalStep::Mouse]
     );
+}
+
+#[cfg(feature = "mouse")]
+#[test]
+fn the_mouse_is_never_undone_untried_on_windows() {
+    let settings = create_mouse_settings();
     assert!(UNIX_RULES.is_armed_early(TerminalStep::Mouse));
     assert!(!WINDOWS_RULES.is_armed_early(TerminalStep::Mouse));
 

@@ -26,6 +26,7 @@ pub enum Canvas {
 }
 
 impl Canvas {
+    /// A screen for the full profile, and one line for the inline one.
     pub fn new(profile: Profile, writer: FrameWriter) -> io::Result<Self> {
         Ok(match profile {
             Profile::Full => Self::Screen(Box::new(Terminal::new(CrosstermBackend::new(writer))?)),

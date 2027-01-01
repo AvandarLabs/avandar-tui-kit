@@ -2,9 +2,9 @@
 
 use std::error::Error;
 use std::process::Command;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, PoisonError};
 use std::thread;
 
 use avandar_tui_term::guard::{TerminalGuard, TerminalStep};
@@ -18,6 +18,7 @@ use super::args::LabOptions;
 use super::canvas::Canvas;
 use super::log::Log;
 use super::record::{create_background_panic_record, create_event_record, create_guard_record};
+use super::session::lock;
 use super::terminal_state::record_terminal_state;
 use super::writers::{InterruptedWriter, LoggedWriter};
 
@@ -79,8 +80,8 @@ impl Interface<'_> {
     /// Does what one event asks for, and says whether to go on.
     fn handle_event(&mut self, event: &Event) -> LabResult<bool> {
         let record = create_event_record(event);
-        let name = record["event"]["code"].as_str();
-        self.last_event = String::from(name.unwrap_or("not a key"));
+        let key_code = record["event"]["code"].as_str();
+        self.last_event = String::from(key_code.unwrap_or("not a key"));
         self.log.record(record)?;
         let mut is_repaint_due = matches!(event, Event::Resize(..));
         if let Event::Key(key) = event
@@ -175,7 +176,7 @@ impl Interface<'_> {
         phase: &str,
         change: impl FnOnce(&mut TerminalGuard) -> Result<(), E>,
     ) -> LabResult<()> {
-        let mut guard = self.guard.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = lock(self.guard);
         change(&mut guard)?;
         let record = create_guard_record(phase, guard.is_active(), &guard.report());
         drop(guard);
