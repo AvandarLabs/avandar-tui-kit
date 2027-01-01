@@ -7,7 +7,7 @@ pub mod windows_programs;
 
 use std::{
     ffi::{OsStr, OsString},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 /// What is at a path.
@@ -35,7 +35,7 @@ impl ProgramSearch<'_> {
     /// The absolute path of `program`. A name without a separator is looked up
     /// in `PATH`, and any other path starts at the child's directory.
     pub fn find(&self, program: &OsStr, kind_of: impl Fn(&Path) -> FileKind) -> Option<PathBuf> {
-        if program.is_empty() {
+        if program.is_empty() || is_drive_relative(program) {
             return None;
         }
         if has_separator(program) {
@@ -61,6 +61,14 @@ impl ProgramSearch<'_> {
         });
         as_given.into_iter().chain(with_extension).collect()
     }
+}
+
+/// Whether `program` starts at the current directory of a drive, as `C:tool`
+/// does on Windows. Joined to a directory it would replace it, and the app's own
+/// directory would decide what is found.
+fn is_drive_relative(program: &OsStr) -> bool {
+    let path = Path::new(program);
+    !path.is_absolute() && matches!(path.components().next(), Some(Component::Prefix(_)))
 }
 
 fn has_separator(program: &OsStr) -> bool {

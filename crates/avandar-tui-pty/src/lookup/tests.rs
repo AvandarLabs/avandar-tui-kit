@@ -46,13 +46,16 @@ use FileKind::{Executable, File};
 #[test]
 fn a_name_is_looked_up_in_order_and_only_programs_count() {
     let disk = Disk::new(&[
+        // A directory.
+        ("zero/tool", FileKind::Missing),
         ("one/tool", File),
         ("two/tool", Executable),
         ("three/tool", Executable),
     ]);
 
     assert_eq!(
-        disk.find("tool", &["one", "two", "three"], &[]).as_deref(),
+        disk.find("tool", &["zero", "one", "two", "three"], &[])
+            .as_deref(),
         Some("two/tool")
     );
     assert_eq!(disk.find("other", &["one", "two"], &[]), None);
@@ -134,5 +137,30 @@ fn a_backslash_is_a_separator_too() {
     assert_eq!(
         disk.find("bin\\tool", &[], &[".EXE"]).as_deref(),
         Some("work/bin/tool.EXE")
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_name_relative_to_a_drive_is_not_found() {
+    // Joined to a directory, such a name replaces it.
+    let disk = Disk::new(&[
+        ("C:tool.EXE", Executable),
+        ("C:bin\\tool.EXE", Executable),
+        ("bin/tool.EXE", Executable),
+    ]);
+
+    assert_eq!(disk.find("C:tool", &["bin"], &[".EXE"]), None);
+    assert_eq!(disk.find("C:bin\\tool", &["bin"], &[".EXE"]), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_colon_is_part_of_a_name_where_there_are_no_drives() {
+    let disk = Disk::new(&[("bin/C:tool", Executable)]);
+
+    assert_eq!(
+        disk.find("C:tool", &["bin"], &[]).as_deref(),
+        Some("bin/C:tool")
     );
 }

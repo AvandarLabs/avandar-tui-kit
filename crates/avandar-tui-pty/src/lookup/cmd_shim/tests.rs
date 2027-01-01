@@ -86,7 +86,7 @@ fn every_argument_survives_both_passes_and_the_parser() {
         "!PATH!",
         "^ & | < > ( )",
         "中文 👩\u{200d}💻",
-        "\"%PATH%\" & ^\\\" !x! (中) \\",
+        "say \"hello & world\" a\\\"b %PATH% 100% %1 !PATH! ^ & | < > ( ) 中文 👩\u{200d}💻 \\",
     ];
 
     let parsed = round_trip(&arguments);
