@@ -114,7 +114,10 @@ else. `poll` and `kill` only leave an order and read what the keeper found.
    conclusive, step 3 is done again every 15 ms.
 5. On evidence that nobody is left the child is collected and the result is
    there. A stream that is open even now is held by something that left the
-   group. It gets one more second.
+   group. It gets one more second. After that its thread goes on reading and
+   drops what comes, because a closed pipe would end that process at its next
+   write. The thread and the handle stay until it closes the stream, and so
+   does input nobody reads.
 
 **The evidence is a list, not the answer to a signal.** Linux reports success
 for a signal to a group that has only its ended child left, and also when the

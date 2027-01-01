@@ -164,6 +164,12 @@ impl Process {
     /// Starts one thread that owns the child, one for each output that is not
     /// discarded, and one while there is input to write.
     ///
+    /// The thread and the handle of a stream stay for as long as something that
+    /// left the group holds it, also after the run and after a drop. For the
+    /// input that includes the bytes nobody has read. An app that often starts
+    /// programs which leave such a process behind uses [`StreamMode::Discard`]
+    /// and no input.
+    ///
     /// # Errors
     ///
     /// [`ProcessError::Start`]. Every thread is started before the child, so
@@ -276,7 +282,7 @@ impl Process {
     fn advance(&mut self, now: Instant) -> ProcessStatus {
         let step = self.decision.advance(self.board.known(), now);
         self.board.give_order(self.decision.order());
-        if matches!(step, Step::Finished(_) | Step::Lost) {
+        if matches!(step, Step::Finished(_) | Step::Lost | Step::Settled) {
             self.board.close();
         }
         match step {

@@ -46,8 +46,9 @@ pub struct ProcessOutput {
     pub is_stdout_truncated: bool,
     /// Whether it wrote more to its standard error than was kept.
     pub is_stderr_truncated: bool,
-    /// Something that left the child's group still held a stream when reading
-    /// was given up. That stream is marked truncated too.
+    /// Something that left the child's group still held a stream when the run
+    /// stopped waiting for it. That stream is marked truncated too. What comes
+    /// after that is read and dropped.
     ///
     /// In the run of an incomplete cleanup it may also be something that is
     /// still attached.
@@ -88,7 +89,8 @@ pub enum ProcessStatus {
     /// still no evidence that everything is gone.
     CleanupPending,
     /// The result was returned, and there is nothing more to do. Unless that
-    /// result was [`ProcessError::Lost`], nothing attached is left.
+    /// result was [`ProcessError::Lost`], nothing attached is left. No line
+    /// comes after the report that says so.
     Settled,
 }
 

@@ -61,6 +61,15 @@ fn wait_for_left(process: &Process, left: ProcessesLeft) {
     }
 }
 
+/// Waits until the keeper has proved that nothing is left.
+fn wait_until_gone(process: &Process) {
+    let started = Instant::now();
+    while process.board.known().cleanup != Cleanup::Gone {
+        assert!(started.elapsed() < LONG, "the keeper never finished");
+        thread::yield_now();
+    }
+}
+
 #[test]
 fn a_run_without_a_clear_answer_ends_as_one_and_keeps_its_child() {
     let now = Instant::now();
@@ -90,6 +99,31 @@ fn a_run_without_a_clear_answer_ends_as_one_and_keeps_its_child() {
         matches!(status, ProcessStatus::Settled)
     });
     assert_eq!(process.child_pid(), None);
+}
+
+#[test]
+fn no_line_comes_after_the_report_that_says_settled() {
+    let now = Instant::now();
+    let fake = FakeGroup::new(&[ended()], &[Left::Somebody]);
+    let mut process = start_fake(&fake, now);
+    process.kill(now);
+    wait_for_left(&process, ProcessesLeft::Descendants);
+    let _ = process.poll(now + BUDGET);
+    let write = |process: &Process, text: &str| {
+        process
+            .board
+            .keep_lines(ProcessStream::Stdout, vec![text.to_owned()]);
+    };
+
+    fake.answer(ended(), Left::Nobody);
+    wait_until_gone(&process);
+    write(&process, "before");
+    let report = process.poll(now + BUDGET);
+    assert!(matches!(report.status, ProcessStatus::Settled));
+    assert_eq!(report.lines.len(), 1);
+
+    write(&process, "after");
+    assert!(process.poll(now + BUDGET).lines.is_empty());
 }
 
 #[test]
