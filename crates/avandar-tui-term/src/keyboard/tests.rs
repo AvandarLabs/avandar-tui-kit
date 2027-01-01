@@ -1,5 +1,8 @@
 //! Exact bytes, and nothing written where a platform has no such mode.
 
+#[cfg(unix)]
+use std::io::BufWriter;
+
 use super::*;
 
 type WriteMode = fn(&mut Vec<u8>) -> Result<(), TermError>;
@@ -13,10 +16,18 @@ fn collect_bytes(write_mode: WriteMode) -> (Result<(), TermError>, String) {
 #[cfg(unix)]
 #[test]
 fn each_mode_writes_its_own_sequence() {
-    let cases: [(WriteMode, &str); 6] = [
+    let cases: [(WriteMode, &str); 7] = [
         (
             |writer| push_keyboard_flags(writer, DEFAULT_KEYBOARD_FLAGS),
             "\x1b[>1u",
+        ),
+        (
+            |writer| {
+                let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                    | KeyboardEnhancementFlags::REPORT_EVENT_TYPES;
+                push_keyboard_flags(writer, flags)
+            },
+            "\x1b[>3u",
         ),
         (pop_keyboard_flags, "\x1b[<1u"),
         (enable_paste_reporting, "\x1b[?2004h"),
@@ -28,6 +39,25 @@ fn each_mode_writes_its_own_sequence() {
         let (result, bytes) = collect_bytes(write_mode);
         result.unwrap();
         assert_eq!(bytes, expected_bytes);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn each_mode_flushes_what_it_writes() {
+    type WriteBuffered = fn(&mut BufWriter<Vec<u8>>) -> Result<(), TermError>;
+    let cases: [WriteBuffered; 6] = [
+        |writer| push_keyboard_flags(writer, DEFAULT_KEYBOARD_FLAGS),
+        pop_keyboard_flags,
+        enable_paste_reporting,
+        disable_paste_reporting,
+        enable_focus_reporting,
+        disable_focus_reporting,
+    ];
+    for write_mode in cases {
+        let mut writer = BufWriter::new(Vec::new());
+        write_mode(&mut writer).unwrap();
+        assert!(!writer.get_ref().is_empty());
     }
 }
 
