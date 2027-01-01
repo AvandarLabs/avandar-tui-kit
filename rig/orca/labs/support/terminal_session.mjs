@@ -135,16 +135,16 @@ const toPaneFile = (fileName) => `"$d/${fileName}"`;
  * marks its ready time, and names Node and the gate once, as `$n` and `$g`, to
  * mark its end time with them.
  */
-function buildColorGate({ tmuxMode, timeoutMs, isTimedBatch }) {
+function createColorGate({ tmuxMode, timeoutMs, isTimedBatch }) {
   if (tmuxMode === null) return { prefix: '', endMark: '' };
   const [node, gate] = [process.execPath, COLOR_GATE_PATH].map(toShellQuoted);
   // Half of the run's own wait, so a gate that fails is still reported.
-  const wait = `${Math.ceil(timeoutMs / 2)}`;
-  const log = `2>${toPaneFile('color_gate.log')} && `;
-  if (!isTimedBatch) return { prefix: `${node} ${gate} ${wait} ${log}`, endMark: '' };
+  const waitMs = `${Math.ceil(timeoutMs / 2)}`;
+  const logRedirect = `2>${toPaneFile('color_gate.log')} && `;
+  if (!isTimedBatch) return { prefix: `${node} ${gate} ${waitMs} ${logRedirect}`, endMark: '' };
   const interval = toPaneFile('interval');
   return {
-    prefix: `n=${node};g=${gate};"$n" "$g" ${wait} ${interval} ${log}`,
+    prefix: `n=${node};g=${gate};"$n" "$g" ${waitMs} ${interval} ${logRedirect}`,
     endMark: `; "$n" "$g" end ${interval}`,
   };
 }
@@ -155,7 +155,7 @@ function buildProgramCommand(runtime, programArgs, { logPath }) {
     toShellQuoted(runtime.binaryPath), toShellQuoted('--log'), toPaneFile('probe.jsonl'),
     ...programArgs.map(toShellQuoted),
   ].join(' ');
-  const { prefix, endMark } = buildColorGate(runtime);
+  const { prefix, endMark } = createColorGate(runtime);
   return `${buildStartMarkerPrefix(path.dirname(logPath))}${prefix}${program}; `
     + `echo $?>${toPaneFile('exit_code')}${endMark}`;
 }

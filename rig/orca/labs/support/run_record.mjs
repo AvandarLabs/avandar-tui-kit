@@ -11,6 +11,7 @@ import { toShellQuoted } from '../../../xterm/src/shell_quote.mjs';
 
 /** Both marks, whole, once each and in order. */
 const INTERVAL_PATTERN = /^ready ([0-9]+)\nend ([0-9]+)\n$/;
+/** How many probes the proof runs at once. */
 const GROUP_SIZE = 4;
 
 /** Writes `command.txt` and `session.json` before the terminal is asked for. */

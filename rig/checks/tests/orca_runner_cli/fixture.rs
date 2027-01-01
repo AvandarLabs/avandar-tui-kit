@@ -31,6 +31,7 @@ case "${1:-}:${2:-}" in
     shift 2; command_text=""
     while [ "$#" -gt 0 ]; do case "$1" in --command) command_text="${2:-}"; shift 2 ;; *) shift ;; esac; done
     if [ "${MOCK_ORCA_STUB_INTERACTIVE:-0}" = "1" ] && [ -n "$command_text" ]; then
+      # Assign the run directory first: the program words name its files through it.
       eval "${command_text%%;echo \$\$ *}"
       program_text="${command_text#*/started*; }"
       ( eval "stub_probe ${program_text#*\'*\'}" </dev/null >/dev/null 2>&1 ) || true

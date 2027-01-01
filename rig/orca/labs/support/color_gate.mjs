@@ -72,6 +72,7 @@ async function main([timeoutText, intervalPath]) {
   return status;
 }
 
+/** Waits for the color answer where one is needed, and returns the exit status. */
 async function passGate(timeoutText) {
   const isTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   // tmux names its version in the environment of every pane.

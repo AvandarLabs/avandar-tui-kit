@@ -19,11 +19,11 @@ const isWindows = process.platform === 'win32';
 function useTemporaryRoot(context) {
   const root = mkdtempSync(path.join(tmpdir(), 'orca-record-test-'));
   // The variable that `os.tmpdir()` reads first on this platform.
-  const variable = isWindows ? 'TEMP' : 'TMPDIR';
-  const outerRoot = process.env[variable];
-  process.env[variable] = root;
+  const variableName = isWindows ? 'TEMP' : 'TMPDIR';
+  const outerRoot = process.env[variableName];
+  process.env[variableName] = root;
   context.after(() => {
-    if (outerRoot === undefined) delete process.env[variable]; else process.env[variable] = outerRoot;
+    if (outerRoot === undefined) delete process.env[variableName]; else process.env[variableName] = outerRoot;
     rmSync(root, { recursive: true, force: true });
   });
   return root;
@@ -57,13 +57,13 @@ const readText = (directory, fileName) => readFileSync(path.join(directory, file
 const waitForExit = (session) => session.waitForExit();
 
 test('the run directory is read up to the start marker, whatever its path holds', () => {
-  for (const name of ['plain', 'with space', 'synthetic;temp']) {
+  ['plain', 'with space', 'synthetic;temp'].forEach((name) => {
     const directory = `/tmp/${name}/tuikit-orca.abc123`;
     assert.equal(findRunDirectory(`d='${directory}';echo $$ $(date +%s) >"$d/started"; true`), directory);
-  }
-  for (const command of ["echo $$ >started", "d='/tmp/tuikit-orca.abc123'; true", "d='/tmp/other';echo $$ "]) {
+  });
+  ["echo $$ >started", "d='/tmp/tuikit-orca.abc123'; true", "d='/tmp/other';echo $$ "].forEach((command) => {
     assert.throws(() => findRunDirectory(command), TypeError);
-  }
+  });
 });
 
 test('the command and the handle are recorded around the create call', async (context) => {
@@ -92,7 +92,7 @@ test('a terminal whose pane command never started is reported, and what it shows
   assert.equal(run.hadScreenAtClose, true);
 });
 
-test('a missing status after the command started fails as before', async (context) => {
+test('a missing status after the command started is reported as an exit without a status', async (context) => {
   useTemporaryRoot(context);
   const markStarted = (directory) => writeFileSync(path.join(directory, 'started'), '1 1\n');
   for (const extraCalls of [{}, { readTranscripts: async () => { throw new Error('read refused'); } }]) {
@@ -170,14 +170,14 @@ const BAD_MARKS = [
   ['an end before the ready time', 'ready 200\nend 100\n'],
 ];
 
-for (const [name, marks] of BAD_MARKS) {
+BAD_MARKS.forEach(([name, marks]) => {
   test(`a full tmux batch with ${name} fails and keeps its directory`, skipTmux, async (context) => {
     const { error, run, lines } = await runTimedBatch(context, marks);
     assert.match(error?.message ?? '', /interval/);
     assert.deepEqual(lines, []);
     assert.ok(existsSync(run.directory));
   });
-}
+});
 
 test('a batch in stock tmux is not timed', skipTmux, async (context) => {
   const { error, run, lines } = await runTimedBatch(context, null, 'stock');
@@ -210,13 +210,13 @@ test('the pane marks its ready time before the program and its end time after it
 test('four intervals must be live at once, and overlap in pairs is not enough', () => {
   const toIntervals = (pairs) => pairs.map(([ready, end]) => ({ ready: BigInt(ready), end: BigInt(end) }));
   assertFourWayOverlap(toIntervals([[1, 10], [2, 11], [3, 12], [4, 13]]));
-  for (const pairs of [
+  [
     [[0, 10], [5, 15], [12, 22], [18, 30]],
     [[0, 10], [1, 11], [20, 30], [21, 31]],
     [[0, 5], [1, 6], [2, 7], [5, 9]],
-  ]) {
+  ].forEach((pairs) => {
     assert.throws(() => assertFourWayOverlap(toIntervals(pairs)), /no four-way overlap/);
-  }
+  });
   assert.throws(() => assertFourWayOverlap(toIntervals([[1, 10], [2, 11]])), /four intervals/);
 });
 
@@ -264,7 +264,7 @@ async function buildRealisticCommand(context) {
 test('the typed command of a timed batch with long paths stays short', skipTmux, async (context) => {
   const command = await buildRealisticCommand(context);
   assert.match(command, /capability_probe.*--batch/);
-  // The same run was 807 bytes before the marker and the interval were added,
-  // and input typed into a starting shell is lost above 1024.
+  // Input typed into a starting shell is lost above 1024 bytes, so the bound
+  // leaves a margin under that.
   assert.ok(Buffer.byteLength(command) <= 800, `${Buffer.byteLength(command)} bytes`);
 });
