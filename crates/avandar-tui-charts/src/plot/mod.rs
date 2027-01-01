@@ -152,6 +152,7 @@ impl PlotSeries {
             } else {
                 let end = run
                     .last()
+                    .filter(|last| last.x < self.cutoff)
                     .map(|last| cut_segment(*last, *point, self.cutoff));
                 run.extend(end);
                 break;

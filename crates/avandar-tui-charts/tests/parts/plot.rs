@@ -373,3 +373,20 @@ fn a_dashed_point_that_stands_alone_is_drawn_at_every_size() {
         }
     }
 }
+
+#[test]
+fn a_point_after_the_cutoff_changes_nothing() {
+    let cases: [(&[(f64, f64)], (f64, f64)); 3] = [
+        (&[(0.0, 0.0), (5.0, 5.0)], (10.0, 10.0)),
+        (&[(0.0, 10.0), (5.0, 5.0)], (10.0, 0.0)),
+        (&[(0.0, 0.0), (5.0, 0.0), (5.0, 5.0)], (10.0, 5.0)),
+    ];
+    for (until_cutoff, later) in cases {
+        let drawn = |at: &[(f64, f64)]| {
+            let series = line(at, PlotPattern::Solid).with_cutoff(5.0);
+            draw(&LinePlot::new(vec![series], 10.0), 17, 7)
+        };
+        let longer = [until_cutoff, &[later]].concat();
+        assert_eq!(drawn(&longer), drawn(until_cutoff), "{longer:?}");
+    }
+}
