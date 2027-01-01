@@ -52,6 +52,8 @@ pub fn keep(mut group: Box<dyn Group>, board: &Board) {
         if num_clean_looks >= group.num_looks_needed() {
             return collect(&mut *group, board);
         }
+        // What the pass before found is no longer so.
+        board.record_left(ProcessesLeft::Unknown);
         thread::sleep(SHORT_PAUSE);
     }
 }
@@ -89,12 +91,18 @@ fn next_pause(pause: Duration, order: Order) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use std::{process::ExitStatus, sync::Arc, time::Instant};
+    use std::{
+        process::ExitStatus,
+        sync::{Arc, mpsc},
+        time::Instant,
+    };
 
     use super::*;
+    use crate::cancel::Flag;
     use crate::process::{
         common::LONG,
         decision::Cleanup,
+        group::Look,
         fake::FakeGroup,
         settings::{ProcessSettings, StreamMode},
     };
@@ -186,6 +194,86 @@ mod tests {
         board.give_order(Order::End);
         keeper.join().unwrap();
         assert_eq!(fake.calls().last(), Some(&"collect"));
+    }
+
+    /// Says when it is asked a second time, and answers only once `gate` is
+    /// open.
+    struct SlowSecondAnswer {
+        fake: FakeGroup,
+        num_asks: u32,
+        asked: mpsc::Sender<()>,
+        gate: Arc<Flag>,
+    }
+
+    impl Group for SlowSecondAnswer {
+        fn look(&mut self) -> Look {
+            self.fake.look()
+        }
+
+        fn end(&mut self) {
+            self.fake.end();
+        }
+
+        fn who_is_left(&mut self) -> Left {
+            self.num_asks += 1;
+            if self.num_asks == 2 {
+                self.asked.send(()).unwrap();
+                assert!(self.gate.wait_timeout(LONG), "nobody opened the gate");
+            }
+            self.fake.who_is_left()
+        }
+
+        fn num_looks_needed(&self) -> u32 {
+            self.fake.num_looks_needed()
+        }
+
+        fn collect(&mut self) -> Option<ExitStatus> {
+            self.fake.collect()
+        }
+    }
+
+    #[test]
+    fn a_child_seen_to_end_is_not_said_to_be_left() {
+        let fake = FakeGroup::new(&[ALIVE, ended()], &[Left::Nobody]);
+        let gate = Arc::new(Flag::default());
+        fake.answer_late(&gate);
+        let board = Arc::new(create_board(Order::End));
+        let keeper_board = Arc::clone(&board);
+        let keeper = thread::spawn(move || keep(Box::new(fake), &keeper_board));
+
+        let started = Instant::now();
+        while board.known().child != ended() {
+            assert!(started.elapsed() < LONG);
+            board.wait_for_news(board.num_news(), WATCH_PAUSE);
+        }
+        let cleanup = board.known().cleanup;
+        gate.set();
+        keeper.join().unwrap();
+
+        assert_eq!(cleanup, Cleanup::Left(ProcessesLeft::Unknown));
+    }
+
+    #[test]
+    fn after_a_first_clean_look_nobody_is_known_to_be_left() {
+        let (asked, was_asked) = mpsc::channel();
+        let gate = Arc::new(Flag::default());
+        let group = SlowSecondAnswer {
+            fake: FakeGroup::new(&[ended()], &[Left::Nobody]),
+            num_asks: 0,
+            asked,
+            gate: Arc::clone(&gate),
+        };
+        let board = Arc::new(create_board(Order::End));
+        board.record_left(ProcessesLeft::Descendants);
+        let keeper_board = Arc::clone(&board);
+        let keeper = thread::spawn(move || keep(Box::new(group), &keeper_board));
+
+        was_asked.recv_timeout(LONG).unwrap();
+        let cleanup = board.known().cleanup;
+        gate.set();
+        keeper.join().unwrap();
+
+        assert_eq!(cleanup, Cleanup::Left(ProcessesLeft::Unknown));
     }
 
     #[test]

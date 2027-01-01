@@ -222,6 +222,12 @@ impl Board {
         if self.lock().child != child {
             self.change(|state| {
                 state.child = child;
+                // A child seen to end is no longer what is left.
+                if matches!(child, ChildState::Ended(_))
+                    && state.cleanup == Cleanup::Left(ProcessesLeft::Child)
+                {
+                    state.cleanup = Cleanup::Left(ProcessesLeft::Unknown);
+                }
                 if child == ChildState::Lost {
                     state.child_id = None;
                 }
