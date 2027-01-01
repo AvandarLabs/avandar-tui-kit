@@ -23,9 +23,14 @@ rustdoc-args = ["--cfg", "docsrs"]
 [features]
 default = []
 mouse = ["dep:ratatui-mouse"]
+tasks = ["dep:avandar-tui-tasks"]
+# Parts of `tasks` that bring a dependency of their own.
+process = ["tasks", "avandar-tui-tasks/process"]
+tokio = ["tasks", "avandar-tui-tasks/tokio"]
 widgets = ["dep:avandar-tui-widgets"]
 
 [dependencies]
+avandar-tui-tasks = { workspace = true, optional = true }
 avandar-tui-widgets = { workspace = true, optional = true }
 ratatui-mouse = { workspace = true, optional = true }
 

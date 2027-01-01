@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: []
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ATK-24: Bring two background task files within the 400-line limit, or align the spec
@@ -35,3 +35,4 @@ updated: 2026-12-31
 ### Log
 
 - 2026-12-31 created.
+- 2027-01-01 `src/process/decision.rs` is 740 lines and `src/process/group/table.rs` 404 (within the Rust rule on production lines, over the spec's 400); `src/task.rs` is 381.

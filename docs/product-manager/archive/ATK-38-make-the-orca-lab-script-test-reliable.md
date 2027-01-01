@@ -1,7 +1,7 @@
 ---
 id: ATK-38
 title: "rig: the Orca lab script test fails now and then on macOS"
-status: backlog
+status: done
 priority: medium
 assignee: jpsyx
 labels: [bug, tests]
@@ -24,8 +24,8 @@ updated: 2027-01-01
 
 ## Acceptance criteria
 
-- [ ] The script returns its intended exit status when a write is interrupted.
-- [ ] A loop of several thousand direct runs under load gives no exit status other than the intended one.
+- [x] The script returns its intended exit status when a write is interrupted.
+- [x] A loop of several thousand direct runs under load gives no exit status other than the intended one.
 
 ## Notes
 
@@ -38,3 +38,4 @@ updated: 2027-01-01
 
 - 2027-01-01 created.
 - 2027-01-01 taken into slice `m3-term-guard`.
+- 2027-01-01 done: fixed in a7d7d6b with slice `m6-tasks-process`. Old script 14 wrong statuses in 4000 loaded runs, new script none. Not checked in a real Orca run.

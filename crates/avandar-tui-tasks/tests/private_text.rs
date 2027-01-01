@@ -1,5 +1,8 @@
 //! Nothing this crate prints holds text that came from somewhere else.
 
+#[cfg(feature = "process")]
+mod common;
+
 use std::{
     error::Error,
     fmt::Debug,
@@ -85,4 +88,141 @@ fn lanes_and_settlements_do_not_show_requests_or_panics() {
         Err(TaskError::Panicked { message: Some(message) }) if message == MARKER
     ));
     assert_silent(&settlement);
+}
+
+#[cfg(feature = "process")]
+mod process {
+    use std::{error::Error, process::Command, time::Instant};
+
+    use avandar_tui_tasks::{
+        CancelToken, Process, ProcessError, ProcessInput, ProcessLine, ProcessSettings,
+        ProcessStream, ProcessesLeft, StreamMode, run_process,
+    };
+
+    use super::{
+        MARKER, assert_silent,
+        common::{LONG, create_fixture_command},
+    };
+
+    /// Settings that hold the marker as the child's input. A test only runs
+    /// into their waits when it has failed.
+    fn create_settings() -> ProcessSettings {
+        let mut settings = ProcessSettings::default();
+        settings.stream_grace = LONG;
+        settings.cleanup_budget = LONG;
+        settings.stdin = ProcessInput::Bytes(MARKER.as_bytes().to_vec());
+        settings
+    }
+
+    #[test]
+    fn input_and_lines_do_not_show_their_text() {
+        assert_silent(&create_settings());
+        assert_silent(&ProcessLine {
+            stream: ProcessStream::Stderr,
+            text: MARKER.to_owned(),
+        });
+    }
+
+    fn assert_silent_error(error: &ProcessError) {
+        assert_silent(error);
+        assert!(!error.to_string().contains(MARKER), "{error}");
+        if let Some(source) = error.source() {
+            assert!(!source.to_string().contains(MARKER), "{source}");
+        }
+    }
+
+    #[test]
+    fn processes_do_not_show_their_command_their_input_or_their_lines() {
+        let mut settings = create_settings();
+        settings.stdout = StreamMode::Lines;
+        let mut command = create_fixture_command(&["write", MARKER, MARKER]);
+        command.env("PRIVATE", MARKER);
+        // The clock of the run stands still, so none of its waits ends while
+        // the streams are still being read.
+        let now = Instant::now();
+        let mut process = Process::spawn(command, settings, now).unwrap();
+
+        assert_silent(&process);
+        let report = loop {
+            let report = process.poll(now);
+            assert_silent(&report);
+            if !report.lines.is_empty() {
+                break report;
+            }
+            assert!(now.elapsed() < LONG, "no line came");
+            std::thread::yield_now();
+        };
+
+        let text = MARKER.to_owned();
+        let stream = ProcessStream::Stdout;
+        assert_eq!(report.lines, [ProcessLine { stream, text }]);
+    }
+
+    #[test]
+    fn results_do_not_show_output() {
+        let command = create_fixture_command(&["echo"]);
+        let output = run_process(command, create_settings(), &CancelToken::new()).unwrap();
+        assert_eq!(output.stdout, MARKER.as_bytes());
+
+        assert_silent(&output);
+        assert_silent_error(&ProcessError::CleanupIncomplete {
+            left: ProcessesLeft::Unknown,
+            run: Some(Box::new(Ok(output))),
+        });
+    }
+
+    #[test]
+    fn a_command_that_does_not_start_is_not_named() {
+        let mut command = Command::new(MARKER);
+        command.arg(MARKER).env("PRIVATE", MARKER);
+        let mut elsewhere = create_fixture_command(&["exit", "0"]);
+        elsewhere.current_dir(MARKER);
+
+        for command in [command, elsewhere] {
+            let error = Process::spawn(command, create_settings(), Instant::now()).unwrap_err();
+            assert!(matches!(error, ProcessError::Start { .. }));
+            assert_silent_error(&error);
+        }
+    }
+
+    #[cfg(feature = "tokio")]
+    #[test]
+    fn async_processes_do_not_show_their_command() {
+        use avandar_tui_tasks::AsyncProcess;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let command = create_fixture_command(&["write", MARKER, MARKER]);
+            assert_silent(&AsyncProcess::spawn(command, create_settings()).unwrap());
+        });
+    }
+}
+
+#[cfg(feature = "tokio")]
+#[test]
+fn async_forms_do_not_show_values_or_panics() {
+    use avandar_tui_tasks::{AsyncTask, AsyncWatch, WatchSettings};
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let mut task = AsyncTask::new();
+        assert_eq!(task.start(async { MARKER }), TaskStart::Started);
+        assert_silent(&task);
+
+        let settings = WatchSettings::default();
+        let watch = AsyncWatch::start(settings, Some(MARKER), || async { panic!("{MARKER}") });
+        let watch = watch.unwrap();
+        assert_silent(&watch);
+        let started = Instant::now();
+        while watch.status() == WatchStatus::Running {
+            assert!(started.elapsed() < Duration::from_secs(600), "gave up");
+            tokio::task::yield_now().await;
+        }
+        assert_silent(&watch);
+    });
 }

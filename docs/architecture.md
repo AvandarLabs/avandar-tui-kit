@@ -18,7 +18,7 @@ justfile                one-command entry points for every check and test layer
 crates/
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
 ├── avandar-tui-pty/    a child program in a pane: its keys, its screen, its end
-├── avandar-tui-tasks/  background work on threads: tasks, watchers, debouncers, jobs
+├── avandar-tui-tasks/  background work: tasks, watchers, debouncers, jobs, child processes
 ├── avandar-tui-widgets/ theme roles, text width, wrapping and fitting
 └── ratatui-mouse/      reporting, selection, keyboard select mode, pane routing
 docs/
@@ -83,7 +83,7 @@ the source apps and splits along the heavy dependencies:
 | `avandar-tui-widgets` | Style, layout, command palette and shortcuts, pickers, input and forms | nucleo behind `fuzzy`, tui-tree-widget behind `tree`, walkdir behind `tree-walk`, clap behind `clap`, jiff behind `jiff` |
 | `avandar-tui-document` | Opening, viewing and (in M9.b) opt-in editing of documents: markdown, scrollable documents, live-tail logs, target opening, nano/vim editing | pulldown-cmark behind `markdown`, open; upstream editor crate if chosen in M9.a |
 | `avandar-tui-charts` | Text charts and tables | none |
-| `avandar-tui-tasks` | Background work a UI needs | process-wrap behind `process`, tokio behind `tokio` |
+| `avandar-tui-tasks` | Background work a UI needs | rustix (Unix) and process-wrap (Windows) behind `process`, tokio behind `tokio` |
 
 The crates are created as their specs are written, not ahead of them.
 [`specs/architecture.md`](specs/architecture.md) is the design they are built
@@ -143,6 +143,9 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
 | `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, the widgets crate's measuring and wrapping, and the characters a terminal pane finds over several cells; shared with ratatui's dependency tree. |
 | `vt100` | The emulator behind a terminal pane, and optional mouse surfaces over one, enabled by the mouse crate's `vt100` feature. |
+| `rustix` | Safe Unix system calls: process groups for `avandar-tui-tasks` behind `process`, and terminal reads in the mouse laboratory. |
+| `process-wrap` | Job objects for child processes on Windows, behind `process` in `avandar-tui-tasks`. |
+| `tokio` | The app's async runtime, for the async forms behind `tokio` in `avandar-tui-tasks`. |
 | `unicode-normalization` | Tests only: the Unicode data the widgets crate's table of accents is compared with. |
 
 Adding to this table means saying what the crate is for, in one line, in the
@@ -187,8 +190,20 @@ ones whose job is a thread say how many they start.
 get wrong: a value handed between threads without any of the app's code running
 under the lock, and a thread whose panic becomes a value.
 
-The crate uses the standard library alone. It is not published and not in the
-umbrella until it can also run child processes.
+Without features the crate uses the standard library alone. `process` adds
+[child processes](tasks.md#child-processes), and `tokio` adds async forms, which
+are the same parts on the app's own runtime. Only a child process is still
+driven on a thread of the crate's, and [tied to that
+runtime](tasks.md#on-tokio). The umbrella passes both features on under the same
+names.
+
+A child belongs to one thread, the keeper. It alone looks at the child, signals
+it and collects it, and follows orders that are left on a board for it. Two
+pure files hold the judgment: `decision.rs` says when a run is over and what it
+came to, and `group/table.rs` reads the system's list of processes. The files
+under `group/` are the only ones with platform branches. On Unix they use
+`rustix`, and on Windows `process-wrap`, so neither is compiled where the other
+is, and no type of them is public.
 
 ## avandar-tui-widgets
 
