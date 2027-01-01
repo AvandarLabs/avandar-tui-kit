@@ -25,6 +25,9 @@ use rustix::process::{getegid, geteuid, getgroups};
 #[cfg(not(any(test, target_os = "macos")))]
 use std::{fs, os::unix::fs::MetadataExt};
 
+#[cfg(not(target_os = "macos"))]
+use super::mount;
+
 /// Starts `command` as the leader of a new process group.
 pub fn start(mut command: Command) -> io::Result<Started> {
     let mut child = spawn_alone(command.process_group(0))?;
@@ -142,7 +145,7 @@ fn list_processes() -> Option<Vec<table::Entry>> {
     fs::read_to_string("/proc/1/stat").ok()?;
     let first_owner = fs::metadata("/proc/1").ok()?.uid();
     let user = geteuid().as_raw();
-    if !table::has_every_user(first_owner, user, hides_nobody) {
+    if !mount::has_every_user(first_owner, user, hides_nobody) {
         return None;
     }
     let mut entries = Vec::new();
@@ -177,7 +180,7 @@ fn hides_nobody() -> bool {
     let mut groups = getgroups().unwrap_or_default();
     groups.push(getegid());
     let groups: Vec<_> = groups.into_iter().map(Gid::as_raw).collect();
-    table::hides_nobody(&String::from_utf8_lossy(&mounts), &groups, &group_map)
+    mount::hides_nobody(&String::from_utf8_lossy(&mounts), &groups, &group_map)
 }
 
 #[cfg(all(test, not(target_os = "macos")))]

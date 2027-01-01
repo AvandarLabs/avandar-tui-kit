@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use super::{
-    super::table::{
-        self,
-        tests::{ALL_GROUPS, build_mounts, build_stat},
+    super::{
+        mount::tests::{ALL_GROUPS, build_mounts},
+        table::{self, tests::build_stat},
     },
     fake_proc::FakeProc,
     list_processes,

@@ -5,6 +5,8 @@
 //! Windows the child is in a job object before it runs, and the job counts its
 //! processes.
 
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
+mod mount;
 #[cfg(any(unix, test))]
 mod table;
 #[cfg(unix)]
