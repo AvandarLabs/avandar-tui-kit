@@ -206,9 +206,10 @@ work linear. The stand-in relies on the boundary and width rules of
 again when one of them moves. `style/portable.rs` turns a line into the
 clusters it draws, each with its source. `cell_width` is a raw measure: it
 counts the text it is given and rewrites nothing. Wrapping and cutting measure
-the final rewritten clusters, the ones that are drawn, so they agree with each
-other on what is drawn. The rules and the glyph list rest on the answers in
-`rig/expected/`, and `tests/measured_glyphs.rs` compares them.
+the final rewritten clusters, the ones that are drawn, with the same cluster
+boundaries and widths. Only wrapping leaves out clusters wider than a row. The
+rules and the glyph list rest on the answers in `rig/expected/`, and
+`tests/measured_glyphs.rs` compares them.
 
 The umbrella has the crate as `widgets`.
 

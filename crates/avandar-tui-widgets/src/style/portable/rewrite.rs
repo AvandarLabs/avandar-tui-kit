@@ -2,12 +2,12 @@
 //! from every character back to its source.
 //!
 //! One pass rewrites every cluster at once. Leaving something out can bring
-//! characters together into a new cluster, which the next pass sees. The
-//! first pass leaves out all that takes no cells and the joiners of every
-//! emoji, and replaces control characters with a space. The second can only meet clusters made of its
-//! results, and the one such change that moves a boundary is a skin tone
-//! leaving an emoji, which lets two regional indicators pair. Pairs of those
-//! are stable.
+//! characters together into a new cluster, which the next pass sees. The first
+//! pass leaves out all that takes no cells and the joiners of every emoji, and
+//! replaces control characters with a space. The second can only meet clusters
+//! made of its results, and the one such change that moves a boundary is a
+//! skin tone leaving an emoji, which lets two regional indicators pair. Pairs
+//! of those are stable.
 //!
 //! Past 65,536 cells the number of passes can grow with the text. ratatui's
 //! width is a `u16`, so a cluster of exactly 65,536 cells measures 0 and is

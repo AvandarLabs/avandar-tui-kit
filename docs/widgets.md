@@ -142,9 +142,9 @@ the drawn cluster in a cell, and `column_of(offset)` is the reverse.
 - Every cell of a drawn cluster gives the same range, and neighbors in a row do
   not overlap.
 - A range starts and ends between characters, which can be inside a grapheme of
-  the original. In a flag's first half, a zero-width space, its second half and
-  one more half, the drawn flag takes everything before that last half,
-  although the original pairs the last two.
+  the original. Take three flag halves A, B and C, with a zero-width space
+  between A and B. The drawn flag is A and B, and its range ends before C,
+  although the original pairs B with C.
 - What draws nothing is part of the cluster before it, or of the first one. So
   joined emoji and characters that are left out come back as they were given.
 - A cluster wider than the row is not drawn. It joins the range of the cluster
