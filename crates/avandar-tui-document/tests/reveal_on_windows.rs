@@ -41,8 +41,7 @@ fn explorer_selects_the_revealed_file() {
     let path = create_file();
     // Explorer reports a failure after it did what it was asked.
     Command::new("explorer.exe")
-        .arg("/select,")
-        .arg(&path)
+        .arg(format!("/select,{}", path.display()))
         .status()
         .unwrap();
     let output = Command::new("powershell.exe")
