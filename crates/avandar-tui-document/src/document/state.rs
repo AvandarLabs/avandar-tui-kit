@@ -297,6 +297,7 @@ impl DocumentState {
             | DocumentMotion::RowStart
             | DocumentMotion::RowEnd => return DocumentOutcome::Ignored,
         };
+        self.recheck_followed_column();
         self.window.scroll_by(rows);
         DocumentOutcome::Consumed
     }
@@ -337,9 +338,15 @@ impl DocumentState {
     fn scroll_to_edge(&mut self, motion: DocumentMotion, row: usize) {
         self.window.scroll_to_row(row);
         self.window.scroll_to_first_column();
+        self.recheck_followed_column();
         if self.settings.has_cursor {
             self.move_cursor(motion);
         }
+    }
+
+    /// A sideways move leaves a followed column to be shown again.
+    fn recheck_followed_column(&mut self) {
+        self.is_reveal_due |= self.followed_column.is_some();
     }
 
     /// The height given to the last layout. 0 before the first.

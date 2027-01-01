@@ -5,9 +5,11 @@ mod common;
 use avandar_tui_document::{
     Document, DocumentMotion, DocumentOutcome, DocumentSettings, DocumentState, LineOverflow,
 };
-use common::{cell, create_view_without_cursor, dark_theme};
+use common::{cell, create_view_without_cursor, dark_theme, lines_to_text};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::Size;
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Rect, Size};
+use ratatui::widgets::Widget;
 
 const DIGITS: &str = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
 
@@ -235,4 +237,41 @@ fn going_to_the_start_of_an_empty_document_is_kept() {
     state.scroll_to_start();
     state.replace_document(Document::from_text(DIGITS));
     assert_eq!(state.scroll_offset(), cell(0, 0));
+}
+
+#[test]
+fn a_followed_column_is_drawn_as_it_is_listed_after_panning() {
+    let mut settings = DocumentSettings::default();
+    settings.has_cursor = false;
+    settings.text_overflow = LineOverflow::Scroll;
+    let size = Size::new(4, 1);
+    let theme = dark_theme();
+    let moves: [(u32, fn(&mut DocumentState)); 4] = [
+        (0, |state| {
+            let _ = state.apply(DocumentMotion::Right(3));
+        }),
+        (9, |state| {
+            let _ = state.apply(DocumentMotion::Left(3));
+        }),
+        (9, DocumentState::scroll_to_start),
+        (9, DocumentState::scroll_to_end),
+    ];
+    for (index, (column, pan)) in moves.into_iter().enumerate() {
+        let document = Document::from_text("0123456789");
+        let mut state = DocumentState::new(document, settings.clone());
+        state.follow_column(Some(column));
+        state.lay_out(size, &theme);
+        pan(&mut state);
+        let listed = lines_to_text(&state.to_lines(size, &theme));
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 4, 1));
+        state.to_widget_mut(&theme).render(buffer.area, &mut buffer);
+        let drawn: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
+        assert_eq!(listed, [drawn], "move {index}");
+        state.follow_column(None);
+        state.lay_out(size, &theme);
+        state.scroll_to_start();
+        let _ = state.apply(DocumentMotion::Right(3));
+        state.lay_out(size, &theme);
+        assert_eq!(state.scroll_offset(), cell(0, 3), "move {index}");
+    }
 }
