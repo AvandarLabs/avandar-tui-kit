@@ -1,7 +1,7 @@
 ---
 id: ATK-42
 title: "avandar-tui-charts: average dots can be one row too high at an exact row boundary"
-status: backlog
+status: done
 priority: medium
 assignee: jpsyx
 labels: [bug]
@@ -24,11 +24,11 @@ Found while reviewing slice `m5-charts-series`. Float rounding can put the `Colu
 
 ## Acceptance criteria
 
-- [ ] At an exact boundary the dots are on the top row that a bar of the same value fills, for whole, tenth, hundredth and mean-of-seven values.
-- [ ] Every other average keeps its row, and a test compares with whole-number arithmetic over a range.
-- [ ] The example shows 10.0 on row 1 and 8.0 on row 2.
-- [ ] The spec keeps its formula and adds one sentence: float rounding never moves the row.
-- [ ] The moved dots are listed as an intended change in the spec, the roadmap and the `m5-huckleberry-plots` plan, with a test there.
+- [x] At an exact boundary the dots are on the top row that a bar of the same value fills, for whole, tenth, hundredth and mean-of-seven values.
+- [x] Every other average keeps its row, and a test compares with whole-number arithmetic over a range.
+- [x] The example shows 10.0 on row 1 and 8.0 on row 2.
+- [x] The spec keeps its formula and adds one sentence: float rounding never moves the row.
+- [x] The moved dots are listed as an intended change in the spec, the roadmap and the `m5-huckleberry-plots` plan, with a test there.
 
 ## Notes
 
@@ -39,3 +39,4 @@ Found while reviewing slice `m5-charts-series`. Float rounding can put the `Colu
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 done: delivered by slice `m5-charts-tables` (8f29cfb).
