@@ -27,16 +27,20 @@ fn patient() -> ProcessSettings {
     settings
 }
 
-/// Polls until the run has a result. Adds the lines to `lines` and counts
-/// what was dropped.
-fn follow(
+/// Polls at `now` until the run has a result. Adds the lines to `lines` and
+/// counts what was dropped.
+///
+/// The clock of the run stands still, so none of its waits ends while the
+/// streams are still being read, however slow the machine is.
+fn follow_at(
     process: &mut Process,
+    now: Instant,
     lines: &mut Vec<ProcessLine>,
 ) -> (Result<ProcessOutput, ProcessError>, usize) {
     let mut num_dropped_lines = 0;
     let started = Instant::now();
     loop {
-        let report = process.poll(Instant::now());
+        let report = process.poll(now);
         lines.extend(report.lines);
         num_dropped_lines += report.num_dropped_lines;
         match report.status {
@@ -49,23 +53,12 @@ fn follow(
     }
 }
 
-fn finish(process: &mut Process) -> Result<ProcessOutput, ProcessError> {
-    follow(process, &mut Vec::new()).0
+fn finish_at(process: &mut Process, now: Instant) -> Result<ProcessOutput, ProcessError> {
+    follow_at(process, now, &mut Vec::new()).0
 }
 
-/// Polls at `now` until the run has a result. The clock stands still, so no
-/// wait of the run ends while the streams are still being read.
-fn finish_at(process: &mut Process, now: Instant) -> Result<ProcessOutput, ProcessError> {
-    let started = Instant::now();
-    loop {
-        match process.poll(now).status {
-            ProcessStatus::Finished(output) => return Ok(output),
-            ProcessStatus::Failed(error) => return Err(error),
-            ProcessStatus::Running | ProcessStatus::Unknown => thread::yield_now(),
-            status => panic!("no result, but {status:?}"),
-        }
-        assert!(started.elapsed() < LONG, "the run did not end");
-    }
+fn finish(process: &mut Process) -> Result<ProcessOutput, ProcessError> {
+    finish_at(process, Instant::now())
 }
 
 /// Runs the fixture with these arguments to its result.
@@ -185,7 +178,7 @@ fn lines_of_both_streams_come_as_they_are_read() {
     let mut process = Process::spawn(command, settings, Instant::now()).unwrap();
 
     let mut lines = Vec::new();
-    let (output, num_dropped_lines) = follow(&mut process, &mut lines);
+    let (output, num_dropped_lines) = follow_at(&mut process, Instant::now(), &mut lines);
 
     let of = |stream| -> Vec<&str> {
         let lines = lines.iter().filter(|line| line.stream == stream);
@@ -206,7 +199,7 @@ fn lines_nobody_has_room_for_are_counted() {
     let mut process = Process::spawn(command, settings, Instant::now()).unwrap();
 
     let mut lines = Vec::new();
-    let (output, num_dropped_lines) = follow(&mut process, &mut lines);
+    let (output, num_dropped_lines) = follow_at(&mut process, Instant::now(), &mut lines);
 
     assert!(output.is_ok());
     assert_eq!((lines.len(), num_dropped_lines), (0, 5));
