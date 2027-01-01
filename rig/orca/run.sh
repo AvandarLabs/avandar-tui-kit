@@ -187,7 +187,7 @@ parse_cli_arguments "$@"
 if [ "$is_interactive" -eq 1 ]; then set_scenario_name passthrough; fi
 
 command -v node >/dev/null 2>&1 || fail_error "Could not find 'node' in PATH." \
-  "Install Node.js (>= 20) and ensure 'node' is in PATH, then retry."
+  "Install Node.js (>= 22) and ensure 'node' is in PATH, then retry."
 node "$script_directory/run_lab.mjs" check "$program_name" "$scenario_name" "${tmux_mode:-none}" \
   || exit "$?"
 

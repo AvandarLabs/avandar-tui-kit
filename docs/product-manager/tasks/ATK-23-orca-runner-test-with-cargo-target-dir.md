@@ -30,7 +30,7 @@ updated: 2026-12-31
 
 ### Pointers (as of 2026-12-31)
 
-- `rig/probe/tests/orca_runner_cli/mock_runs.rs`: the failing test.
+- `rig/checks/tests/orca_runner_cli/mock_runs.rs`: the failing test.
 
 ### Log
 

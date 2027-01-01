@@ -75,6 +75,10 @@ The first file has one default export:
 | `ci` | The `scenario` CI runs and the `tmux` configurations it runs in |
 | `baselineFor` | Optional. The recorded answers a report must equal in a configuration, or `null` |
 
+The Orca file also has one default export, with a `summary`, a `defaultScenario`
+(a scenario's name or `all`) and `scenarios`, where each entry has a `summary`,
+`run`, `isInAll` and the `tmux` configurations it applies to.
+
 `all` runs each scenario of a lab that applies and that `all` takes, one after
 another, in the order of the file (in iTerm2, what `IN_ALL` lists, in that
 order). `passthrough` (`--interactive` in Orca) runs any program to its own
