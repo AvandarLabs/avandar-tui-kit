@@ -345,6 +345,25 @@ fn a_restore_after_a_resume_that_panicked_with_nothing_held_leaves_no_owner() {
     });
 }
 
+/// The first panic finds the sessions locked and leaves the owner behind. The
+/// next one finds nothing held and has to let go of the terminal.
+#[test]
+fn a_panic_after_a_resume_that_panicked_with_nothing_held_leaves_no_owner() {
+    with_hook(|recording| {
+        let settings = TerminalSettings::inline_prompt()
+            .without_step(TerminalStep::RawMode)
+            .without_step(TerminalStep::Paste)
+            .with_step(TerminalStep::KeyboardFlags);
+        let mut guard = recording.enter_on(&settings, UNIX_RULES).unwrap();
+        guard.restore().unwrap();
+        recording.panic_in_takes(&[TerminalStep::KeyboardFlags]);
+        let result = catch_unwind(AssertUnwindSafe(|| guard.resume()));
+        assert!(result.is_err());
+        panic_here("on the owner");
+        assert!(!claim_terminal_for_current_thread());
+    });
+}
+
 #[test]
 fn installing_twice_calls_the_previous_hook_once() {
     let _terminal = lock_terminal();

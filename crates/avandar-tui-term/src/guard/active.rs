@@ -149,9 +149,10 @@ pub fn try_undo_active_steps() {
     for (_, session) in &mut sessions.entries {
         if session.is_held() {
             let _ = session.undo_steps();
-            clear_owner_unless_held(session);
         }
     }
+    // Also with nothing held: a resume that panicked can leave an owner.
+    clear_owner_unless_any_held(&sessions);
 }
 
 /// The thread whose panic restores the terminal, or `None` with no guard

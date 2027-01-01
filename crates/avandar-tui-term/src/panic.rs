@@ -30,6 +30,9 @@ pub use records::{BackgroundPanic, MAX_BACKGROUND_PANICS};
 /// restores, and the app's hooks log and print on a normal screen. Each of them
 /// still runs once for every panic, on every thread.
 ///
+/// The app's own hooks must not call a guard's methods: for a panic from the
+/// guard's own work, such a call would never return.
+///
 /// # Panics
 ///
 /// On a thread that is panicking, where a hook cannot be changed.
