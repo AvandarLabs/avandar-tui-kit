@@ -40,7 +40,8 @@ impl Banner {
         }
     }
 
-    /// For an app that sizes its layout from the text.
+    /// The rows the banner takes at `width` cells, for an app that sizes its
+    /// layout from the text.
     #[must_use]
     pub fn num_rows(&self, width: u16) -> u16 {
         let theme = Theme::from_palette(Palette::NoColor);
@@ -49,6 +50,7 @@ impl Banner {
     }
 
     /// The label and the message, one or more lines per line of the message.
+    /// None at all at `WidthLimit::Cells(0)`.
     ///
     /// A line break ends a row, so one at the end of the message adds no empty
     /// row. With `WidthLimit::Natural`, write a line break after every row, the

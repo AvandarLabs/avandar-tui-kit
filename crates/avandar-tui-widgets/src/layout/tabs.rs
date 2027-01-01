@@ -255,12 +255,12 @@ impl<I: Clone + Eq> TabsState<I> {
     pub fn cycle(&mut self, steps: i32) -> bool {
         let num_tabs = self.tabs.len();
         let distance = usize::try_from(steps.unsigned_abs()).unwrap_or(usize::MAX) % num_tabs;
-        let forward = if steps < 0 {
+        let num_forward_steps = if steps < 0 {
             num_tabs - distance
         } else {
             distance
         };
-        self.select_index((self.active_index + forward) % num_tabs)
+        self.select_index((self.active_index + num_forward_steps) % num_tabs)
     }
 
     /// One row, or none when `width` is 0.

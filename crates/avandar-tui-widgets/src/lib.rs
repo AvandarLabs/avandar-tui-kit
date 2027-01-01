@@ -2,8 +2,8 @@
 //!
 //! [`style`] has a theme of semantic roles, one way to measure text, and
 //! wrapping and fitting that give the same rows in every terminal. [`layout`]
-//! has what a screen is made of: rectangles, splits, tabs, modals and a status
-//! line.
+//! has what a screen is made of: rectangles, scroll rules, splits, tabs,
+//! modals, a frame and its panels, a status line and a banner.
 //!
 //! Each part is something an app calls. None of them owns the event loop, the
 //! terminal or the app's state, and none of them starts a thread.

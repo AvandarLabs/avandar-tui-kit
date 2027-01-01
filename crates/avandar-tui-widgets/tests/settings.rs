@@ -1,13 +1,13 @@
 //! Every settings type can be made and read from another crate, which cannot
 //! write one as a literal.
 //!
-//! A slice that adds such a type adds a test.
+//! Each new settings type gets a test here.
 
 use avandar_tui_widgets::layout::{SplitSettings, SplitSide, TabStripSettings};
 use ratatui::layout::Direction;
 
 #[test]
-fn split_settings() {
+fn split_settings_have_defaults_and_take_every_value() {
     let defaults = SplitSettings::default();
     assert_eq!(defaults.direction, Direction::Horizontal);
     assert_eq!(defaults.primary_percent, 50);
@@ -26,7 +26,7 @@ fn split_settings() {
 }
 
 #[test]
-fn tab_strip_settings() {
+fn tab_strip_settings_have_defaults_and_take_every_value() {
     let defaults = TabStripSettings::default();
     assert!(defaults.is_numbered);
     assert_eq!(defaults.separator, "  ");

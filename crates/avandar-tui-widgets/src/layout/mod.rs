@@ -1,5 +1,5 @@
-//! Where things go on the screen: rectangles, splits, tabs, modals, a frame
-//! and its status line.
+//! Where things go on the screen: rectangles, scroll rules, splits, tabs,
+//! modals, a frame and its panels, a status line and a banner.
 //!
 //! Nothing here reads a key. The app decides which key focuses a pane or
 //! closes a tab, and calls the method.

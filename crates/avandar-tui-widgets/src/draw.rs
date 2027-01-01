@@ -7,7 +7,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
-use crate::style::width::cell_width;
+use crate::style::width::{cell_width, line_to_portable};
 
 #[cfg(test)]
 mod tests;
@@ -43,4 +43,9 @@ pub fn push_text(spans: &mut Vec<Span<'static>>, text: &str, style: Style) {
 /// The cells `spans` take together.
 pub fn count_cells(spans: &[Span<'_>]) -> usize {
     spans.iter().map(|span| cell_width(&span.content)).sum()
+}
+
+/// The cells `spans` take together once they are portable text.
+pub fn count_portable_cells(spans: &[Span<'_>]) -> usize {
+    count_cells(&line_to_portable(&spans.to_vec().into()).spans)
 }

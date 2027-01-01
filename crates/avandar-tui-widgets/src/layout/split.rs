@@ -2,6 +2,8 @@
 
 use ratatui::layout::{Direction, Rect};
 
+use crate::layout::rect::clamp_rect;
+
 #[cfg(test)]
 mod tests;
 
@@ -129,7 +131,7 @@ impl SplitState {
     /// gutter gets any. A single cell is the primary pane's.
     #[must_use]
     pub fn areas(&self, area: Rect) -> SplitAreas {
-        let area = Rect::new(area.x, area.y, area.width, area.height);
+        let area = clamp_rect(area);
         let is_horizontal = self.settings.direction == Direction::Horizontal;
         let length = if is_horizontal {
             area.width
@@ -197,11 +199,11 @@ impl SplitState {
 /// The cells of the primary pane and of the gutter in `length` cells.
 fn divide_length(length: u16, gutter: u16, primary_percent: u16) -> (u16, u16) {
     let gutter = gutter.min(length.saturating_sub(2));
-    let panes = length - gutter;
-    if panes < 2 {
-        return (panes, gutter);
+    let pane_cells = length - gutter;
+    if pane_cells < 2 {
+        return (pane_cells, gutter);
     }
-    let share = (u32::from(panes) * u32::from(primary_percent) + 50) / 100;
-    let share = u16::try_from(share).unwrap_or(panes);
-    (share.clamp(1, panes - 1), gutter)
+    let share = (u32::from(pane_cells) * u32::from(primary_percent) + 50) / 100;
+    let share = u16::try_from(share).unwrap_or(pane_cells);
+    (share.clamp(1, pane_cells - 1), gutter)
 }

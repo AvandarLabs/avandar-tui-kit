@@ -7,10 +7,10 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
-use crate::draw::{LinesWidget, count_cells, push_text};
+use crate::draw::{LinesWidget, count_portable_cells, push_text};
 use crate::style::fit::{join_to_width, truncate_line};
 use crate::style::theme::{Role, Theme};
-use crate::style::width::{WidthLimit, line_to_portable};
+use crate::style::width::WidthLimit;
 
 #[cfg(test)]
 mod tests;
@@ -208,22 +208,18 @@ fn with_default_style(line: &Line<'static>, style: Style) -> Line<'static> {
 /// Both texts on a row of `width` cells. The pinned one goes last.
 fn join_to_row(message: &Line<'static>, pinned: &Line<'static>, width: u16) -> Line<'static> {
     let width_in_cells = usize::from(width);
-    let pinned_cells = count_portable_cells(pinned);
+    let pinned_cells = count_portable_cells(&pinned.spans);
     // Alone, the message keeps the style of its line, which a join would move
     // into its spans.
     if pinned_cells == 0 {
         return truncate_line(message, width_in_cells);
     }
     // One cell of the message, and the space between the two.
-    let message_cells = 2 * count_portable_cells(message).min(1);
+    let message_cells = 2 * count_portable_cells(&message.spans).min(1);
     if pinned_cells + message_cells > width_in_cells {
         return truncate_line(pinned, width_in_cells);
     }
     join_to_width(message, pinned, width)
-}
-
-fn count_portable_cells(line: &Line<'static>) -> usize {
-    count_cells(&line_to_portable(line).spans)
 }
 
 /// Both texts as the app gave them.

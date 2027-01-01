@@ -8,7 +8,7 @@ use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Tab, TabStripSettings};
-use crate::draw::{count_cells, push_text};
+use crate::draw::{count_cells, count_portable_cells, push_text};
 use crate::style::theme::{Role, Theme};
 use crate::style::width::{cell_width, line_to_portable};
 
@@ -25,7 +25,7 @@ pub(super) fn create_natural_line<I>(
     settings: &TabStripSettings,
     theme: &Theme,
 ) -> Line<'static> {
-    build_spans(tabs, active_index, settings, theme).0.into()
+    create_spans(tabs, active_index, settings, theme).0.into()
 }
 
 /// The whole strip in portable text.
@@ -37,13 +37,14 @@ pub(super) struct TabStrip {
 }
 
 impl TabStrip {
+    /// The whole strip of these tabs, noting the cells of the active one.
     pub(super) fn new<I>(
         tabs: &[Tab<I>],
         active_index: usize,
         settings: &TabStripSettings,
         theme: &Theme,
     ) -> Self {
-        let (spans, active_cells) = build_spans(tabs, active_index, settings, theme);
+        let (spans, active_cells) = create_spans(tabs, active_index, settings, theme);
         let line = line_to_portable(&spans.into());
         Self {
             num_cells: count_cells(&line.spans),
@@ -57,11 +58,11 @@ impl TabStrip {
     /// that does not fit is shown from its start.
     pub(super) fn first_cell_to_show(&self, first_cell: usize, width: usize) -> usize {
         // A cut end gives one cell to its mark.
-        let earliest = (self.active_cells.end + 1).saturating_sub(width);
-        let latest = self.active_cells.start.saturating_sub(1);
+        let earliest_first_cell = (self.active_cells.end + 1).saturating_sub(width);
+        let latest_first_cell = self.active_cells.start.saturating_sub(1);
         first_cell
-            .max(earliest)
-            .min(latest)
+            .max(earliest_first_cell)
+            .min(latest_first_cell)
             .min(self.num_cells.saturating_sub(width))
     }
 
@@ -89,69 +90,67 @@ impl TabStrip {
 
 /// The pieces of the strip, and the cells the active tab takes once they are
 /// portable.
-fn build_spans<I>(
+fn create_spans<I>(
     tabs: &[Tab<I>],
     active_index: usize,
     settings: &TabStripSettings,
     theme: &Theme,
 ) -> (Vec<Span<'static>>, Range<usize>) {
-    let muted = theme.style(Role::Muted);
-    let active = theme.style(Role::Accent).add_modifier(Modifier::BOLD);
+    let muted_style = theme.style(Role::Muted);
+    let active_style = theme.style(Role::Accent).add_modifier(Modifier::BOLD);
     // A strip with a prefix is part of a sentence, and one without stands
     // alone, a space away from both edges.
     let edge = if settings.prefix.is_some() { "" } else { " " };
     let mut spans = Vec::new();
     let mut active_cells = 0..0;
-    push_text(&mut spans, edge, muted);
+    push_text(&mut spans, edge, muted_style);
     if let Some(prefix) = &settings.prefix {
-        push_text(&mut spans, prefix, muted);
-        push_text(&mut spans, &settings.separator, muted);
+        push_text(&mut spans, prefix, muted_style);
+        push_text(&mut spans, &settings.separator, muted_style);
     }
     for (index, tab) in tabs.iter().enumerate() {
         if index > 0 {
-            push_text(&mut spans, &settings.separator, muted);
+            push_text(&mut spans, &settings.separator, muted_style);
         }
         let is_active = index == active_index;
         // Counted for the active tab alone: a count reads the whole row.
-        let start = if is_active {
+        let start_cell = if is_active {
             count_portable_cells(&spans)
         } else {
             0
         };
         if settings.is_numbered {
-            push_text(&mut spans, &format!("{} ", index + 1), muted);
+            push_text(&mut spans, &format!("{} ", index + 1), muted_style);
         }
         push_text(
             &mut spans,
             &tab.label,
-            if is_active { active } else { muted },
+            if is_active { active_style } else { muted_style },
         );
         if is_active {
-            active_cells = start..count_portable_cells(&spans);
+            active_cells = start_cell..count_portable_cells(&spans);
         }
     }
-    push_text(&mut spans, edge, muted);
+    push_text(&mut spans, edge, muted_style);
     (spans, active_cells)
-}
-
-fn count_portable_cells(spans: &[Span<'static>]) -> usize {
-    count_cells(&line_to_portable(&spans.to_vec().into()).spans)
 }
 
 /// Adds the clusters of `line` that lie in `cells`. A wide one that lies half
 /// outside leaves a space.
 fn push_cells(spans: &mut Vec<Span<'static>>, line: &Line<'static>, cells: &Range<usize>) {
-    let mut start = 0;
+    let mut start_cell = 0;
     for span in &line.spans {
         for cluster in span.content.graphemes(true) {
-            let end = start + cell_width(cluster);
-            let num_shown = end.min(cells.end).saturating_sub(start.max(cells.start));
-            if num_shown == end - start {
+            let end_cell = start_cell + cell_width(cluster);
+            let num_shown = end_cell
+                .min(cells.end)
+                .saturating_sub(start_cell.max(cells.start));
+            if num_shown == end_cell - start_cell {
                 push_text(spans, cluster, span.style);
             } else {
                 push_text(spans, &" ".repeat(num_shown), Style::new());
             }
-            start = end;
+            start_cell = end_cell;
         }
     }
 }

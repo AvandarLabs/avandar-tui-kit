@@ -1,5 +1,5 @@
-//! Every part of `layout` that draws: its widget draws its lines and nothing
-//! else, at every size, in every palette and with an app's own look.
+//! Every part of `layout` that draws lines: its widget draws its lines and
+//! nothing else, at every size, in every palette and with an app's own look.
 
 mod support {
     pub mod drawing;

@@ -1,5 +1,4 @@
-//! The parts of a screen, from a header to a footer, and the border of a
-//! panel.
+//! The parts of a screen, from a header to a footer, and the border of a panel.
 
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
@@ -7,6 +6,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::layout::rect::clamp_rect;
 use crate::style::fit::truncate_to_width;
 use crate::style::theme::{Role, Theme};
 use crate::style::width::cell_width;
@@ -35,7 +35,7 @@ pub fn split_frame(
     footer_rows: u16,
     min_body_rows: u16,
 ) -> FrameAreas {
-    let area = Rect::new(area.x, area.y, area.width, area.height);
+    let area = clamp_rect(area);
     let spare_rows = area.height.saturating_sub(min_body_rows);
     let header_rows = header_rows.min(spare_rows);
     let footer_rows = footer_rows.min(spare_rows - header_rows);
@@ -61,7 +61,7 @@ pub struct DrawerAreas {
 /// `main` fewer than `min_main_rows` while there are rows to give.
 #[must_use]
 pub fn split_drawer(area: Rect, wanted_rows: u16, min_main_rows: u16) -> DrawerAreas {
-    let area = Rect::new(area.x, area.y, area.width, area.height);
+    let area = clamp_rect(area);
     let drawer_rows = wanted_rows.min(area.height.saturating_sub(min_main_rows));
     let (main, drawer) = cut_rows(area, area.height - drawer_rows);
     DrawerAreas { main, drawer }
@@ -88,7 +88,7 @@ const fn cut_rows(area: Rect, num_rows: u16) -> (Rect, Rect) {
 /// edge. An area with no room for two columns stays whole at any `min_width`.
 #[must_use]
 pub const fn split_columns(area: Rect, min_width: u16, gutter: u16) -> (Rect, Option<Rect>) {
-    let area = Rect::new(area.x, area.y, area.width, area.height);
+    let area = clamp_rect(area);
     let width = area.width.saturating_sub(gutter) / 2;
     if area.width < min_width || width == 0 {
         return (area, None);
@@ -185,12 +185,13 @@ fn create_border_text(
     // Two corners and the two spaces.
     let text = truncate_to_width(text, usize::from(width.saturating_sub(4)));
     // ratatui draws the text over the border, which would shine through.
-    let mut clean = Style::new()
+    let mut clean_style = Style::new()
         .fg(Color::Reset)
         .remove_modifier(border_style.add_modifier);
-    // A background of the border's would hide the text. The text's own stays.
-    clean.bg = border_style.bg.map(|_| Color::Reset);
-    let style = clean.patch(style);
+    // The border's background would show behind the text. A background of the
+    // text's own style still wins.
+    clean_style.bg = border_style.bg.map(|_| Color::Reset);
+    let style = clean_style.patch(style);
     (!text.is_empty()).then(|| create_cluster_line(&format!(" {text} "), style))
 }
 

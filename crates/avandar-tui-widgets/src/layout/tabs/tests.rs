@@ -44,12 +44,19 @@ fn a_new_tab_goes_last_and_does_not_take_the_focus() {
     assert!(tabs.insert(Tab::new(7, "seven")));
     assert_eq!(ids(&tabs), [0, 1, 7]);
     assert_eq!((tabs.active_id(), tabs.active_index()), (&0, 0));
+}
+
+#[test]
+fn a_repeated_id_is_not_inserted() {
+    let mut tabs = create_tabs(2);
+    assert!(tabs.insert(Tab::new(7, "seven")));
     assert!(!tabs.insert(Tab::new(7, "again")));
+    assert_eq!(ids(&tabs), [0, 1, 7]);
     assert_eq!(tabs.tabs()[2].label, "seven");
 }
 
 #[test]
-fn closing_the_active_tab_selects_the_one_before_it() {
+fn closing_the_active_tab_selects_the_one_before_it_or_after_the_first() {
     for (closed, active_id, active_index) in [(0, 1, 0), (1, 0, 0), (3, 2, 2)] {
         let mut tabs = create_tabs(4);
         tabs.select(&closed);
@@ -70,7 +77,7 @@ fn closing_another_tab_keeps_the_active_one() {
 }
 
 #[test]
-fn some_tabs_cannot_be_closed() {
+fn a_permanent_unknown_or_only_tab_cannot_be_closed() {
     let mut tabs = TabsState::new(Tab::permanent(0, "Main"));
     tabs.insert(Tab::new(1, "notes"));
     assert_eq!(tabs.close(&0), None);
@@ -98,10 +105,17 @@ fn another_set_keeps_the_active_tab_when_it_can() {
     assert_eq!((tabs.active_id(), tabs.active_index()), (&2, 0));
     assert!(tabs.replace_tabs(vec![Tab::new(8, "eight"), Tab::new(9, "nine")]));
     assert_eq!(tabs.active_id(), &8);
+    assert_eq!(ids(&tabs), [8, 9]);
+}
 
+#[test]
+fn an_empty_or_repeating_set_is_refused() {
+    let mut tabs = create_tabs(2);
+    tabs.select(&1);
     assert!(!tabs.replace_tabs(Vec::new()));
     assert!(!tabs.replace_tabs(vec![Tab::new(1, "a"), Tab::new(1, "b")]));
-    assert_eq!(ids(&tabs), [8, 9]);
+    assert_eq!(ids(&tabs), [0, 1]);
+    assert_eq!(tabs.active_id(), &1);
 }
 
 #[test]
@@ -151,9 +165,11 @@ fn a_draw_without_cells_does_not_scroll_the_strip() {
         tabs.to_widget_mut(&theme).render(area, &mut buffer);
         buffer
     };
-    let first = draw(20, 1);
+    let first_buffer = draw(20, 1);
     draw(5, 0);
-    assert_eq!(draw(20, 1), first);
+    assert_eq!(draw(20, 1), first_buffer);
+    draw(0, 1);
+    assert_eq!(draw(20, 1), first_buffer);
     draw(5, 1);
-    assert_ne!(draw(20, 1), first);
+    assert_ne!(draw(20, 1), first_buffer);
 }

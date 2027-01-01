@@ -28,16 +28,16 @@ pub fn for_each_theme_and_size(mut check: impl FnMut(&Theme, Size)) {
 /// The plain theme of every palette, and the ones of an app with a look of its
 /// own.
 fn create_themes() -> Vec<Theme> {
-    let plain = [
+    let plain_themes = [
         Palette::Dark,
         Palette::Light,
         Palette::Unknown,
         Palette::NoColor,
-    ];
+    ]
+    .map(Theme::from_palette);
     let app_themes = ANSWERS
         .map(|(background, is_color_disabled, _)| create_app_theme(background, is_color_disabled));
-    let plain = plain.map(Theme::from_palette);
-    plain.into_iter().chain(app_themes).collect()
+    plain_themes.into_iter().chain(app_themes).collect()
 }
 
 /// Checks that no line is wider than `size`, and that `widget` draws the first

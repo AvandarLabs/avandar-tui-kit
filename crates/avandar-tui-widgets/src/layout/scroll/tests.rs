@@ -55,7 +55,12 @@ fn a_body_stops_at_both_ends_and_says_how_far_it_moved() {
 fn a_body_that_fits_does_not_scroll() {
     assert_eq!(scroll_offset_by(0, 1, 5, 5), (0, 0));
     assert_eq!(scroll_offset_by(0, 1, 5, 0), (0, 0));
+}
+
+#[test]
+fn a_window_of_no_rows_scrolls_as_a_window_of_one() {
     assert_eq!(scroll_offset_by(0, 9, 0, 3), (2, 2));
+    assert_eq!(scroll_offset_by(0, 9, 1, 3), (2, 2));
 }
 
 #[test]

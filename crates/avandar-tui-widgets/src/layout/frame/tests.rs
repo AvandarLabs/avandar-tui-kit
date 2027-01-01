@@ -102,13 +102,18 @@ fn the_focus_changes_the_weight_of_the_border_and_not_only_its_color() {
 #[test]
 fn title_and_hint_are_cut_to_the_border() {
     let theme = Theme::from_palette(Palette::NoColor);
-    let panel = Panel::new("\u{6F22}\u{5B57}\u{1F44D}\u{1F3FD} long").with_hint("");
+    let panel = Panel::new("\u{6F22}\u{5B57}\u{1F44D}\u{1F3FD} long").with_hint("Alt+Left");
     let top_row = |width| drawn_rows(&draw_panel(&panel, width, &theme))[0].clone();
+    let bottom_row = |width| drawn_rows(&draw_panel(&panel, width, &theme))[2].clone();
     // The second cell of a wide character is a cell without text of its own.
     assert_eq!(top_row(9).replace(' ', ""), "┌\u{6F22}\u{5B57}…┐");
     assert_eq!(top_row(5), "┌ … ┐");
     assert_eq!(top_row(4), "┌──┐");
     assert_eq!(top_row(2), "┌┐");
+    assert_eq!(bottom_row(9), "└ Alt+… ┘");
+    assert_eq!(bottom_row(5), "└ … ┘");
+    assert_eq!(bottom_row(4), "└──┘");
+    assert_eq!(bottom_row(2), "└┘");
 }
 
 #[test]

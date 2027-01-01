@@ -149,14 +149,14 @@ fn without_a_width_the_labels_are_as_they_were_given() {
 #[test]
 fn moving_between_visible_tabs_does_not_shift_the_strip() {
     let mut tabs = create_tabs(0);
-    let first = draw(&mut tabs, 20);
+    let first_drawing = draw(&mut tabs, 20);
     tabs.select(&1);
-    assert_eq!(draw(&mut tabs, 20), first);
+    assert_eq!(draw(&mut tabs, 20), first_drawing);
     tabs.select(&3);
-    let last = draw(&mut tabs, 20);
-    assert_ne!(last, first);
+    let last_drawing = draw(&mut tabs, 20);
+    assert_ne!(last_drawing, first_drawing);
     tabs.select(&2);
-    assert_eq!(draw(&mut tabs, 20), last);
+    assert_eq!(draw(&mut tabs, 20), last_drawing);
 }
 
 #[test]

@@ -107,6 +107,14 @@ fn the_pinned_text_is_at_the_right_edge_of_any_message() {
     assert_eq!(row(&status, 14), "reading F1 all");
     assert_eq!(row(&status, 13), "readi… F1 all");
     assert_eq!(row(&status, 8), "… F1 all");
+    status.flash("saved".into(), FlashEnd::NextKey);
+    assert_eq!(row(&status, 20), "saved         F1 all");
+    assert_eq!(status.clear_on_key(), StatusOutcome::Expired);
+    status.set_background(None);
+    assert_eq!(row(&status, 20), "offline       F1 all");
+    status.set_warning(None);
+    assert_eq!(row(&status, 20), "Enter opens   F1 all");
+    status.set_background(Some("reading".into()));
     let spans = line(&status, 20).spans;
     assert_eq!(spans[0].style, THEME.style(Role::Info));
     assert_eq!(
