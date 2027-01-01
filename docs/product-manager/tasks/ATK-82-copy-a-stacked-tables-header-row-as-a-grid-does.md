@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [bug]
 estimate: 3
 project: PROJ-1
-milestone:
+milestone: MS-9
 cycle:
 parent:
 github:
@@ -37,3 +37,4 @@ The expected behavior is still to be settled: the document spec says a stacked l
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 placed in slice `m9a-document-open` with ATK-77, to be settled before `m9a-dif-documents`.

@@ -1,7 +1,7 @@
 ---
 id: ATK-9
 title: Build document viewing and opener support
-status: todo
+status: in-progress
 priority: medium
 assignee: jpsyx
 labels: [feature, release, adoption]
@@ -45,3 +45,4 @@ viewing and opener support, then adopt it in dif and huckleberry-cli.
 ### Log
 
 - 2026-11-21 created from roadmap Milestone 9.a.
+- 2027-01-01 viewing slice `m9a-document-view` landed on main at f63d77a.
