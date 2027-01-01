@@ -1,11 +1,12 @@
 //! The crate's table of letters and marks, compared with the Unicode data.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
 use avandar_tui_widgets::style::width::text_to_portable;
+use avandar_tui_widgets::style::wrap::wrap_line_to_rows;
+use ratatui::text::Line;
 use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::compose;
 
 /// Latin, Greek, Cyrillic and kana.
 const BLOCKS: [RangeInclusive<char>; 4] = [
@@ -15,40 +16,59 @@ const BLOCKS: [RangeInclusive<char>; 4] = [
     '\u{3040}'..='\u{30FF}',
 ];
 
-/// Every letter and mark of the blocks that make one character together.
-fn derive_pairs() -> BTreeMap<(char, char), char> {
-    let mut pairs = BTreeMap::new();
-    for character in BLOCKS.into_iter().flatten() {
-        let mut parts: Vec<char> = character.nfd().collect();
-        let mark = parts.pop().expect("at least one character");
-        let letters: Vec<char> = parts.into_iter().nfc().collect();
-        if let [letter] = letters[..]
-            && compose(letter, mark) == Some(character)
-        {
-            pairs.insert((letter, mark), character);
-        }
-    }
-    pairs
+/// Every mark that a character of the blocks comes apart into.
+fn derive_marks() -> BTreeSet<char> {
+    BLOCKS
+        .into_iter()
+        .flatten()
+        .flat_map(|character| character.nfd().skip(1))
+        .collect()
+}
+
+/// The one character that `source` is in its composed form, when it is one.
+fn derive_composed(source: &str) -> Option<String> {
+    let composed: String = source.nfc().collect();
+    (composed.chars().count() == 1).then_some(composed)
+}
+
+/// Whether the character is its own composed form.
+fn is_composed(character: char) -> bool {
+    std::iter::once(character).nfc().eq([character])
 }
 
 #[test]
 fn every_pair_of_the_blocks_is_joined_and_no_other() {
-    let pairs = derive_pairs();
-    assert!(pairs.contains_key(&('e', '\u{301}')));
-    let marks: BTreeSet<char> = pairs.keys().map(|(_, mark)| *mark).collect();
-    let letters: BTreeSet<char> = ('A'..='z')
+    let marks = derive_marks();
+    let letters: Vec<char> = ('A'..='z')
         .chain(BLOCKS.into_iter().flatten())
-        .chain(pairs.keys().map(|(letter, _)| *letter))
         // A mark that stands alone draws nothing.
         .filter(|letter| !text_to_portable(&letter.to_string()).is_empty())
         .collect();
+    let mut num_joined = 0;
+    let mut faults = Vec::new();
     for &letter in &letters {
         for &mark in &marks {
             let source = format!("{letter}{mark}");
-            let joined = pairs.get(&(letter, mark)).map(char::to_string);
+            // A letter that is not in its composed form is left as it is.
+            let joined = derive_composed(&source).filter(|_| is_composed(letter));
+            num_joined += usize::from(joined.is_some());
             let expected = joined.unwrap_or_else(|| source.clone());
-            assert_eq!(text_to_portable(&source), expected, "{source:?}");
+            if text_to_portable(&source) != expected {
+                faults.push((source, expected));
+            }
         }
+    }
+    assert!(num_joined > 0);
+    assert!(faults.is_empty(), "{} wrong: {faults:?}", faults.len());
+    assert_eq!(text_to_portable("q\u{301}"), "q\u{301}");
+}
+
+#[test]
+fn a_row_selects_the_source_bytes_of_a_composed_letter() {
+    for source in ["Vie\u{302}\u{323}t", "Vi\u{ea}\u{323}t", "Vie\u{323}\u{302}t"] {
+        let rows = wrap_line_to_rows(&Line::from(source), 10);
+        assert_eq!(rows[0].line().to_string(), "Vi\u{1ec7}t");
+        assert_eq!(rows[0].source_at(2), 2..source.len() - 1, "{source:?}");
     }
 }
 
