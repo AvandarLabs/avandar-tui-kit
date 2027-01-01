@@ -152,7 +152,7 @@ struct Driver {
 
 impl Driver {
     fn run(mut self) {
-        let result = drive(&mut self.process, &self.cancel, || {
+        let result = drive(&mut self.process, &self.cancel, true, || {
             self.has_news.0.notify_one();
         });
         drop(self.sender.send(result));

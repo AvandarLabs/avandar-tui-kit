@@ -1,11 +1,11 @@
 //! What a run comes to when the system does not play along, and when real
 //! processes cannot be proved gone at first.
 
-use std::{process::ExitStatus, thread};
+use std::{cell::Cell, process::ExitStatus, sync::Arc, thread};
 
 use super::*;
 use crate::{
-    cancel::Flag,
+    cancel::{CancelToken, Flag},
     process::{
         common::{Family, LONG, Listener, fixture},
         decision::{ChildState, Cleanup},
@@ -62,9 +62,9 @@ fn wait_for_left(process: &Process, left: ProcessesLeft) {
 }
 
 /// Waits until the keeper has proved that nothing is left.
-fn wait_until_gone(process: &Process) {
+fn wait_until_board_is_gone(board: &Board) {
     let started = Instant::now();
-    while process.board.known().cleanup != Cleanup::Gone {
+    while board.known().cleanup != Cleanup::Gone {
         assert!(started.elapsed() < LONG, "the keeper never finished");
         thread::yield_now();
     }
@@ -116,7 +116,7 @@ fn no_line_comes_after_the_report_that_says_settled() {
     };
 
     fake.answer(ended(), Left::Nobody);
-    wait_until_gone(&process);
+    wait_until_board_is_gone(&process.board);
     write(&process, "before");
     let report = process.poll(now + BUDGET);
     assert!(matches!(report.status, ProcessStatus::Settled));
@@ -124,6 +124,45 @@ fn no_line_comes_after_the_report_that_says_settled() {
 
     write(&process, "after");
     assert!(process.poll(now + BUDGET).lines.is_empty());
+}
+
+/// Cancels a run whose child is gone while a stream stays open, and counts the
+/// looks it takes to come to its result.
+fn count_looks_of_a_cancelled_run(is_cancel_a_drop: bool) -> u32 {
+    let fake = FakeGroup::new(&[ended()], &[Left::Nobody]);
+    let gate = Arc::new(Flag::default());
+    fake.answer_late(&gate);
+    let mut settings = silent();
+    // The fake has no output to read, so this stream never ends by itself.
+    settings.stdout = StreamMode::Lines;
+    let mut process = Process::start(settings, Instant::now(), || Ok(fake.to_started())).unwrap();
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let num_looks = Cell::new(0);
+    let board = Arc::clone(&process.board);
+
+    let result = run::drive(&mut process, &cancel, is_cancel_a_drop, || {
+        num_looks.set(num_looks.get() + 1);
+        match num_looks.get() {
+            // The first look came before the evidence. The next one has it.
+            1 => {
+                gate.set();
+                wait_until_board_is_gone(&board);
+            }
+            // Ends the wait of an owner that is still there.
+            3 => board.end_stream(ProcessStream::Stdout, None),
+            _ => {}
+        }
+    });
+
+    assert!(matches!(result, Err(ProcessError::Cancelled)));
+    num_looks.get()
+}
+
+#[test]
+fn only_a_dropped_owner_does_not_wait_for_an_open_stream() {
+    assert_eq!(count_looks_of_a_cancelled_run(true), 2);
+    assert!(count_looks_of_a_cancelled_run(false) >= 3);
 }
 
 #[test]

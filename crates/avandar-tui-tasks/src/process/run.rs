@@ -48,13 +48,14 @@ pub fn run_process(
     let mut process = Process::spawn(command, settings, Instant::now())?;
     // Nobody takes lines from this run, so none are kept.
     process.board.close();
-    drive(&mut process, cancel, || {})
+    drive(&mut process, cancel, false, || {})
 }
 
 /// Follows `process` to its result. Calls `on_news` after every look at it.
 pub fn drive(
     process: &mut Process,
     cancel: &CancelToken,
+    is_cancel_a_drop: bool,
     on_news: impl Fn(),
 ) -> Result<ProcessOutput, ProcessError> {
     loop {
@@ -62,7 +63,9 @@ pub fn drive(
         let num_news = process.board.num_news();
         if cancel.is_cancelled() {
             // Nobody takes the rest, so an open stream is not waited for.
-            process.decision.abandon();
+            if is_cancel_a_drop {
+                process.decision.abandon();
+            }
             process.kill(Instant::now());
         }
         let status = process.advance(Instant::now());
