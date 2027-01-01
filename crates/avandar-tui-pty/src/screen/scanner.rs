@@ -280,11 +280,16 @@ fn read_count(parameters: &[u8]) -> Option<u16> {
         return None;
     }
     let first = parameters.split(|byte| matches!(byte, b':' | b';')).next();
-    Some(first.unwrap_or_default().iter().fold(0, |count: u16, digit| {
-        count
-            .saturating_mul(10)
-            .saturating_add(u16::from(digit - b'0'))
-    }))
+    Some(
+        first
+            .unwrap_or_default()
+            .iter()
+            .fold(0, |count: u16, digit| {
+                count
+                    .saturating_mul(10)
+                    .saturating_add(u16::from(digit - b'0'))
+            }),
+    )
 }
 
 /// The columns the emulator gives `character`. The width ratatui counts for a

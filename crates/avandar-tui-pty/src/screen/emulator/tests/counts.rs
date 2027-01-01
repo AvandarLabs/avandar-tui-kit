@@ -58,7 +58,11 @@ fn a_capped_count_leaves_the_screen_the_emulator_would_have_drawn() {
             let pane = fed(8, 5, &output);
 
             let (screen, expected) = (pane.parser.screen(), uncapped.screen());
-            assert_eq!(screen.state_formatted(), expected.state_formatted(), "{output:?}");
+            assert_eq!(
+                screen.state_formatted(),
+                expected.state_formatted(),
+                "{output:?}"
+            );
             for row in 0..5 {
                 assert_eq!(screen.row_wrapped(row), expected.row_wrapped(row));
                 for column in 0..8 {

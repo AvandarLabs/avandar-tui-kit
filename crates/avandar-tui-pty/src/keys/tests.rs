@@ -240,5 +240,8 @@ fn control_alt_at_is_altgr_on_windows_only() {
     let event = KeyEvent::new(KeyCode::Char('@'), CONTROL | ALT);
     let expected: &[u8] = if cfg!(windows) { b"@" } else { b"\x1b\0" };
 
-    assert_eq!(key_to_bytes(&event, modes(false)).as_deref(), Some(expected));
+    assert_eq!(
+        key_to_bytes(&event, modes(false)).as_deref(),
+        Some(expected)
+    );
 }

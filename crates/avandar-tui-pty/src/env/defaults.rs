@@ -64,8 +64,10 @@ pub(super) const WINDOWS: PlatformVariables = PlatformVariables {
 /// The platform this crate was built for.
 pub(super) const CURRENT: PlatformVariables = if cfg!(windows) { WINDOWS } else { UNIX };
 
-/// What a cleared environment lets through on this platform. A name that is
-/// empty or has `=` never passes, and neither does the app's own `TERM`:
+/// What a cleared environment lets through on this platform.
+///
+/// A name that is empty or has `=` never passes, and neither does the app's
+/// own `TERM`:
 /// [`PaneEnvironment::cleared`] says what the child gets in its place.
 ///
 /// [`PaneEnvironment::cleared`]: super::PaneEnvironment::cleared

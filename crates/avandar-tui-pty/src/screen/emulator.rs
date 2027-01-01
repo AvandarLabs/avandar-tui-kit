@@ -272,12 +272,12 @@ impl Emulator {
     /// Where the cursor stops going up and going down from `row`: at the edges
     /// of the region from inside it, at those of the screen from outside.
     fn edges_from(&mut self, row: u16) -> (u16, u16) {
-        let [top, bottom] = [b"\x1b[65535A", b"\x1b[65535B"].map(|motion| {
+        let mut edge_after = |motion: &[u8]| {
             self.move_to_row(row);
             self.parser.process(motion);
             self.parser.screen().cursor_position().0
-        });
-        (top, bottom)
+        };
+        (edge_after(b"\x1b[65535A"), edge_after(b"\x1b[65535B"))
     }
 
     /// Keeps the column, and pays no heed to origin mode.

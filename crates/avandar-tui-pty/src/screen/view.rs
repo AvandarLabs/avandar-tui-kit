@@ -5,7 +5,10 @@ use ratatui::{
     style::{Color, Modifier, Style},
 };
 
-use super::{PaneCell, PaneModes, PaneScreen, scanner::{FILLER, REPLACEMENT}};
+use super::{
+    PaneCell, PaneModes, PaneScreen,
+    scanner::{FILLER, REPLACEMENT},
+};
 
 /// The two reserved cells have different meanings for a reader.
 fn visible_text(text: &str) -> &str {

@@ -66,7 +66,11 @@ fn a_new_child_finds_nothing_of_the_old_ones_alternate_screen() {
 fn the_childs_lines_follow_each_other_after_app_text_under_a_region() {
     for (rows, before_lines, history) in [
         ("a\r\nb\r\nc\r\nd", "c\nd\napp", "a\nb\nc\nd\napp"),
-        ("a\r\nb\r\nc\r\nd\r\nstatus", "d\nstatus\napp", "a\nb\nc\nd\nstatus"),
+        (
+            "a\r\nb\r\nc\r\nd\r\nstatus",
+            "d\nstatus\napp",
+            "a\nb\nc\nd\nstatus",
+        ),
     ] {
         let mut pane = fed(10, 5, &format!("{rows}\x1b[1;4r\x1b[4;1H"));
 
@@ -82,7 +86,12 @@ fn the_childs_lines_follow_each_other_after_app_text_under_a_region() {
 
 #[test]
 fn the_scroll_region_is_read_without_moving_anything() {
-    let regions = [("", 0, 4), ("\x1b[1;2r", 0, 1), ("\x1b[2;4r", 1, 3), ("\x1b[4;5r", 3, 4)];
+    let regions = [
+        ("", 0, 4),
+        ("\x1b[1;2r", 0, 1),
+        ("\x1b[2;4r", 1, 3),
+        ("\x1b[4;5r", 3, 4),
+    ];
     for screen in ["", "\x1b[?47h"] {
         for origin in ["", "\x1b[?6h"] {
             for (region, top, bottom) in regions {

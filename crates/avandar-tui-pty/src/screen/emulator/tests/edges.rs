@@ -19,10 +19,16 @@ fn a_replacement_keeps_one_cell_at_every_byte_split() {
             assert_eq!(pane.live_text(), "a\u{fffd}b", "{bytes:?} at {cut}");
             let view = pane.view();
             assert_eq!(view.text(), "a\u{fffd}b");
-            assert_eq!(view.cell(1, 0), Some(PaneCell::new("\u{fffd}", Style::new(), 1)));
+            assert_eq!(
+                view.cell(1, 0),
+                Some(PaneCell::new("\u{fffd}", Style::new(), 1))
+            );
             assert_eq!(view.cell(2, 0).unwrap().text, "b");
             assert_eq!(view.cursor(), Some(Position::new(3, 0)));
-            assert_eq!(pane.parser.screen().cell(0, 1).unwrap().contents(), "\u{fdd0}");
+            assert_eq!(
+                pane.parser.screen().cell(0, 1).unwrap().contents(),
+                "\u{fdd0}"
+            );
         }
     }
 }
@@ -81,7 +87,9 @@ fn a_shrink_keeps_a_split_command_and_origin_relative_positioning() {
             pane.feed(b"1m");
         }
         pane.feed(b"\x1b[2;1Hok");
-        let style = Style::new().fg(Color::Indexed(1)).add_modifier(Modifier::BOLD);
+        let style = Style::new()
+            .fg(Color::Indexed(1))
+            .add_modifier(Modifier::BOLD);
         assert_eq!(pane.view().cell(0, 2), Some(PaneCell::new("o", style, 1)));
         assert_eq!(pane.live_text(), "ab\n\nok");
     }
