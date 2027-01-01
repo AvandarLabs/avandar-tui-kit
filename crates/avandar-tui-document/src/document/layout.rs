@@ -155,11 +155,13 @@ impl WrappedLine<'_> {
             } else {
                 prepared.source_start_from(wrapped.next_start())
             };
-            let next_start = next_start.unwrap_or(part.next_start);
             let end = prepared
                 .to_source(wrapped.source_range())
                 .map_or(start, |source| source.end);
-            let builder = self.build_row(&prepared, wrapped, index == 0 && start == 0);
+            // A break inside a tab finds the tab again on the next row.
+            let next_start = next_start.unwrap_or(part.next_start).max(end);
+            let is_first_row = index == 0 && start == 0;
+            let builder = self.build_row(&prepared, wrapped, start, is_first_row);
             rows.push(builder.build(RowPlace {
                 document_line: self.document_line,
                 is_wrapped: !(is_last && part.is_last),
@@ -177,6 +179,7 @@ impl WrappedLine<'_> {
         &self,
         prepared: &PreparedLine,
         wrapped: WrappedRow,
+        start: usize,
         is_first_row: bool,
     ) -> RowBuilder {
         let mut builder = RowBuilder::default();
@@ -189,7 +192,7 @@ impl WrappedLine<'_> {
             self.row_width,
             self.theme,
         );
-        push_wrapped_cells(&mut builder, prepared, &wrapped, text_cells);
+        push_wrapped_cells(&mut builder, prepared, &wrapped, text_cells, start);
         builder.push_spans(wrapped.into_line().spans);
         builder
     }
@@ -213,12 +216,14 @@ fn line_cells(line: &Line<'_>) -> u32 {
     to_columns(num_cells.sum())
 }
 
-/// Says what each cell of a wrapped row stands for.
+/// Says what each cell of a wrapped row stands for. Nothing before `start` is
+/// left for this row, and pieces never overlap.
 fn push_wrapped_cells(
     builder: &mut RowBuilder,
     prepared: &PreparedLine,
     wrapped: &WrappedRow,
     num_cells: u32,
+    start: usize,
 ) {
     let range = wrapped.source_range();
     if is_one_cell_per_byte(wrapped, &range, num_cells) {
@@ -226,20 +231,39 @@ fn push_wrapped_cells(
         return;
     }
     let num_cells = u16::try_from(num_cells).unwrap_or(u16::MAX);
-    let mut column = 0;
-    while column < num_cells {
+    // The piece being gathered and its cells. `None` stands for added cells.
+    let mut piece: Option<Range<usize>> = None;
+    let mut piece_cells = 0;
+    for column in 0..num_cells {
         // Compare what the cells stand for, not where the wrapper saw them:
         // each space of an expanded tab has its own prepared range.
-        let character = prepared.to_source(wrapped.source_at(column));
-        let mut end = column + 1;
-        while end < num_cells && prepared.to_source(wrapped.source_at(end)) == character {
-            end += 1;
+        let source = prepared
+            .to_source(wrapped.source_at(column))
+            .map(|source| source.start.max(start)..source.end)
+            .filter(|source| !source.is_empty());
+        match (&mut piece, source) {
+            // A tab's last space takes a character that draws nothing with
+            // it, so the tab's cells are one piece with that character.
+            (Some(last), Some(source)) if source.start < last.end => {
+                last.end = last.end.max(source.end);
+            }
+            (None, None) => {}
+            (_, source) => {
+                push_piece(builder, piece.take(), piece_cells);
+                piece = source;
+                piece_cells = 0;
+            }
         }
-        match character {
-            Some(source) => builder.push_whole_cells(source, u32::from(end - column)),
-            None => builder.push_added_cells(u32::from(end - column)),
-        }
-        column = end;
+        piece_cells += 1;
+    }
+    push_piece(builder, piece, piece_cells);
+}
+
+/// Draws cells for one piece of text, or added ones without it.
+fn push_piece(builder: &mut RowBuilder, source: Option<Range<usize>>, num_cells: u32) {
+    match source {
+        Some(source) => builder.push_whole_cells(source, num_cells),
+        None => builder.push_added_cells(num_cells),
     }
 }
 
@@ -290,5 +314,30 @@ mod tests {
             source: 3..4,
         };
         assert_eq!(tabs, [tab]);
+    }
+
+    #[test]
+    fn no_pieces_overlap_when_a_tab_takes_the_character_after_it() {
+        let theme = Theme::from_palette(Palette::Dark);
+        let settings = DocumentSettings::default();
+        for text in ["\t\u{200B}x", "\t\u{FEFF}x", "\t\u{301}x"] {
+            for width in [20, 2] {
+                let rules = LayoutRules {
+                    width,
+                    theme: &theme,
+                    settings: &settings,
+                };
+                let rows = lay_out_line(&LogicalLine::from_plain_text(text), 0, rules);
+                let mut end = 0;
+                for row in &rows {
+                    for drawn in row.drawn_text() {
+                        assert!(drawn.source.start >= end, "{text:?} at {width}: {drawn:?}");
+                        end = drawn.source.end;
+                    }
+                    let source = row.source_range();
+                    assert!(row.next_start() >= source.end, "{text:?} at {width}: {row:?}");
+                }
+            }
+        }
     }
 }

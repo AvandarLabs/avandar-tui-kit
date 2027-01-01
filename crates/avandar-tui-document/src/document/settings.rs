@@ -6,7 +6,8 @@ pub enum LineOverflow {
     /// It continues on the next row.
     #[default]
     Wrap,
-    /// It keeps one row, and the view scrolls sideways.
+    /// It keeps one row, and the view scrolls sideways. A row holds at most
+    /// 65,535 cells, so a longer line continues on the next one.
     Scroll,
 }
 

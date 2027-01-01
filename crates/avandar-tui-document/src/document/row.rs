@@ -81,6 +81,11 @@ impl DocumentRow {
         &self.line
     }
 
+    /// The styled row itself, for output that keeps nothing else.
+    pub(crate) fn into_line(self) -> Line<'static> {
+        self.line
+    }
+
     /// The logical line this row belongs to, from 0.
     #[must_use]
     pub const fn document_line(&self) -> usize {

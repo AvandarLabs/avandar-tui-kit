@@ -110,7 +110,7 @@ impl Document {
         };
         self.lay_out(rules)
             .into_iter()
-            .map(|row| row.line().clone())
+            .map(DocumentRow::into_line)
             .collect()
     }
 
