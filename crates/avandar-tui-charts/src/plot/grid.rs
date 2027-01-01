@@ -48,7 +48,17 @@ impl Grid {
 
     fn draw_run(&mut self, run: &[PlotPoint], pattern: PlotPattern, series_index: usize) {
         if let Some(first) = run.first() {
-            self.stroke(self.scale.find_cell(*first), '-', pattern, series_index);
+            // A dash gap over a point that stands alone would hide it whole.
+            let first_pattern = match pattern {
+                PlotPattern::Dashed if run.len() == 1 => PlotPattern::Solid,
+                _ => pattern,
+            };
+            self.stroke(
+                self.scale.find_cell(*first),
+                '-',
+                first_pattern,
+                series_index,
+            );
         }
         for pair in run.windows(2) {
             let (start, end) = (self.scale.find_cell(pair[0]), self.scale.find_cell(pair[1]));

@@ -357,3 +357,19 @@ fn a_marker_above_the_line_raises_the_axis() {
     assert_eq!(plot(marker(5.0, 1.0, 'x')).plot_width(30), 24);
     assert_eq!(plot(marker(5.0, 5_000.0, 'x')).plot_width(30), 23);
 }
+
+#[test]
+fn a_dashed_point_that_stands_alone_is_drawn_at_every_size() {
+    let alone = [(0.0, 5.0), (12.0, 5.0), (24.0, 10.0)];
+    for at in alone {
+        let plot = LinePlot::new(vec![line(&[at], PlotPattern::Dashed)], 24.0);
+        for width in 14..=60 {
+            for height in 4..=20 {
+                let drawn = draw(&plot, width, height);
+                let cells = drawn.iter().filter_map(|row| row.split_once('|'));
+                let num_strokes = cells.filter(|(_, cells)| cells.contains('-')).count();
+                assert_eq!(num_strokes, 1, "{at:?} at {width} by {height}: {drawn:?}");
+            }
+        }
+    }
+}

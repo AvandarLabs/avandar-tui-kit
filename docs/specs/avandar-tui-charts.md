@@ -637,7 +637,8 @@ rows.
   included, rounding each cell. Its stroke is `|` when only the row changes,
   `-` when only the column changes, `/` when it rises and `\` when it falls.
 - A series' first point is drawn as `-`, so a single point shows.
-- `Dashed` leaves out cells where `(column + row) % 4 == 3`.
+- `Dashed` leaves out cells where `(column + row) % 4 == 3`, except the only
+  point of a run.
 - A point that is not finite breaks the line. The next finite one starts again.
 - A marker that is not one cell wide is drawn as `?`. A tick with an empty label
   is skipped. The point where a line is cut counts for the maximum.
