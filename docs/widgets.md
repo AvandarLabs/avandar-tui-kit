@@ -114,7 +114,10 @@ What each terminal answered is in
 - A part that shows source text expands tabs first: a string does not know its
   column.
 - **Not covered:** a flag of two regional indicators is 4 cells in the Windows
-  console and 2 elsewhere, and is left as it is. Hangul written in separate
+  console and 2 elsewhere, and is left as it is. So is a letter whose mark has
+  no one-character form (`q` with an acute accent, pointed Hebrew, Thai and
+  Devanagari vowel signs), and the Windows console may give the mark a cell of
+  its own. Hangul written in separate
   letters and keycaps were not measured. A keycap loses its variation
   selector, by the rule for a character with one; its width is otherwise not
   claimed.

@@ -108,8 +108,8 @@ pub(super) const fn create_line_like(
 /// than `max_width`, draws nothing.
 pub(super) fn portable_clusters(text: &str, max_width: usize) -> Vec<PortableCluster<'_>> {
     let mut clusters = Vec::new();
-    // Whether something was rewritten or left out just before, so that its two
-    // sides may now belong together.
+    // Whether something was rewritten or left out just before. Its two sides
+    // may now belong together, as may a rewritten cluster and the one before.
     let mut is_at_seam = false;
     for (start, cluster) in text.grapheme_indices(true) {
         let drawn = cluster_to_portable(cluster);
@@ -120,7 +120,7 @@ pub(super) fn portable_clusters(text: &str, max_width: usize) -> Vec<PortableClu
             source: start..start + cluster.len(),
             style_offset: start,
         };
-        let whole = if is_at_seam {
+        let whole = if is_at_seam || is_rewritten {
             join_to_last(&mut clusters, whole)
         } else {
             whole

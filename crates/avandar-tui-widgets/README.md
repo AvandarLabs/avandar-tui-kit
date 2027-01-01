@@ -41,7 +41,10 @@ does neither.
 Terminals disagree on how many cells some text takes. A family emoji is 2 cells
 in one and 8 in another. Lines from this crate are rewritten to clusters that
 were measured to be the same in iTerm2, xterm.js, tmux and the Windows console.
-Flags are the exception: the Windows console gives them more cells.
+The exceptions are flags, which the Windows console gives more cells, and
+letters whose mark has no one-character form (`q` with an acute accent, pointed
+Hebrew, Thai and Devanagari vowel signs): they stay as they are, and the
+Windows console may give the mark a cell of its own.
 Each wrapped row still knows which text every cell came from, so a copy gives
 the original back.
 

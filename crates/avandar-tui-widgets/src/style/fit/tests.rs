@@ -44,6 +44,14 @@ fn a_line_is_cut_like_its_text() {
 }
 
 #[test]
+fn a_rewritten_cluster_is_joined_before_the_cut() {
+    // The tab becomes a space, which the prepended mark before it belongs to.
+    let text = "\u{600}\ta";
+    let cut = drawn(&truncate_line(&Line::from(text), 2));
+    assert_eq!(cut, truncate_to_width(text, 2));
+}
+
+#[test]
 fn the_ellipsis_takes_the_style_of_the_text_before_it() {
     let line = Line::from(vec!["one".red(), " two".bold()]).centered();
     assert_eq!(
