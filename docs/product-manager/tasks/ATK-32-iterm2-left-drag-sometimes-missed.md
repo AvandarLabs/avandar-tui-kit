@@ -36,4 +36,4 @@ Found while building slice `m3-lab-files`. In one of four plain (no tmux) iTerm2
 
 - 2026-12-31 created.
 - 2026-12-31 must be fixed before slice `m3-term-labs` starts.
-- 2026-12-31 fixed in slice `m3-term-input`, before the terminal labs.
+- 2026-12-31 assigned to slice `m3-term-input`, to be fixed before the terminal labs.
