@@ -73,7 +73,7 @@ pub use jobs::{
 pub use last_good::LastGood;
 #[cfg(feature = "process")]
 pub use process::{
-    OutputOverflow, ProcessError, ProcessInput, ProcessLine, ProcessOutput, ProcessReport,
+    OutputOverflow, Process, ProcessError, ProcessInput, ProcessLine, ProcessOutput, ProcessReport,
     ProcessSettings, ProcessStatus, ProcessStream, ProcessesLeft, StreamMode,
 };
 pub use task::{Task, TaskStart, TaskStatus};

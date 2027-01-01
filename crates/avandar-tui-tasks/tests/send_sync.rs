@@ -34,3 +34,9 @@ fn a_watcher_can_move_to_another_thread() {
 fn lanes_can_move_to_another_thread() {
     assert_send::<JobLanes<u8, u8, OneThreadAtATime, OneThreadAtATime>>();
 }
+
+#[cfg(feature = "process")]
+#[test]
+fn a_process_can_move_to_another_thread() {
+    assert_send::<avandar_tui_tasks::Process>();
+}
