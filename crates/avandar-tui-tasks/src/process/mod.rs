@@ -1,6 +1,8 @@
 //! A child that belongs to the app: its output is read as it comes, it is
 //! ended when it runs too long, and whatever it started is ended with it.
 
+mod capture;
+mod decision;
 mod error;
 #[cfg(test)]
 #[allow(
