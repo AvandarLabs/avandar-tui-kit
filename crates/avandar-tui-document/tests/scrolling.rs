@@ -6,7 +6,7 @@ use avandar_tui_document::{
     Document, DocumentMotion, DocumentOutcome, DocumentSettings, DocumentState, LineOverflow,
 };
 use common::{cell, create_view, dark_theme, lines_to_text, position};
-use ratatui::layout::Size;
+use ratatui::layout::{Position, Rect, Size};
 
 const DIGITS: &str = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
 
@@ -124,4 +124,29 @@ fn a_scroll_starts_from_where_a_waiting_motion_goes() {
     assert_eq!(state.scroll_by(1), 1);
     assert_eq!(state.scroll_offset(), cell(1, 0));
     assert_eq!(state.cursor(), Some(position(1, 0)));
+}
+
+#[test]
+fn it_shows_the_whole_of_a_wide_character_sideways() {
+    let mut settings = DocumentSettings::default();
+    settings.text_overflow = LineOverflow::Scroll;
+    let mut state = DocumentState::new(Document::from_text("abcd\u{754C}ef"), settings.clone());
+    let size = Size::new(5, 1);
+    state.lay_out(size, &dark_theme());
+    let _ = state.apply(DocumentMotion::Right(4));
+    state.lay_out(size, &dark_theme());
+    assert_eq!(state.cursor_cell(), Some(cell(0, 4)));
+    assert_eq!(state.scroll_offset(), cell(0, 1));
+
+    // In a view of one cell its first half is at the left edge.
+    let mut state = DocumentState::new(Document::from_text("a\u{754C}b"), settings);
+    let size = Size::new(1, 1);
+    state.lay_out(size, &dark_theme());
+    let _ = state.apply(DocumentMotion::Right(1));
+    state.lay_out(size, &dark_theme());
+    assert_eq!(state.scroll_offset(), cell(0, 1));
+    assert_eq!(
+        state.cursor_screen_position(Rect::new(0, 0, 1, 1)),
+        Some(Position::new(0, 0))
+    );
 }

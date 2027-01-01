@@ -135,3 +135,23 @@ fn a_cursor_motion_brings_borders_along() {
     state.lay_out(Size::new(5, 3), &DARK);
     assert_eq!(state.scroll_offset().row, 0);
 }
+
+#[test]
+fn a_cursor_left_out_by_a_resize_brings_its_borders() {
+    let mut state = create_bordered_state(6);
+    let rows = (0..10)
+        .flat_map(|line| [true, false, true].map(|is_border| digit_row(line, is_border)));
+    state.window.set_rows(rows.collect());
+    state.window.resize(Size::new(5, 6));
+    assert_eq!(
+        state.apply(DocumentMotion::Down(4)),
+        DocumentOutcome::Consumed
+    );
+    state.lay_out(Size::new(5, 6), &DARK);
+    assert_eq!(state.scroll_offset().row, 9);
+    let size = Size::new(5, 3);
+    let lines = state.to_lines(size, &DARK);
+    state.lay_out(size, &DARK);
+    assert_eq!(state.scroll_offset().row, 12);
+    assert_eq!(state.to_lines(size, &DARK), lines);
+}

@@ -128,7 +128,7 @@ impl CursorSpace<'_> {
             DocumentMotion::HalfPageDown => page(half_page(height), Direction::Down),
             DocumentMotion::PageUp => page(height, Direction::Up),
             DocumentMotion::PageDown => page(height, Direction::Down),
-            DocumentMotion::Left(count) => self.land_left(cell, count),
+            DocumentMotion::Left(count) => self.land_left(cursor, cell, count),
             DocumentMotion::Right(count) => self.land_right(cursor, cell, count),
             DocumentMotion::WordForward(count) => self.land_on_later_word(cursor, count),
             DocumentMotion::WordBack(count) => self.land_on_earlier_word(cursor, count),
@@ -174,8 +174,8 @@ impl CursorSpace<'_> {
                 .last(),
         };
         let column = cursor.chosen_column.unwrap_or(cell.column);
-        let row = row.unwrap_or(cell.row);
-        keep_column(self.land_in_row(row, column, direction), column)
+        let landed = row.map_or(cursor, |row| self.land_in_row(row, column, direction));
+        keep_column(landed, column)
     }
 
     /// `num_rows` rows on, borders included.
@@ -192,7 +192,11 @@ impl CursorSpace<'_> {
             Direction::Down => (cell.row + num_rows).min(self.rows.len() - 1),
         };
         let column = cursor.chosen_column.unwrap_or(cell.column);
-        keep_column(self.land_near(row, direction, column), column)
+        let row = find_text_row(self.rows, row, direction).unwrap_or(cell.row);
+        if row == cell.row {
+            return keep_column(cursor, column);
+        }
+        keep_column(self.land_in_row(row, column, direction), column)
     }
 
     /// The row with text nearest to `row`, looking in `direction` first.
@@ -234,7 +238,7 @@ impl CursorSpace<'_> {
         self.within_row(row, offset, direction)
     }
 
-    fn land_left(self, cell: DocumentCell, count: u16) -> Cursor {
+    fn land_left(self, cursor: Cursor, cell: DocumentCell, count: u16) -> Cursor {
         let row = &self.rows[cell.row];
         let starts: Vec<usize> = row
             .drawn_text()
@@ -243,7 +247,7 @@ impl CursorSpace<'_> {
             .collect();
         let index = starts.len().saturating_sub(usize::from(count));
         starts.get(index).map_or_else(
-            || self.land_in_row(cell.row, cell.column, Direction::Down),
+            || stay(cursor),
             |start| self.at_source(row, *start, false),
         )
     }
@@ -263,10 +267,7 @@ impl CursorSpace<'_> {
             landed = Some(row.next_start());
         }
         landed.map_or_else(
-            || Cursor {
-                chosen_column: None,
-                ..cursor
-            },
+            || stay(cursor),
             |offset| self.at_source(row, offset, true),
         )
     }
@@ -286,7 +287,11 @@ impl CursorSpace<'_> {
             .flat_map(|line| self.words_of(line))
             .filter(|word| *word > from)
             .nth(index);
-        move_to(cursor, word.unwrap_or_else(|| self.last_character()))
+        // The cursor may already stand after the last character.
+        move_to(
+            cursor,
+            word.unwrap_or_else(|| self.last_character().max(from)),
+        )
     }
 
     fn land_on_earlier_word(self, cursor: Cursor, count: u16) -> Cursor {
@@ -379,6 +384,14 @@ const fn create_cursor(row: &DocumentRow, offset: usize) -> Cursor {
 const fn keep_column(cursor: Cursor, column: u32) -> Cursor {
     Cursor {
         chosen_column: Some(column),
+        ..cursor
+    }
+}
+
+/// `cursor` where it is, its column its own again.
+const fn stay(cursor: Cursor) -> Cursor {
+    Cursor {
+        chosen_column: None,
         ..cursor
     }
 }

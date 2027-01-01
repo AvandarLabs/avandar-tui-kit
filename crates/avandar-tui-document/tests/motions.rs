@@ -183,3 +183,55 @@ fn every_other_key_is_left_to_the_app() {
     let repeat = KeyEvent::new_with_kind(KeyCode::Down, KeyModifiers::NONE, KeyEventKind::Repeat);
     assert_eq!(state.handle_key(&repeat), DocumentOutcome::Consumed);
 }
+
+#[test]
+fn a_chosen_column_does_not_outlive_the_width_it_was_chosen_at() {
+    use DocumentMotion::{Down, Right};
+    let long = "abcdefghijklmnopqrst";
+    let text = format!("{long}\nxx\nabcdefgh");
+    // Narrowing, then widening.
+    for (before, after) in [(30, 10), (10, 30)] {
+        let short = text.replace(long, "abcdefghij");
+        let mut state = create_view(Document::from_text(short), before, 9);
+        assert_eq!(cursor_after(&mut state, &[Right(7), Down(1)]), (1, 1));
+        state.lay_out(Size::new(after, 9), &dark_theme());
+        assert_eq!(cursor_after(&mut state, &[Down(1)]), (2, 1), "{before} to {after}");
+    }
+    // A height or a size without cells changes no column.
+    let mut state = create_view(Document::from_text(text), 30, 9);
+    assert_eq!(cursor_after(&mut state, &[Right(7), Down(1)]), (1, 1));
+    state.lay_out(Size::ZERO, &dark_theme());
+    state.lay_out(Size::new(30, 5), &dark_theme());
+    assert_eq!(cursor_after(&mut state, &[Down(1)]), (2, 7));
+}
+
+#[test]
+fn left_never_moves_forward() {
+    let mut state = create_view(Document::from_text("one two  three"), 20, 5);
+    cursor_after(&mut state, &[DocumentMotion::Right(8)]);
+    state.lay_out(Size::new(8, 5), &dark_theme());
+    assert_eq!(cursor_after(&mut state, &[DocumentMotion::Left(1)]), (1, 0));
+    assert_eq!(state.cursor(), Some(position(0, 8)));
+}
+
+#[test]
+fn a_motion_with_nowhere_to_go_keeps_the_place_after_the_text() {
+    use DocumentMotion::{Down, HalfPageDown, HalfPageUp, PageDown, PageUp, Right, Up, WordForward};
+    for width in [3, 10] {
+        for motion in [
+            Down(1),
+            Up(1),
+            PageDown,
+            PageUp,
+            HalfPageDown,
+            HalfPageUp,
+            WordForward(1),
+        ] {
+            let mut state = create_view(Document::from_text("abc"), 10, 2);
+            cursor_after(&mut state, &[Right(9)]);
+            state.lay_out(Size::new(width, 2), &dark_theme());
+            cursor_after(&mut state, &[motion]);
+            assert_eq!(state.cursor(), Some(position(0, 3)), "{motion:?} at {width}");
+        }
+    }
+}

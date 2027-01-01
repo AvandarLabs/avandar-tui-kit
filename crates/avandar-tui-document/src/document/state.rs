@@ -29,6 +29,9 @@ pub struct DocumentState {
     settings: DocumentSettings,
     window: RowWindow,
     cursor: Cursor,
+    /// The width of the last view with cells. A chosen column is one of its
+    /// layout.
+    column_width: u16,
     /// The column sideways scrolling follows instead of the cursor's.
     followed_column: Option<u32>,
     /// The width and theme the rows were laid out for.
@@ -54,6 +57,7 @@ impl DocumentState {
             settings,
             window: RowWindow::default(),
             cursor: Cursor::default(),
+            column_width: 0,
             followed_column: None,
             layout_key: None,
             is_reveal_due: false,
@@ -109,19 +113,35 @@ impl DocumentState {
             }
         }
         if has_cells {
-            self.settle(size);
+            self.settle(size, true);
         } else {
             self.window.resize(size);
             self.is_reveal_due = false;
         }
     }
 
-    /// Puts the view of `size` where the cursor needs it.
-    fn settle(&mut self, size: Size) {
+    /// Puts the view of `size` where the cursor needs it. With
+    /// `brings_borders`, a cursor found outside the view comes with the borders
+    /// next to its row. A plain scroll has none.
+    fn settle(&mut self, size: Size, brings_borders: bool) {
+        if self.column_width != size.width {
+            self.cursor.chosen_column = None;
+            self.column_width = size.width;
+        }
         self.window.resize(size);
+        let is_left_out = brings_borders && self.is_cursor_outside();
+        self.is_border_reveal_due |= is_left_out;
         self.reveal();
         self.is_reveal_due = false;
         self.is_border_reveal_due = false;
+    }
+
+    /// Whether the cursor's row is above or below the view.
+    fn is_cursor_outside(&self) -> bool {
+        let first = self.window.first().row;
+        let end = first + usize::from(self.window.size().height);
+        self.cursor_cell()
+            .is_some_and(|cell| !(first..end).contains(&cell.row))
     }
 
     fn move_cursor(&mut self, motion: DocumentMotion) {
@@ -130,8 +150,9 @@ impl DocumentState {
         self.is_border_reveal_due = true;
     }
 
-    /// Scrolls by the smallest distance that shows the cursor. After a cursor
-    /// motion the borders next to its row come too, when there is room.
+    /// Scrolls by the smallest distance that shows the cursor. When a cursor
+    /// motion or a resize asks for it, the borders next to its row come too,
+    /// when there is room.
     fn reveal(&mut self) {
         let cell = self.cursor_cell();
         if let Some(cell) = cell {
@@ -206,7 +227,9 @@ impl DocumentState {
         }
     }
 
-    /// The cell the cursor is on in the last layout.
+    /// The cell the cursor is on in the last layout. `None` without a cursor,
+    /// before the first layout and in an empty document. Where a row fills the
+    /// view, the place after its text is shown on its last character.
     #[must_use]
     pub fn cursor_cell(&self) -> Option<DocumentCell> {
         cursor_cell(self.window.rows(), self.cursor()?, self.window.size().width)
@@ -285,14 +308,14 @@ impl DocumentState {
         let size = self.window.size();
         let has_cells = size.width > 0 && size.height > 0;
         if self.is_reveal_due && has_cells {
-            self.settle(size);
+            self.settle(size, true);
         }
         let before = self.window.first().row;
         if self.window.scroll_by(rows) != 0 && self.settings.has_cursor {
             let first = self.window.first().row;
             let end = first + usize::from(size.height);
             self.cursor = self.cursor_space().carry_into(self.cursor, first, end);
-            self.settle(size);
+            self.settle(size, false);
         }
         let first = self.window.first().row;
         let distance = i32::try_from(first.abs_diff(before)).unwrap_or(i32::MAX);
