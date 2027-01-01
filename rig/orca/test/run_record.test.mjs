@@ -54,6 +54,16 @@ function createEndedDriver(runPane, extraCalls = {}) {
 const readText = (directory, fileName) => readFileSync(path.join(directory, fileName), 'utf8');
 const waitForExit = (session) => session.waitForExit();
 
+test('the run directory is read up to the start marker, whatever its path holds', () => {
+  for (const name of ['plain', 'with space', 'synthetic;temp']) {
+    const directory = `/tmp/${name}/tuikit-orca.abc123`;
+    assert.equal(findRunDirectory(`d='${directory}';echo $$ $(date +%s) >"$d/started"; true`), directory);
+  }
+  for (const command of ["echo $$ >started", "d='/tmp/tuikit-orca.abc123'; true", "d='/tmp/other';echo $$ "]) {
+    assert.throws(() => findRunDirectory(command), TypeError);
+  }
+});
+
 test('the command and the handle are recorded around the create call', async (context) => {
   useTemporaryRoot(context);
   let before = null;
@@ -101,7 +111,7 @@ test('the typed command writes its start marker before the program runs', {
     assert.match(readText(run.directory, 'started'), /^[0-9]+ [0-9]+\n$/);
     assert.equal(await session.waitForExit(), 1);
   });
-  assert.match(run.command, /^d=[^;]+;echo \$\$ /);
+  assert.match(run.command, /^d='.+';echo \$\$ /);
 });
 
 test('the Orca driver reads the screen and the scrollback', {
