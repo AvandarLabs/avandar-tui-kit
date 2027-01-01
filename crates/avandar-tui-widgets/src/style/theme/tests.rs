@@ -190,6 +190,17 @@ fn the_band_is_a_background_moved_toward_the_text() {
 }
 
 #[test]
+fn the_band_is_one_step_from_the_background() {
+    for (background, band) in [
+        (Color::Rgb(0x28, 0x2C, 0x34), Color::Rgb(72, 76, 85)),
+        (Color::Rgb(255, 255, 255), Color::Rgb(214, 214, 214)),
+    ] {
+        let theme = Theme::from_background(Some(background), false);
+        assert_eq!(theme.style(Role::Selected).bg, Some(band));
+    }
+}
+
+#[test]
 fn a_selected_row_keeps_its_text_color() {
     let base = Style::new()
         .fg(Color::LightRed)
