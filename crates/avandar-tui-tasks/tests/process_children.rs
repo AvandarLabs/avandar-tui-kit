@@ -34,6 +34,7 @@ fn follow(
     lines: &mut Vec<ProcessLine>,
 ) -> (Result<ProcessOutput, ProcessError>, usize) {
     let mut num_dropped_lines = 0;
+    let started = Instant::now();
     loop {
         let report = process.poll(Instant::now());
         lines.extend(report.lines);
@@ -44,11 +45,27 @@ fn follow(
             ProcessStatus::Running | ProcessStatus::Unknown => thread::yield_now(),
             status => panic!("no result, but {status:?}"),
         }
+        assert!(started.elapsed() < LONG, "the run did not end");
     }
 }
 
 fn finish(process: &mut Process) -> Result<ProcessOutput, ProcessError> {
     follow(process, &mut Vec::new()).0
+}
+
+/// Polls at `now` until the run has a result. The clock stands still, so no
+/// wait of the run ends while the streams are still being read.
+fn finish_at(process: &mut Process, now: Instant) -> Result<ProcessOutput, ProcessError> {
+    let started = Instant::now();
+    loop {
+        match process.poll(now).status {
+            ProcessStatus::Finished(output) => return Ok(output),
+            ProcessStatus::Failed(error) => return Err(error),
+            ProcessStatus::Running | ProcessStatus::Unknown => thread::yield_now(),
+            status => panic!("no result, but {status:?}"),
+        }
+        assert!(started.elapsed() < LONG, "the run did not end");
+    }
 }
 
 /// Runs the fixture with these arguments to its result.
@@ -202,11 +219,13 @@ fn a_normal_end_ends_what_the_child_started() {
     family.child.end_normally();
     // On Windows the grandchild holds the child's streams until the job ends,
     // so they do not end by themselves: the clock moves past the grace.
-    if cfg!(windows) {
+    let result = if cfg!(windows) {
         let grace_end = wait_for_grace(&mut process, Instant::now());
-        let _ = process.poll(grace_end);
-    }
-    let output = finish(&mut process).unwrap();
+        finish_at(&mut process, grace_end)
+    } else {
+        finish(&mut process)
+    };
+    let output = result.unwrap();
 
     assert!(output.status.success());
     assert_eq!(output.stdout, b"child\n");
@@ -277,8 +296,7 @@ fn a_stream_held_by_a_grandchild_is_read_until_the_grace_is_over() {
     assert_eq!(deadline, now + LONG);
     family.grandchild.write_line();
 
-    let _ = process.poll(deadline);
-    let output = finish(&mut process).unwrap();
+    let output = finish_at(&mut process, deadline).unwrap();
 
     assert!(output.status.success());
     assert_eq!(output.stdout, b"child\ngrandchild was told to write\n");
@@ -303,7 +321,7 @@ fn wait_for_collection(process: &mut Process, now: Instant) {
 fn a_child_that_something_else_collected_is_lost() {
     use rustix::process::{Pid, WaitOptions, waitpid};
 
-    let (mut process, mut family) = start_family("quiet", patient());
+    let (mut process, mut family) = start_family("loud", patient());
     let child = Pid::from_raw(process.child_pid().unwrap().try_into().unwrap());
     family.child.end_normally();
     assert!(waitpid(child, WaitOptions::empty()).unwrap().is_some());
