@@ -19,10 +19,13 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = []
+# Rendering markdown.
+markdown = ["dep:pulldown-cmark"]
 
 [dependencies]
 avandar-tui-widgets.workspace = true
 crossterm.workspace = true
+pulldown-cmark = { workspace = true, optional = true }
 ratatui.workspace = true
 unicode-segmentation.workspace = true
 

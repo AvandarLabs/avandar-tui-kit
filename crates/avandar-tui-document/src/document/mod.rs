@@ -76,6 +76,16 @@ impl Document {
         }
     }
 
+    /// Lines that were read from `source` and say it in their own way.
+    #[cfg(feature = "markdown")]
+    pub(crate) const fn from_logical_lines(source: String, lines: Vec<LogicalLine>) -> Self {
+        Self {
+            source: Some(source),
+            lines,
+            line_starts: None,
+        }
+    }
+
     /// The text this was made from, unchanged. `None` for
     /// [`Document::from_lines`].
     #[must_use]

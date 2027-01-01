@@ -8,9 +8,11 @@ use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::line_map::{PreparedLine, PreparedSource};
-use super::logical_line::LogicalLine;
+use super::logical_line::{LineKind, LogicalLine};
 use super::row::{DocumentRow, RowBuilder, RowPlace, to_columns};
 use super::settings::{DocumentSettings, LineOverflow};
+#[cfg(feature = "markdown")]
+use crate::markdown::HORIZONTAL_LINE;
 
 /// What decides how lines become rows, besides the lines.
 #[derive(Clone, Copy)]
@@ -32,8 +34,15 @@ pub fn lay_out_line(
     if rules.width == 0 {
         return Vec::new();
     }
+    let overflow = match &line.kind {
+        LineKind::Text => rules.settings.text_overflow,
+        #[cfg(feature = "markdown")]
+        LineKind::Preformatted => rules.settings.preformatted_overflow,
+        #[cfg(feature = "markdown")]
+        LineKind::Rule => return vec![lay_out_rule(line, document_line, rules)],
+    };
     let prepared = PreparedLine::from_logical_line(line, rules.theme);
-    let row_width = match rules.settings.text_overflow {
+    let row_width = match overflow {
         LineOverflow::Wrap => rules.width,
         LineOverflow::Scroll => u16::MAX,
     };
@@ -61,6 +70,13 @@ pub fn to_natural_lines(line: &LogicalLine, theme: &Theme) -> Vec<Line<'static>>
         .iter()
         .map(|part| Span::styled(part.text.clone(), theme.style(Role::Muted)))
         .collect();
+    #[cfg(feature = "markdown")]
+    if line.kind == LineKind::Rule {
+        spans.push(Span::styled(
+            HORIZONTAL_LINE.repeat(3),
+            theme.style(Role::Muted),
+        ));
+    }
     for piece in &line.pieces {
         let text = &line.text[piece.range.clone()];
         let is_marked = piece.style.is_code && theme.palette() == Palette::NoColor;
@@ -78,14 +94,16 @@ pub fn to_natural_lines(line: &LogicalLine, theme: &Theme) -> Vec<Line<'static>>
 }
 
 /// Draws the prefix of `line`, cut so that one cell is left for its text.
+/// Returns where the part of the line's text it drew ends.
 pub fn push_prefix(
     builder: &mut RowBuilder,
     line: &LogicalLine,
     is_first_row: bool,
     row_width: u16,
     theme: &Theme,
-) {
+) -> usize {
     let style = theme.style(Role::Muted);
+    let mut text_end = 0;
     let limit = u32::from(row_width.saturating_sub(1));
     let mut offset = 0;
     for part in &line.prefix {
@@ -96,7 +114,10 @@ pub fn push_prefix(
             }
             let source = offset + start..offset + start + cluster.len();
             match (is_first_row, part) {
-                (true, part) if part.is_text => builder.push_whole(cluster, source, style),
+                (true, part) if part.is_text => {
+                    text_end = source.end;
+                    builder.push_whole(cluster, source, style);
+                }
                 (false, part) if !part.is_repeated => {
                     builder.push_added(" ".repeat(num_cells), style);
                 }
@@ -108,6 +129,23 @@ pub fn push_prefix(
         }
     }
     builder.end_prefix();
+    text_end
+}
+
+#[cfg(feature = "markdown")]
+fn lay_out_rule(line: &LogicalLine, document_line: usize, rules: LayoutRules<'_>) -> DocumentRow {
+    let mut builder = RowBuilder::default();
+    let marker_end = push_prefix(&mut builder, line, true, rules.width, rules.theme);
+    let num_cells = u32::from(rules.width) - builder.num_cells();
+    let rule = HORIZONTAL_LINE.repeat(usize::try_from(num_cells).unwrap_or_default());
+    builder.push_added(rule, rules.theme.style(Role::Muted));
+    builder.build(RowPlace {
+        document_line,
+        source: 0..marker_end,
+        next_start: line.text.len(),
+        style: line.style,
+        ..RowPlace::default()
+    })
 }
 
 /// A line on its way through the wrapper.
@@ -142,7 +180,7 @@ impl WrappedLine<'_> {
     pub fn to_rows(&self, mut prepared: PreparedLine, part: &LinePart) -> Vec<DocumentRow> {
         let prepared_line = prepared.take_line();
         let mut prefix = RowBuilder::default();
-        push_prefix(&mut prefix, self.line, true, self.row_width, self.theme);
+        let marker_end = push_prefix(&mut prefix, self.line, true, self.row_width, self.theme);
         let prefix_cells = u16::try_from(prefix.num_cells()).unwrap_or(u16::MAX);
         let wrapped_rows = wrap_line_to_rows(&prepared_line, self.row_width - prefix_cells);
         let num_rows = wrapped_rows.len();
@@ -158,9 +196,15 @@ impl WrappedLine<'_> {
             let end = prepared
                 .to_source(wrapped.source_range())
                 .map_or(start, |source| source.end);
+            let is_first_row = index == 0 && start == 0;
+            // The first row also draws the marker, which may be all it has.
+            let end = if is_first_row {
+                end.max(marker_end)
+            } else {
+                end
+            };
             // A break inside a tab finds the tab again on the next row.
             let next_start = next_start.unwrap_or(part.next_start).max(end);
-            let is_first_row = index == 0 && start == 0;
             let builder = self.build_row(&prepared, wrapped, start, is_first_row);
             rows.push(builder.build(RowPlace {
                 document_line: self.document_line,

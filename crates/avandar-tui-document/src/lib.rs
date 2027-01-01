@@ -5,9 +5,13 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod document;
+#[cfg(feature = "markdown")]
+mod markdown;
 mod row_window;
 
 pub use document::{
     Document, DocumentCell, DocumentMotion, DocumentOutcome, DocumentPosition, DocumentRow,
     DocumentSettings, DocumentState, DocumentView, LineOverflow,
 };
+#[cfg(feature = "markdown")]
+pub use markdown::{MarkdownSettings, markdown_to_lines};

@@ -13,3 +13,12 @@ fn document_settings_can_be_changed_field_by_field() {
     settings.preformatted_overflow = LineOverflow::Wrap;
     assert_ne!(settings, DocumentSettings::default());
 }
+
+#[cfg(feature = "markdown")]
+#[test]
+fn markdown_settings_can_be_changed_field_by_field() {
+    let mut settings = avandar_tui_document::MarkdownSettings::default();
+    assert!(!settings.has_link_addresses);
+    settings.has_link_addresses = true;
+    assert_ne!(settings, avandar_tui_document::MarkdownSettings::default());
+}

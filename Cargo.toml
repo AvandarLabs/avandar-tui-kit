@@ -39,6 +39,8 @@ ratatui-core = { version = "0.1.2", default-features = false }
 crossterm = "0.29"
 # Grapheme boundaries for mouse selection over app-held text; already used by ratatui.
 unicode-segmentation = "1"
+# The markdown parser of the document crate, behind its `markdown` feature.
+pulldown-cmark = { version = "0.13", default-features = false }
 # Optional emulator-backed mouse surfaces; apps without terminal panes do not compile it.
 vt100 = "0.16"
 

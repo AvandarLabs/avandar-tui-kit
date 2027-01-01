@@ -1,0 +1,51 @@
+//! Markdown as a document, and as styled rows.
+
+use avandar_tui_widgets::style::{Theme, WidthLimit};
+use ratatui::text::Line;
+
+mod containers;
+mod inline;
+mod renderer;
+#[cfg(test)]
+mod tests;
+
+use crate::document::Document;
+use renderer::markdown_to_logical_lines;
+
+/// What a rule is made of.
+pub const HORIZONTAL_LINE: &str = "─";
+
+/// How markdown is rendered.
+#[non_exhaustive]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MarkdownSettings {
+    /// Writes a link's address after its text, in parentheses, unless the
+    /// text is the address. Default: `false`.
+    pub has_link_addresses: bool,
+}
+
+impl Document {
+    /// Markdown, read once here and laid out when a width is known.
+    ///
+    /// CommonMark with tables, strikethrough and task lists. Raw HTML is not
+    /// shown.
+    pub fn from_markdown(markdown: impl Into<String>, settings: MarkdownSettings) -> Self {
+        let source = markdown.into();
+        let lines = markdown_to_logical_lines(&source, settings);
+        Self::from_logical_lines(source, lines)
+    }
+}
+
+/// Markdown as styled rows no wider than `width`.
+///
+/// The same as `Document::from_markdown(..).to_lines(..)`, for output that
+/// needs no document.
+#[must_use]
+pub fn markdown_to_lines(
+    markdown: &str,
+    width: WidthLimit,
+    theme: &Theme,
+    settings: &MarkdownSettings,
+) -> Vec<Line<'static>> {
+    Document::from_markdown(markdown, settings.clone()).to_lines(width, theme)
+}

@@ -21,6 +21,22 @@ pub struct LogicalLine {
     pub style: Style,
     /// Where the row stands in a view that is wider.
     pub alignment: Option<Alignment>,
+    /// What the line is, which decides how it is laid out.
+    pub kind: LineKind,
+}
+
+/// What a logical line is.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub enum LineKind {
+    /// Prose, plain text or a line the app styled.
+    #[default]
+    Text,
+    /// A line whose columns mean something, such as code.
+    #[cfg(feature = "markdown")]
+    Preformatted,
+    /// A line across the whole width.
+    #[cfg(feature = "markdown")]
+    Rule,
 }
 
 /// A part of a line's text drawn in one style.
