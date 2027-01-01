@@ -3763,7 +3763,7 @@ git commit -m "feat(pty): keep a child's screen, its history and the app's own t
 - Create: `crates/avandar-tui-pty/src/screen/clusters.rs`, `crates/avandar-tui-pty/src/screen/clusters/tests.rs`
 - Change: `crates/avandar-tui-pty/src/screen.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `crates/avandar-tui-pty/src/screen.rs`, replace:
 
@@ -3897,14 +3897,14 @@ fn a_gap_before_the_wrap_is_not_part_of_the_character() {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-pty screen::clusters`
 
 Expected: FAIL to compile, with ``cannot find function `find_clusters` in this
 scope``.
 
-- [ ] **Step 3: Write the search**
+- [x] **Step 3: Write the search**
 
 In `crates/avandar-tui-pty/src/screen/clusters.rs`, replace:
 
@@ -4050,13 +4050,13 @@ const fn is_emoji(character: char) -> bool {
 #[cfg(test)]
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-pty screen::clusters`
 
 Expected: PASS, 6 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-pty/src
