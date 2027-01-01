@@ -23,12 +23,12 @@ iTerm2 VM probes with both palette fences around every clipboard write.
 Keep the first failure for diagnosis. Land the fixes and proof and
 verify them on the input base before beginning input work.
 
-Note (2027-01-01): ATK-68 is fixed in `19c3371`. The cause of ATK-72 is not found, so this bar cannot be met yet.
+Note (2027-01-01): ATK-68 is fixed in `19c3371`. The cause of ATK-72 is not found, and the series has not been run.
 A group of four Orca probes can also fail it on overlap alone (below).
 
 ## What is known
 
-As of 2027-01-01. Input work stays blocked.
+As of 2027-01-01.
 
 | | Orca, OSC 11 background query | iTerm2, OSC 4 palette query |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ As of 2027-01-01. Input work stays blocked.
 | Latest runs | 200 loaded runs, all passed; every tmux run got the color | 44 full tmux VM runs, no fence failed |
 | The 20 runs of the completion bar | Not run | Not run |
 
-The proof series was not run: one loss is undemonstrated and the missing
+The proof series was not run. One loss is undemonstrated, and the missing
 exit status (ATK-72) has no known cause.
 
 ### Orca

@@ -40,7 +40,7 @@ The full [completion bar and procedure](../../tmux-color-answers.md) are in the 
 - **iTerm2, not demonstrated:** 74 headless full tmux clipboard sessions passed. Four of them lost six palette queries, three before and three after the clipboard operation. Five replies came after tmux's 500 ms request expiry (582 to 1251 ms) and were dropped, and the sixth was cancelled by a previous late reply. The runner's second question recovered every time. A fake terminal that answers every query after 700 ms reproduces the recorded error text.
 - **Orca, later runs:** 200 loaded runs at `cee2c0d` passed, and every tmux run got the background color. One of 30 full tmux groups lacked a four-way overlap, so the proof series can fail on overlap alone.
 - **iTerm2, later runs:** 44 full tmux VM runs at `100661e` had no fence failure and no second question (maximum latency 310 ms). One run failed later on the left drag, which is not the fence. In 17 of the 44 runs, including that one, the guest tmux ran through a verbose wrapper with a cleared environment.
-- **The series of 20 and 20 runs was not run:** one loss is undemonstrated and ATK-72 has no known cause.
+- **The series of 20 and 20 runs was not run.** One loss is undemonstrated, and ATK-72 has no known cause.
 
 ### Pointers (as of 2026-12-31)
 
@@ -52,5 +52,5 @@ The full [completion bar and procedure](../../tmux-color-answers.md) are in the 
 - 2026-12-31 must be fixed before slice `m3-term-input` starts.
 - 2026-12-31 taken into slice `m3-term-guard`. Not completed there: see the next entry.
 - 2027-01-01 stays open after `m3-term-guard`: neither failure cause is shown well enough. It must close before `m3-term-input` starts, with both failures reproduced by tests and repaired, then 20 of 20 Orca and 20 of 20 iTerm2 full tmux probes with replies.
-- 2027-01-01 later rig runs and diagnostics added to the findings and to [what is known](../../tmux-color-answers.md). Input work stays blocked.
+- 2027-01-01 later rig runs and diagnostics added to the findings and to [what is known](../../tmux-color-answers.md).
 - 2027-01-01 findings recorded above. The procedure moved to [`docs/tmux-color-answers.md`](../../tmux-color-answers.md).
