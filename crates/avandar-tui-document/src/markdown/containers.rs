@@ -131,8 +131,8 @@ impl Containers {
     }
 
     /// What comes before a blank row between two blocks: the bars of the
-    /// quotes around it.
-    pub fn take_blank_prefix(&mut self) -> Vec<PrefixPart> {
+    /// quotes around it. A marker that is waiting stays for its item.
+    pub fn blank_prefix(&self) -> Vec<PrefixPart> {
         let last_quote = self
             .open
             .iter()
@@ -140,9 +140,18 @@ impl Containers {
         let Some(last_quote) = last_quote else {
             return Vec::new();
         };
-        let mut prefix = self.take_prefix();
-        prefix.truncate(last_quote + 1);
-        prefix
+        self.open[..=last_quote]
+            .iter()
+            .map(|container| match container {
+                Container::Quote => repeated_part(QUOTE_BAR),
+                // A quote comes after it, so it is not the last item.
+                Container::Item { .. } => PrefixPart {
+                    text: INDENT.to_owned(),
+                    is_text: false,
+                    is_repeated: false,
+                },
+            })
+            .collect()
     }
 }
 

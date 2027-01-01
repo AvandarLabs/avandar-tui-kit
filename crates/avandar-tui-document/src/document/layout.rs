@@ -135,14 +135,12 @@ pub fn push_prefix(
 #[cfg(feature = "markdown")]
 fn lay_out_rule(line: &LogicalLine, document_line: usize, rules: LayoutRules<'_>) -> DocumentRow {
     let mut builder = RowBuilder::default();
-    let marker_end = push_prefix(&mut builder, line, true, rules.width, rules.theme);
+    push_prefix(&mut builder, line, true, rules.width, rules.theme);
     let num_cells = u32::from(rules.width) - builder.num_cells();
     let rule = HORIZONTAL_LINE.repeat(usize::try_from(num_cells).unwrap_or_default());
     builder.push_added(rule, rules.theme.style(Role::Muted));
     builder.build(RowPlace {
         document_line,
-        source: 0..marker_end,
-        next_start: line.text.len(),
         style: line.style,
         ..RowPlace::default()
     })

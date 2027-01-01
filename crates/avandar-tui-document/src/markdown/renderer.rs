@@ -98,6 +98,7 @@ impl Renderer {
                 self.finish_line();
                 self.containers.open_list(first_number);
             }
+            Tag::HtmlBlock => self.finish_line(),
             Tag::Item => {
                 self.finish_line();
                 self.containers.open_item();
@@ -221,7 +222,7 @@ impl Renderer {
 
     fn push_due_blank(&mut self) {
         if std::mem::take(&mut self.is_blank_due) && !self.lines.is_empty() {
-            let prefix = self.containers.take_blank_prefix();
+            let prefix = self.containers.blank_prefix();
             self.lines.push(with_prefix(LogicalLine::default(), prefix));
         }
     }

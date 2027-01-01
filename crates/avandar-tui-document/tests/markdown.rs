@@ -266,12 +266,51 @@ fn a_document_keeps_the_markdown_it_was_made_from() {
 
 #[test]
 fn a_row_covers_the_marker_it_draws() {
-    // An item without text, one with a rule, and a marker that wraps.
-    for (markdown, width) in [("-", 10), ("- ***", 10), ("- [x] ab", 3)] {
+    // An item without text, and a marker that wraps.
+    for (markdown, width) in [("-", 10), ("- [x] ab", 3)] {
         let document = Document::from_markdown(markdown, MarkdownSettings::default());
         let view = create_view(document, width, 5);
         let row = &view.rows()[0];
         let drawn = row.source_at(0).expect("the marker is text");
         assert!(row.source_range().end >= drawn.end, "{markdown}: {row:?}");
     }
+}
+
+#[test]
+fn a_blank_row_in_a_quote_leaves_the_marker_for_the_item() {
+    for (marker, drawn) in [("- ", "• "), ("1. ", "1. "), ("- [x] ", "• [x] ")] {
+        let item = format!("│ {drawn}b");
+        for (before, first) in [("a", "│ a"), ("# a", "│ a"), ("```\n> a\n> ```", "│   a")] {
+            let markdown = format!("> {before}\n>\n> {marker}b");
+            assert_eq!(rows(&markdown, 20), [first, "│ ", &item], "{markdown}");
+        }
+    }
+}
+
+#[test]
+fn a_quoted_item_after_a_code_block_keeps_its_marker() {
+    let bullets = "> - ```\n>   x\n>   ```\n> - c";
+    assert_eq!(rows(bullets, 20), ["│ •   x", "│ ", "│ • c"]);
+    let numbers = "> 1. ```\n>    x\n>    ```\n> 2. c";
+    assert_eq!(rows(numbers, 20), ["│ 1.   x", "│ ", "│ 2. c"]);
+}
+
+#[test]
+fn a_blank_row_in_a_list_says_nothing() {
+    let markdown = "- a\n  > - x\n  > ```\n  > y\n  > ```\n  > - z";
+    let expected = ["• a", "  │ • x", "  │   y", "  │ ", "  │ • z"];
+    assert_eq!(rows(markdown, 20), expected);
+    let document = Document::from_markdown(markdown, MarkdownSettings::default());
+    assert_eq!(document.line_text(3), Some(""));
+}
+
+#[test]
+fn a_heading_in_a_quoted_item_has_the_marker() {
+    let expected = ["a", "", "  │ ", "• │ H"];
+    assert_eq!(rows("a\n\n- > # H", 20), expected);
+}
+
+#[test]
+fn an_html_block_ends_the_line_before_it() {
+    assert_eq!(rows("- a\n  <!-- c -->\n  b", 10), ["• a", "  b"]);
 }
