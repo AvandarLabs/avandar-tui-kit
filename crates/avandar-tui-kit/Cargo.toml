@@ -22,9 +22,10 @@ rustdoc-args = ["--cfg", "docsrs"]
 # by default.
 [features]
 default = []
+# Drawing a document or a chart takes a `Theme` of the widgets crate, so an app
+# needs that crate too.
 document = ["dep:avandar-tui-document", "widgets"]
 markdown = ["document", "avandar-tui-document/markdown"]
-# Drawing a chart takes a `Theme` of the widgets crate, so an app needs both.
 charts = ["dep:avandar-tui-charts", "widgets"]
 mouse = ["dep:ratatui-mouse"]
 tasks = ["dep:avandar-tui-tasks"]

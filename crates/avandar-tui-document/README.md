@@ -41,14 +41,17 @@ let _ = state.apply(DocumentMotion::WordForward(1));
 assert_eq!(state.token_under_cursor(), Some("src/main.rs:12"));
 ```
 
-The app reads its own files and handles its own keys. A copy between two cells
-returns the document's text, never the drawing: a wrapped paragraph is
-one line, and an emoji family is whole.
+The app reads its own files and decides which keys reach `handle_key`. A copy
+between two cells returns the document's text, never the drawing: a wrapped
+paragraph is one line, and an emoji family is whole.
 
 ## A log
 
 A log shows its newest lines until the reader scrolls up, and again once the
-reader is back at the end. What is in view stays in view while old lines go.
+reader is back at the end. While lines are pushed, the text in view stays in
+view until it is itself dropped, and then the oldest line left is shown.
+`replace_lines` keeps the line number in view, so the text moves when the start
+of a tail does.
 
 ```rust
 use avandar_tui_document::{LogSettings, LogState, LogTail, TailSettings};
