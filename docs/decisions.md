@@ -923,9 +923,10 @@ letter pair counts as one cell where ratatui draws two. An editor that disagrees
 with the terminal about a cell puts the cursor beside the text. The sixth,
 `ratatui-code-editor`, does, but it has no public action for words, row ends,
 pages, document ends or forward delete, has no nano or vim style, copies through
-the system clipboard and does not soft-wrap. None of the viewers says which text
-a drawn cell stands for, which copying needs because wrapping and portable
-drawing change what is on screen.
+the system clipboard and does not soft-wrap. No viewer that passes question 7
+says which text a drawn cell stands for, which copying needs because wrapping
+and portable drawing change what is on screen. The other viewers were ruled out
+by their Rust version or license.
 
 **Consequences.** The buffer, the undo history and the key styles of the
 editor are the toolkit's to write and to test. A document keeps the bytes it

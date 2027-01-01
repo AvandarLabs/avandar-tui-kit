@@ -13,8 +13,8 @@ The crate is built in two parts:
 
 | Part | Milestone | Status of this text |
 | --- | --- | --- |
-| [Viewing and opening](#viewing-and-opening) | M9.a | The contract to build, after the [survey](#the-survey) confirms it |
-| [Editing](#editing-provisional) | M9.b | Provisional. The survey may replace how it is built. |
+| [Viewing and opening](#viewing-and-opening) | M9.a | The contract to build. The [survey](#survey-result) changed nothing in it. |
+| [Editing](#editing-provisional) | M9.b | Provisional. The [survey](#survey-result) took no crate, so the buffer is this crate's own. |
 
 ## Goals
 
@@ -80,8 +80,8 @@ The README also names `tui-markdown` for someone who wants only a markdown to
   key also carries the glue of other crates, so the roadmap spec says which
   slice adds the entry.
 - No type of `pulldown-cmark` or `open` appears in a public signature.
-- If the survey picks an upstream editor crate, it arrives in M9.b behind a
-  feature of its own, and an app that only reads never compiles it.
+- The [survey](#survey-result) took no upstream editor crate, so editing
+  brings none.
 
 ## The survey
 
@@ -159,6 +159,8 @@ viewer crate is taken for M9.a only when it meets
 
 The numbers are the [questions](#questions) above. A dash means that the
 question does not apply, or that an earlier answer had already settled it.
+The licenses of a crate and of what it brings are answered under question 7,
+not question 8.
 
 | Crate | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -172,7 +174,7 @@ question does not apply, or that an earlier answer had already settled it.
 | `ratatui-markdown` 0.3.7 | - | - | - | - | - | - | no: Rust 1.90, and a license of its own | yes |
 | `tui-scrollview` 0.6.8 | - | no: it scrolls drawn cells and knows no text | - | - | - | yes | yes | yes |
 | `tui-logger` 0.18.3 | - | - | - | - | - | no: it collects the log of the whole process | yes | yes |
-| `tui-textarea-2` 0.14.1, found by the survey | yes | no: a skin tone, a family and an accent take several steps | yes | yes | no: no read-only setting, and lines without styles | yes | yes | yes |
+| `tui-textarea-2` 0.14.1 | yes | no: a skin tone, a family and an accent take several steps | yes | yes | no: no read-only setting, and lines without styles | yes | yes | yes |
 | `karet-editor` 0.8.0, found by the survey | - | - | - | - | - | - | no: Rust 1.92 | yes |
 | `limner` 0.10.0, found by the survey | - | no: its rows do not say which text a cell stands for | - | - | - | yes | yes | yes |
 | `codewandler-markdown-ratatui` 0.2.1, found by the survey | - | no: its rows do not say which text a cell stands for | - | - | - | yes | yes | yes |
@@ -185,8 +187,10 @@ question does not apply, or that an earlier answer had already settled it.
 leave out much of the key tables, and its copy, cut and paste go to the system
 clipboard. It has no soft wrap either. `ratatui-textarea`, `edtui` and
 `rat-text` come close enough to be worth another look when they move by
-grapheme cluster and draw with ratatui's own widths. No viewer returns rows and
-says which text they stand for. Nothing below changes.
+grapheme cluster and draw with ratatui's own widths, and `ratatui-code-editor`
+when it gains the missing actions, soft wrap and a clipboard the app can
+replace. No viewer that passes question 7 returns rows and says which text they
+stand for. Nothing below changes.
 
 ## Viewing and opening
 
@@ -1263,10 +1267,9 @@ the target.
 
 ## Editing (provisional)
 
-Everything in this section waits for the [survey](#the-survey). It is
-detailed so that M9.a leaves room for it and so that its plan can be written.
-If the survey picks an upstream crate, this section is rewritten before
-`m9b-document-editing` starts.
+The [survey](#survey-result) took no upstream crate, so the buffer is this
+crate's own. This section is detailed so that M9.a leaves room for it and so
+that its plan can be written.
 
 ### What is added
 
@@ -1643,7 +1646,7 @@ Editing extends what is then released and changes none of it.
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| 1 | Wrap an upstream editor, or own the buffer? | The survey decides. Plan on our own: a small buffer is what keeps source bytes, cells and shared motions together. |
+| 1 | Wrap an upstream editor, or own the buffer? | Settled by the [survey](#survey-result): own the buffer. |
 | 2 | Should raw HTML in markdown be shown? | No for now, and the docs say so. Show it in `Faint` if an app's documents lose text that matters. |
 | 3 | Can the hosted Windows runner show that Explorer selected the revealed file? | Try it first in `m9a-document-open`. If it cannot, revealing on Windows is held until this spec is changed, and does not count as done. |
 | 4 | Should a long log lay out only what is in view? | Not until 10,000 lines are measured to be slow. |
