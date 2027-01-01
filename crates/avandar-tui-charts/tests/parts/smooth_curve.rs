@@ -77,3 +77,27 @@ fn samples_that_do_not_move_on_are_skipped() {
     );
     assert_eq!(smooth_curve(&[], 9), []);
 }
+
+#[test]
+fn a_tangent_weighs_the_slopes_by_their_widths() {
+    let curve = smooth_curve(&points(&[(0.0, 0.0), (1.0, 1.0), (3.0, 2.0)]), 2);
+    // The tangent at x = 1 is 9 / 13, between the slopes 1 and 1 / 2.
+    let tangent = 9.0 / 13.0;
+    assert!(
+        (curve[1].y - (0.5 + (1.0 - tangent) / 8.0)).abs() < 1e-12,
+        "{curve:?}"
+    );
+    assert!(
+        (curve[3].y - (1.5 + 2.0 * (tangent - 0.5) / 8.0)).abs() < 1e-12,
+        "{curve:?}"
+    );
+}
+
+#[test]
+fn a_curve_is_level_where_it_turns() {
+    let curve = smooth_curve(&points(&[(0.0, 0.0), (1.0, 4.0), (2.0, 1.0)]), 2);
+    assert!(
+        (curve[1].y - 2.5).abs() < 1e-12 && (curve[3].y - 2.875).abs() < 1e-12,
+        "{curve:?}"
+    );
+}

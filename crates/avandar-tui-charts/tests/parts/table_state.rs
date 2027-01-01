@@ -1,4 +1,6 @@
-use avandar_tui_charts::{DataTable, DataTableMotion, DataTableOutcome, DataTableState};
+use avandar_tui_charts::{
+    DataTable, DataTableMotion, DataTableOutcome, DataTableState, TableColumn, TableRow,
+};
 use ratatui::{layout::Size, text::Line};
 
 use crate::garden::{browse, create_grid, theme};
@@ -267,4 +269,49 @@ fn a_draw_never_moves_the_selection() {
             "step {step}"
         );
     }
+}
+
+/// `num_rows` rows of one column without shared headings.
+fn create_plain_grid(num_rows: usize) -> DataTable {
+    let rows = (0..num_rows)
+        .map(|row| TableRow::new(format!("row {row}"), vec![Some(row.to_string())]));
+    DataTable::new(vec![TableColumn::new("c", 3)], rows.collect())
+}
+
+#[test]
+fn a_row_that_comes_back_is_on_screen_at_the_same_height() {
+    let table = create_plain_grid(20);
+    let mut state = DataTableState::new();
+    state.record_size(&table, Size::new(20, 6));
+    go(&mut state, DataTableMotion::NextRow, 12);
+    state.record_size(&create_plain_grid(3), Size::new(20, 6));
+    let lines = browse(&table, &mut state, 20, 6);
+    assert!(lines.iter().any(|line| line.contains("[12]")), "{lines:?}");
+}
+
+#[test]
+fn two_motions_between_draws_both_count() {
+    let (table, size) = (create_plain_grid(40), Size::new(20, 6));
+    let mut state = DataTableState::new();
+    state.record_size(&table, size);
+    go(&mut state, DataTableMotion::NextRow, 20);
+    state.record_size(&table, size);
+    go(&mut state, DataTableMotion::NextRow, 1);
+    go(&mut state, DataTableMotion::PageUp, 1);
+    let scroll = state.scroll_position().0;
+    state.record_size(&table, size);
+    assert_eq!(state.scroll_position().0, scroll);
+}
+
+#[test]
+fn notes_scroll_when_every_row_is_gone() {
+    let notes = (0..9).map(|note| Line::raw(format!("note {note}")));
+    let table = create_plain_grid(2).with_notes(notes.collect());
+    let mut state = DataTableState::new();
+    state.record_size(&table, Size::new(20, 4));
+    assert_eq!(state.scroll_by(5), 5);
+    assert_eq!(
+        browse(&table, &mut state, 20, 4)[1..],
+        ["note 3", "note 4", "note 5"]
+    );
 }

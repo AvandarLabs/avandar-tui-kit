@@ -416,3 +416,14 @@ fn a_skipped_tick_never_displaces_the_last_label() {
         assert_eq!(drawn(&earlier), drawn(&kept), "{tick:?} first");
     }
 }
+
+#[test]
+fn the_last_label_wins_over_the_one_before_it() {
+    let series = line(&[(0.0, 1.0)], PlotPattern::Solid);
+    let labels = ticks(&[(0.0, "start"), (9.0, "late"), (10.0, "end")]);
+    let plot = LinePlot::new(vec![series], 10.0).with_ticks(labels);
+    assert_eq!(
+        draw(&plot, 17, 6)[4..],
+        ["      start   end", "             late"]
+    );
+}

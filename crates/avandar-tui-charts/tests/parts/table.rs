@@ -150,3 +150,28 @@ fn a_narrowed_column_trims_before_it_cuts() {
         "x \u{2502}       123456"
     );
 }
+
+#[test]
+fn an_empty_subgroup_ends_at_the_edge_of_its_group() {
+    let column = |group: &str, subgroup: &str| {
+        TableColumn::new("h", 1)
+            .with_group(group)
+            .with_subgroup(subgroup)
+    };
+    let columns = vec![column("A", "s"), column("B", ""), column("C", "")];
+    let lines = print(&DataTable::new(columns, vec![]), WidthLimit::Natural);
+    assert_eq!(lines[1], " \u{2502}  s  \u{2502}     \u{2502}    ");
+}
+
+#[test]
+fn a_printed_subgroup_widens_its_last_column() {
+    let column = |heading: &str| {
+        TableColumn::new(heading, 1)
+            .with_group("g")
+            .with_subgroup("a long subgroup")
+    };
+    let table = DataTable::new(vec![column("a"), column("b")], vec![]);
+    let lines = print(&table, WidthLimit::Natural);
+    assert_eq!(lines[1], " \u{2502} a long subgroup");
+    assert_eq!(lines[2], " \u{2502}   a           b");
+}
