@@ -512,7 +512,7 @@ terminal.
 The runner's exit record carries `fences`, one entry per answered round trip
 (asked and replied indices, reply bytes, wall-clock and monotonic times), and
 `fenceTrace`, every query sent and reply read, bounded in size. The record holds
-every byte the terminal sent during the fences, up to a limit of 200 events,
+every byte the runner read during the fences, up to a limit of 200 events,
 past which it only counts what it dropped. The driver
 prints one `ATK30_TRIP` line per round trip and an `ATK30_FENCES` marker only
 once the replies check out; otherwise it prints the whole record as
