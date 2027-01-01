@@ -355,7 +355,7 @@ impl StripeRow {
     pub fn with_paint(self, paint: impl Into<Paint>) -> Self;
 }
 
-/// A label above the strips, starting at the cell that holds `position`.
+/// A label above the strips, starting at the cell boundary nearest `position`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StripeTick { pub position: f64, pub label: String }
 

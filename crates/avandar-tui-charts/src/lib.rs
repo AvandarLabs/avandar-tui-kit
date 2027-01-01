@@ -1,4 +1,23 @@
 //! Text charts for ratatui apps, laid out as rows of ratatui `Line`s.
+//!
+//! Each part takes numbers and finished text, and returns its rows. Its widget
+//! draws exactly those rows, so a chart looks the same in a panel, in an inline
+//! prompt and in a pipe.
+//!
+//! | Part | Draws |
+//! | --- | --- |
+//! | [`BarChart`], [`build_bar`] | One horizontal bar per row, on one scale |
+//! | [`build_sparkline`] | A series in one row of text |
+//! | [`StripeChart`], [`rasterize_stripe`] | One strip of cells per period, with marks where things happened |
+//! | [`ColumnChart`] | One vertical bar per period, with an average across them |
+//!
+//! Every scale starts at zero, and a value that is missing or not finite is
+//! never drawn or written as a zero: see [`MISSING`]. A chart of a fixed size
+//! says why it cannot draw through [`ChartFit`]. The crate knows no units,
+//! dates or wording, and never touches the terminal.
+//!
+//! An app that only fills panels and never prints a chart is often served by
+//! ratatui's own `Sparkline` and `BarChart`.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
@@ -24,3 +43,8 @@ pub use stripes::{
     StripeTick, rasterize_stripe,
 };
 pub use widget::ChartWidget;
+
+/// Compiles the README's example.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;
