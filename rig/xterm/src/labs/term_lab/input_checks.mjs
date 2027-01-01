@@ -1,9 +1,10 @@
-/** What the runs that read and ask assert over their evidence. */
+/** What the runs that read, ask and copy assert over their evidence. */
 
 import assert from 'node:assert/strict';
 
 import { matchesPattern } from './evidence.mjs';
-import { listEvents, getRecordsOfKind } from './records.mjs';
+import { COPIED_TEXTS } from './input_runs.mjs';
+import { joinOutput, listEvents, getRecordsOfKind } from './records.mjs';
 
 const KEY_CODES = Object.freeze({ F2: 'F(2)', Escape: 'Esc', 'Control+q': "Char('q')" });
 const keyToCode = (key) => KEY_CODES[key] ?? `Char('${key}')`;
@@ -78,6 +79,41 @@ function checkBackgroundLate(run, { records, measured }) {
   checkKeys(records, listSentCodes(run));
 }
 
+function buildOsc52(text, form) {
+  const plain = `\x1b]52;c;${Buffer.from(text, 'utf8').toString('base64')}\x07`;
+  const passthrough = `\x1bPtmux;${plain.replaceAll('\x1b', '\x1b\x1b')}\x1b\\`;
+  return { 'osc52-plain': plain, 'osc52-passthrough': passthrough, 'osc52-both': plain + passthrough }[form];
+}
+
+/** What the lab reports for each copy, and what every clipboard holds then. */
+function checkCopies(run, { records, looks }) {
+  const copies = getRecordsOfKind(records, 'clipboard')
+    .map(({ routes, route, delivery, failures, error }) => ({ routes, route, delivery, failures, error }));
+  assert.deepEqual(copies, run.copies, 'what the lab reports');
+  const { clipboards } = run.steps.find((step) => step.value === 'copied');
+  assert.deepEqual(looks.copied.clipboards, clipboards, 'what the clipboards hold');
+}
+
+function checkClipboard(run, evidence) {
+  checkCopies(run, evidence);
+  const { records } = evidence;
+  const [{ route }] = run.copies;
+  const expected = route === null ? '' : buildOsc52(COPIED_TEXTS.lines, route);
+  assert.equal(joinOutput(records, 'clipboard'), expected, 'the bytes of the copy');
+}
+
+function checkClipboardRefused(run, evidence) {
+  checkCopies(run, evidence);
+  assert.ok(!joinOutput(evidence.records).includes(']52;'), 'no clipboard sequence was written');
+}
+
+function checkClipboardTools(run, evidence) {
+  checkCopies(run, evidence);
+  const calls = getRecordsOfKind(evidence.records, 'stub_tool')
+    .map(({ name, arguments: toolArguments, text }) => ({ name, arguments: toolArguments, text }));
+  assert.deepEqual(calls, run.stubTool ? [run.stubTool] : [], 'calls of the stand-in tool');
+}
+
 export const INPUT_CHECKS = Object.freeze({
   paste: checkPaste,
   drain: checkDrain,
@@ -87,4 +123,7 @@ export const INPUT_CHECKS = Object.freeze({
     checkKeys(records, listSentCodes(run));
   },
   'background-late': checkBackgroundLate,
+  clipboard: checkClipboard,
+  'clipboard-refused': checkClipboardRefused,
+  'clipboard-tools': checkClipboardTools,
 });

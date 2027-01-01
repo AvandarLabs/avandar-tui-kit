@@ -35,6 +35,12 @@ Options:
                               left on and one line of input
   --redirect-stdout           With --supervise, send the child's standard output
                               to a file and log what is in it
+  --environment <name>=<value>
+                              With --supervise, set a variable for the child.
+                              Repeatable
+  --stub-tools                With --supervise, give the child clipboard tools
+                              that only log what they get. Not on Windows, whose
+                              own tool is always found first
 
 Input options:
   --ask-background            Ask for the background color before the first frame
@@ -43,6 +49,10 @@ Input options:
                               may pause this long (default: only on Windows, 10)
   --drain-after <number>      How many keys have to be typed before d goes on
                               (default: 0)
+  --clipboard-preference local-tool|tmux-route
+                              What c tries first inside tmux (default: local-tool)
+  --clipboard-text lines|accent|letter
+                              What c copies (default: lines)
 
 Steps: raw-mode, alternate-screen, hidden-cursor, paste, focus, keyboard-flags,
 mouse, app
@@ -52,11 +62,13 @@ Keys:
   !   Panic on this thread         t   Panic on another thread in a frame
   s   Run a child program          p   Turn whole pastes on or off
   F2  Write a fence to the log     b   Ask for the background again
+  c   Copy a text                  C   Copy one that is too long for OSC 52
   d   Discard what was typed ahead. Ctrl+Q in it quits
 
 Examples:
   term_lab --log term.jsonl
   term_lab --supervise --app-step=fail-leave --log-output
+  term_lab --supervise --environment SSH_TTY=lab --ask-background
 ";
 
 /// Which settings the guard starts from.
@@ -94,6 +106,9 @@ pub struct LabOptions {
     pub interface_thread: InterfaceThread,
     pub should_log_output: bool,
     pub should_redirect_stdout: bool,
+    /// Variables for the child of a supervisor.
+    pub environment: Vec<(String, String)>,
+    pub should_stub_tools: bool,
     pub input: InputOptions,
     /// What a supervisor passes on to its child.
     pub child_arguments: Vec<String>,
@@ -111,6 +126,8 @@ impl Default for LabOptions {
             interface_thread: InterfaceThread::Same,
             should_log_output: false,
             should_redirect_stdout: false,
+            environment: Vec::new(),
+            should_stub_tools: false,
             input: InputOptions::default(),
             child_arguments: Vec::new(),
         }
@@ -147,6 +164,9 @@ pub fn parse_args(arguments: impl Iterator<Item = String>) -> Result<Invocation,
             "--print-line" => return Ok(Invocation::PrintLine(read_value()?)),
             "--supervise" => is_supervised = true,
             "--redirect-stdout" => options.should_redirect_stdout = true,
+            "--environment" => options.environment.push(read_variable(&read_value()?)?),
+            "--stub-tools" if cfg!(windows) => return Err(format!("{flag} is not for Windows")),
+            "--stub-tools" => options.should_stub_tools = true,
             _ => {
                 let value = takes_value(&flag).then(&mut read_value).transpose()?;
                 apply_flag(&mut options, &flag, value.as_deref().unwrap_or_default())?;
@@ -210,6 +230,13 @@ fn apply_flag(options: &mut LabOptions, flag: &str, value: &str) -> Result<(), S
         _ => return Err(format!("unknown argument '{flag}', see --help")),
     }
     Ok(())
+}
+
+fn read_variable(assignment: &str) -> Result<(String, String), String> {
+    assignment
+        .split_once('=')
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .ok_or_else(|| format!("'{assignment}' is not <name>=<value>"))
 }
 
 fn read_step(name: &str) -> Result<TerminalStep, String> {

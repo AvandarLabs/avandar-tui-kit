@@ -9,6 +9,7 @@ use serde_json::json;
 use super::LabResult;
 use super::args::LabOptions;
 use super::log::{self, Log};
+use super::stub_tools::give_stub_tools;
 use super::terminal_state::{record_line_settings, record_terminal_state};
 
 /// Runs the same command without `--supervise` in this terminal, then logs what
@@ -35,7 +36,11 @@ fn run_child(options: &LabOptions, log: &Log) -> io::Result<ExitStatus> {
     // The message of a panic has to stay on the screen.
     command
         .args(&options.child_arguments)
-        .env("RUST_BACKTRACE", "0");
+        .env("RUST_BACKTRACE", "0")
+        .envs(options.environment.iter().cloned());
+    if options.should_stub_tools {
+        give_stub_tools(&mut command, log, &options.log_path)?;
+    }
     if !options.should_redirect_stdout {
         return command.status();
     }

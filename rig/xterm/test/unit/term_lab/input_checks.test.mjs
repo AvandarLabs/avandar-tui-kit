@@ -17,11 +17,14 @@ const background = (phase, color, waitedMs = 5) => (
 const DARK = '#122738';
 
 /** Checks a run over what the lab logged between readiness and the end. */
-function check(scenarioName, records, { runName = scenarioName, ...overrides } = {}) {
+function check(scenarioName, records, { runName = scenarioName, alter = () => {}, ...overrides } = {}) {
   const configuration = { ...DIRECT_CONFIGURATION, ...overrides.configuration };
   const measured = overrides.measured ?? MEASURED;
   const run = listRuns(scenarioName, configuration, measured).find(({ name }) => name === runName);
   const evidence = { ...createEvidence(run, records), configuration, measured };
+  const { clipboards } = run.steps.find(({ value }) => value === 'copied') ?? {};
+  if (clipboards) evidence.looks.copied.clipboards = { ...clipboards };
+  alter(evidence);
   checkRun(scenarioName, run, evidence);
 }
 
@@ -79,6 +82,45 @@ test('a late answer comes once, after the wait', () => {
   check('background-late', [background('again', null, 200), late, ...keys]);
   assert.throws(() => check('background-late', [background('again', DARK), late, ...keys]), /no answer in time/);
   assert.throws(() => check('background-late', [background('again', null), late, late, ...keys]), /reported once/);
+});
+
+const SENT = {
+  kind: 'clipboard', routes: ['osc52-plain'], route: 'osc52-plain', delivery: 'sent-unconfirmed', failures: [], error: null,
+};
+const BLOCKED = {
+  kind: 'clipboard', routes: [], route: null, delivery: null, failures: [],
+  error: 'tmux does not let an app set the clipboard',
+};
+const output = (text) => ({ kind: 'output', writer: 'clipboard', text });
+const COPIED_BYTES = `\x1b]52;c;${Buffer.from('term_lab copy: é 界 🦀\nand a second line').toString('base64')}\x07`;
+
+test('a copy through the terminal has its exact bytes, arrives, and is never called confirmed', () => {
+  check('clipboard', [output(COPIED_BYTES), SENT]);
+  assert.throws(() => check('clipboard', [output(`${COPIED_BYTES}x`), SENT]), /the bytes of the copy/);
+  assert.throws(() => check('clipboard', [output(COPIED_BYTES), { ...SENT, delivery: 'confirmed' }]), /what the lab reports/);
+  assert.throws(() => check('clipboard', [output(COPIED_BYTES), SENT], {
+    alter: ({ looks }) => { looks.copied.clipboards.terminal = null; },
+  }), /what the clipboards hold/);
+});
+
+test('a copy that tmux blocks is refused before its first byte', () => {
+  const configuration = { tmux: 'stock' };
+  check('clipboard', [BLOCKED], { configuration });
+  check('clipboard-refused', [BLOCKED, BLOCKED], { configuration });
+  assert.throws(() => check('clipboard-refused', [BLOCKED, BLOCKED, output(COPIED_BYTES)], { configuration }), /no clipboard sequence/);
+});
+
+test('a tool gets the text once, with its own arguments', () => {
+  const configuration = { platform: 'linux' };
+  const options = { configuration, runName: 'clipboard-tool-xclip' };
+  const copy = { ...SENT, routes: ['xclip', 'xsel', 'osc52-plain'], route: 'xclip', delivery: 'confirmed' };
+  const call = {
+    kind: 'stub_tool', name: 'xclip', arguments: ['-selection', 'clipboard', '-in'],
+    text: 'term_lab copy: é 界 🦀\nand a second line',
+  };
+  check('clipboard-tools', [call, copy], options);
+  assert.throws(() => check('clipboard-tools', [copy], options), /calls of the stand-in tool/);
+  assert.throws(() => check('clipboard-tools', [{ ...call, text: 'half' }, copy], options), /calls of the stand-in tool/);
 });
 
 test('the drain with Ctrl+Q in it cannot start before g has arrived', () => {

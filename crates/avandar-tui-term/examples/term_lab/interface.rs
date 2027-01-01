@@ -18,6 +18,7 @@ use serde_json::json;
 use super::LabResult;
 use super::args::LabOptions;
 use super::canvas::Canvas;
+use super::copying::{TOO_LONG_LENGTH, copy_text};
 use super::log::Log;
 use super::record::{
     create_background_panic_record, create_background_record, create_event_record,
@@ -125,6 +126,8 @@ impl Interface<'_> {
                 }
                 KeyCode::F(2) => self.write_fence()?,
                 KeyCode::Char('b') => self.ask_background("again")?,
+                KeyCode::Char('c') => self.copy(self.options.input.copied_text)?,
+                KeyCode::Char('C') => self.copy(&"x".repeat(TOO_LONG_LENGTH))?,
                 KeyCode::Char('d') if self.discard_typed_keys()? => return Ok(false),
                 _ => {}
             }
@@ -178,6 +181,13 @@ impl Interface<'_> {
         let mut record = create_background_record(phase, color);
         record["waited_ms"] = json!(started_at.elapsed().as_millis());
         self.log.record(record)?;
+        Ok(())
+    }
+
+    fn copy(&self, text: &str) -> LabResult<()> {
+        let mut writer = self.open_writer("clipboard")?;
+        let preference = self.options.input.clipboard_preference;
+        copy_text(text, preference, &mut writer, self.log)?;
         Ok(())
     }
 

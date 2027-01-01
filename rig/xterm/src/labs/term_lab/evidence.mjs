@@ -60,12 +60,17 @@ export function isFrameShown(look, records, drawnFor = null) {
 /**
  * Looks until the terminal has caught up, and returns the last look either way.
  */
-async function lookUntil(session, isExpected) {
+async function lookUntil(session, isExpected, clipboards = null) {
+  const sample = async () => {
+    const look = await session.look();
+    if (clipboards === null) return look;
+    return { ...look, clipboards: await session.readClipboards(Object.keys(clipboards)) };
+  };
   const deadline = Date.now() + session.timeoutMs;
-  let look = await session.look();
+  let look = await sample();
   while (!isExpected(look) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, LOOK_INTERVAL_MS));
-    look = await session.look();
+    look = await sample();
   }
   return look;
 }
@@ -73,12 +78,13 @@ async function lookUntil(session, isExpected) {
 async function takeStep(session, run, step, looks) {
   if (step.action === 'look') {
     const isExpected = (look) => {
+      if (step.clipboards && !matchesPattern(look.clipboards, step.clipboards)) return false;
       const records = session.readRecords();
       // tmux 3.3's client follows its pane, so its pastes are the guard's.
       return isFrameShown(look, records, step.drawn_for) && !(run.isOuterPasteMatched && isTmux33Version(look.tmuxVersion)
         && look.isOuterPasteOn !== records.findLast((record) => record.kind === 'guard').active_steps.includes('paste'));
     };
-    const look = await lookUntil(session, isExpected);
+    const look = await lookUntil(session, isExpected, step.clipboards);
     assert.ok(isExpected(look), `${run.name}: the look '${step.value}' never saw what it waited for, `
       + `with the rows ${JSON.stringify(look.rows)}`);
     looks[step.value] = look;

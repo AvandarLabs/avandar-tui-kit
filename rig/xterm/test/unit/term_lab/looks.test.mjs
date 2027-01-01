@@ -22,8 +22,9 @@ const START_FRAME = createFrame(1, 'none');
  * each key. `screen` says which rows are seen at the look number it is given.
  */
 async function drive(scenarioName, { configuration = DIRECT_CONFIGURATION, frames = [START_FRAME], answers = {},
-  screen, paste = () => undefined, records: extraRecords = [], alter = () => {} }) {
-  const [run] = listRuns(scenarioName, configuration);
+  screen, paste = () => undefined, records: extraRecords = [], alter = () => {}, runName, readClipboards }) {
+  const runs = listRuns(scenarioName, configuration);
+  const run = runName === undefined ? runs[0] : runs.find(({ name }) => name === runName);
   const evidence = createEvidence(run, extraRecords);
   evidence.configuration = configuration;
   // A result that went to a file is not on the screen.
@@ -56,6 +57,7 @@ async function drive(scenarioName, { configuration = DIRECT_CONFIGURATION, frame
       numLooks += 1;
       return { ...evidence.looks.entered, rows: screen(records, numLooks), ...paste(records, numLooks) };
     },
+    readClipboards,
     waitForExit: async () => run.exitCode,
   };
   const collected = await collectEvidence(session, run);
@@ -223,4 +225,55 @@ test('drain requires the frame after i', async () => {
   assert.deepEqual(run.steps.find((step) => step.value === 'drained').drawn_for, { last_event: "Char('i')" });
   evidence.looks.drained.rows = START_FRAME.rows;
   assert.throws(() => checkRun('drain', run, evidence), /whole in 'drained'/);
+});
+
+const COPIED_TEXT = 'term_lab copy: é 界 🦀\nand a second line';
+const TOO_LONG = 'OSC 52 takes 74000 bytes and the text has 74001';
+const COPY_RECORD = {
+  kind: 'clipboard', routes: ['osc52-plain'], route: 'osc52-plain', delivery: 'sent-unconfirmed', failures: [], error: null,
+};
+const REFUSED_RECORD = {
+  ...COPY_RECORD, route: null, delivery: null, failures: [TOO_LONG], error: `Could not set the clipboard: ${TOO_LONG}`,
+};
+const COPY_OUTPUT = {
+  kind: 'output', writer: 'clipboard', text: `\x1b]52;c;${Buffer.from(COPIED_TEXT).toString('base64')}\x07`,
+};
+const COPY_CASES = [
+  {
+    scenarioName: 'clipboard', clipboard: 'terminal', reads: [null, 'half', COPIED_TEXT], lastKey: 'c',
+    answers: { c: [createPressRecord("Char('c')"), COPY_OUTPUT, COPY_RECORD, createFrame(2, "Char('c')")] },
+  },
+  {
+    scenarioName: 'clipboard-refused', clipboard: 'terminal', reads: ['stale', 'half', null], lastKey: 'C',
+    answers: { C: [createPressRecord("Char('C')"), REFUSED_RECORD, createFrame(2, "Char('C')")] },
+  },
+  {
+    scenarioName: 'clipboard', runName: 'clipboard-not-allowed', configuration: createMacosConfiguration('iterm2', 'none'),
+    clipboard: 'system', reads: ['stale', 'half', null], lastKey: 'b',
+    answers: {
+      c: [createPressRecord("Char('c')"), COPY_OUTPUT, COPY_RECORD, createFrame(2, "Char('c')")],
+      b: [createPressRecord("Char('b')"), { kind: 'background', phase: 'again' }, createFrame(3, "Char('b')")],
+    },
+  },
+];
+
+test('a copy needs its own frame and the complete clipboard', async () => {
+  for (const { reads, clipboard, lastKey, ...options } of COPY_CASES) {
+    let numReads = 0;
+    const readClipboards = async () => {
+      numReads += 1;
+      return { [clipboard]: reads[Math.min(numReads, reads.length) - 1] };
+    };
+    await assert.rejects(drive(options.scenarioName, {
+      ...options, readClipboards, screen: createStuckScreen(1),
+    }), createNotSeenPattern('copied'));
+    numReads = 0;
+    const { run, evidence } = await drive(options.scenarioName, { ...options, readClipboards, screen: getLastRows });
+    assert.equal(numReads, 3);
+    assert.deepEqual(evidence.looks.copied.clipboards, { [clipboard]: reads.at(-1) });
+    assert.ok(!Object.hasOwn(evidence.looks.after, 'clipboards'));
+    assert.deepEqual(run.steps.find(({ value }) => value === 'copied').drawn_for, { last_event: `Char('${lastKey}')` });
+    evidence.looks.copied.rows = START_FRAME.rows;
+    assert.throws(() => checkRun(options.scenarioName, run, evidence), /whole in 'copied'/);
+  }
 });

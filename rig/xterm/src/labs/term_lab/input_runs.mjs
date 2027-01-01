@@ -1,4 +1,4 @@
-/** The runs that read and ask: pastes, typed keys, colors. */
+/** The runs that read, ask and copy: pastes, typed keys, colors, the clipboard. */
 
 import { createLookStep, createPressStep, createRun, FULL_MODES, PRESSED } from './run_parts.mjs';
 
@@ -8,6 +8,14 @@ export const INPUT_SCENARIO_SUMMARIES = Object.freeze({
   background: 'The background color, or nothing where the terminal does not answer',
   'background-typing': 'Keys typed while waiting for the color arrive in order',
   'background-late': 'A late answer is swallowed and still reported',
+  clipboard: 'Copying through the terminal, where it and tmux let it',
+  'clipboard-refused': 'A copy that cannot work writes nothing',
+  'clipboard-tools': 'Copying with the system\'s own tool',
+});
+
+/** What `c` copies for each name of `--clipboard-text`. */
+export const COPIED_TEXTS = Object.freeze({
+  lines: 'term_lab copy: é 界 🦀\nand a second line', accent: 'é', letter: 'a',
 });
 
 const LONG_TEXT = Array.from(
@@ -24,6 +32,9 @@ const paste = (text) => ({
   action: 'paste', value: text, until: { kind: 'event', event: { kind: 'Paste' } },
 });
 const type = (keys, until = null) => ({ action: 'type', value: keys, until });
+/** Looks once the frame after a copy is shown, and at each clipboard named. */
+const lookAtCopy = (clipboards, key = 'c') => ({ ...createLookStep('copied', { last_event: `Char('${key}')` }), clipboards });
+const setVariables = (...assignments) => assignments.flatMap((assignment) => ['--environment', assignment]);
 
 /** With whole pastes off, every terminal types a paste. */
 const createPasteAsKeysRun = (name, text) => createRun(name, {
@@ -109,8 +120,114 @@ const BACKGROUND_RUN_LISTS = Object.freeze({
   })],
 });
 
+/** The form of OSC 52 that gets through, or `null` where tmux lets none. */
+function findOsc52Form({ tmux }) {
+  return { none: 'osc52-plain', stock: null, full: 'osc52-both', 'cc-stock': 'osc52-plain', 'cc-full': 'osc52-both' }[tmux];
+}
+
+const createCopy = (routes, overrides) => ({
+  routes, route: null, delivery: null, failures: [], error: null, ...overrides,
+});
+const BLOCKED_COPY = createCopy([], { error: 'tmux does not let an app set the clipboard' });
+const sentCopy = (route) => createCopy([route], { route, delivery: 'sent-unconfirmed' });
+
+const TOO_LONG = 'OSC 52 takes 74000 bytes and the text has 74001';
+const refusedCopy = (route) => (route === null ? BLOCKED_COPY : createCopy([route], {
+  failures: [TOO_LONG], error: `Could not set the clipboard: ${TOO_LONG}`,
+}));
+
+/** Every clipboard that can be seen in a configuration, holding `text` or `null`. */
+function nameClipboards({ terminal, tmux }, text) {
+  if (terminal === 'orca') return {};
+  return { [terminal === 'iterm2' ? 'system' : 'terminal']: text, ...(tmux === 'none' ? {} : { tmux: text }) };
+}
+
+const COPY = createPressStep('c', { kind: 'clipboard' });
+/** Over SSH only the terminal is asked, so no tool of this machine is started. */
+const REMOTE_SESSION = setVariables('SSH_TTY=lab');
+
+function createCopyRun(name, configuration, overrides) {
+  const form = findOsc52Form(configuration);
+  const text = form === null ? null : COPIED_TEXTS.lines;
+  return createRun(name, {
+    args: [...REMOTE_SESSION, '--log-output'],
+    steps: [COPY, lookAtCopy(nameClipboards(configuration, text)), createPressStep('q')],
+    copies: [form === null ? BLOCKED_COPY : sentCopy(form)],
+    ...overrides,
+  });
+}
+
+function listClipboardRuns(configuration) {
+  if (configuration.terminal !== 'iterm2') return [createCopyRun('clipboard', configuration)];
+  // iTerm2 leaves the clipboard alone until its own setting allows it, and tmux does not know.
+  const refused = { ...nameClipboards(configuration, COPIED_TEXTS.lines), system: null };
+  const isBlocked = findOsc52Form(configuration) === null;
+  return [
+    createCopyRun('clipboard-not-allowed', configuration, isBlocked ? {} : {
+      // Without tmux, the answer to a color question shows that iTerm2 has read the copy.
+      steps: [COPY, createPressStep('b', { kind: 'background', phase: 'again' }), lookAtCopy(refused, 'b'), createPressStep('q')],
+    }),
+    createCopyRun('clipboard-allowed', configuration, { isClipboardAllowed: true }),
+  ];
+}
+
+function listRefusedRuns(configuration) {
+  const form = findOsc52Form(configuration);
+  const copyTooLong = createPressStep('C', { kind: 'clipboard' });
+  return [createRun('clipboard-refused', {
+    args: [...REMOTE_SESSION, '--log-output'],
+    steps: [
+      ...(form === null ? [COPY] : []), copyTooLong, lookAtCopy(nameClipboards(configuration, null), 'C'), createPressStep('q'),
+    ],
+    copies: [...(form === null ? [BLOCKED_COPY] : []), refusedCopy(form)],
+  })];
+}
+
+/** A session on this machine, wherever the harness itself was started from. */
+const LOCAL_SESSION = setVariables('SSH_CONNECTION=', 'SSH_CLIENT=', 'SSH_TTY=', 'WSL_DISTRO_NAME=');
+
+function createToolRun(name, configuration, tool, overrides) {
+  const form = findOsc52Form(configuration);
+  return createRun(name, {
+    copies: [createCopy([tool, ...(form === null ? [] : [form])], { route: tool, delivery: 'confirmed' })],
+    ...overrides,
+  });
+}
+
+/** The machine's own tool, whose text is read back from the machine's clipboard. */
+function listRealToolRuns(configuration, tool) {
+  return Object.entries(COPIED_TEXTS).map(([name, text]) => createToolRun(`clipboard-tool-${name}`, configuration, tool, {
+    args: [...LOCAL_SESSION, '--clipboard-text', name],
+    steps: [COPY, lookAtCopy({ system: text }), createPressStep('q')],
+  }));
+}
+
+/** Stand-ins for the tools of a person's own machine, whose clipboard nothing here touches. */
+function listStubToolRuns(configuration) {
+  const createStubRun = (tool, toolArguments, variables = []) => createToolRun(
+    `clipboard-tool-${tool}`, configuration, tool, {
+      args: ['--stub-tools', ...LOCAL_SESSION, ...setVariables(...variables)],
+      steps: [COPY, lookAtCopy({ terminal: null }), createPressStep('q')],
+      stubTool: { name: tool, arguments: toolArguments, text: COPIED_TEXTS.lines },
+    });
+  if (configuration.platform === 'macos') return [createStubRun('pbcopy', [])];
+  const x11Run = createStubRun('xclip', ['-selection', 'clipboard', '-in'], ['WAYLAND_DISPLAY=', 'DISPLAY=:0']);
+  x11Run.copies[0].routes.splice(1, 0, 'xsel');
+  return [createStubRun('wl-copy', [], ['WAYLAND_DISPLAY=wayland-0', 'DISPLAY=']), x11Run];
+}
+
+function listToolRuns(configuration) {
+  if (configuration.platform === 'windows') return listRealToolRuns(configuration, 'clip.exe');
+  // The machine behind iTerm2 is a virtual one, made for these runs.
+  return configuration.terminal === 'iterm2'
+    ? listRealToolRuns(configuration, 'pbcopy') : listStubToolRuns(configuration);
+}
+
 export const INPUT_RUN_LISTS = Object.freeze({
   paste: listPasteRuns,
   drain: listDrainRuns,
   ...BACKGROUND_RUN_LISTS,
+  clipboard: listClipboardRuns,
+  'clipboard-refused': listRefusedRuns,
+  'clipboard-tools': listToolRuns,
 });

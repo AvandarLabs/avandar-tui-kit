@@ -3,6 +3,7 @@
 import { clickCell } from '../../cell_coords.mjs';
 import { readCompleteJsonLines, waitForLogRecords, waitForProbeReady } from '../../ready_waiter.mjs';
 import { withManagedSession } from '../support/managed_session.mjs';
+import { readSystemClipboard } from './system_clipboard.mjs';
 import { readMeasured } from '../support/measured.mjs';
 import { readScreenRows } from '../support/screen_rows.mjs';
 
@@ -19,6 +20,20 @@ function createActions({ bridge, timeoutMs }) {
     focus: () => bridge.focusTerminal(),
   };
 }
+
+/** The text of the last sequence that asked the outer terminal for its clipboard. */
+async function readTerminalClipboard({ bridge, timeoutMs }) {
+  const { osc52Payloads } = await bridge.getTerminalState(timeoutMs);
+  const payload = osc52Payloads.at(-1);
+  return payload === undefined ? null : payload.decodedText ?? `unreadable: ${payload.raw}`;
+}
+
+/** What each clipboard holds, by its name in a run, or `null` for nothing. */
+const CLIPBOARD_READERS = Object.freeze({
+  terminal: readTerminalClipboard,
+  tmux: ({ session }) => session.readTmuxBuffer(),
+  system: () => readSystemClipboard(),
+});
 
 function createSession(context) {
   const { bridge, session, logPath, timeoutMs, tmuxMode } = context;
@@ -43,6 +58,8 @@ function createSession(context) {
           isOuterPasteOn: (await bridge.getTerminalState(timeoutMs)).bracketedPasteMode,
         };
     },
+    readClipboards: async (names) => Object.fromEntries(await Promise.all(
+      names.map(async (name) => [name, await CLIPBOARD_READERS[name](context)]))),
     waitForExit: async () => (await session.waitForExit(timeoutMs)).exitCode,
   };
 }

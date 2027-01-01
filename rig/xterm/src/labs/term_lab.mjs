@@ -16,7 +16,7 @@ function createScenario({ name, summary, tmux, platforms }) {
 export default Object.freeze({
   package: 'avandar-tui-term',
   features: ['mouse'],
-  summary: 'Setup and cleanup after an exit, an error and a panic',
+  summary: 'Setup and cleanup, pastes, colors and the clipboard',
   defaultScenario: 'all',
   timeoutMs: 20000,
   scenarios: Object.fromEntries(

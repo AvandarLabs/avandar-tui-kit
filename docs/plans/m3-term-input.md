@@ -6721,7 +6721,7 @@ git commit -m "feat(term): ask tmux what it lets through"
 - Modify: `rig/xterm/src/labs/term_lab.mjs`, `rig/xterm/src/labs/term_lab/input_runs.mjs`, `rig/xterm/src/labs/term_lab/input_checks.mjs`, `rig/xterm/src/labs/term_lab/runs.mjs`, `rig/xterm/src/labs/term_lab/evidence.mjs`, `rig/xterm/src/labs/term_lab/xterm_driver.mjs`, and in `crates/avandar-tui-term/examples/term_lab/`: `args.rs`, `args/input.rs`, `interface.rs`, `main.rs`, `supervisor.rs`
 - Test: `rig/xterm/test/unit/term_lab/{input_checks,evidence,looks}.test.mjs`, `rig/xterm/test/fixtures/term_lab_evidence.mjs`
 
-- [ ] **Step 1: The failing tests**
+- [x] **Step 1: The failing tests**
 
 In `rig/xterm/test/unit/term_lab/evidence.test.mjs`, replace:
 
@@ -6835,13 +6835,13 @@ test('a tool gets the text once, with its own arguments', () => {
 });
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
 Expected: FAIL, missing clipboard scenarios, including ``TypeError: RUN_LISTS[scenarioName] is not a function``.
 
-- [ ] **Step 3: Who gets a copy, by terminal and tmux**
+- [x] **Step 3: Who gets a copy, by terminal and tmux**
 
 In `rig/xterm/src/labs/term_lab/input_runs.mjs`, replace:
 
@@ -7036,7 +7036,7 @@ with:
   'clipboard-tools': { terminals: ['xterm', 'iterm2'], tmux: ['none'] },
 ```
 
-- [ ] **Step 4: Clipboards as evidence**
+- [x] **Step 4: Clipboards as evidence**
 
 In `rig/xterm/src/labs/term_lab/evidence.mjs` give `lookUntil` a third
 parameter `clipboards = null`. Use this local function for **both**
@@ -7156,7 +7156,7 @@ with:
   summary: 'Setup and cleanup, pastes, colors and the clipboard',
 ```
 
-- [ ] **Step 5: What must hold**
+- [x] **Step 5: What must hold**
 
 In `rig/xterm/src/labs/term_lab/input_checks.mjs`, replace:
 
@@ -7247,7 +7247,7 @@ with:
   'clipboard-tools': checkClipboardTools,
 ```
 
-- [ ] **Step 6: See them pass, and see the laboratory fail**
+- [x] **Step 6: See them pass, and see the laboratory fail**
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
@@ -7257,7 +7257,7 @@ Run: `just xterm term_lab clipboard`
 
 Expected: FAIL with `Process exited before writing ready sentinel`, because the laboratory does not know `--environment`.
 
-- [ ] **Step 7: The laboratory copies, and says how it went**
+- [x] **Step 7: The laboratory copies, and says how it went**
 
 Create `crates/avandar-tui-term/examples/term_lab/copying.rs`:
 
@@ -7652,7 +7652,7 @@ with:
         Ok(())
 ```
 
-- [ ] **Step 8: The laboratory in the place of the tools**
+- [x] **Step 8: The laboratory in the place of the tools**
 
 Create `crates/avandar-tui-term/examples/term_lab/stub_tools.rs`:
 
@@ -7783,7 +7783,7 @@ fn run() -> LabResult<ExitCode> {
     }
 ```
 
-- [ ] **Step 9: See all scenarios pass, without tmux and in it**
+- [x] **Step 9: See all scenarios pass, without tmux and in it**
 
 Run: `just xterm term_lab`, then `just xterm-tmux stock term_lab`, then `just xterm-tmux full term_lab`
 
@@ -7793,7 +7793,7 @@ Run: `cargo clippy -p avandar-tui-term --all-targets --all-features --target x86
 
 Expected: PASS.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```sh
 git add crates/avandar-tui-term rig/xterm

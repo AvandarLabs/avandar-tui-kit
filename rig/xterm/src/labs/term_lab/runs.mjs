@@ -35,6 +35,8 @@ const LIMITS = Object.freeze({
   paste: { terminals: ['xterm', 'iterm2'] },
   // Only the browser's terminal can be told to answer late.
   'background-late': { terminals: ['xterm'], tmux: ['none'], platforms: ['linux', 'macos'] },
+  'clipboard-refused': { terminals: ['xterm'], platforms: ['linux', 'macos'] },
+  'clipboard-tools': { terminals: ['xterm', 'iterm2'], tmux: ['none'] },
 });
 
 /** The scenarios of one kind of terminal, each with where it applies. */

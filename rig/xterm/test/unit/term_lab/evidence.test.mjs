@@ -60,7 +60,9 @@ test('a terminal gets the scenarios that it can take part in', () => {
   const listNames = (terminal) => listScenarios(terminal).map(({ name }) => name);
   assert.deepEqual(listNames('xterm'), Object.keys(SCENARIO_SUMMARIES));
   const missingInOrca = listNames('xterm').filter((name) => !listNames('orca').includes(name));
-  assert.deepEqual(missingInOrca, ['paste', 'background-late']);
+  assert.deepEqual(missingInOrca, ['paste', 'background-late', 'clipboard-refused', 'clipboard-tools']);
+  const tools = listScenarios('xterm').find(({ name }) => name === 'clipboard-tools');
+  assert.deepEqual([tools.tmux, tools.platforms], [['none'], ['linux', 'macos', 'windows']]);
 });
 
 test('Orca, which sends text only, is asked for no pointer, focus or modified key', () => {

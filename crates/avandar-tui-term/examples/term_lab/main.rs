@@ -8,12 +8,14 @@
 mod app_step;
 mod args;
 mod canvas;
+mod copying;
 mod hook;
 mod interface;
 mod log;
 mod record;
 mod session;
 mod steps;
+mod stub_tools;
 mod supervisor;
 mod terminal_state;
 mod writers;
@@ -39,6 +41,10 @@ fn main() -> ExitCode {
 }
 
 fn run() -> LabResult<ExitCode> {
+    if let Some(name) = stub_tools::find_own_tool_name() {
+        stub_tools::run_as_tool(&name)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     match args::parse_args(std::env::args().skip(1))? {
         Invocation::Help => print!("{}", args::HELP),
         Invocation::PrintLine(line) => println!("{line}"),
