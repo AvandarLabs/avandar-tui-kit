@@ -1252,7 +1252,7 @@ git commit -m "feat(pty): decide which variables a child gets"
 - Create: `crates/avandar-tui-pty/src/screen.rs`, `crates/avandar-tui-pty/src/keys.rs`, `crates/avandar-tui-pty/src/keys/tests.rs`, `crates/avandar-tui-pty/src/paste.rs`
 - Change: `crates/avandar-tui-pty/src/lib.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 The key tests are the spec's table, row by row.
 
@@ -1615,13 +1615,13 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-pty`
 
 Expected: FAIL to compile, with ``unresolved import `keys::key_to_bytes` ``.
 
-- [ ] **Step 3: Write the screen's types, the keys and the paste**
+- [x] **Step 3: Write the screen's types, the keys and the paste**
 
 `PaneModes` lives with the screen, because a child sets its modes by writing to
 it.
@@ -1934,13 +1934,13 @@ fn text_to_typed(text: &str) -> String {
 #[cfg(test)]
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-pty`
 
 Expected: PASS, 30 tests: 9 of `keys`, 6 of `paste` and 1 of `screen` are new.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-pty/src

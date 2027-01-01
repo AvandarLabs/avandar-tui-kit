@@ -5,8 +5,14 @@
 
 mod env;
 mod error;
+mod keys;
+mod paste;
+mod screen;
 mod status;
 
 pub use env::{DEFAULT_ENVIRONMENT_NAMES, DEFAULT_ENVIRONMENT_PREFIXES, PaneEnvironment};
 pub use error::PtyError;
+pub use keys::key_to_bytes;
+pub use paste::paste_to_bytes;
+pub use screen::{PaneCell, PaneModes, PaneScreen};
 pub use status::{PaneExit, PaneStatus};
