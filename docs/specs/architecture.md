@@ -39,7 +39,7 @@ is written, not ahead of it.
 | `avandar-tui-pty` | Embedded terminal panes, key encoding, child supervision | `mouse` | `avandar-tui-widgets`; `ratatui-mouse` behind `mouse` |
 | `avandar-tui-agent` | Coding-agent frontends: launch, resume, typing and submitting prompts, message queues | `pty`, `resume-evidence`, `uuid` | `avandar-tui-pty` behind `pty` |
 | `avandar-tui-widgets` | Style, layout, commands and keys, pickers, trees, input and forms | `fuzzy`, `tree`, `tree-walk`, `clap`, `jiff`, `mouse` | `ratatui-mouse` behind `mouse` |
-| `avandar-tui-document` | Document opening, viewing and (in M9.b) opt-in editing: markdown, scrollable documents, logs, open targets, nano/vim editing | `markdown`, `mouse` (plus editor features if M9.a selects an upstream crate) | `avandar-tui-widgets`; `ratatui-mouse` behind `mouse` |
+| `avandar-tui-document` | Document opening, viewing and (in M9.b) opt-in editing: markdown, scrollable documents, logs, open targets, nano/vim editing | `markdown`, `mouse` | `avandar-tui-widgets`; `ratatui-mouse` behind `mouse` |
 | `avandar-tui-charts` | Text charts and tables | none | `avandar-tui-widgets` |
 | `avandar-tui-tasks` | Background work a UI needs | `process`, `tokio` | none |
 | `avandar-tui-kit` | The umbrella. Owns no code. | see [The umbrella crate](#the-umbrella-crate) | all eight, each optional |
@@ -247,13 +247,12 @@ that registers them in a `ratatui_mouse::HitAreas<T>`.
 
 Opening, viewing and (in M9.b) editing documents in different forms.
 
-M9.a delivers read-only parity for the source apps, preceded by an ecosystem
-survey of existing ratatui document-viewer and text-editor crates so the
-buffer, cursor and settings (`is_editable` off by default, plus editor-style
-options) are shaped for editing from the start and can wrap a solid upstream
-crate where one fits. M9.b adds opt-in editing with caller-selectable
-nano-style (modeless chords) and vim-style (`Normal` and `Insert` modes with
-common cursor motions) editing.
+The [M9.a survey](avandar-tui-document.md#survey-result) found no
+viewer or editor that met the requirements. The view keeps its own
+logical text, cursor and map from drawn cells to the source. M9.b
+uses that same map with a private buffer. Callers opt into editing
+with nano-style chords or vim's `Normal` and `Insert` modes. Both
+styles use the existing crate features.
 
 | Module | Holds | Inventory elements that land here |
 | --- | --- | --- |

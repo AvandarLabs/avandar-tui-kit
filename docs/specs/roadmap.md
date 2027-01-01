@@ -909,7 +909,7 @@ person using an app.
 | dif | A saved Claude Code session without a turn starts fresh, and so does a saved Codex id without its session file | M8 |
 | dif | `file.rs:12:5` opens line 12 in an editor that takes a line. The opener itself works on every platform the toolkit supports. dif's own list of supported systems does not grow. | M9.a |
 | dif | Markdown: quotes get a bar, blank lines in code blocks stay, wide tables share the width, a copied paragraph is one line, and moving up or down keeps the column | M9.a |
-| dif | A copied table is its cells with tabs between them and one line per row, whole where the view shortens them. Copied code keeps its own indentation and blank lines, without the indent the view adds. The cursor passes over borders, and a border alone copies nothing. | M9.a |
+| dif | A copied table keeps tabs between present cells, including an empty first cell, and a line per selected record. Cut values copy whole. A stacked label adds nothing. The header copies once only when the source range includes it (PX99). Copied code keeps its own indentation and blank lines, without the indent the view adds. The cursor passes over borders, and a border alone copies nothing. | M9.a |
 | dif | A word or an address wider than the pane goes on in the next row, and `o` opens the whole of it from any of its rows. Today it stays on one row and the view scrolls sideways. Code still does. | M9.a |
 | dif | Markdown: a nested list starts on its own row and is indented evenly, punctuation stays with its word where it fits, no empty row is added at the end, an image's text is muted, inline code shows its backticks when color is off, and a table with no room for one cell per column becomes `Header: value` rows | M9.a |
 | dif | A triple click in a document selects the whole paragraph, not one drawn row. A table row, a list item and a line of code each stay one unit. An empty guide has no cursor. | M9.a |
@@ -1023,7 +1023,7 @@ outcome and interfaces stay the same.
   | `widget_lab` | `m10-keys`, `m10-widget-lab`, `m12-form`. M9.b has its own lab, `document_lab`. |
   | `pane_lab` | `m7-pty-pane`, `m7-pty-render`, `m8-agent-control` |
   | Glue rows of the umbrella's `mouse` feature | `m3-term-labs`, `m7-pty-render`, `m10-widget-lab` |
-  | The umbrella's `full` feature | `m12-form` adds it once, with a test that it lists every feature, then `m9b-document-editing` if it adds one |
+  | The umbrella's `full` feature | `m12-form` adds it once and checks that it lists every feature. `m9b-document-editing` adds no feature. |
   | `docs/decisions.md` | `m2-publish-ready`, `m9a-document-view`, `m12-form`, `m9b-document-editing`, `m2-first-release`, `roadmap-closeout` |
   | Versions in the root manifest | `m2-first-release` only: the first version in a commit of its own, the later ones inside a release pull request |
 
@@ -1151,8 +1151,8 @@ which these day summaries do not use.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m9a-document-view` | A survey of ratatui viewer and editor crates, recorded with the choice it leads to. Then the crate with `markdown` and `document`, copying from the source. | The [survey](avandar-tui-document.md#survey-result) came first and took no crate, so the buffer, view and cursor are the crate's own. Not in the umbrella yet. | `m4-style`, `m4-style-corrections` |
-| `m9a-document-open` | `log`, `target` and `open`, the umbrella’s `document` with `widgets` for the theme | Read-only, which is a complete capability | `m9a-document-view` |
-| `m9a-dif-documents` | dif's markdown, guide view and opener, and copying from them | dif keeps reading its files itself | `m9a-document-open`, `m10-widget-lab`, `m8-dif-agent` |
+| `m9a-document-open` | `log`, `target` and `open`, plus ATK-77 and ATK-82 (PX99) in Task 4 | Verify whole records and header selection before Task 8 makes the crate publishable and adds `document` with `widgets` for the theme | `m9a-document-view` |
+| `m9a-dif-documents` | dif's markdown, guide view and opener, and copying from them | dif keeps reading its files itself. Check ATK-77 and PX99 with drags and triple clicks. | `m9a-document-open`, `m10-widget-lab`, `m8-dif-agent` |
 | `m9a-huckleberry-pager` | The pager is `document` without a cursor. Hosted frames, output, notices and summaries travel as ratatui lines. | Old ANSI producers are converted at one boundary | `m9a-document-open`, `m6-huckleberry-tasks` |
 
 `m9a-dif-documents` needs `m10-widget-lab` because that slice turns on selection
@@ -1165,9 +1165,11 @@ no sooner.
 | --- | --- | --- | --- |
 | `m9b-document-editing` | Opt-in nano and vim editing, undo, dirty state, save and cancel reported to the app, with key fixtures of its own in layers 3 to 7 | Nothing in M10 to M13 waits for it. Saving is the caller's. | `m9a-document-open`, `m12-form` |
 
-Its plan assumes a small private text buffer: the survey in
-`m9a-document-view` found no upstream crate that fits. It comes after `m12-form` because both edit the umbrella's `full`
-feature and the terminal docs.
+The [survey](avandar-tui-document.md#survey-result) in `m9a-document-view`
+found no upstream crate that fits. The private buffer uses the viewer's
+line splitter. `m9b-document-editing` follows `m12-form` for the shared
+terminal documentation and the widget lab helpers used by the editor lab.
+It checks the existing `full` feature without changing it.
 
 ### M10: widgets, layout and command
 
@@ -1339,7 +1341,7 @@ plans rest on. It was given for the user, not by them.
 | PX18, huckleberry-cli's dark styles | Its own selected and warning styles, or the shared ones | Its own, through `Theme::with_role` | Bold bright white selection and bold bright yellow warnings in the dark palette, applied again when a late answer rebuilds the theme | The shared defaults | Yes | Complements PX7. Tested on the widget and the line path, in all four palettes. |
 | PX19, unfinished crates | Publishable at the first complete capability, or only when the crate is finished | The first complete capability | `publish = false` and out of the umbrella until then. Feature checks cover every crate, packaging every publishable one with what it depends on. Style alone and read-only documents alone stay usable as features are added. | Publishing partial crates | Yes | Complements PX3 and PX4. Publishing still needs its own authorization. |
 | PX20, the written specs | Approve the first version, or change it | Approve | Not approved. Ten required changes, all made in the version PX24 is about. | Approving the first version | No | Dependencies, release boundaries, terminal evidence, process life, prompts and text contracts were corrected. |
-| PX21, copying from documents in dif | Copy cells and code as text, or keep the drawn result | As text: it follows from PX16 | Tabs between table cells and a line break between rows, shortened cells whole, code with its own indentation and blank lines. No borders, padding or added indent. A border alone copies nothing, and the cursor passes over borders. | Copying the drawing | Yes, extended | Extends PX16 and PX17. A copy is the same at any width. Tests cover narrow and partial selections, code and the cursor. |
+| PX21, copying from documents in dif | Copy cells and code as text, or keep the drawn result | As text: it follows from PX16 | Tabs between table cells and a line break between rows, shortened cells whole, code with its own indentation and blank lines. No borders, padding or added indent. A border alone copies nothing, and the cursor passes over borders. | Copying the drawing | Yes, extended | Extends PX16 and PX17. The same source range copies the same text at any width. PX99 qualifies which rows a drag across a stack reaches. Tests cover narrow and partial selections, code and the cursor. |
 | PX22, brain's copies inside tmux | Refuse a copy tmux is known to drop, or keep reporting it as copied | Refuse: tmux was measured to drop it | Refuse before the first byte, say that tmux blocked it, name `set-clipboard on`, and change no setting. OSC 52 stays the route inside tmux and over SSH. | Keeping today's message | Yes, extended | Extends PX17. A tmux that did not answer, and a client in control mode, which passes everything on, are not a block. An OSC 52 copy is always reported as sent and not confirmed. |
 | PX23, process libraries | `win32job` for panes and `process-wrap` for tasks on Windows only, or another route | Those two: `portable-pty` starts a pane's child itself, and Unix needs neither | `win32job` 2.1 on Windows in the pane, private. `process-wrap` 11.1 on Windows only, for tasks with `process`. `rustix` 1 on Unix in both, and no direct `nix`. | One library for both; `process-wrap` on Unix | Yes | Amends PX10 and PX15. Rust 1.88 is checked. Containment is proved before the child can run, then the end of the child and its descendants and an empty job, with a held stream, a kill, a drop and a retry. A timeout or a closed console alone proves nothing. |
 | PX24, the revised specs | Approve this version as the basis for the plans, or send it back | Approve | Approved for the user: this roadmap, the seven crate specs, and the changes to the architecture spec, the decisions and the milestones. | Sending it back | Yes | Follows PX14 and settles what PX20 left. `m6-tasks-process` comes before `m12-form`, so `full` is checked with `tasks`, `process` and `tokio` even if they are late. `m13-brain-mouse` holds only itself. The pending proofs and the editor survey stay with their slices, and every open question below stays the user's. |
@@ -1382,6 +1384,7 @@ plans rest on. It was given for the user, not by them.
 | PX72, ATK-40 | Correct the first sentence on `has_stream_left_open` or leave it | Describe the end of the wait accurately | Update only that sentence in `m6-tasks-reaping` after the process slice lands. | Retaining the old sentence or changing both | Yes | Reading may continue after the wait ends. The truncation sentence stays. |
 | PX79, ATK-34 | Which signal outcomes qualify under PX69? | Count a successful call or macOS `EPERM` for this exception alone | The keeper must actually issue the group signal with confirmed ownership. Keep the independent macOS recheck and every other PX69 guard. | Requiring success on macOS, accepting skips or other errors, or inferring an empty group | Yes | Even a lone ended child can give `EPERM` on macOS. A hidden descendant may survive. |
 | PX80, ATK-42 | Which daily summary row carries the average at an exact boundary? | Keep the formula and align with a bar of equal value | Draw the dots and number on the top filled row of that bar. Preserve clamping and all other rows. | Keeping the earlier screen row, rounding every position to the nearest row or using a broad tolerance | Yes | With 10, 8, 6, 8 over five rows, 10.0 stays on row one and 8.0 accompanies the dots on row two. No piped bytes change. |
+| PX99, ATK-82 | Select the body as shown, draw a separate header, or distinguish drag and triple click | Use the selected source range so identical endpoints agree | A stack with records has no separate header row. Selecting every displayed row starts in the body in either direction. A range from earlier text through the header includes it once. Grid headers and a header shown alone remain selectable. | Repeating a header in a narrow view, adding gesture information to the selection API | Yes | Narrows PX21 and preserves PX32 and PX71. A single stacked record can occupy the whole table. A triple click on it still copies one record. |
 
 ### Open, with the default the plans use
 

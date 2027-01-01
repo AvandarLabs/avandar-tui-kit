@@ -41,6 +41,14 @@ rebase when it is merged.
 | `m8-dif-agent` | `grep -rn 'type LlmSession' apps/difit-wrapper/src/agent.rs` | One line |
 | dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 650 tests |
 
+Check ATK-77 and ATK-82 on the exact toolkit pin before adoption.
+Run `cargo test --locked -p avandar-tui-document --all-features --test copying --test targets`
+in `$TOOLKIT`. Require `whole_records_keep_an_empty_first_column`,
+`only_a_selected_source_header_is_copied`,
+`a_hidden_header_does_not_open_its_file` and
+`the_logical_cursor_names_a_target_before_layout` to pass. A missing case holds
+the pin. See [PX99](../specs/roadmap.md#made-for-the-user-not-by-them).
+
 Tests that run a program in a pane start `$SHELL -ic` and wait up to 10 seconds.
 A slow shell profile fails them. With zsh, `export ZDOTDIR="$(mktemp -d)"` gives
 the tests an empty profile.
@@ -178,7 +186,10 @@ Commands run in `apps/difit-wrapper` unless a step says otherwise.
 They draw the diff guide on a screen, move in it with keys, and copy with a drag
 or with three clicks, which go through the mouse controller like any others. A
 triple click lands on a middle row of its paragraph, and an agent's text stands
-beside it.
+beside it. In the table test, use a fresh reader per gesture so click
+counts cannot carry over. A screen of 20 columns leaves eight inside
+the guide. A drag across the four displayed rows and a triple click
+inside that one record must agree. Keep the wide grid check too.
 
 Create `apps/difit-wrapper/src/tui/app/document_tests.rs`:
 
@@ -398,6 +409,37 @@ fn a_table_is_copied_as_its_cells_and_a_border_copies_nothing() {
     let copied = format!("File\tWhy\na.rs\t{words}");
     assert_eq!(reader.copy((0, 0), (VIEW_WIDTH - 1, 4)), Some(copied));
     assert_eq!(reader.copy((0, 0), (VIEW_WIDTH - 1, 0)), None);
+    check_stacked_copies();
+}
+
+fn stack(table: &str) -> Reader {
+    let mut reader = Reader::new(table);
+    reader.resize(20);
+    reader
+}
+
+fn check_stacked_copies() {
+    let header = "| File | Status |\n|-|-|";
+    let one = format!("{header}\n| a.rs | done |");
+    let many = format!("{one}\n| | next |");
+    let record = "a.rs\tdone";
+    let grid = "File\tStatus\na.rs\tdone";
+    for (start, end) in [((0, 0), (7, 3)), ((7, 3), (0, 0))] {
+        assert_eq!(stack(&one).copy(start, end).as_deref(), Some(record));
+    }
+    assert_eq!(stack(&one).triple_click((1, 3)).as_deref(), Some(record));
+    assert_eq!(stack(&one).copy((0, 0), (4, 0)), None);
+    assert_eq!(stack(&one).copy((0, 1), (1, 1)).as_deref(), Some("a."));
+    assert_eq!(stack(header).copy((0, 0), (7, 1)).as_deref(), Some("File\tStatus"));
+    let crossed = format!("intro\n\n{one}");
+    assert_eq!(stack(&crossed).copy((7, 5), (0, 0)), Some(format!("intro\n\n{grid}")));
+    for (start, end) in [((0, 0), (7, 7)), ((7, 7), (0, 0))] {
+        assert_eq!(stack(&many).copy(start, end).as_deref(), Some("a.rs\tdone\n\tnext"));
+    }
+    assert_eq!(stack(&many).triple_click((1, 7)).as_deref(), Some("\tnext"));
+    assert_eq!(Reader::new(&many).triple_click((10, 4)).as_deref(), Some("\tnext"));
+    assert_eq!(Reader::new(&one).copy((0, 0), (16, 4)).as_deref(), Some(grid));
+    assert_eq!(Reader::new(&one).copy((16, 4), (0, 2)).as_deref(), Some(record));
 }
 
 #[test]
@@ -1918,7 +1960,10 @@ The cursor stands on text only, so it passes over the borders of a table, and
 moving up or down keeps the column the reader chose. A copy is made from the
 document's own text and not from the drawn cells: a wrapped paragraph is one
 line, a table is its cells with tabs between them, and code comes without the
-indent the view adds.
+indent the view adds. A drag across all displayed rows of a stacked
+table with records copies the records. A range crossing the header
+from earlier text includes it once. A triple click copies one record
+even when it wraps, keeping the tab for an empty first field.
 ```
 
 In `apps/difit-wrapper/docs/architecture.md`, replace:
@@ -2201,7 +2246,9 @@ What a person sees:
   each column lists them as `Header: value`.
 - Moving past a short row keeps the column, and the cursor passes over borders.
 - A paragraph is copied as one line, a table as its cells with tabs between
-  them, and code with its own indentation. Borders are never copied.
+  them, and code with its own indentation. A stack with records has no
+  separate header row. Only a selection reaching the source header
+  copies it. Repeated labels and borders add nothing.
 - A triple click takes the whole paragraph, or one list item, table row or line
   of code.
 - An empty guide has no cursor.

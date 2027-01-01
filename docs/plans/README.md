@@ -16,7 +16,9 @@ is the first task in `m3-term-input`.
 The process runner and its reaping checks, style corrections, layout,
 chart series and tables, and pane encoding have landed. Charts are
 publishable and exposed by the umbrella. Pane encoding stays outside
-the umbrella until rendering is complete.
+the umbrella until rendering is complete. Document viewing landed with
+the source map and both optional features. The crate stays private to
+the workspace until `m9a-document-open` completes reading and opening.
 
 ## Take a slice
 
@@ -133,6 +135,7 @@ work on its milestone. ATK-15 and ATK-17 remain outside this roadmap.
 | MS-5 | ATK-42 landed with `m5-charts-tables`. Pin that result or later in `m5-huckleberry-text-charts` and keep it through `m5-huckleberry-plots` and `m5-huckleberry-data-table`. Apply the [chart follow-up order](#chart-follow-ups) below. |
 | MS-6 | ATK-29 landed with `m6-tasks-process`. ATK-34, ATK-39 and ATK-40 landed with `m6-tasks-reaping`. ATK-24 stays separate. Keep ATK-53, ATK-54 and ATK-55 together for triage of process evidence. They have no adoption gate. |
 | MS-7 | `m7-pty-pane` owns ATK-50 before Task 3. `m7-pty-render` owns ATK-45 and ATK-47 before Task 1 and ATK-44 before Task 5 and any first release. ATK-46, ATK-48, ATK-49, ATK-51 and ATK-52 stay in the backlog without a milestone or a gate. |
+| MS-9 | `m9a-document-open` owns ATK-77 and ATK-82 (PX99). Task 4 checks empty first cells and the header in the selected source range before Task 8 lifts `publish = false`. `m9a-dif-documents` repeats the checks with drags and triple clicks. ATK-78 and ATK-79 belong together for table measurement triage. ATK-80 and ATK-81 remain separate. None of ATK-78 through ATK-81 gates a slice. |
 | MS-14 | `m13-brain-pane` owns the Brain tracker cases BR-63 (immediate exit) and BR-64 (smallest screen). Check BR-65 when replacing the panel renderer. BR-61, BR-62, BR-66, BR-67 and BR-68 stay separate. |
 
 Only the named slice assignments add requirements to those plans.

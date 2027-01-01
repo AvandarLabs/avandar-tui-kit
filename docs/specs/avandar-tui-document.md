@@ -210,6 +210,7 @@ Modules are private. The crate root re-exports every public item, as
 | `document/row.rs` | `DocumentRow`, and the map from its cells to the line's text |
 | `document/source.rs` | `DocumentPosition`, `line_text`, `source_text` |
 | `document/state.rs` | `DocumentState`: content, cursor, scroll |
+| `document/state/selection.rs` | Looking up the displayed target and recognizing whole table records in M9.a |
 | `document/motion/mod.rs` | Re-exports of the two below |
 | `document/motion/keys.rs` | `DocumentMotion`, `DocumentOutcome`, the default keys |
 | `document/motion/cursor.rs` | Where a motion lands, and the cell the cursor is drawn on |
@@ -240,7 +241,7 @@ Modules are private. The crate root re-exports every public item, as
 
 No file passes 400 lines of production code and no function 45. `document/`,
 `markdown/`, `row_window.rs` and `surface.rs` land in `m9a-document-view`, and
-`log/`, `target/`, `open/` and `error.rs` in `m9a-document-open`.
+`document/state/selection.rs`, `log/`, `target/`, `open/` and `error.rs` in `m9a-document-open`.
 
 ### Documents, logical lines and rows
 
@@ -399,6 +400,9 @@ between them:
   start of the row's text.
 - The answer is one range. `source_text` returns it exactly, so everything a
   wrap dropped or a cell rewrote comes back.
+- For a complete table record, count from byte zero, even when an
+  empty first cell leaves a tab before the first drawn value. A partial
+  selection keeps the cell rules above. Only present cells have separators.
 
 ### Settings
 
@@ -577,6 +581,12 @@ A size with no cells gives no rows and forgets nothing: the cursor and the
 first line in view are positions in the text, and the next real size shows
 them again.
 
+If a resize hides a table header, look up a target in the logical text
+of the character now under the cursor. If that cell has no text there is
+no target. Keep the saved position for when the header returns. A cut
+value still names the whole file. Before layout the saved logical
+position determines the token.
+
 `target_under_cursor` and `token_under_cursor` arrive with `target` in
 `m9a-document-open`. Everything else here is `m9a-document-view`.
 
@@ -617,7 +627,7 @@ pub enum DocumentMotion {
     RowEnd,
 }
 
-/// What a document did with a key, a motion or a paste.
+/// What a document did with a key or a motion.
 #[non_exhaustive]
 #[must_use]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -700,12 +710,22 @@ impl ratatui_mouse::SelectableSurface for DocumentSurface<'_> { /* below */ }
 | `scroll_by` | `scroll_by` of the state |
 | `pane_request` | `None` |
 
+PX99 narrows PX21 to the same logical source range. Order the endpoints
+before deciding which lines it covers. In a stack with records the header
+has no row of its own. Even a drag across the whole stack therefore starts
+with the first record. A range from preceding text into the body passes
+through the header once. A grid header and the header of a table without
+records have their own rows. A triple click takes just the logical record
+at that row, through every wrap. These rules apply in either direction.
+
 An app without a mouse copies the same way: `positions_between` for its two
 cells, then `source_text`, which drops nothing.
 
 A log's surface numbers its rows from the first line the log held, so a
-selection stays on its text when old lines go. A new width or `replace_lines`
-numbers them again.
+selection stays on its text when old lines go. If each selected row is
+now above the first retained row, the range copies nothing. If part
+remains, copy only that part. Drop points when a fresh layout renumbers
+the rows after a width or theme change, or after `replace_lines`.
 
 These are test cases, with the exact result. Rows and columns count from 0,
 and `[family]` is the man, woman and girl joined by U+200D, 18 bytes.
@@ -744,7 +764,12 @@ The same for markdown:
 | `` use `x y` now ``, drawn with `NoColor` | 20 | all | `use x y now` |
 | A table: `File`, `Status`, then `a.rs`, `done` | 30 | all | `File` tab `Status` LF `a.rs` tab `done` |
 | The same, from the line under the header | 30 | 2:0, 4:16 | `a.rs` tab `done` |
-| The same, one border row | 30 | 0:0, 0:16 | nothing |
+| The same, stacked | 8 | all displayed rows, or the single record | `a.rs` tab `done` |
+| The same, stacked | 8 | just `File:` | nothing |
+| The same after a paragraph `intro` and one blank line | 8 | from the start through the last value | `intro` LF LF `File` tab `Status` LF `a.rs` tab `done` |
+| Only the header of this table, no records | 8 | all | `File` tab `Status` |
+| A record with an empty first cell followed by `done` | 8, 14, 60 | the whole record | tab `done` |
+| The File and Status grid, one border row | 30 | 0:0, 0:16 | nothing |
 | A table of one column: `File`, then `src/version.rs`, drawn as `src/ver…` | 12 | 3:0, 3:11 | `src/version.rs` |
 | The same, the `…` alone | 12 | 3:9, 3:9 | `sion.rs` |
 
@@ -1318,6 +1343,7 @@ pub struct DocumentSettings {
     pub max_undo_steps: usize,
 }
 
+/// What a document did with a key, a motion or a paste.
 pub enum DocumentOutcome {
     // The variants of M9.a, and:
     /// The text changed.
@@ -1452,7 +1478,7 @@ decided that it is not the start of a longer key.
 | `document/edit/nano.rs` | The nano table |
 | `document/edit/vim.rs` | Pending counts and operators, and the vim table |
 | `document/edit/hints.rs` | `editor_hints` |
-| `document/motion/editing.rs` | Where a motion ends while typing. Private. |
+| `document/motion/cursor/editing.rs` | Where a motion ends while typing. Private. |
 | `document/state/editing.rs`, `document/state/editing/commands.rs` | What an edit does to the text, the cursor and the rows. Private. |
 | `examples/document_lab.rs` | The lab. Its guard is `avandar-tui-term`, a development dependency. |
 
@@ -1564,6 +1590,10 @@ What a dif user sees change, each with a test in dif:
   where the view cuts a cell. Code copies with its own indentation and blank
   lines and without the indent the view adds. dif copies the drawn borders and
   indent today.
+- Drag in both directions across a table with one record and one with
+  several. In the stack the drag starts on the body. A triple click takes
+  a single record, including a leading tab for an empty first cell. A
+  selected header contributes once and a generated label contributes nothing.
 - `file.rs:12:5` opens line 12 in an editor that takes a line.
 - A word or an address wider than the pane goes on in the next row, and opens
   whole from any of its rows. Code still scrolls sideways.
@@ -1607,7 +1637,7 @@ move to it keeps an app's own route order.
 | Slice | Needs | From this spec | Proved in |
 | --- | --- | --- | --- |
 | `m9a-document-view` | `m4-style`, `m4-style-corrections` | The survey. The crate with `document`, `markdown`, `row_window`, `surface`, both features, and every dependency but `open`: this is where its direct use of `unicode-segmentation` starts. `docs/document.md`. | Layers 1 and 2 |
-| `m9a-document-open` | `m9a-document-view` | `log`, `target`, `open` and `error`, the two methods that read the cursor's token, the README, the umbrella's `document` and `markdown` | Layers 1 and 2, natively on three platforms |
+| `m9a-document-open` | `m9a-document-view` | `log`, `target`, `open` and `error`, the two methods that read the cursor's token, ATK-77 and ATK-82 checks before publication, the README, the umbrella's `document` and `markdown` | Layers 1 and 2, natively on three platforms |
 | `m9b-document-editing` | `m12-form`, `m9a-document-open` | [Editing](#editing-provisional), `document_lab` and its key fixtures. | Layers 1 to 7 |
 
 The crate is `publish = false` and out of the umbrella until
@@ -1628,8 +1658,9 @@ Editing extends what is then released and changes none of it.
 | [PX17](roadmap.md#made-for-the-user-not-by-them) | In dif, blank code lines stay, a wrapped paragraph copies as one line, quotes get a bar, wide tables share the width, the cursor keeps its column, `file.rs:12:5` opens line 12 in a line-aware editor, and openers for three platforms widen no app's supported systems. |
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate stays `publish = false` and out of the umbrella until `m9a-document-open` completes reading and opening, and editing later leaves those APIs usable as they are. |
 | [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
-| [PX21](roadmap.md#made-for-the-user-not-by-them) | In dif a copied table is its cells with tabs between them and one line per row, whole where the view cuts them. Copied code has its own indentation and blank lines without the added indent. A border alone copies nothing, and the cursor passes over borders. |
+| [PX21](roadmap.md#made-for-the-user-not-by-them) | In dif the same source range copies identically at any width (see PX99). A copied table is its cells with tabs between them and one line per row, whole where the view cuts them. Copied code has its own indentation and blank lines without the added indent. A border alone copies nothing, and the cursor passes over borders. |
 | [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. The [editor survey](#survey-result) found no crate that fits, so the buffer is this crate's own. |
+| [PX99](roadmap.md#made-for-the-user-not-by-them) | A drag across a stack with records selects the body. Only a range that reaches the actual header copies it. This keeps a drag and a triple click on the same cells identical without adding a second header or a new mouse API. |
 
 ### Made in this spec
 

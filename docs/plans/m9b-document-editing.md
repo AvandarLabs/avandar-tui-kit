@@ -42,10 +42,17 @@ grep -c 'pub trait Opener' crates/avandar-tui-document/src/open/mod.rs   # 1
 grep -c '^full = \[' crates/avandar-tui-kit/Cargo.toml   # 1
 ```
 
-The section "The document crate shows and edits text with its own buffer" in
-`docs/decisions.md` is the answer of the survey. This plan builds that buffer. If
-the section names an upstream crate instead, stop: this plan is then the wrong
-one.
+Record the passing tests by suite, including doc tests, with
+`cargo test --locked -p avandar-tui-document --all-features` before Task 1.
+Keep that coverage as each task adds the checks listed below.
+
+The [completed survey](../specs/avandar-tui-document.md#survey-result)
+chose the crate's own buffer. The read-only motion code now lives in
+`document/motion/keys.rs` and `document/motion/cursor.rs`. Preserve
+zero-count motions, border reveal, drawn-column clamping, hidden
+header targets and the ATK-77 and ATK-82 selections while adding the
+editing paths. Run the existing `copying`, `targets`, `motions` and
+`markdown_tables` tests with all features before and after Task 1.
 
 Keep edit and cursor boundaries on the original text. ATK-37 permits a
 drawn cluster to map to part of an original grapheme. Run the document
@@ -214,10 +221,10 @@ Paths without a directory of their own start at `crates/avandar-tui-document/`.
 | `src/document/edit/history.rs`, `src/document/edit/history/tests.rs` | Create | Undo steps |
 | `src/document/edit/nano.rs`, `src/document/edit/vim.rs` | Create | The two tables, and vim's counts and `d` |
 | `src/document/edit/hints.rs` | Create | `editor_hints` |
-| `src/document/motion/editing.rs` | Create | Where motions lead in a text that is edited |
+| `src/document/motion/cursor/editing.rs` | Create | Where motions lead in a text that is edited |
 | `src/document/state/editing.rs` | Create | The public methods for editing, and replacing a range |
 | `src/document/state/editing/commands.rs` | Create | What each command does |
-| `src/document/mod.rs`, `src/document/motion.rs`, `src/document/settings.rs`, `src/document/source.rs`, `src/document/state.rs`, `src/document/state/tests.rs`, `src/row_window.rs` | Change | The settings and outcomes, where a cursor may stand, whole characters, and laying out single lines |
+| `src/document/mod.rs`, `src/document/motion/mod.rs`, `src/document/motion/keys.rs`, `src/document/motion/cursor.rs`, `src/document/settings.rs`, `src/document/source.rs`, `src/document/state.rs`, `src/document/state/tests.rs`, `src/row_window.rs` | Change | The settings and outcomes, where a cursor may stand, whole characters, and laying out single lines |
 | `src/lib.rs`, `Cargo.toml` | Change | Exports, crate docs, the laboratory's development dependencies |
 | `tests/editing.rs`, `tests/editing_motions.rs`, `tests/editing_steps.rs`, `tests/editing_nano.rs`, `tests/editing_vim.rs`, `tests/editor_hints.rs` | Create | One file per area |
 | `tests/key_steps.rs` | Create | The harness's own steps, without a terminal |
@@ -252,10 +259,10 @@ In the lists of files, `src/`, `tests/` and `examples/` are those of
 **Files:**
 
 - Create: `src/document/edit/mod.rs`, `src/document/edit/buffer.rs`,
-  `src/document/motion/editing.rs`, `src/document/state/editing.rs`,
+  `src/document/motion/cursor/editing.rs`, `src/document/state/editing.rs`,
   `src/document/state/editing/commands.rs`
 - Change: `src/lib.rs`, `src/row_window.rs`, and in `src/document/`: `mod.rs`,
-  `motion.rs`, `settings.rs`, `source.rs`, `state.rs`
+  `motion/mod.rs`, `motion/keys.rs`, `motion/cursor.rs`, `settings.rs`, `source.rs`, `state.rs`
 - Test: `src/document/edit/buffer/tests.rs`, `src/document/state/tests.rs`,
   `tests/editing.rs`, `tests/editing_motions.rs`, `tests/settings.rs`,
   `tests/common/mod.rs`
@@ -268,9 +275,10 @@ cursor is. Every later test reads like that.
 In `crates/avandar-tui-document/tests/common/mod.rs`, replace:
 
 ```rust
-    Document, DocumentCell, DocumentPosition, DocumentSettings, DocumentState,
+    Document, DocumentCell, DocumentOutcome, DocumentPosition, DocumentSettings, DocumentState,
 };
 use avandar_tui_widgets::style::{Palette, Theme};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 ```
 
 with:
@@ -336,7 +344,7 @@ pub fn chord_to_key(chord: &str) -> KeyEvent {
 }
 
 /// Presses one chord.
-pub fn press(state: &mut DocumentState, chord: &str) -> DocumentOutcome {
+pub fn press_chord(state: &mut DocumentState, chord: &str) -> DocumentOutcome {
     state.handle_key(&chord_to_key(chord))
 }
 
@@ -344,14 +352,14 @@ pub fn press(state: &mut DocumentState, chord: &str) -> DocumentOutcome {
 /// a key of the editor.
 pub fn press_all(state: &mut DocumentState, chords: &str) {
     for chord in chords.split_whitespace() {
-        assert_ne!(press(state, chord), DocumentOutcome::Ignored, "{chord}");
+        assert_ne!(press_chord(state, chord), DocumentOutcome::Ignored, "{chord}");
     }
 }
 
 /// Presses each chord, and compares what it did and the text with its cursor.
 pub fn assert_steps(state: &mut DocumentState, steps: &[(&str, DocumentOutcome, &str)]) {
     for (chord, outcome, text) in steps {
-        assert_eq!(press(state, chord), *outcome, "{chord}");
+        assert_eq!(press_chord(state, chord), *outcome, "{chord}");
         assert_eq!(text_with_cursor(state), *text, "{chord}");
     }
 }
@@ -377,7 +385,7 @@ use avandar_tui_document::{
     Document, DocumentOutcome, DocumentSettings, DocumentState, EditorMode, EditorStyle,
 };
 use common::{
-    FAMILY, create_editor, create_view, dark_theme, drawn_rows, press, press_all, text_with_cursor,
+    FAMILY, create_editor, create_view, dark_theme, drawn_rows, press_chord, press_all, text_with_cursor,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
@@ -390,7 +398,7 @@ fn typing_inserts_at_the_cursor() {
     let mut state = create_editor("two", NANO, 20, 5);
     assert_eq!(state.mode(), Some(EditorMode::Insert));
     press_all(&mut state, "O n e");
-    assert_eq!(press(&mut state, "Enter"), DocumentOutcome::Edited);
+    assert_eq!(press_chord(&mut state, "Enter"), DocumentOutcome::Edited);
     assert_eq!(text_with_cursor(&state), "One\n|two");
     press_all(&mut state, "Tab \u{e9}");
     assert_eq!(state.text().unwrap(), "One\n\t\u{e9}two");
@@ -401,7 +409,7 @@ fn typing_inserts_at_the_cursor() {
 fn an_empty_text_and_the_place_after_a_last_line_ending_take_typing() {
     let mut state = create_editor("", NANO, 20, 5);
     assert_eq!(state.rows().len(), 1);
-    assert_eq!(press(&mut state, "a"), DocumentOutcome::Edited);
+    assert_eq!(press_chord(&mut state, "a"), DocumentOutcome::Edited);
     assert_eq!(state.text().unwrap(), "a");
     let mut state = create_editor("a\n", NANO, 20, 5);
     assert_eq!(state.document().num_lines(), 2);
@@ -441,16 +449,16 @@ fn a_new_line_ends_like_the_line_it_is_split_from() {
 fn deleting_takes_whole_characters_and_line_endings() {
     let mut state = create_editor(&format!("a{FAMILY}\r\nb"), NANO, 20, 5);
     press_all(&mut state, "End");
-    assert_eq!(press(&mut state, "Backspace"), DocumentOutcome::Edited);
+    assert_eq!(press_chord(&mut state, "Backspace"), DocumentOutcome::Edited);
     assert_eq!(text_with_cursor(&state), "a|\r\nb");
-    assert_eq!(press(&mut state, "Delete"), DocumentOutcome::Edited);
+    assert_eq!(press_chord(&mut state, "Delete"), DocumentOutcome::Edited);
     assert_eq!(text_with_cursor(&state), "a|b");
     press_all(&mut state, "Enter Backspace");
     assert_eq!(text_with_cursor(&state), "a|b");
     press_all(&mut state, "Home");
-    assert_eq!(press(&mut state, "Backspace"), DocumentOutcome::Consumed);
+    assert_eq!(press_chord(&mut state, "Backspace"), DocumentOutcome::Consumed);
     press_all(&mut state, "End");
-    assert_eq!(press(&mut state, "Delete"), DocumentOutcome::Consumed);
+    assert_eq!(press_chord(&mut state, "Delete"), DocumentOutcome::Consumed);
     assert_eq!(state.text().unwrap(), "ab");
 }
 
@@ -466,7 +474,7 @@ fn what_an_edit_joins_to_one_character_is_one() {
 #[test]
 fn a_byte_order_mark_stays_the_first_character() {
     let mut state = create_editor("\u{feff}ab", NANO, 20, 5);
-    assert_eq!(press(&mut state, "Backspace"), DocumentOutcome::Consumed);
+    assert_eq!(press_chord(&mut state, "Backspace"), DocumentOutcome::Consumed);
     press_all(&mut state, "Left x");
     assert_eq!(text_with_cursor(&state), "\u{feff}x|ab");
 }
@@ -498,14 +506,14 @@ fn read_only_ignores_every_edit() {
             "Ctrl+S",
         ] {
             assert_eq!(
-                press(&mut state, chord),
+                press_chord(&mut state, chord),
                 DocumentOutcome::Ignored,
                 "{chord}"
             );
         }
         assert_eq!(state.mode(), None);
         assert_eq!(state.document().line_text(0), Some("one"));
-        assert_eq!(press(&mut state, "Right"), DocumentOutcome::Consumed);
+        assert_eq!(press_chord(&mut state, "Right"), DocumentOutcome::Consumed);
     }
 }
 
@@ -518,7 +526,7 @@ fn markdown_is_not_edited() {
     editable.is_editable = true;
     let mut state = DocumentState::new(document, editable);
     assert_eq!(state.mode(), None);
-    assert_eq!(press(&mut state, "x"), DocumentOutcome::Ignored);
+    assert_eq!(press_chord(&mut state, "x"), DocumentOutcome::Ignored);
     assert_eq!(state.text().unwrap(), "# one");
 }
 
@@ -594,7 +602,7 @@ use avandar_tui_document::{
     LineOverflow,
 };
 use common::{
-    FAMILY, cell, create_editor, create_view, dark_theme, drawn_rows, position, press, press_all,
+    FAMILY, cell, create_editor, create_view, dark_theme, drawn_rows, position, press_chord, press_all,
     text_with_cursor,
 };
 use ratatui::layout::{Position, Rect, Size};
@@ -605,7 +613,7 @@ const NANO: EditorStyle = EditorStyle::Nano;
 fn walk(state: &mut DocumentState, chords: &str) -> Vec<String> {
     let mut places = Vec::new();
     for chord in chords.split_whitespace() {
-        assert_eq!(press(state, chord), DocumentOutcome::Consumed, "{chord}");
+        assert_eq!(press_chord(state, chord), DocumentOutcome::Consumed, "{chord}");
         places.push(text_with_cursor(state));
     }
     places
@@ -1033,7 +1041,7 @@ field `is_editable` on type `DocumentSettings`".
 `replace_range` starts one line earlier when that line ends with a carriage
 return, because a line feed that comes to stand after it makes one ending of the
 two. A text that is empty or ends with a line ending has one empty line more here,
-to type in. `from_text` uses `create_lines` too, so there is one place that
+to type in. `create_lines` reuses `source::split_lines` like `from_text`, so there is one place that
 splits lines.
 
 Create `crates/avandar-tui-document/src/document/edit/mod.rs`:
@@ -1175,25 +1183,9 @@ pub struct LineChange {
 
 /// The lines of `text`, and where each starts when `text` starts at `offset`.
 pub fn create_lines(text: &str, offset: usize) -> (Vec<usize>, Vec<LogicalLine>) {
-    let mut starts = Vec::new();
-    let mut lines = Vec::new();
-    let mut rest = text;
-    while !rest.is_empty() {
-        starts.push(offset + text.len() - rest.len());
-        let length = rest.find(['\n', '\r']).unwrap_or(rest.len());
-        lines.push(LogicalLine::from_plain_text(&rest[..length]));
-        rest = &rest[length + ending_length(&rest[length..])..];
-    }
-    (starts, lines)
-}
-
-/// The length of the line ending `text` starts with. 0 without one.
-fn ending_length(text: &str) -> usize {
-    if text.starts_with("\r\n") {
-        2
-    } else {
-        usize::from(text.starts_with(['\n', '\r']))
-    }
+    crate::document::source::split_lines(text)
+        .map(|(start, line)| (offset + start, LogicalLine::from_plain_text(line)))
+        .unzip()
 }
 
 /// The line that holds the byte at `offset`.
@@ -1352,48 +1344,6 @@ In `crates/avandar-tui-document/src/document/mod.rs`, replace:
 
 ```rust
 
-use layout::{LayoutRules, lay_out_line, to_natural_lines};
-```
-
-with:
-
-```rust
-
-use edit::buffer::create_lines;
-use layout::{LayoutRules, lay_out_line, to_natural_lines};
-```
-
-In `crates/avandar-tui-document/src/document/mod.rs`, replace:
-
-```rust
-        let mut lines = Vec::new();
-        let mut line_starts = Vec::new();
-        let mut start = 0;
-        while start < source.len() {
-            let rest = &source[start..];
-            let length = rest.find(['\n', '\r']).unwrap_or(rest.len());
-            let ending = &rest[length..];
-            let ending_length = if ending.starts_with("\r\n") {
-                2
-            } else {
-                ending.len().min(1)
-            };
-            lines.push(LogicalLine::from_plain_text(&rest[..length]));
-            line_starts.push(start);
-            start += length + ending_length;
-        }
-```
-
-with:
-
-```rust
-        let (line_starts, lines) = create_lines(&source, 0);
-```
-
-In `crates/avandar-tui-document/src/document/mod.rs`, replace:
-
-```rust
-
     /// Every row by `rules`.
 ```
 
@@ -1474,17 +1424,8 @@ with:
             editor_style: EditorStyle::Nano,
 ```
 
-In `crates/avandar-tui-document/src/document/source.rs`, replace:
-
-```rust
-use unicode_segmentation::UnicodeSegmentation;
-```
-
-with:
-
-```rust
-use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
-```
+The ATK-37 implementation already imports `GraphemeCursor` and
+`UnicodeSegmentation` in `source.rs`. Keep `snap_offset` there.
 
 In `crates/avandar-tui-document/src/document/source.rs`, replace:
 
@@ -1545,7 +1486,22 @@ row and goes over line endings. For that the rows of an editable text are one
 cell narrower than the view. The third stance, for vim's commands, stays unused
 until Task 4.
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+The editing motions use the private landing helpers in `cursor.rs`.
+Keep them in its child module. Re-export the stance alongside the cursor.
+
+In `crates/avandar-tui-document/src/document/motion/mod.rs`, replace:
+
+```rust
+pub use cursor::{Cursor, CursorSpace, cursor_cell};
+```
+
+with:
+
+```rust
+pub use cursor::{Cursor, CursorSpace, CursorStance, cursor_cell};
+```
+
+In `crates/avandar-tui-document/src/document/motion/cursor.rs`, replace:
 
 ```rust
 use crate::row_window::rows_of_line;
@@ -1559,7 +1515,7 @@ use crate::row_window::rows_of_line;
 mod editing;
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/keys.rs`, replace:
 
 ```rust
     Consumed,
@@ -1573,7 +1529,7 @@ with:
     Edited,
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor.rs`, replace:
 
 ```rust
 
@@ -1598,7 +1554,7 @@ pub enum CursorStance {
 /// What a cursor moves in: a document and its rows in a view.
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor.rs`, replace:
 
 ```rust
     pub size: Size,
@@ -1612,39 +1568,39 @@ with:
     pub stance: CursorStance,
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor.rs`, replace:
 
 ```rust
     pub fn land(self, cursor: Cursor, motion: DocumentMotion) -> Cursor {
-        let Some(cell) = cursor_cell(self.rows, cursor.position) else {
+        let Some(cell) = cursor_cell(self.rows, cursor.position, self.size.width) else {
 ```
 
 with:
 
 ```rust
     pub fn land(self, cursor: Cursor, motion: DocumentMotion) -> Cursor {
-        let Some(cell) = cursor_cell(self.rows, cursor.position, self.stance) else {
+        let Some(cell) = cursor_cell(self.rows, cursor.position, self.size.width, self.stance) else {
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor.rs`, replace:
 
 ```rust
     pub fn carry_into(self, cursor: Cursor, first: usize, end: usize) -> Cursor {
-        let Some(cell) = cursor_cell(self.rows, cursor.position) else {
+        let Some(cell) = cursor_cell(self.rows, cursor.position, self.size.width) else {
 ```
 
 with:
 
 ```rust
     pub fn carry_into(self, cursor: Cursor, first: usize, end: usize) -> Cursor {
-        let Some(cell) = cursor_cell(self.rows, cursor.position, self.stance) else {
+        let Some(cell) = cursor_cell(self.rows, cursor.position, self.size.width, self.stance) else {
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor.rs`, replace:
 
 ```rust
     /// The character of `row` at `column`, or the nearest one.
-    fn land_in_row(self, row: usize, column: u32) -> Cursor {
+    fn land_in_row(self, row: usize, column: u32, direction: Direction) -> Cursor {
         let row = &self.rows[row];
 ```
 
@@ -1659,7 +1615,7 @@ with:
 
     /// The character of `row` at `column`, or the nearest one. While typing,
     /// the place after the last character is one too.
-    fn land_in_row(self, row: usize, column: u32) -> Cursor {
+    fn land_in_row(self, row: usize, column: u32, direction: Direction) -> Cursor {
         let row = &self.rows[row];
         if self.stance == CursorStance::Typing
             && column >= row.num_cells()
@@ -1669,27 +1625,28 @@ with:
         }
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor.rs`, replace:
 
 ```rust
-            offset: last_character_start(text),
+        let offset = end.map_or(start, |end| last_character_start(&text[..end]));
 ```
 
 with:
 
 ```rust
-            offset: match self.stance {
-                CursorStance::Typing => text.len(),
-                CursorStance::Reading | CursorStance::Commanding => last_character_start(text),
-            },
+        let offset = match self.stance {
+            CursorStance::Typing => text.len(),
+            CursorStance::Reading | CursorStance::Commanding => {
+                end.map_or(start, |end| last_character_start(&text[..end]))
+            }
+        };
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor.rs`, replace:
 
 ```rust
 /// The cell a cursor at `position` is drawn on. A place on whitespace that a
-/// wrap dropped is shown on the row after it.
-pub fn cursor_cell(rows: &[DocumentRow], position: DocumentPosition) -> Option<DocumentCell> {
+/// wrap dropped is shown on the row after it. A place on a line without rows
 ```
 
 with:
@@ -1707,32 +1664,44 @@ fn place_after(row: &DocumentRow) -> Option<usize> {
 }
 
 /// The cell a cursor at `position` is drawn on. A place on whitespace that a
-/// wrap dropped is shown on the row after it, and in an editable text, whose
-/// rows leave a cell free, at the end of the row before it.
-pub fn cursor_cell(
-    rows: &[DocumentRow],
-    position: DocumentPosition,
-    stance: CursorStance,
-) -> Option<DocumentCell> {
+/// wrap dropped is shown on the row after it when reading and at the end of
+/// the preceding row when editing. A place on a line without rows
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor.rs`, replace:
 
 ```rust
-        if position.offset < rows[index].source_range().end {
+    width: u16,
+) -> Option<DocumentCell> {
 ```
 
 with:
 
 ```rust
-        let end = match stance {
-            CursorStance::Reading => rows[index].source_range().end,
-            CursorStance::Typing | CursorStance::Commanding => rows[index].next_start(),
-        };
-        if position.offset < end {
+    width: u16,
+    stance: CursorStance,
+) -> Option<DocumentCell> {
 ```
 
-Create `crates/avandar-tui-document/src/document/motion/editing.rs`:
+In `crates/avandar-tui-document/src/document/motion/cursor.rs`, replace:
+
+```rust
+        .find(|index| position.offset < rows[*index].source_range().end)
+```
+
+with:
+
+```rust
+        .find(|index| {
+            let end = match stance {
+                CursorStance::Reading => rows[*index].source_range().end,
+                CursorStance::Typing | CursorStance::Commanding => rows[*index].next_start(),
+            };
+            position.offset < end
+        })
+```
+
+Create `crates/avandar-tui-document/src/document/motion/cursor/editing.rs`:
 
 ```rust
 //! Where motions lead in an editable document: they go through the text, not
@@ -1830,7 +1799,7 @@ impl CursorSpace<'_> {
     }
 
     fn turn_pages(self, cursor: Cursor, count: u16, is_half: bool, direction: Direction) -> Cursor {
-        let Some(cell) = cursor_cell(self.rows, cursor.position, self.stance) else {
+        let Some(cell) = cursor_cell(self.rows, cursor.position, self.size.width, self.stance) else {
             return cursor;
         };
         let height = self.size.height;
@@ -1869,7 +1838,7 @@ In `crates/avandar-tui-document/src/row_window.rs`, replace:
 
 ```rust
 
-use crate::document::row::to_columns;
+use crate::document::row::num_cells_to_columns;
 ```
 
 with:
@@ -1877,7 +1846,7 @@ with:
 ```rust
 
 use crate::document::edit::buffer::LineChange;
-use crate::document::row::to_columns;
+use crate::document::row::num_cells_to_columns;
 ```
 
 In `crates/avandar-tui-document/src/row_window.rs`, replace:
@@ -2004,6 +1973,8 @@ In `crates/avandar-tui-document/src/document/state.rs`, replace:
 ```rust
             #[cfg(test)]
             num_layouts: 0,
+            #[cfg(test)]
+            num_copies: std::cell::Cell::new(0),
         }
     }
 
@@ -2018,8 +1989,10 @@ with:
             num_layouts: 0,
             #[cfg(test)]
             num_lines_laid_out: 0,
+            #[cfg(test)]
+            num_copies: std::cell::Cell::new(0),
         };
-        state.move_cursor(Cursor::default());
+        state.place_cursor(Cursor::default());
         state
     }
 
@@ -2039,7 +2012,7 @@ with:
 ```rust
         (self.document, self.editor) = start_editing(document, &self.settings);
         let position = self.document.clamp_position(self.cursor.position);
-        self.move_cursor(Cursor {
+        self.place_cursor(Cursor {
             position,
             ..self.cursor
         });
@@ -2065,13 +2038,13 @@ with:
 In `crates/avandar-tui-document/src/document/state.rs`, replace:
 
 ```rust
-        cursor_cell(self.window.rows(), self.cursor()?)
+        cursor_cell(self.window.rows(), self.cursor()?, self.window.size().width)
 ```
 
 with:
 
 ```rust
-        cursor_cell(self.window.rows(), self.cursor()?, self.stance())
+        cursor_cell(self.window.rows(), self.cursor()?, self.window.size().width, self.stance())
 ```
 
 In `crates/avandar-tui-document/src/document/state.rs`, replace:
@@ -2084,7 +2057,7 @@ In `crates/avandar-tui-document/src/document/state.rs`, replace:
 with:
 
 ```rust
-        self.move_cursor(self.land(motion));
+        self.place_cursor(self.land(motion));
 ```
 
 In `crates/avandar-tui-document/src/document/state.rs`, replace:
@@ -2122,24 +2095,19 @@ with:
 ```rust
             let cursor = self.cursor_space().carry_into(self.cursor, first, end);
             if cursor != self.cursor {
-                self.move_cursor(cursor);
+                self.place_cursor(cursor);
             }
 ```
 
 In `crates/avandar-tui-document/src/document/state.rs`, replace:
 
 ```rust
-            self.cursor = self.cursor_space().land(self.cursor, motion);
-            self.is_reveal_due = true;
+    fn cursor_space(&self) -> CursorSpace<'_> {
 ```
 
 with:
 
 ```rust
-            self.move_cursor(self.land(motion));
-        }
-    }
-
     /// Where `motion` puts the cursor.
     fn land(&self, motion: DocumentMotion) -> Cursor {
         let space = self.cursor_space();
@@ -2156,6 +2124,10 @@ with:
             None => CursorStance::Reading,
             Some(EditorMode::Insert) => CursorStance::Typing,
             Some(EditorMode::Normal) => CursorStance::Commanding,
+        }
+    }
+
+    fn cursor_space(&self) -> CursorSpace<'_> {
 ```
 
 In `crates/avandar-tui-document/src/document/state.rs`, replace:
@@ -2262,7 +2234,7 @@ impl DocumentState {
             return DocumentOutcome::Ignored;
         }
         if let Some(cursor) = self.cursor_space().land_at(cell) {
-            self.move_cursor(cursor);
+            self.place_cursor(cursor);
         }
         DocumentOutcome::Consumed
     }
@@ -2275,12 +2247,12 @@ impl DocumentState {
     /// Moves the cursor of an editable document.
     pub(super) fn move_by(&mut self, motion: Motion) -> DocumentOutcome {
         let cursor = self.cursor_space().land_editing(self.cursor, motion);
-        self.move_cursor(cursor);
+        self.place_cursor(cursor);
         DocumentOutcome::Consumed
     }
 
     /// Puts the cursor at `cursor`, or at the nearest place it may stand.
-    pub(super) fn move_cursor(&mut self, cursor: Cursor) {
+    pub(super) fn place_cursor(&mut self, cursor: Cursor) {
         self.cursor = if self.editor.is_some() {
             self.cursor_space().settle(cursor)
         } else {
@@ -2290,7 +2262,7 @@ impl DocumentState {
     }
 
     fn set_cursor_position(&mut self, position: DocumentPosition) {
-        self.move_cursor(Cursor {
+        self.place_cursor(Cursor {
             position,
             chosen_column: None,
         });
@@ -2411,7 +2383,7 @@ impl DocumentState {
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, at least 235 tests, doc tests included. New are 13 in `editing`, 12 in
+Expected: PASS. New are 13 in `editing`, 12 in
 `editing_motions`, 8 in the crate and 1 in `settings`.
 
 - [ ] **Step 7: Commit**
@@ -2426,7 +2398,7 @@ git commit -m "feat(document): type and delete in a plain text"
 **Files:**
 
 - Create: `src/document/edit/history.rs`
-- Change: `src/document/edit/mod.rs`, `src/document/settings.rs`,
+- Change: `src/document/edit/mod.rs`, `src/document/settings.rs`, `src/document/motion/keys.rs`,
   `src/document/state.rs`, `src/document/state/editing.rs`,
   `src/document/state/editing/commands.rs`
 - Test: `src/document/edit/history/tests.rs`, `src/document/state/tests.rs`,
@@ -2756,9 +2728,23 @@ Expected: FAIL, does not compile: "no method named `undo` found for struct
 
 A step is the replaced range: what was there, what is there now, and the cursor
 before and after. An edit of the same kind right next to the last one joins its
-step. Every way the cursor moves goes through `move_cursor`, which ends the run,
+step. Every way the cursor moves goes through `place_cursor`, which ends the run,
 so no clock is needed. Dirty compares the texts, which is why undoing makes a
 document clean again.
+
+Extend `DocumentOutcome` when `handle_paste` arrives in this task.
+
+In `crates/avandar-tui-document/src/document/motion/keys.rs`, replace:
+
+```rust
+/// What a document did with a key or a motion.
+```
+
+with:
+
+```rust
+/// What a document did with a key, a motion or a paste.
+```
 
 Create `crates/avandar-tui-document/src/document/edit/history.rs`:
 
@@ -3104,14 +3090,14 @@ In `crates/avandar-tui-document/src/document/state/editing.rs`, replace:
 
 ```rust
     /// Puts the cursor at `cursor`, or at the nearest place it may stand.
-    pub(super) fn move_cursor(&mut self, cursor: Cursor) {
+    pub(super) fn place_cursor(&mut self, cursor: Cursor) {
 ```
 
 with:
 
 ```rust
     /// Puts the cursor where a motion led. An undo step ends there.
-    pub(super) fn move_cursor(&mut self, cursor: Cursor) {
+    pub(super) fn place_cursor(&mut self, cursor: Cursor) {
         if let Some(editor) = &mut self.editor {
             editor.history.end_run();
         }
@@ -3125,7 +3111,7 @@ with:
 In `crates/avandar-tui-document/src/document/state/editing.rs`, replace:
 
 ```rust
-        self.move_cursor(Cursor {
+        self.place_cursor(Cursor {
 ```
 
 with:
@@ -3269,7 +3255,7 @@ with:
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, at least 250 tests. New are 9 in `editing_steps`, 5 in the crate and 1 in
+Expected: PASS. New are 9 in `editing_steps`, 5 in the crate and 1 in
 `redaction`.
 
 - [ ] **Step 5: Commit**
@@ -3285,7 +3271,7 @@ git commit -m "feat(document): undo, redo, paste and know what was saved"
 
 - Create: `src/document/edit/nano.rs`
 - Change: `src/document/edit/mod.rs`, `src/document/edit/history.rs`,
-  `src/document/motion.rs`, `src/document/state/editing/commands.rs`
+  `src/document/motion/keys.rs`, `src/document/state/editing/commands.rs`
 - Test: `src/document/edit/history/tests.rs`, `src/document/state/tests.rs`,
   `tests/editing_nano.rs`
 
@@ -3300,7 +3286,7 @@ mod common;
 
 use avandar_tui_document::{DocumentOutcome, EditorStyle};
 use common::{
-    assert_steps, chord_to_key, create_editor, position, press, press_all, text_with_cursor,
+    assert_steps, chord_to_key, create_editor, position, press_chord, press_all, text_with_cursor,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
@@ -3340,7 +3326,7 @@ fn pages_and_ends_have_two_keys_each() {
         ("Ctrl+End", position(9, 1)),
         ("Ctrl+Home", position(0, 0)),
     ] {
-        assert_eq!(press(&mut state, chord), CONSUMED, "{chord}");
+        assert_eq!(press_chord(&mut state, chord), CONSUMED, "{chord}");
         assert_eq!(state.cursor(), Some(place), "{chord}");
     }
 }
@@ -3375,25 +3361,25 @@ fn a_byte_order_mark_is_not_cut() {
     let mut state = create_editor("\u{feff}ab", NANO, 20, 5);
     press_all(&mut state, "Ctrl+K");
     assert_eq!(state.text().unwrap(), "\u{feff}");
-    assert_eq!(press(&mut state, "Ctrl+K"), CONSUMED);
+    assert_eq!(press_chord(&mut state, "Ctrl+K"), CONSUMED);
 }
 
 #[test]
 fn saving_and_leaving_are_asked_of_the_app() {
     let asks_to_leave = |is_dirty| DocumentOutcome::CancelRequested { is_dirty };
     let mut state = create_editor("a", NANO, 20, 5);
-    assert_eq!(press(&mut state, "Ctrl+X"), asks_to_leave(false));
+    assert_eq!(press_chord(&mut state, "Ctrl+X"), asks_to_leave(false));
     press_all(&mut state, "b");
-    assert_eq!(press(&mut state, "Ctrl+X"), asks_to_leave(true));
+    assert_eq!(press_chord(&mut state, "Ctrl+X"), asks_to_leave(true));
     for chord in ["Ctrl+O", "Ctrl+S"] {
-        assert_eq!(press(&mut state, chord), DocumentOutcome::SaveRequested);
+        assert_eq!(press_chord(&mut state, chord), DocumentOutcome::SaveRequested);
         assert!(state.is_dirty());
         // A held key asks once.
         let mut held_key = chord_to_key(chord);
         held_key.kind = KeyEventKind::Repeat;
         assert_eq!(state.handle_key(&held_key), CONSUMED);
     }
-    assert_eq!(press(&mut state, "Esc"), DocumentOutcome::Ignored);
+    assert_eq!(press_chord(&mut state, "Esc"), DocumentOutcome::Ignored);
 }
 ```
 
@@ -3640,7 +3626,7 @@ with:
     }
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/keys.rs`, replace:
 
 ```rust
     Edited,
@@ -3733,7 +3719,7 @@ with:
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, at least 256 tests. New are 5 in `editing_nano` and 1 in the crate.
+Expected: PASS. New are 5 in `editing_nano` and 1 in the crate.
 
 - [ ] **Step 5: Commit**
 
@@ -3748,7 +3734,7 @@ git commit -m "feat(document): edit with the keys of nano"
 
 - Create: `src/document/edit/vim.rs`, `src/document/edit/hints.rs`
 - Change: `src/lib.rs`, and in `src/document/`: `mod.rs`, `edit/mod.rs`,
-  `edit/history.rs`, `motion.rs`, `motion/editing.rs`, `source.rs`, `state.rs`,
+  `edit/history.rs`, `motion/keys.rs`, `motion/cursor/editing.rs`, `source.rs`, `state.rs`,
   `state/editing.rs`, `state/editing/commands.rs`
 - Test: `tests/editing_vim.rs`, `tests/editor_hints.rs`
 
@@ -3762,7 +3748,7 @@ Create `crates/avandar-tui-document/tests/editing_vim.rs`:
 mod common;
 
 use avandar_tui_document::{Document, DocumentOutcome, EditorMode, EditorStyle};
-use common::{assert_steps, create_editor, press, press_all, text_with_cursor};
+use common::{assert_steps, create_editor, press_chord, press_all, text_with_cursor};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 
 const VIM: EditorStyle = EditorStyle::Vim;
@@ -3845,7 +3831,7 @@ fn typing_starts_in_six_places() {
     ] {
         let mut state = create_editor(" ab\r\n", VIM, 20, 5);
         press_all(&mut state, "$");
-        assert_eq!(press(&mut state, chord), outcome, "{chord}");
+        assert_eq!(press_chord(&mut state, chord), outcome, "{chord}");
         assert_eq!(state.mode(), Some(EditorMode::Insert));
         assert_eq!(text_with_cursor(&state), text, "{chord}");
         // A new line and what is typed on it are one step.
@@ -3859,16 +3845,16 @@ fn typing_starts_in_six_places() {
 #[test]
 fn insert_mode_types_until_esc() {
     let mut state = create_editor("ab", VIM, 20, 5);
-    assert_eq!(press(&mut state, "a"), INSERTING);
+    assert_eq!(press_chord(&mut state, "a"), INSERTING);
     press_all(
         &mut state,
         "d d Enter Tab x Backspace Left Delete Home End Up",
     );
     assert_eq!(text_with_cursor(&state), "a|dd\nb");
-    assert_eq!(press(&mut state, "Ctrl+S"), DocumentOutcome::Ignored);
+    assert_eq!(press_chord(&mut state, "Ctrl+S"), DocumentOutcome::Ignored);
     press_all(&mut state, "End");
     let outcome = DocumentOutcome::ModeChanged(EditorMode::Normal);
-    assert_eq!(press(&mut state, "Esc"), outcome);
+    assert_eq!(press_chord(&mut state, "Esc"), outcome);
     assert_eq!(text_with_cursor(&state), "ad|d\nb");
 }
 
@@ -3917,8 +3903,8 @@ fn what_makes_no_command_is_dropped() {
         press_all(&mut state, chords);
         assert_eq!(text_with_cursor(&state), "|ab cd\nef", "{chords}");
     }
-    assert_eq!(press(&mut state, "d"), CONSUMED);
-    assert_eq!(press(&mut state, "Ctrl+P"), DocumentOutcome::Ignored);
+    assert_eq!(press_chord(&mut state, "d"), CONSUMED);
+    assert_eq!(press_chord(&mut state, "Ctrl+P"), DocumentOutcome::Ignored);
     assert_steps(
         &mut state,
         &[
@@ -3927,10 +3913,10 @@ fn what_makes_no_command_is_dropped() {
             ("d", CONSUMED, "ab cd\n|ef"),
         ],
     );
-    assert_eq!(press(&mut state, "z"), CONSUMED);
+    assert_eq!(press_chord(&mut state, "z"), CONSUMED);
     for chord in ["z", "Enter", "Tab", "Delete", "Backspace"] {
         assert_eq!(
-            press(&mut state, chord),
+            press_chord(&mut state, chord),
             DocumentOutcome::Ignored,
             "{chord}"
         );
@@ -3946,7 +3932,7 @@ fn a_paste_in_normal_mode_is_no_command() {
     assert_eq!(text_with_cursor(&state), "odd\nx|ne");
     assert_eq!(state.mode(), Some(EditorMode::Normal));
     // Nothing that was pending before it is left.
-    assert_eq!(press(&mut state, "x"), DocumentOutcome::Edited);
+    assert_eq!(press_chord(&mut state, "x"), DocumentOutcome::Edited);
     assert_eq!(state.text().unwrap(), "odd\nxe");
 }
 
@@ -3954,9 +3940,9 @@ fn a_paste_in_normal_mode_is_no_command() {
 fn saving_and_leaving_are_asked_of_the_app() {
     let asks_to_leave = |is_dirty| DocumentOutcome::CancelRequested { is_dirty };
     let mut state = create_editor("a", VIM, 20, 5);
-    assert_eq!(press(&mut state, "Esc"), asks_to_leave(false));
+    assert_eq!(press_chord(&mut state, "Esc"), asks_to_leave(false));
     press_all(&mut state, "x");
-    assert_eq!(press(&mut state, "Ctrl+S"), DocumentOutcome::SaveRequested);
+    assert_eq!(press_chord(&mut state, "Ctrl+S"), DocumentOutcome::SaveRequested);
     let mut key = KeyEvent::from(KeyCode::Esc);
     assert_eq!(state.handle_key(&key), asks_to_leave(true));
     key.kind = KeyEventKind::Repeat;
@@ -4486,20 +4472,21 @@ pub fn first_word_end(text: &str) -> Option<usize> {
 /// The start of the cluster before `offset`. 0 at the start.
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/keys.rs`, replace:
 
 ```rust
-use super::Document;
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 ```
 
 with:
 
 ```rust
-use super::Document;
-use super::edit::EditorMode;
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+use crate::document::edit::EditorMode;
 ```
 
-In `crates/avandar-tui-document/src/document/motion.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/keys.rs`, replace:
 
 ```rust
     /// The text changed.
@@ -4515,7 +4502,7 @@ with:
     ModeChanged(EditorMode),
 ```
 
-In `crates/avandar-tui-document/src/document/motion/editing.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor/editing.rs`, replace:
 
 ```rust
 use crate::document::source::{boundary_after, boundary_before};
@@ -4527,7 +4514,7 @@ with:
 use crate::document::source::{boundary_after, boundary_before, first_word_end};
 ```
 
-In `crates/avandar-tui-document/src/document/motion/editing.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor/editing.rs`, replace:
 
 ```rust
             Motion::RowStart => self.land(cursor, DocumentMotion::RowStart),
@@ -4541,7 +4528,7 @@ with:
             Motion::RowTextStart => self.land_on_row_text(cursor),
 ```
 
-In `crates/avandar-tui-document/src/document/motion/editing.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor/editing.rs`, replace:
 
 ```rust
             // No key of a style asks for the others.
@@ -4554,7 +4541,7 @@ with:
             // Opening and going back are the app's.
 ```
 
-In `crates/avandar-tui-document/src/document/motion/editing.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor/editing.rs`, replace:
 
 ```rust
 
@@ -4585,7 +4572,7 @@ with:
     /// Takes `count` steps, or as many as there are.
 ```
 
-In `crates/avandar-tui-document/src/document/motion/editing.rs`, replace:
+In `crates/avandar-tui-document/src/document/motion/cursor/editing.rs`, replace:
 
 ```rust
 
@@ -4598,7 +4585,7 @@ with:
 
     /// The first character of the cursor's row that is not blank.
     fn land_on_row_text(self, cursor: Cursor) -> Cursor {
-        let Some(cell) = cursor_cell(self.rows, cursor.position, self.stance) else {
+        let Some(cell) = cursor_cell(self.rows, cursor.position, self.size.width, self.stance) else {
             return cursor;
         };
         let row = &self.rows[cell.row];
@@ -4904,7 +4891,7 @@ with:
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, at least 268 tests. New are 11 in `editing_vim` and 1 in `editor_hints`.
+Expected: PASS. New are 11 in `editing_vim` and 1 in `editor_hints`.
 
 - [ ] **Step 6: Commit**
 
@@ -4978,7 +4965,7 @@ mod common;
 use std::path::Path;
 
 use avandar_tui_document::{DocumentOutcome, EditorStyle};
-use common::{create_editor, press, text_with_cursor};
+use common::{create_editor, press_chord, text_with_cursor};
 use serde_json::Value;
 
 const STEPS_FILE: &str = "../../rig/xterm/src/labs/document_lab/key_steps.json";
@@ -4999,7 +4986,7 @@ fn each_key_does_what_the_harness_expects() {
             let mut state = create_editor(text, style, width, height);
             for step in all_steps[name]["steps"].as_array().unwrap() {
                 let [chord, outcome, text] = [0, 1, 2].map(|index| step[index].as_str().unwrap());
-                let done = press(&mut state, chord);
+                let done = press_chord(&mut state, chord);
                 assert_eq!(format!("{done:?}"), outcome, "{name}: {chord}");
                 assert_eq!(text_with_cursor(&state), text, "{name}: {chord}");
                 // The laboratory saves as soon as it is asked to.
@@ -6525,13 +6512,15 @@ with:
 In `docs/document.md`, replace:
 
 ```markdown
-`DocumentMotion`, or handles them before it asks the view.
+Home actions: it turns a key into a `DocumentMotion`, or handles it before it
+asks the view.
 ```
 
 with:
 
 ```markdown
-`DocumentMotion`, or handles them before it asks the view.
+Home actions: it turns a key into a `DocumentMotion`, or handles it before it
+asks the view.
 
 ## Editing
 
@@ -6548,7 +6537,7 @@ has edited nothing.
 | `edit/buffer.rs` | Replaces the range and splits only the lines it touches again |
 | `edit/history.rs` | Keeps the range as an undo step, joined to the last one while a run of typing or deleting goes on |
 | `RowWindow::replace_lines` | Takes the new rows of those lines, and numbers the later ones again |
-| `motion/editing.rs` | Where motions lead in a text that is being edited |
+| `motion/cursor/editing.rs` | Where motions lead in a text that is being edited |
 
 The source stays one string, and each line keeps the ending it has there. So
 whatever nobody edited is byte for byte the same, `source_text` and copies work
@@ -6719,8 +6708,9 @@ node --test "rig/orca/test/*.test.mjs"
 python3 -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
 ```
 
-Expected: no warning and no failure. `avandar-tui-document` has at least 256 tests and 14
-doc tests on macOS and Linux. Fix what they report, then run all of them again.
+Expected: no warning and no failure. Check that the document crate runs
+its starting suite and every added test on macOS and Linux, including doc tests.
+Fix what they report, then run all of them again.
 
 - [ ] **Step 3: Run the terminal layers**
 

@@ -975,22 +975,14 @@ onto it.
 
 ### Scope
 
-- Up-front ecosystem research before finalizing
-  `docs/specs/avandar-tui-document.md`: survey existing ratatui crates for
-  document viewing and text editing (covering both nano-style modeless editing
-  and vim-style normal/insert editing with cursor motions). Decide whether an
-  existing crate should be wrapped in M9.a or M9.b, and shape `document`'s
-  buffer, cursor, outcomes and settings (read-only by default, with options
-  for allowing edits and selecting the editor style) so M9.b extends M9.a
-  without a breaking redesign.
+- The [completed survey](specs/avandar-tui-document.md#survey-result)
+  found no viewer or editor that fits. The landed viewer keeps its own
+  source map and cursor. M9.b extends that design with an opt-in buffer.
 - `docs/specs/avandar-tui-document.md`, then `crates/avandar-tui-document`
   with `markdown` (behind the feature, `pulldown-cmark` 0.13), `document`
   (scrollable document with or without a cursor), `log` (with live
   follow/tail mode and bounded tail read), `target` and `open`.
-- The `open` crate in the root manifest (plus any upstream viewer crate if
-  selected by the survey and recorded in `decisions.md`). The architecture
-  spec names no version for `open`, so the current one is chosen when it is
-  added.
+- The `open` crate in the root manifest for the system handler.
 - The umbrella's `document` and `markdown` features.
 
 Inventory elements: dif's markdown to ratatui text, box-drawn table, style
@@ -1033,7 +1025,12 @@ once to original graphemes. dif's selection in documents also needs the umbrella
 - Feature checks: no features, `markdown`, `mouse`, every feature.
   At opening, draw through the umbrella with defaults off and only
   `document` selected. Get the theme through its `widgets` export.
+- `m9a-document-open` verifies ATK-77 and ATK-82 before Task 8.
+  Preserve leading tabs in whole records and follow PX99 for stacked
+  headers. A range reaching the source header copies it once. A drag
+  across a stack with records copies only the body.
 - dif and huckleberry-cli adoptions merged, with their tests passing.
+  In dif, verify the same ranges with drags and triple clicks.
 - Docs: the spec, `architecture.md`, and a crate README that credits wrapped
   crates honestly without naming personal source apps.
 
@@ -1061,9 +1058,9 @@ both nano-style and vim-style editing controlled by caller options.
 
 ### Scope
 
-- Extend `docs/specs/avandar-tui-document.md` with the concrete editing API
-  prepared by M9.a's research, wrapping an existing ratatui editor crate when
-  M9.a's survey found a strong fit.
+- Build the editing API in `docs/specs/avandar-tui-document.md` with
+  the private text buffer chosen in M9.a. Reuse the viewer's line
+  splitting, cursor and layout.
 - Caller options on `document` controlling whether editing is allowed
   (read-only by default) and which editor style is active:
   - **Nano-style editing:** modeless editing with chord shortcuts and
@@ -1075,8 +1072,6 @@ both nano-style and vim-style editing controlled by caller options.
   handling, cell-width cursor movement across CJK and emoji, and outcome
   variants reporting save or cancel intents while leaving filesystem writes to
   the caller or an explicit save helper.
-- Any optional feature gate (if M9.a's chosen editor dependency is heavy)
-  wired through the root manifest and the umbrella crate.
 
 ### Out of scope
 
@@ -1087,8 +1082,8 @@ parity).
 ### Depends on
 
 M9.a, and M10 for shared motion and key-decoding conventions. It lands after
-M12's last toolkit change, because both edit the widgets crate's shared files.
-Nothing waits for it.
+M12's last toolkit change for the shared terminal documentation and widget
+lab helpers. The app adoptions can proceed independently.
 
 ### Exit criteria
 
