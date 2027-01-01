@@ -64,14 +64,6 @@ test('a run is typed into the terminal, checked and closed', async () => {
   ]);
 });
 
-test('a run whose evidence does not hold fails, and its terminal is closed', async () => {
-  const calls = [];
-  await assert.rejects(
-    runScenario('exit-clean', calls, { ...LINE_AFTER_EXIT, text: 'more than was typed' }),
-    /exit-clean: what the shell reads afterwards/);
-  assert.deepEqual(calls.at(-1), ['close']);
-});
-
 test('a screen that is not there yet is looked at again', async () => {
   const driver = createFakeDriver([], LINE_AFTER_EXIT);
   const { readRows } = driver;
@@ -93,6 +85,7 @@ test('a run that fails its checks keeps its log and says where it is', async () 
   const error = await runScenario('exit-clean', calls, { ...LINE_AFTER_EXIT, text: 'more than was typed' })
     .then(() => assert.fail('the run passed'), (caught) => caught);
   const { logPath } = readCommandPaths(calls[0][1]);
+  assert.match(error.message, /exit-clean: what the shell reads afterwards/);
   assert.ok(existsSync(logPath), 'the log of the failed run is kept');
   assert.ok(error.recoveryHint.includes(path.dirname(logPath)), error.recoveryHint);
   assert.deepEqual(calls.at(-1), ['close']);

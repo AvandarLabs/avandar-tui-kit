@@ -18,10 +18,12 @@ const isWindows = process.platform === 'win32';
 /** Keeps every run directory of one test under a root that the test removes. */
 function useTemporaryRoot(context) {
   const root = mkdtempSync(path.join(tmpdir(), 'orca-record-test-'));
-  const outerRoot = process.env.TMPDIR;
-  process.env.TMPDIR = root;
+  // The variable that `os.tmpdir()` reads first on this platform.
+  const variable = isWindows ? 'TEMP' : 'TMPDIR';
+  const outerRoot = process.env[variable];
+  process.env[variable] = root;
   context.after(() => {
-    if (outerRoot === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = outerRoot;
+    if (outerRoot === undefined) delete process.env[variable]; else process.env[variable] = outerRoot;
     rmSync(root, { recursive: true, force: true });
   });
   return root;
