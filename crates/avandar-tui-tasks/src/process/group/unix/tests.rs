@@ -2,6 +2,8 @@
 
 use std::{collections::BTreeMap, io};
 
+use rustix::io::Errno;
+
 use super::{
     super::{
         Left, ListEvidence,
@@ -31,7 +33,11 @@ fn create_proc(mount_options: &str, stats: &[String]) -> FakeProc {
         let (id, _) = stat.split_once(' ').unwrap();
         files.insert(format!("/proc/{id}/stat").into(), Ok(stat.clone()));
     }
-    FakeProc { user: 1500, files }
+    FakeProc {
+        user: 1500,
+        groups: Ok(Vec::new()),
+        files,
+    }
 }
 
 /// The entry of the first process.
@@ -95,10 +101,44 @@ fn mounts_that_cannot_be_read_are_not_a_restriction() {
     }
 }
 
+/// The same system twice: it does not tell the app's groups, and not how they
+/// are numbered.
+fn hide_exemption(create: impl Fn() -> FakeProc) -> [FakeProc; 2] {
+    let without_groups = FakeProc {
+        groups: Err(Errno::INVAL),
+        ..create()
+    };
+    let map = "/proc/self/gid_map";
+    let without_map = create().with_failure(map, io::ErrorKind::PermissionDenied);
+    [without_groups, without_map]
+}
+
+#[test]
+fn an_app_that_may_be_exempt_is_not_known_to_lack_access() {
+    let visible = [create_first(), create_child()];
+    for (options, expected) in [
+        (HIDING, INCONSISTENT),
+        (",hidepid=2", INCONSISTENT),
+        // It exempts nobody.
+        (",hidepid=ptraceable", UNAVAILABLE),
+        // Everybody is listed, and every entry could be read.
+        (REFUSING, Left::Nobody),
+    ] {
+        for proc in hide_exemption(|| create_proc(options, &visible)) {
+            assert_eq!(find_left(proc), expected, "{options}");
+        }
+    }
+    for proc in hide_exemption(|| create_proc(REFUSING, &visible)) {
+        let proc = proc.with_failure("/proc/977/stat", io::ErrorKind::PermissionDenied);
+        assert_eq!(find_left(proc), INCONSISTENT);
+    }
+}
+
 #[test]
 fn a_system_without_proc_or_that_refuses_to_list_it_gives_no_access() {
     let empty = FakeProc {
         user: 1500,
+        groups: Ok(Vec::new()),
         files: BTreeMap::new(),
     };
     assert_eq!(find_left(empty), UNAVAILABLE);

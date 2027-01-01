@@ -203,18 +203,18 @@ fn list_processes() -> Listing {
     listing
 }
 
-/// How `/proc` is mounted for the app. Without its groups or their map it
-/// counts as exempt from nothing.
+/// How `/proc` is mounted for the app.
 #[cfg(not(target_os = "macos"))]
 fn read_mount() -> mount::Mount {
     use rustix::process::Gid;
 
     let mounts = fs::read("/proc/self/mounts");
-    let group_map = fs::read_to_string("/proc/self/gid_map").unwrap_or_default();
-    let mut groups = getgroups().unwrap_or_default();
-    groups.push(getegid());
-    let groups: Vec<_> = groups.into_iter().map(Gid::as_raw).collect();
-    mount::read_mount(mounts.as_deref(), &groups, &group_map)
+    let group_map = fs::read_to_string("/proc/self/gid_map").ok();
+    let groups = getgroups().ok().map(|groups| {
+        let groups = groups.into_iter().chain([getegid()]);
+        groups.map(Gid::as_raw).collect::<Vec<_>>()
+    });
+    mount::read_mount(mounts.as_deref(), groups.as_deref(), group_map.as_deref())
 }
 
 #[cfg(all(test, target_os = "macos"))]

@@ -7,7 +7,7 @@ use super::ListEvidence;
 /// What `/proc` shows the app of the processes of other users.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mount {
-    /// All of them.
+    /// All of them, as far as is known.
     Open,
     /// That they are there. Reading the entry of one fails.
     Refusing,
@@ -20,8 +20,13 @@ pub enum Mount {
 }
 
 /// Reads `/proc/self/mounts`, where the last entry for a place counts. `groups`
-/// are the app's own, and `group_map` is `/proc/self/gid_map`.
-pub fn read_mount(mounts: Result<&[u8], &io::Error>, groups: &[u32], group_map: &str) -> Mount {
+/// are the app's own, and `group_map` is `/proc/self/gid_map`. Each is `None`
+/// when it could not be read.
+pub fn read_mount(
+    mounts: Result<&[u8], &io::Error>,
+    groups: Option<&[u32]>,
+    group_map: Option<&str>,
+) -> Mount {
     let mounts = match mounts {
         // Not every mount point has a name in UTF-8.
         Ok(mounts) => String::from_utf8_lossy(mounts),
@@ -40,17 +45,24 @@ pub fn read_mount(mounts: Result<&[u8], &io::Error>, groups: &[u32], group_map: 
     // namespace, so inside of one the app's own numbers say nothing, unless the
     // namespace keeps them all.
     let is_exempt = || {
+        let (groups, group_map) = (groups?, group_map?);
         let exempt = find("gid=").unwrap_or("0");
-        group_map.split_whitespace().eq(["0", "0", "4294967295"])
-            && groups.iter().any(|group| group.to_string() == exempt)
+        let has_exempt = groups.iter().any(|group| group.to_string() == exempt);
+        Some(has_exempt && group_map.split_whitespace().eq(["0", "0", "4294967295"]))
     };
     // Linux before 5.8 writes the numbers.
     match find("hidepid=") {
-        None | Some("0" | "off") => Mount::Open,
-        Some("1" | "noaccess" | "2" | "invisible") if is_exempt() => Mount::Open,
-        Some("1" | "noaccess") => Mount::Refusing,
-        // `ptraceable` exempts no group.
-        Some("2" | "invisible" | "ptraceable") => Mount::Hiding,
+        Some("1" | "noaccess") if is_exempt() == Some(false) => Mount::Refusing,
+        // `noaccess` lists everybody. To an app that may be exempt it does not
+        // account for an entry that cannot be read.
+        None | Some("0" | "off" | "1" | "noaccess") => Mount::Open,
+        Some("2" | "invisible") => match is_exempt() {
+            Some(true) => Mount::Open,
+            Some(false) => Mount::Hiding,
+            None => Mount::Untold,
+        },
+        // It exempts no group.
+        Some("ptraceable") => Mount::Hiding,
         Some(_) => Mount::Untold,
     }
 }
@@ -119,7 +131,7 @@ pub mod tests {
 
     /// Whether a list is evidence for an app whose user also owns process 1.
     fn is_evidence(mounts: &str, groups: &[u32], group_map: &str) -> bool {
-        let mount = read_mount(Ok(mounts.as_bytes()), groups, group_map);
+        let mount = read_mount(Ok(mounts.as_bytes()), Some(groups), Some(group_map));
         find_gap(Ok(APP), APP, || mount).is_none()
     }
 
@@ -210,7 +222,7 @@ pub mod tests {
 
     #[test]
     fn only_options_that_are_known_restrict_the_app() {
-        for (options, groups, expected) in [
+        let rows: [(&str, &[u32], Mount); 10] = [
             ("", &[APP], Mount::Open),
             (",hidepid=off", &[APP], Mount::Open),
             (",hidepid=noaccess", &[APP], Mount::Refusing),
@@ -221,21 +233,48 @@ pub mod tests {
             (",hidepid=invisible", &[0], Mount::Open),
             (",hidepid=ptraceable", &[0], Mount::Hiding),
             (",hidepid=everything", &[APP], Mount::Untold),
-        ] {
+        ];
+        for (options, groups, expected) in rows {
             let mounts = build_mounts(options);
-            let mount = read_mount(Ok(mounts.as_bytes()), groups, ALL_GROUPS);
+            let mount = read_mount(Ok(mounts.as_bytes()), Some(groups), Some(ALL_GROUPS));
             assert_eq!(mount, expected, "{options} for {groups:?}");
         }
     }
 
     #[test]
+    fn an_exemption_that_cannot_be_told_leaves_the_restriction_open() {
+        let groups: &[u32] = &[APP];
+        for (options, expected) in [
+            ("", Mount::Open),
+            (",hidepid=noaccess", Mount::Open),
+            (",hidepid=invisible", Mount::Untold),
+            (",hidepid=2", Mount::Untold),
+            (",hidepid=ptraceable", Mount::Hiding),
+        ] {
+            for (groups, group_map) in [
+                (None, Some(ALL_GROUPS)),
+                (Some(groups), None),
+                (None, None),
+            ] {
+                let mounts = build_mounts(options);
+                let mount = read_mount(Ok(mounts.as_bytes()), groups, group_map);
+                assert_eq!(mount, expected, "{options} {groups:?} {group_map:?}");
+            }
+        }
+    }
+
+    #[test]
     fn mounts_that_cannot_be_read_are_not_a_restriction() {
-        let read = |kind| read_mount(Err(&io::Error::from(kind)), &[APP], ALL_GROUPS);
+        let read = |kind: io::ErrorKind| {
+            let error = io::Error::from(kind);
+            read_mount(Err(&error), Some(&[APP]), Some(ALL_GROUPS))
+        };
 
         assert_eq!(read(NotFound), Mount::Absent);
         assert_eq!(read(PermissionDenied), Mount::Untold);
         assert_eq!(read(io::ErrorKind::Other), Mount::Untold);
-        assert_eq!(read_mount(Ok(b""), &[APP], ALL_GROUPS), Mount::Untold);
+        let empty = read_mount(Ok(b""), Some(&[APP]), Some(ALL_GROUPS));
+        assert_eq!(empty, Mount::Untold);
     }
 
     #[test]

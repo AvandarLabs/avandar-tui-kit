@@ -17,8 +17,10 @@ thread_local! {
 
 /// The system as one test wants it.
 pub struct FakeProc {
-    /// The app's user and its only group, and the owner of the first process.
+    /// The app's user and its first group, and the owner of the first process.
     pub user: u32,
+    /// The app's other groups, or why the system does not tell them.
+    pub groups: rustix::io::Result<Vec<Gid>>,
     /// Every file there is below `/proc`, by its whole path. One that is there
     /// and cannot be read has the reason in place of its text.
     pub files: BTreeMap<PathBuf, Result<String, io::ErrorKind>>,
@@ -77,7 +79,7 @@ pub fn getegid() -> Gid {
 }
 
 pub fn getgroups() -> rustix::io::Result<Vec<Gid>> {
-    ask(|_| Ok(Vec::new()), rustix::process::getgroups)
+    ask(|fake| fake.groups.clone(), rustix::process::getgroups)
 }
 
 /// The part of [`std::fs`] that the lister uses.
