@@ -22,7 +22,9 @@ The width is a `WidthLimit` of the shared styles:
 
 - `Cells(width)` is a screen. The text is made portable, so every terminal
   agrees on its width, and what does not fit gives way in a fixed order: first
-  bars and strips get shorter, then a column goes, then the row is cut.
+  bars and strips get shorter, then a column goes, then the row is cut. A narrow
+  sparkline drops the oldest values and rescales to the ones left, so a value
+  can draw a different block at another width.
 - `Natural` is a file or a pipe. Nothing is cut, wrapped or rewritten, and the
   app's text comes out byte for byte. A ruler label is the one exception: it
   ends where its strip ends.
