@@ -146,7 +146,7 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `ratatui-core` | Buffers, layout and styles for `ratatui-mouse`, which draws no widget. Its types are the ones ratatui re-exports. |
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
 | `pulldown-cmark` | The markdown parser, behind the document crate's `markdown` feature, without its command-line and HTML features. |
-| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, the widgets crate's measuring and wrapping, and the characters a terminal pane finds over several cells; shared with ratatui's dependency tree. |
+| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, the widgets crate's measuring and wrapping, the document crate's cursor, words and copied ranges, and the characters a terminal pane finds over several cells; shared with ratatui's dependency tree. |
 | `vt100` | The emulator behind a terminal pane, and optional mouse surfaces over one, enabled by the mouse crate's `vt100` feature. |
 | `rustix` | Safe Unix system calls: process groups for `avandar-tui-tasks` behind `process`, and terminal reads in the mouse laboratory. |
 | `process-wrap` | Job objects for child processes on Windows, behind `process` in `avandar-tui-tasks`. |

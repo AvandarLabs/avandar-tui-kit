@@ -10,7 +10,7 @@ This page says how the parts fit together and which rules hold them.
 | --- | --- |
 | Source | The text the app gave. It is never changed. |
 | Logical line | A line before wrapping: a line of plain text, or one heading, paragraph, list item, code line or table row of markdown |
-| Line text | What a logical line says, in the app's own characters. The cursor walks through it and copies are slices of it. |
+| Line text | What a logical line says: plain text as it stands, markdown without its markup and with its markers as drawn. The cursor walks through it and copies are slices of it. |
 | Row | A logical line or a part of one, as it is drawn at a width |
 
 ## How a row is made
@@ -46,17 +46,23 @@ each stand for text in one way:
 | Whole | One piece of text for all of its cells: a wide character, a tab, a rewritten emoji, the rest of a cut table cell |
 
 `positions_between` turns two cells into a range of the text, and `source_text`
-returns that range as the app wrote it. `DocumentSurface`, behind the `mouse`
-feature, answers `ratatui-mouse` through the same map. An app must not put a
-`LineSurface` over the drawn rows: it would copy the drawing.
+returns that range. For plain text it is a piece of the source. For markdown it
+is what the lines say, such as `• alpha` for `- alpha`, and `Document::source`
+has the markdown itself. `DocumentSurface`, behind the `mouse` feature, answers
+`ratatui-mouse` through the same map. An app must not put a `LineSurface` over
+the drawn rows: it would copy the drawing. A mouse copy
+(`DocumentSurface::text`) drops the trailing blanks of each line and trailing
+line breaks, which `source_text` keeps.
 
 ## The cursor
 
 The cursor is a position in the text, so it stays on its character when the
-width or the theme changes. It stands on a character or at the end of a line,
-never on something the layout added. It passes over the borders of a table and
-over rows that hold only added signs, such as a wrapped cell label or a lone
-backtick, so a scroll by one row cannot stick on them. A motion moves it at
+width or the theme changes. It stands on a character or at the end of a line.
+A line with no text, such as an empty line, a blank quoted row or a `---` rule,
+is a stop too, although a rule draws only what the layout added. Within a line
+that has text it never stands on an added cell. It passes over the borders of a
+table and over a line's rows that hold only added signs, such as a wrapped cell
+label or a lone backtick, so a scroll by one row cannot stick on them. A motion moves it at
 once, and the scroll position follows at the next layout by the smallest
 distance that shows it. A view without a cursor scrolls instead.
 
@@ -71,8 +77,8 @@ asks the view.
 lines that name roles instead of colors. Lists and quotes are prefixes, and a
 marker such as `3. ` or `[x] ` is part of what a line says, so a copied list
 keeps its numbers. At most 32 levels of quotes and lists are drawn: deeper ones
-are drawn at the last level, which bounds what a line costs. Code lines keep one
-row and scroll sideways.
+are drawn at the last level, which bounds what a line costs. By default, in a
+view, code lines keep one row and scroll sideways.
 
 A table row is one logical line with a tab between its cells. It is drawn as a
 grid when each column gets at least one cell, and as `Header: value` lines when

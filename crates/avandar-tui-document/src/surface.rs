@@ -60,8 +60,8 @@ impl SurfaceSource for DocumentState {
 ///
 /// A content line is a row of the last layout, not a logical line of the
 /// document. There is nothing to select before [`DocumentState::lay_out`].
-/// A change of width makes other rows, so the points of a selection made
-/// before it go stale.
+/// The points of a selection go stale when the width, the theme or the
+/// document changes, which can make other rows.
 pub struct DocumentSurface<'a> {
     source: &'a mut dyn SurfaceSource,
 }
@@ -71,7 +71,8 @@ impl DocumentState {
     ///
     /// A content line is a row of the last layout, so there is nothing to
     /// select before [`DocumentState::lay_out`]. The points of a selection go
-    /// stale when the width changes: drop the selection then.
+    /// stale when the width, the theme or the document changes: drop the
+    /// selection then.
     pub fn to_surface_mut(&mut self) -> DocumentSurface<'_> {
         DocumentSurface { source: self }
     }

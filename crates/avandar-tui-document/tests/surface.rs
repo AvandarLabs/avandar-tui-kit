@@ -121,6 +121,8 @@ fn a_reversed_range_is_the_same_text() {
         end: create_point(0, 4),
     };
     assert_eq!(surface.text(reversed), "two\nthr");
+    let from_above = ContentRange::new(create_point(-1, 3), create_point(0, 2));
+    assert_eq!(surface.text(from_above), "one");
 }
 
 #[test]

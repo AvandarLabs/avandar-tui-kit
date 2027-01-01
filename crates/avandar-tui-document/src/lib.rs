@@ -45,10 +45,14 @@
 //! # What a copy returns
 //!
 //! Rows are for drawing only. A wrap drops spaces, an emoji sequence is drawn
-//! in a plainer form, and a bullet was never in the text. So nothing here reads
-//! text back from cells: [`DocumentState::positions_between`] turns two cells
-//! into a range of the document's own text, and [`Document::source_text`]
-//! returns that text as the app gave it.
+//! in a plainer form, and a quote's bar or a table's border was never in the
+//! text. So nothing here reads text back from cells:
+//! [`DocumentState::positions_between`] turns two cells into a range of the
+//! document's text, and [`Document::source_text`] returns that text.
+//!
+//! For plain text it is a piece of the source. For markdown it is what the
+//! lines say: list and task markers as they are drawn, and no markup. The
+//! markdown itself is [`Document::source`].
 //!
 //! # Features
 //!
