@@ -1,5 +1,109 @@
 //! A child that belongs to the app: its output is read as it comes, it is
 //! ended when it runs too long, and whatever it started is ended with it.
+//!
+//! [`Process`] is polled on each pass of the app's loop. [`run_process`] waits
+//! for the result, for work that already has a thread. With the `tokio`
+//! feature there is `AsyncProcess` as well.
+//!
+//! ```
+//! use std::{process::Command, thread, time::Instant};
+//!
+//! use avandar_tui_tasks::{Process, ProcessSettings, ProcessStatus, StreamMode};
+//!
+//! # fn main() -> Result<(), avandar_tui_tasks::ProcessError> {
+//! let mut command = Command::new("rustc");
+//! command.arg("--version");
+//! let mut settings = ProcessSettings::default();
+//! settings.stderr = StreamMode::Lines;
+//! # // This example is also a test, which has to pass on a machine that is busy.
+//! # settings.cleanup_budget = std::time::Duration::from_secs(600);
+//!
+//! let mut process = Process::spawn(command, settings, Instant::now())?;
+//! // In an app this is one pass of its loop.
+//! let output = loop {
+//!     let report = process.poll(Instant::now());
+//!     for line in report.lines {
+//!         println!("{}", line.text); // the child's own text: clean it before drawing
+//!     }
+//!     match report.status {
+//!         ProcessStatus::Finished(output) => break output,
+//!         ProcessStatus::Failed(error) => return Err(error),
+//!         _ => thread::yield_now(), // draw, and wait for input
+//!     }
+//! };
+//! assert!(output.status.success());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # What ends with the child
+//!
+//! Everything attached to it: its process group on Unix, and its job object on
+//! Windows. What the child starts is attached, unless it makes a group or a
+//! session of its own, which only Unix allows. That is then not counted and
+//! never signaled.
+//!
+//! The crate sets that group, or on Windows the creation flags, and replaces
+//! any the app set on the command.
+//!
+//! On Windows a descendant inherits the handles of the child's output streams,
+//! also when it was started with null standard streams. Those streams stay open
+//! until the job ends, so such a run lasts until the `stream_grace` is over.
+//!
+//! A run is over when the child has ended and its streams are closed or were
+//! open for the `stream_grace`, or because of a timeout, a [`Process::kill`]
+//! or a drop. Then everything attached is ended, also after a normal end.
+//!
+//! # What counts as gone
+//!
+//! Only evidence does: the system's own list of processes on Unix, and the
+//! job's count on Windows. A result other than [`ProcessError::Lost`] and
+//! [`ProcessError::CleanupIncomplete`] means that nothing attached is left.
+//! The second says that the budget ran out without evidence. It carries what
+//! the run came to, the processes stay owned, and [`Process::kill`] tries
+//! again.
+//!
+//! An app must not collect children it did not start and must not ignore
+//! `SIGCHLD`. Either loses the child.
+//!
+//! When the app itself is killed, Windows ends the job with everything in it.
+//! On Unix children go on until they write to a closed stream.
+//!
+//! # Children that may ask something
+//!
+//! No shell is involved, and the child has no terminal to ask on. On Unix it is
+//! stopped by the system when it tries. Give such a program its "never prompt"
+//! option, or a timeout.
+//!
+//! # Children that outlive the app
+//!
+//! They are not for this module. Start them with [`std::process::Command`]
+//! alone, from the app itself: what an owned child starts is attached to it.
+//!
+//! ```no_run
+//! use std::{fs::File, process::{Command, Stdio}, thread};
+//!
+//! # fn main() -> std::io::Result<()> {
+//! let log = File::create("update.log")?;
+//! let mut command = Command::new("updater");
+//! command.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
+//! #[cfg(unix)]
+//! std::os::unix::process::CommandExt::process_group(&mut command, 0);
+//! // DETACHED_PROCESS and CREATE_NEW_PROCESS_GROUP.
+//! #[cfg(windows)]
+//! std::os::windows::process::CommandExt::creation_flags(&mut command, 0x8 | 0x200);
+//! let mut child = command.spawn()?;
+//!
+//! // Collects the status for as long as the app runs. Without this an ended
+//! // child stays in the process table until the app exits.
+//! thread::spawn(move || child.wait());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! Let the child write its progress to a file, with its process id and the time
+//! it started. The next run of the app reads that file, and trusts a "running"
+//! in it only while that process exists.
 
 pub(crate) mod board;
 mod capture;

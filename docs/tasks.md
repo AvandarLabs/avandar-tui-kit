@@ -1,8 +1,9 @@
 # Background work
 
-`avandar-tui-tasks` runs what a terminal app must not wait for. The app keeps
-its loop. It starts work, goes on drawing, and on each pass collects what is
-there. The crate's types and their contracts are in its rustdoc. This page says
+`avandar-tui-tasks` runs what a terminal app must not wait for: on threads, on
+tokio, and in child processes. The app keeps its loop. It starts work, goes on
+drawing, and on each pass collects what is there. The crate's types and their
+contracts are in its rustdoc. This page says
 which part is for what, and the rules they share.
 
 ## Which part
@@ -19,6 +20,9 @@ which part is for what, and the rules they share.
 | Change something without holding the dialog open | `JobLanes` | The work, and how to find out what a dead worker did |
 | Show a change before it is known to be saved | `PendingChanges` | How a change alters the data |
 | Let people type ahead of the next question | `InputQueue` | The question and its frame |
+| Run a program and follow it from the loop | `Process` | The command, and what its output means |
+| Run a program inside work that has a thread already | `run_process` | The same |
+| Do one of these on the runtime it already has | `AsyncTask`, `AsyncWatch`, `AsyncProcess` | The runtime |
 
 `Task` may overlap with itself after a cancel, because a thread cannot be
 stopped from outside. Work that must not overlap goes through a lane.
@@ -26,7 +30,7 @@ stopped from outside. Work that must not overlap goes through a lane.
 ## On each pass of the loop
 
 1. Collect: `Task::collect`, `JobLanes::collect` until it returns `None`,
-   `Watch::latest`.
+   `Watch::latest`, `Process::poll`.
 2. Tick what waits for time: `Debouncer::tick`, `ValueDebouncer::is_due`.
 3. Draw.
 4. Wait for input no longer than the nearest `next_deadline()`, and no longer
@@ -55,13 +59,15 @@ stopped from outside. Work that must not overlap goes through a lane.
   comparison or `Debug`. Values are moved in and out of `slot.rs`, and what a
   call replaces is dropped after the lock is free. So no lock is poisoned
   halfway through a change, and a poisoned one is used again.
-- **A panic is a value.** `worker.rs` is the only place that starts a thread.
-  It catches what the app's code does there, including a result whose
-  destructor panics when nobody takes it.
+- **A panic is a value.** `worker.rs` is the only place where the crate starts
+  a thread of its own. The tokio forms use the runtime's. A panic in the app's
+  code there is caught, including one from a result whose destructor panics
+  when nobody takes it.
 - **Private text stays private.** Input in an `InputQueue` appears in `Debug`
-  as a count, and failure notes and panic messages appear in `Debug`, `Display`
-  and errors as lengths. Values the app hands over print through the app's own
-  `Debug`.
+  as a count. `Debug`, `Display` and errors show at most the lengths of failure
+  notes, panic messages and a child's input, output and lines. They omit the
+  command, its arguments, directory and environment. Values the app hands
+  over print through the app's own `Debug`.
 
 ## Jobs whose worker died
 
@@ -72,6 +78,81 @@ that. A request whose `Clone` panics when the lane copies it for a worker
 counts as a dead worker too. If the second one dies, the job settles with an
 error, which means "unknown", not "undone". The app then marks the matching
 change uncertain, and it stays on screen until fresh data answers.
+
+## Child processes
+
+A `Process` owns its child and everything attached to it. Attached means in the
+child's process group on Unix and in its job object on Windows. A program can
+leave the group on Unix by making its own. It is then neither counted nor
+signaled. The crate sets the group, or on Windows the creation flags, and
+replaces any the app set on the command. On Windows a descendant inherits the
+handles of the child's output streams, also when it was started with null
+standard streams, so they stay open until the job ends.
+
+**`kill` on a run with no result yet** makes it come back `Cancelled`, even if
+the child had already ended by itself. A run already being ended for another
+error keeps that result.
+
+**One thread owns the child**, the keeper. Looking, signaling, asking who is
+left and collecting happen there and nowhere else, so none of them overlap and
+no signal can follow the collection, after which the id may belong to somebody
+else. `poll` and `kill` only leave an order and read what the keeper found.
+
+| The last look says | The run |
+| --- | --- |
+| The child is alive | Goes on, or signals once it has to end |
+| It ended and is still ours | Ends what is attached, then collects the child |
+| Nothing clear | Asks again. For a whole cleanup budget, that ends the run |
+| Something else collected it | Is lost. Nothing is signaled any more |
+
+**From the child's end to the result:**
+
+1. The child is left uncollected, which keeps its id and its group's id taken.
+2. Streams that are still open get the `stream_grace`.
+3. Everything attached is ended, after a normal end too.
+4. The system is asked who is left. While somebody is, or the answer is not
+   conclusive, step 3 is done again every 15 ms.
+5. On evidence that nobody is left the child is collected and the result is
+   there. A stream that is open even now is held by something that left the
+   group. It gets one more second.
+
+**The evidence is a list, not the answer to a signal.** Linux reports success
+for a signal to a group that has only its ended child left, and also when the
+one survivor belongs to another user. macOS says "not permitted" in both cases.
+So on Unix the system's list of processes is read, with `ps` on macOS and from
+`/proc` on Linux, and has to show nobody twice, because a list is not read in
+one instant. A job object counts its processes itself, so on Windows one look
+is enough. A late list counts like any other. On a busy machine `ps` takes
+seconds, but only members of a group start new ones, so a group that was empty
+once stays empty.
+
+**A budget that runs out is an error**, `CleanupIncomplete`, never a finished
+run. It says what is left and carries what the run came to. The keeper goes on,
+down to once a second, and `kill` starts over with a whole budget. After a drop
+the keeper goes on in the same way, as a reaper nobody waits for.
+
+A child that should outlive the app is not for this crate. The docs of the
+`process` module show how to start one.
+
+## On tokio
+
+The async forms are types of their own. `AsyncTask` and `AsyncWatch` spawn on
+the current runtime and are read without waiting, like the thread forms.
+Cancelling or dropping a finished `AsyncTask` drops its uncollected result
+on the calling thread. As for `Task`, the destructor must not block. If it
+panics, the hook runs on that thread before the panic is caught.
+`AsyncProcess` is a `Process` that one thread of tokio's blocking pool polls, so
+limits, cleanup and errors are the same code.
+
+It holds that one thread for the whole run. While no thread is free, nothing
+follows the child: no timeout, no cleanup and no wake-up for `next_line`. Once
+it has a thread, a cancel starts the cleanup within 25 ms. That takes at most
+the cleanup budget, and one more second for a stream that something outside the
+group holds. A reader more than `num_lines_kept` lines behind misses the oldest
+lines.
+
+An app drops it before the runtime: a runtime that is dropped waits for its
+blocking threads.
 
 ## Panic hooks
 
@@ -103,8 +184,35 @@ thread: copying its request, and dropping its request, target or lane name.
 
 ## Tests
 
-Layers 1 and 2 of [testing.md](testing.md): the crate neither reads nor writes
-a terminal. No test sleeps. Threads meet through channels and tokens, and time
-is an `Instant` the test makes up. One lane test uses the real clock, to check
-that a drop waits at least its limit. The slot's test has two producers and a
-taker at full speed, and checks that no request is lost, doubled or split.
+Layers 1, 2 and 7 of [testing.md](testing.md): the crate neither reads nor
+writes a terminal. No test sleeps. Threads meet through channels and tokens,
+and pure tests supply their own `Instant`. One lane test uses the real clock
+to check that a drop waits at least its limit. The slot's test has two
+producers and a taker at full speed, and checks that no request is lost,
+doubled or split.
+
+The child in the tests is `examples/process_fixture.rs` on every platform, so
+none needs a shell. The child and the grandchild it starts each hold a
+connection to the test, and a process is gone when its connection closes. Cargo
+builds examples for `cargo test`, but not when a test's name stands before the
+`--`. Put it behind:
+
+```sh
+cargo test -p avandar-tui-tasks --all-features -- process::
+```
+
+The keeper talks to the system through a private trait. A fake behind it plays
+answers and writes down the order of calls, and a gate in front of a real child
+makes an incomplete cleanup repeatable. Two tests need a second user, for a
+survivor that a signal does not reach. They run in CI on macOS, where the user
+can become root. On Linux they run by hand, in a container that allows it:
+
+```sh
+docker run --rm --init -v "$PWD":/source:ro -w /source \
+  -e CI=1 -e CARGO_HOME=/tmp/cargo -e CARGO_TARGET_DIR=/tmp/target \
+  rust:1.88-bookworm sh -c '
+    apt-get update -q && apt-get install -qy sudo && useradd tester &&
+    echo "tester ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/tester &&
+    su tester -c "export PATH=$PATH; sudo -n true &&
+      cargo test --locked -p avandar-tui-tasks --all-features -- another_user"'
+```
