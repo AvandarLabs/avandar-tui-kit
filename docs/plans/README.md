@@ -9,8 +9,9 @@ toolkit slice deletes its plan, and a docs change here deletes the plan of an ap
 slice once it has landed there. Keep the slice ID, original plan path and
 dependencies in `waves.json` for the full sequence. A completed path refers
 to the last plan in Git history. Keep these rows even after the plan
-is deleted, including `m3-term-guard`. The input plan retains the
-pre-input color proof even after the guard plan is removed.
+is deleted. The terminal guard and brain's ratatui 0.30 upgrade have
+landed. The [color proof](../tmux-color-answers.md) remains open and
+is the first task in `m3-term-input`.
 
 The process runner and its reaping checks, style corrections, layout,
 chart series and tables, and pane encoding have landed. Charts are
@@ -104,16 +105,16 @@ The process tests use their own fixture.
 
 ### Terminal checks before the next slice
 
-| Slice | Work that must be on its base |
+| Slice | Required work and when to check it |
 | --- | --- |
 | `m4-style` | The file-based labs and `rig/checks`. Capture any recurrence of ATK-30 or ATK-32 during measurement. |
-| `m3-term-guard` | The measured style module. Begin with ATK-25 and ATK-33 before adding a lab. Preserve the landed ATK-38 runner tests. |
-| `m3-term-input` | After guard lands, complete the separate ATK-68, ATK-72 and ATK-30 prerequisite in the input plan. No input work until the fixes and proof have landed. |
-| `m3-term-labs` | The input slice's ATK-32 repair and plain iTerm2 evidence, with the ATK-30 checks still passing. |
+| `m3-term-guard` | ATK-25 and ATK-33 landed with the guard. Preserve the ATK-38 runner tests. |
+| `m3-term-input` | Start with the separate ATK-30 prerequisite. Include ATK-68 and ATK-72 before the loaded Orca runs and land them before or with ATK-30. No input work until the fixes and all 40 comparisons have landed. Isolate iTerm2 preferences (ATK-74) before Task 13 and resolve ATK-32 in Task 13a. |
+| `m3-term-labs` | Start from the ATK-32 repair and 20 plain iTerm2 VM passes, with the ATK-30 checks still passing. Complete ATK-69 in Task 0 before Task 1 Step 3 removes `publish = false`. Verify it again in the Windows matrix. |
 
 The last two rows are hard gates. Check the recorded cause, the landed fix
-and the full run counts in the corresponding task before starting. A passing
-rerun alone cannot clear a gate.
+and the full run counts at each boundary. A passing rerun alone cannot
+clear a gate.
 
 ### Other tracked work
 
@@ -126,13 +127,13 @@ work on its milestone. ATK-15 and ATK-17 remain outside this roadmap.
 
 | Milestone | Placement |
 | --- | --- |
-| MS-2 | `m2-first-release` checks or lands ATK-69 before ATK-18, ATK-19 and ATK-21, including on the early path. ATK-20 and ATK-22 are separate release workflow follow-ups. ATK-41 is a packaging follow-up without a gate. |
-| MS-3 | `m3-term-guard` owns ATK-25 and ATK-33. ATK-38 landed with `m6-tasks-process`. The prerequisite recorded in `m3-term-input` owns ATK-68 and ATK-72 before or with ATK-30. Input then owns ATK-32 before `m3-term-labs`. ATK-23, ATK-27, ATK-28, ATK-31, ATK-65, ATK-66, ATK-67, ATK-73, ATK-74 and ATK-75 are separate follow-ups. |
+| MS-2 | `m2-first-release` verifies the landed ATK-69 fix and Windows evidence before ATK-18, ATK-19 and ATK-21, including on the early path. ATK-20 and ATK-22 are separate release workflow follow-ups. ATK-41 is a packaging follow-up without a gate. |
+| MS-3 | ATK-38 landed with `m6-tasks-process`. The [terminal checks](#terminal-checks-before-the-next-slice) place ATK-68, ATK-72, ATK-30, ATK-74 and ATK-32 in `m3-term-input` and ATK-69 in `m3-term-labs`. ATK-69 also blocks ATK-2. ATK-23, ATK-27, ATK-28, ATK-31, ATK-65, ATK-66, ATK-67, ATK-73 and ATK-75 are separate follow-ups. |
 | MS-4 | ATK-35 and ATK-37 landed in `m4-style-corrections`. Keep their checks at the document, theme, width and picker boundaries. ATK-36 and ATK-76 remain separate follow-ups. |
 | MS-5 | ATK-42 landed with `m5-charts-tables`. Pin that result or later in `m5-huckleberry-text-charts` and keep it through `m5-huckleberry-plots` and `m5-huckleberry-data-table`. Apply the [chart follow-up order](#chart-follow-ups) below. |
 | MS-6 | ATK-29 landed with `m6-tasks-process`. ATK-34, ATK-39 and ATK-40 landed with `m6-tasks-reaping`. ATK-24 stays separate. Keep ATK-53, ATK-54 and ATK-55 together for triage of process evidence. They have no adoption gate. |
 | MS-7 | `m7-pty-pane` owns ATK-50 before Task 3. `m7-pty-render` owns ATK-45 and ATK-47 before Task 1 and ATK-44 before Task 5 and any first release. ATK-46, ATK-48, ATK-49, ATK-51 and ATK-52 stay in the backlog without a milestone or a gate. |
-| MS-14 | `m13-brain-pane` owns the Brain tracker cases BR-63 (immediate exit) and BR-64 (smallest screen). BR-61 and BR-62 remain separate Brain follow-ups. |
+| MS-14 | `m13-brain-pane` owns the Brain tracker cases BR-63 (immediate exit) and BR-64 (smallest screen). Check BR-65 when replacing the panel renderer. BR-61, BR-62, BR-66, BR-67 and BR-68 stay separate. |
 
 Only the named slice assignments add requirements to those plans.
 The other entries identify the relevant milestone for triage.
@@ -260,6 +261,28 @@ Check the two native versions against `tests/fixtures/m1/agent_build.py`
 and pi against `MINIMUM_VERSION` in `src/agent/pi/probe.rs`. Keep the
 results for verification. The live runners add the supported directory to
 their own child processes. Leave the login shell and its settings alone.
+
+The terminal upgrade landed in `5328e173`. Use the following rule for
+every drawing change, including a file replacement. Apply the examples
+to the current rendering calls. Where an example shows the inner text,
+line or lines directly, retain the enclosing `screen_text` call and its
+import. Preserve the final `screen_text::restore` for each frame. Keep
+the conversion at the drawing boundary so the stored value is unchanged.
+The pane plan names the conversions that move to the toolkit.
+
+Before and after changing a view, run the checks for its current module
+and the shared rendering cases from the prepared shell.
+
+```sh
+rg -n 'screen_text::|mod screen_surfaces' src
+cargo test --locked --profile fast-test --lib -- screen_text::tests a_tab_keeps_its_column || exit 1
+```
+
+Require the frame, checklist, log browser and surface tests to run and
+pass. When a drawer or dialog changes, migrate the matching fixtures in
+`src/tui/app_brain/tests/screen_surfaces.rs` in the same change. Retain
+the input containing a tab and the assertion about the next character.
+When the view moves, run the equivalent test at the new location.
 
 ## Order
 

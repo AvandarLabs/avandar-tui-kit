@@ -631,6 +631,14 @@ with:
                 Overlay::SyncLog(SyncLogState::new(Vec::new())),
 ```
 
+Update the sync log case in `src/tui/app_brain/tests/screen_surfaces.rs`.
+Keep the body with the tab. Construct `let mut state = SyncLogState::new(body);`
+and pass `frame`, the dark theme, `&mut state` and `frame.area()` to
+`draw_sync_log`. Assert the rendered row still contains `sync here`.
+Convert the tab at the drawing boundary if needed. Preserve the original
+log body. Run `cargo test --profile fast-test --lib -- screen_surfaces:: sync_log`
+before and after the switch.
+
 Replace all of `src/tui/draw_sync_log.rs` with:
 
 ```rust

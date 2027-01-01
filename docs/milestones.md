@@ -33,7 +33,7 @@ person.
 | 10 | Widgets: layout and command | `layout`, `command`, `input::line` | dif, huckleberry-cli | Large | M4 |
 | 11 | Widgets: pick and tree | `pick`, `tree` | huckleberry-cli | Large | M10 |
 | 12 | Widgets: input | the rest of `input` | huckleberry-cli, dif | Large | M11 |
-| 13 | brain adopts the toolkit | Only what brain's adoption shows is missing | brain | Large | M3 and M7 to start, M8, M9.a and M10 to M12 to finish, and brain's own upgrade |
+| 13 | brain adopts the toolkit | Only what brain's adoption shows is missing | brain | Large | M3 and M7 to start, M8, M9.a and M10 to M12 to finish, and brain's completed upgrade |
 
 Every one of the eight crates has an adopting app by the end of M12. M13
 brings in the last source app, and M9.b adds opt-in document editing after
@@ -410,7 +410,7 @@ Engineering, which needs nobody:
 
 After a person authorizes publishing:
 
-- Verify ATK-69 before the first publication, including an early one.
+- Verify ATK-69 from `m3-term-labs` before any first publication, even an early one.
   On Windows restore the exact console mode at entry for each successive
   guard, including a late retry and a caller already in raw mode.
 - One reviewed change before the first version commit. Every publishable
@@ -539,22 +539,24 @@ probe migration change the rig in that order.
 
 ### Exit criteria
 
-- `m3-term-guard` begins with ATK-25 and ATK-33. Keep the runner's usage
-  status and complete diagnostics under load (ATK-38, delivered with
-  `m6-tasks-process`). ATK-30 stays open after this slice: only one cause
-  in Orca is repaired.
-- ATK-30 blocks `m3-term-input`. After guard lands, the prerequisite in
-  `m3-term-input` requires ATK-68 and ATK-72 before or with ATK-30. Before
-  any input work, meet the
-  [completion bar](tmux-color-answers.md#completion-bar): reproduce and
-  repair both lost replies, then match unchanged full tmux baselines in five
-  groups of four overlapping Orca probes and 20 serial iTerm2 VM probes.
-  Require background replies and both fences around the clipboard write.
-- `m3-term-input` resolves ATK-32 before the probe moves. Require a
-  diagnosed fix and 20 consecutive plain iTerm2 VM probes with the full
-  drag. Keep both sets of regression tests through the migration.
-- `m3-term-labs` retains the unchanged thirteen-way migration proof
-  including Windows CI. Only then measure ▼ and ◦ in all thirteen
+- ATK-25 and ATK-33 landed with `m3-term-guard`. Preserve the runner's
+  usage status and complete diagnostics under load (ATK-38, delivered
+  with `m6-tasks-process`). The guard resolved one Orca cause.
+- Begin `m3-term-input` with the separate ATK-30 prerequisite. Include
+  ATK-68 and ATK-72 before the loaded runs and land them before or with
+  ATK-30. Reproduce and repair both losses, then meet the
+  [completion bar](tmux-color-answers.md#completion-bar) on one revision.
+  Match unchanged full tmux baselines in five groups of four Orca probes
+  and 20 serial iTerm2 VM probes. Log a common live interval in each
+  group. Require background replies and both clipboard fences in the VM.
+  Land the repairs and proof before starting input work.
+- Isolate each iTerm2 session's preferences (ATK-74) before Task 13.
+  Require the drained and copied looks to follow their own key. Resolve
+  ATK-32 before moving the probe, with a diagnosed fix and 20 consecutive
+  plain iTerm2 VM probes with the full drag. Keep the tests through migration.
+- `m3-term-labs` restores each Windows guard's own console input mode
+  (ATK-69) before removing `publish = false`. Retain the unchanged
+  thirteen-way migration proof including Windows CI. Only then measure ▼ and ◦ in all thirteen
   configurations. Preserve the earlier answers and require one cell
   everywhere for both marks before listing either in the widgets crate.
   Recheck the evidence at the `m5-huckleberry-text-charts` pin.
@@ -803,7 +805,7 @@ the process tree, and two adoptions.
 ## Milestone 7: `avandar-tui-pty`
 
 **Why here.** It is the base of the agent crate and brain's second part. dif
-adopts it now, and brain once it is on ratatui 0.30.
+adopts it here. Brain follows in M13 after the guard adoption.
 
 **Goal.** Build `avandar-tui-pty` and move dif's embedded panes onto it.
 
@@ -1330,9 +1332,9 @@ adoptions.
 
 ## Milestone 13: brain adopts the toolkit
 
-**Why here.** brain is the largest source app, and its adoption waits on its
-own move to ratatui 0.30. Its first two steps, the guard and the pane, can
-start as soon as that move is done and M3 and M7 are on `main`, without
+**Why here.** The largest source app, brain, has moved to ratatui 0.30.
+Its first two steps, the guard and the pane, can start in sequence
+as soon as M3 and M7 are on `main`, without
 waiting for a release, or for M8, M9.a or M10 to M12.
 
 **Goal.** Move brain onto the toolkit, starting with the terminal guard and
@@ -1367,7 +1369,7 @@ the command-line theme.
 
 ### Depends on
 
-brain's move to ratatui 0.30 (see
+brain's completed move to ratatui 0.30 (see
 [Work in other repositories](#work-in-other-repositories)), M3 and M7 on
 `main` to start, and M8, M9.a and M10 to M12 to finish (M9.b does not block brain).
 `m13-brain-background` also needs `m6-tasks-reaping` on toolkit `main`.
@@ -1447,7 +1449,7 @@ in a release that is breaking anyway.
 
 | Repository | Work | What waits for it |
 | --- | --- | --- |
-| `jpsyx/brain` | Move to ratatui 0.30 and crossterm 0.29, with `tui-tree-widget` 0.24, a `tui-term` release built on ratatui 0.30, and `vt100` 0.16, keeping the `unstable-rendered-line-info` feature. Both of its manifests declare Rust 1.88. This happens in brain's own repository before brain adopts any crate, and may start at once. | M13 |
+| `jpsyx/brain` | Landed in `5328e173` with ratatui 0.30.2, crossterm 0.29.0, `tui-tree-widget` 0.24.1, `tui-term` 0.3.4 and `vt100` 0.16.2. The `unstable-rendered-line-info` feature remains on. Both manifests declare Rust 1.88. | M13 |
 | `jpsyx/huckleberry-cli` | Move from `jiff` 0.2 to `jiff` 1 | Its use of the time dial behind the `jiff` feature. Nothing in M12's exit. |
 | `AvandarLabs/quickstarter` | Its `rust-tui` template adopts the toolkit later: the terminal guard from M3, and the palette and shortcuts from M10. When is a later decision, and this plan has no milestone for it. | Nothing here |
 

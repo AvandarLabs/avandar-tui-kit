@@ -35,12 +35,16 @@ Follow the [Brain checks](README.md#brain-checks) in the plan index first.
 toolkit's `main`. Only the toolkit's `term` feature is used here.
 
 ```sh
+git merge-base --is-ancestor 5328e1736854ddf2f6352fdd8809f8d823095c12 HEAD || exit 1
 grep -E '^(rust-version|ratatui|crossterm) ' Cargo.toml
+grep '^rust-version ' crates/brain-sync/Cargo.toml
+cargo test --locked --profile fast-test --lib -- a_tab_keeps_its_column screen_text::tests || exit 1
 curl -s https://raw.githubusercontent.com/AvandarLabs/avandar-tui-kit/main/crates/avandar-tui-kit/Cargo.toml | grep -E '^(term|pty) '
 ```
 
-Expected: `rust-version = "1.88"`, `crossterm = "0.29"`, ratatui `0.30`, and one
-line each for the features `term` and `pty`.
+Require Rust 1.88 in both manifests, crossterm 0.29, ratatui 0.30
+with `unstable-rendered-line-info` and one line each for `term` and
+`pty`. Verify the tab and frame tests run and pass on the upgraded base.
 
 ### Assumptions about earlier slices
 
@@ -49,7 +53,7 @@ line each for the features `term` and `pty`.
 | The umbrella re-exports the term crate as `avandar_tui_kit::term`, and each item has one path, through its module | `docs/term.md` in the toolkit names `term::guard::TerminalGuard` | Change the `use` lines |
 | `ScreenChoice::ControllingTerminal` answers `TermError::NoTerminal` when `/dev/tty` cannot be opened | Task 2's test `without_a_terminal_nothing_is_drawn_and_nothing_is_chosen` | The toolkit is wrong: fix it there, in a slice of its own |
 | The keyboard flags are pushed as `CSI > 1 u` by default | Task 1's test of the bytes | Ask for `KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES` with `with_keyboard_flags` |
-| Four files call `enable_raw_mode`: the three this slice moves, and `src/command/configuration.rs` | `rg -l enable_raw_mode src` | Move a new full screen the same way, in Task 2 |
+| Four files call `enable_raw_mode`: the three this slice moves, and `src/command/configuration.rs` | `rg -l enable_raw_mode src -g "!**/tests.rs"` | Move a new full screen the same way, in Task 2 |
 
 ## Interfaces
 
@@ -880,19 +884,11 @@ which Task 1 already tests.
 
 - [ ] **Step 1: Pin down what they do today**
 
-In `src/personalization/checklist/run.rs`, replace:
+In `src/personalization/checklist/run.rs`, keep the inline test
+`a_tab_keeps_its_column_in_the_checklist` and change only its module
+name from `tests` to `screen_tests`. Add a sibling module at file scope.
 
 ```rust
-    );
-}
-```
-
-with:
-
-```rust
-    );
-}
-
 #[cfg(test)]
 mod tests;
 ```
@@ -1004,7 +1000,7 @@ fn quitting_the_browser_gives_the_terminal_back() {
 
 Run: `cargo test --profile fast-test --lib -- checklist::run logs::interactive::terminal_tests`
 
-Expected: PASS, three tests.
+Require the three new terminal tests and the existing checklist tab test to pass.
 
 - [ ] **Step 3: Move the checklist**
 
@@ -1020,6 +1016,7 @@ In `src/personalization/checklist/run.rs`, replace:
 //! terminal (headless/CI) so callers fall back gracefully. Kept thin: no
 //! decision logic lives here.
 
+use crate::screen_text;
 use std::fs::{File, OpenOptions};
 
 use anyhow::Result;
@@ -1044,6 +1041,7 @@ with:
 //! controlling terminal (headless/CI) so callers fall back gracefully. Kept
 //! thin: no decision logic lives here.
 
+use crate::screen_text;
 use anyhow::Result;
 use avandar_tui_kit::term::guard::{TerminalSettings, TerminalStep};
 use crossterm::event::{self, Event, KeyEventKind};
@@ -1225,7 +1223,7 @@ fn run_loop(terminal: &mut ScreenTerminal, state: &mut PickerState) -> Result<()
 
 Run: `cargo test --profile fast-test --lib -- checklist::run logs::interactive tui::runtime::terminal`
 
-Expected: PASS, eight tests, and no warning.
+Require the guard, checklist and browser tests to pass without warnings, including both tab tests. Retain `screen_text::restore` at the end of each draw.
 
 - [ ] **Step 6: Say it in the docs**
 

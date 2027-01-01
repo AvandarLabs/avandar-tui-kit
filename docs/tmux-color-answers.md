@@ -2,19 +2,26 @@
 
 Two color queries sometimes went unanswered under tmux, and the repair is not
 complete. [ATK-30](product-manager/tasks/ATK-30-probe-color-query-unanswered-under-tmux.md)
-is open and **blocks `m3-term-input`**: that slice reads color answers, so it
-does not start on probes that lose them. This page holds what is known, what has
+is open and **blocks input work**. Start with the separate prerequisite
+in `m3-term-input`
+while the probe is still in `rig/probe`. This page holds what is known, what has
 to be true before input work starts, and the procedure (Task 11a) that gets there.
 
 ## Completion bar
 
-Task 11a completes before any input work: demonstrate the recorded Orca OSC 11
-and iTerm2 OSC 4 failure mechanisms separately, capture failing deterministic
-regressions and repair them, then on one clean repaired revision get all 40
-unchanged baseline comparisons with positive replies (five groups of four
-overlapping Orca full-tmux probes, 20 serial iTerm2 full-tmux VM probes including
-both clipboard fences), keeping any first failure for diagnosis, and verify the
-fix is in the input base.
+Before running the proof, require complete OSC 11 answers in the Orca
+gate (ATK-68) and diagnose and fix the missing exit status (ATK-72).
+Both must land before or with ATK-30. Demonstrate the Orca OSC 11 and
+iTerm2 OSC 4 loss mechanisms separately. For each, keep a deterministic
+regression that failed before the repair and passes after it.
+
+On **one clean revision** with all repairs, require 40 unchanged baseline
+comparisons with positive background replies. Run five groups of four
+Orca full tmux probes. In each group, the logged ready and end times
+must show all four sessions live at once. Then run 20 serial full tmux
+iTerm2 VM probes with both palette fences around every clipboard write.
+Keep the first failure for diagnosis. Land the fixes and proof and
+verify them on the input base before beginning input work.
 
 ## What is known
 
@@ -55,8 +62,10 @@ they did.
 
 ## The procedure
 
-**Files:** Follow the two paths below. Change only the components that
-cause the loss and their regression tests. Keep the existing baselines.
+Follow the two paths below. Keep changes to the responsible components,
+the supporting checks, proof diagnostics and regression tests. Keep the
+existing baselines. Use a clean test shell, the worktree's own target,
+and the [toolkit setup](plans/README.md#toolkit-checks).
 
 ### Step 1: Locate each missing answer
 
@@ -70,8 +79,13 @@ read deadline for each session. Keep traces outside the source tree.
 | Orca, tmux, batch | `rig/orca/labs/support/terminal_session.mjs`, `rig/probe/src/probe_sections/mod.rs` and `rig/probe/src/armed_color.rs` | Which boundary loses the OSC 11 background answer when terminals start together |
 | iTerm2 VM, full tmux | `rig/iterm2/driver/guest_scripts.py`, `driver/scenarios/__init__.py` and `driver/wait_helpers.py` under `rig/iterm2` | Where the OSC 4 palette round trip before or after the clipboard operation stalls |
 
-Establish each cause separately. If either is unknown, keep ATK-30 open
-and stop the handoff. Twenty lucky passes cannot explain a missed answer.
+Establish each cause separately. For Orca, distinguish a query lost
+before attach completes from a loss after the gate has passed. Preserve
+the existing gate tests and demonstrate the order with the gate absent
+and present. For iTerm2, account for exhaustion of the entire fence
+deadline despite re-asking. One expired request followed by recovery
+does not demonstrate that failure. If either cause is unknown, keep
+ATK-30 open and stop the handoff.
 
 ### Step 2: Reproduce the observed order, then repair it
 
@@ -85,20 +99,44 @@ failure. See the test fail for the recorded reason before changing the
 implementation. Fix the first demonstrated loss, then run the tests again.
 
 ```sh
-node --test rig/orca/test/terminal_session.test.mjs
+node --test "rig/orca/test/*.test.mjs"
 cargo test --locked -p rig-probe
 python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_outer_terminal_fence_unit.py'
 python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
 ```
 
-All must pass. Keep deadlines bounded. Do not add fixed waits, rerun a failed probe automatically or make
-answers optional. Commit the tested changes, including new test files,
-and run the proof on that clean revision.
+Require all suites to pass. Keep deadlines bounded and replies mandatory.
+Do not add fixed waits or rerun a failed probe automatically.
+
+Keep the following proof diagnostics in the tested revision. Store them
+separately from the report, which the unchanged comparator must read.
+
+- In Orca, log one `ATK30_INTERVAL <ready_ns> <end_ns>` line to runner
+  stderr for each full tmux batch. Use a common monotonic clock on the
+  host. Mark the live pane ready at the successful startup gate before
+  the program runs and record the end in the pane as the program ends.
+  Preserve these times before the runner removes its temporary directory.
+  The batch probe writes its own `.ready` only after the summary. Neither
+  that sentinel nor wrapper launch and cleanup times measure this interval.
+- In iTerm2, capture successful OSC 4 round trips in the guest runner
+  and pass the evidence to the driver through the exit record. For each
+  of `plain`, `tmux` and `both` log `ATK30_FENCES <form> 2 1` to runner
+  stderr only after checking the actual replies, two before the program
+  and one after. Keep the matching request indices and timestamps with
+  the trace. A successful child exit alone proves neither fence.
+- Test the diagnostics with the same injected drivers. Reject missing or
+  partial replies, duplicate markers and four intervals that overlap in
+  pairs only. Preserve all existing program records and exit checks.
+
+Review the staged file list, including new tests. Commit only the
+repairs and their checks. Keep proof output under the ignored target
+directory and retain a copy outside the checkout before cleanup.
 
 ```sh
-git add -u rig/orca rig/probe rig/iterm2
+git add -A -- rig/orca rig/probe rig/iterm2 rig/checks || exit 1
+git diff --cached --check || exit 1
 git diff --cached --stat
-git commit -m "fix(rig): preserve color replies under tmux"
+git commit -m "fix(rig): preserve color replies under tmux" || exit 1
 ```
 
 ### Step 3: Verify 20 loaded Orca runs and 20 full tmux VM runs
@@ -107,12 +145,19 @@ Reserve four background Orca terminals and the iTerm2 VM. Each concurrent
 build has its own target (ATK-31). Warm each target before starting the
 four runners together. Run the complete VM scenarios one at a time so
 the palette queries actually run. Keep the reports and diagnostics.
+Set `BASE` to the reviewed commit before the repairs. Confirm ATK-68
+and ATK-72 are both included before starting this series.
 
 ```sh
+test -z "$(git status --porcelain)" || exit 1
+git diff --exit-code "${BASE:?set the reviewed base}" HEAD -- rig/expected || exit 1
+mkdir -p target || exit 1
 python3 -B - <<'PY'
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -129,29 +174,50 @@ def measure(name, command, baseline, env):
     report = proof / name
     with report.open("wb") as output, (proof / (name + ".log")).open("wb") as errors:
         subprocess.run(command, env=env, stdout=output, stderr=errors, check=True)
-        subprocess.run(["node", "rig/xterm/src/expected_compare.mjs", report,
-                        "rig/expected/" + baseline], stderr=errors, check=True)
+        compare = ["node", "rig/xterm/src/expected_compare.mjs"]
+        subprocess.run([*compare, report, "rig/expected/" + baseline],
+                       stdout=errors, stderr=errors, check=True)
+        normalized = subprocess.check_output([*compare, "--normalize", report], stderr=errors)
+        if json.loads(normalized)["background_color"]["answered"] is not True:
+            raise RuntimeError(f"{name}: missing background reply")
+    return (proof / (name + ".log")).read_text(errors="replace")
 
 def loaded_probe(index, barrier):
     barrier.wait(timeout=60)
-    measure(f"orca-{index}.jsonl", ["./rig/orca/run.sh", "--tmux", "full",
-            "capability_probe"], "orca-tmux.json", lanes[index % 4])
+    log = measure(f"orca-{index}.jsonl", ["./rig/orca/run.sh", "--tmux", "full",
+                  "capability_probe"], "orca-tmux.json", lanes[index % 4])
+    markers = [line for line in log.splitlines() if line.startswith("ATK30_INTERVAL")]
+    if len(markers) != 1 or not re.fullmatch(r"ATK30_INTERVAL [0-9]+ [0-9]+", markers[0]):
+        raise RuntimeError(f"orca-{index}: need one live interval")
+    return tuple(map(int, markers[0].split()[1:]))
 
 with ThreadPoolExecutor(max_workers=4) as pool:
     for start in range(0, 20, 4):
         group = threading.Barrier(4)
         jobs = [pool.submit(loaded_probe, start + lane, group) for lane in range(4)]
-        for job in jobs:
-            job.result()
+        intervals = [job.result() for job in jobs]
+        if max(ready for ready, end in intervals) >= min(end for ready, end in intervals):
+            raise RuntimeError(f"orca-{start}: no four-way overlap {intervals}")
+        print("overlap", start, intervals, flush=True)
 for index in range(20):
-    measure(f"iterm2-{index}.json", ["./rig/iterm2/run.sh", "capability_probe",
-            "--tmux", "full"], "iterm2-tmux-full.json", os.environ)
+    log = measure(f"iterm2-{index}.json", ["./rig/iterm2/run.sh", "capability_probe",
+                  "--tmux", "full"], "iterm2-tmux-full.json", os.environ)
+    fences = [line for line in log.splitlines() if line.startswith("ATK30_FENCES")]
+    if sorted(fences) != [f"ATK30_FENCES {form} 2 1" for form in ("both", "plain", "tmux")]:
+        raise RuntimeError(f"iterm2-{index}: incomplete fence evidence {fences}")
+if (proof / "revision").read_bytes() != subprocess.check_output(["git", "rev-parse", "HEAD"]):
+    raise RuntimeError("revision changed during the proof")
+if subprocess.check_output(["git", "status", "--porcelain"]):
+    raise RuntimeError("working tree changed during the proof")
 PY
 ```
 
 Require 40 successful comparisons and positive evidence of each color
-answer, including both guest fences around the clipboard operation. Verify the Orca sessions overlapped.
+answer, including both guest fences around each clipboard operation.
+For each quartet verify that the latest ready time precedes the earliest
+end time. Keep every interval with its report.
 Preserve any first failure and return to Step 1. Record the causes, fix
 revision, regression tests, counts and report locations with ATK-30.
-Only a complete clean series on the repaired revision opens the gate
-for `m3-term-input`.
+After landing, check that the tested revision is an ancestor of the
+reviewed input base and the evidence still applies. Only then close
+ATK-30 and proceed to Task 1 of `m3-term-input`.

@@ -9154,60 +9154,14 @@ fn run_loop(screen: &mut FullScreen, checklist: &mut Checklist) -> Result<Option
             Outcome::Cancel => return Ok(None),
 ```
 
-In `src/personalization/checklist/run.rs`, replace:
-
-```rust
-fn draw(f: &mut ratatui::Frame, cl: &Checklist) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(3), Constraint::Length(4)])
-        .split(f.area());
-
-    let rows: Vec<ListItem> = cl
-        .items
-        .iter()
-        .map(|it| {
-            let mark = if it.checked { "[x]" } else { "[ ]" };
-            ListItem::new(Line::from(format!("{mark} {}", it.label)))
-        })
-        .collect();
-    let list = List::new(rows)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(format!(" {} ", cl.title)),
-        )
-        .highlight_style(Style::default().add_modifier(Modifier::REVERSED))
-        .highlight_symbol("› ");
-    let mut state = ListState::default();
-    state.select(Some(cl.cursor));
-    f.render_stateful_widget(list, chunks[0], &mut state);
-
-    let footer = cl.create_buffer().map_or_else(
-        || {
-            vec![
-                Line::from("↑/↓ move   space toggle   a add new"),
-                Line::from("enter save   esc/q cancel"),
-            ]
-        },
-        |buf| {
-            vec![
-                Line::from("Create new (comma/semicolon separated):"),
-                Line::from(Span::styled(
-                    format!("  {buf}▏"),
-                    Style::default().add_modifier(Modifier::BOLD),
-                )),
-                Line::from("enter add · esc discard"),
-            ]
-        },
-    );
-    f.render_widget(
-        Paragraph::new(footer).block(Block::default().borders(Borders::ALL)),
-        chunks[1],
-    );
-```
-
-with:
+In `src/personalization/checklist/run.rs`, replace the entire
+`draw` function up to the inline `screen_tests` module with the one
+below. Keep the separate `tests` module. In
+`a_tab_keeps_its_column_in_the_checklist`, make the checklist mutable
+and call `draw(frame, &crate::render::theme::create_dark_theme(), &mut checklist)`.
+Keep the title and item assertions for the tab, the half-width mark
+and the trailing letter. Convert only the displayed label in
+`create_row` if required by the list. Preserve the value used on submit.
 
 ```rust
 /// The title, the line for new items, the rows, and the keys.
@@ -9215,7 +9169,7 @@ fn draw(f: &mut Frame, theme: &Theme, checklist: &mut Checklist) {
     let rows = [Constraint::Max(1), Constraint::Min(2), Constraint::Max(1)];
     let [title, list, keys] = Layout::vertical(rows).areas(f.area());
     let heading = theme.style(Role::Heading);
-    f.render_widget(Line::styled(checklist.title.as_str(), heading), title);
+    f.render_widget(Line::styled(screen_text::text(checklist.title.as_str()), heading), title);
     f.render_widget(checklist.list.to_widget_mut(theme), list);
 
     // The first row of the list is its title, which is empty.
@@ -9234,6 +9188,8 @@ fn draw(f: &mut Frame, theme: &Theme, checklist: &mut Checklist) {
         LIST_KEYS
     };
     f.render_widget(Line::styled(words, theme.style(Role::Muted)), keys);
+    screen_text::restore(f.buffer_mut());
+}
 ```
 
 - [ ] **Step 5: Watch them pass**

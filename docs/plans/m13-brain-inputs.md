@@ -5280,6 +5280,7 @@ In `src/tui/draw_modals.rs`, replace:
 
 ```rust
 mod manual_session_rename;
+mod wrap;
 pub(crate) use capture_note::draw_capture_note;
 ```
 
@@ -5287,157 +5288,29 @@ with:
 
 ```rust
 mod text_dialog;
+mod wrap;
 pub(crate) use brain_input::draw_brain_input;
 ```
 
-In `src/tui/draw_modals.rs`, replace:
+Retain the upgraded message tests from `src/tui/draw_modals/wrap_tests.rs`
+with the new message drawer. Move the rendered cases for a combining
+mark at the boundary, U+FE0F with and without room, lam-alef and the
+following letter to its tests. Check that the submitted value stays
+whole. Keep direct wrapping assertions in the toolkit's tests. Verify
+the resulting cases before deleting the old tests.
 
-```rust
-pub(crate) use manual_session_rename::draw_manual_session_rename;
-
-use avandar_tui_kit::widgets::layout::centered_rect;
-use avandar_tui_kit::widgets::style::{Role, Theme, cell_width, text_to_portable, wrap_ranges};
-use ratatui::{
-    Frame,
-    layout::{Constraint, Direction, Layout, Rect, Size},
-    style::Modifier,
-    text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Paragraph},
-};
-
-use crate::tui::modal_state::BrainInputState;
-
-/// Soft-wrap `text` into display rows no wider than `width` cells, honoring
-/// explicit `\n` as hard line breaks and preferring to break between
-/// words. The space at a break belongs to neither row, and a word longer
-/// than `width` is split. The cursor (always at the end of the buffer in
-/// this modal) is the end of the last row. Always returns at least one
-/// (possibly empty) row.
-pub(crate) fn wrap_input(text: &str, width: usize) -> Vec<String> {
-    let width = u16::try_from(width.max(1)).unwrap_or(u16::MAX);
-    text.split('\n')
-        .flat_map(|line| {
-            wrap_ranges(line, width)
-                .into_iter()
-                .map(|range| text_to_portable(&line[range]).into_owned())
-        })
-        .collect()
-}
-
-/// Horizontal room taken by the `" > "` prompt / continuation indent.
-const BRAIN_INPUT_MARGIN: usize = 3;
-
-pub(crate) fn draw_brain_input(f: &mut Frame, theme: &Theme, state: &BrainInputState, area: Rect) {
-    let accent = theme.style(Role::Accent);
-
-    // Wrap the buffer to the text column so the input grows downward and
-    // reads as multiline. Width is known from the (fixed) modal width, so
-    // we can size the modal height to fit the wrapped rows.
-    let modal_width = 70.min(area.width);
-    let inner_width = usize::from(modal_width).saturating_sub(2);
-    let text_width = inner_width.saturating_sub(BRAIN_INPUT_MARGIN).max(1);
-    let rows = wrap_input(&state.buffer, text_width);
-    // Fixed chrome around the input: 2 border + 1 label/spacer + 1 footer.
-    let max_input_rows = usize::from(area.height).saturating_sub(4).max(1);
-    let input_rows = rows.len().clamp(1, max_input_rows.min(12));
-    let modal_height = u16::try_from(input_rows + 4)
-        .unwrap_or(u16::MAX)
-        .min(area.height);
-    let modal = centered_rect(area, Size::new(modal_width, modal_height));
-    f.render_widget(Clear, modal);
-
-    let title = state.about_task.as_ref().map_or_else(
-        || "Message brain".to_owned(),
-        |id| format!("Message brain about {id}"),
-    );
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(accent)
-        .title(Line::from(vec![
-            Span::raw(" "),
-            Span::styled(title, accent.add_modifier(Modifier::BOLD)),
-            Span::raw(" "),
-        ]));
-    let inner = block.inner(modal);
-    f.render_widget(block, modal);
-
-    let input_h = u16::try_from(input_rows).unwrap_or(1);
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),       // task label (dim) OR spacer
-            Constraint::Length(input_h), // input (wrapped, multiline)
-            Constraint::Min(0),          // spacer
-            Constraint::Length(1),       // footer
-        ])
-        .split(inner);
-
-    // Top row: dim task label when present, otherwise leave the spacer
-    // empty so the input still has breathing room below the title.
-    if let Some(label) = &state.task_label {
-        let max_chars = usize::from(inner.width).saturating_sub(2).max(8);
-        let label_text = crate::tasks::render::truncate(label, max_chars);
-        f.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw(" "),
-                Span::styled(label_text, theme.style(Role::Muted)),
-            ])),
-            chunks[0],
-        );
-    }
-
-    // Render the wrapped rows. When the buffer is taller than the input
-    // area, show the tail so the cursor stays visible. The `> ` prompt
-    // prefixes the first visible row; continuation rows are indented to
-    // align under the text.
-    let prompt_style = theme.style(Role::Prompt);
-    let text_style = theme.style(Role::Value);
-    let first_visible = rows.len().saturating_sub(input_rows);
-    let input_lines: Vec<Line> = rows[first_visible..]
-        .iter()
-        .enumerate()
-        .map(|(i, row)| {
-            let prefix = if first_visible + i == 0 { " > " } else { "   " };
-            Line::from(vec![
-                Span::styled(prefix, prompt_style),
-                Span::styled(row.clone(), text_style),
-            ])
-        })
-        .collect();
-    f.render_widget(Paragraph::new(input_lines), chunks[1]);
-
-    // The cursor is always at the end of the buffer, i.e. the end of the
-    // last wrapped row, on the last visible input line.
-    let last_width = rows.last().map_or(0, |row| cell_width(row));
-    let cursor_x = chunks[1]
-        .x
-        .saturating_add(u16::try_from(BRAIN_INPUT_MARGIN).unwrap_or(0))
-        .saturating_add(u16::try_from(last_width).unwrap_or(u16::MAX))
-        .min(chunks[1].x + chunks[1].width.saturating_sub(1));
-    let cursor_y = chunks[1]
-        .y
-        .saturating_add(u16::try_from(input_rows.saturating_sub(1)).unwrap_or(0));
-    f.set_cursor_position((cursor_x, cursor_y));
-
-    let key_style = theme.style(Role::Value).add_modifier(Modifier::BOLD);
-    let dim = theme.style(Role::Muted);
-    let footer = Line::from(vec![
-        Span::raw(" "),
-        Span::styled("Enter", key_style),
-        Span::styled(" send  ", dim),
-        Span::styled("⌥Enter", key_style),
-        Span::styled(" newline  ", dim),
-        Span::styled("^U", key_style),
-        Span::styled(" clear  ", dim),
-        Span::styled("Esc", key_style),
-        Span::styled(" cancel", dim),
-    ]);
-    f.render_widget(Paragraph::new(footer), chunks[3]);
-}
+```sh
+rg -n 'wrap_input|wrap_tests|mod wrap;' src/tui
+cargo test --profile fast-test --lib -- wrap_tests:: brain_input:: screen_surfaces:: || exit 1
 ```
 
-with:
+Remove `mod wrap`, the old re-export and `mod wrap_tests` with their
+files once the final caller has moved, including task removal. The
+wrapping function lives in `draw_modals/wrap.rs`, outside the parent
+module. In `src/tui/draw_modals.rs` replace the contiguous section from
+the re-export of `manual_session_rename::draw_manual_session_rename`
+through the end of the old `draw_brain_input` function, including the
+imports used only by that function. Use this re-export in its place.
 
 ```rust
 pub(crate) use text_dialog::{draw_capture_note, draw_manual_session_rename};
