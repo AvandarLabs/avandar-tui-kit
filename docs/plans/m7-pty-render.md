@@ -294,6 +294,15 @@ fn c1_a_family_in_a_row_is_copied_as_printed() {
 }
 
 #[test]
+fn a_copy_reads_the_replacement_and_the_next_column() {
+    let mut pane = create_pane(8, "");
+    pane.lock_screen().emulator.feed(b"a\xffb");
+    assert_eq!(copy(&mut pane, whole_lines(0, 0)), "a\u{fffd}b");
+    assert_eq!(copy_character(&mut pane, point(0, 1)), "\u{fffd}");
+    assert_eq!(copy_character(&mut pane, point(0, 2)), "b");
+}
+
+#[test]
 fn c2_each_cell_of_a_family_is_the_whole_family() {
     let mut pane = create_pane(12, &format!("a{FAMILY}b"));
 
@@ -928,8 +937,7 @@ In `crates/avandar-tui-pty/src/screen/view.rs`, replace:
         } else {
             1
         };
-        let text = cell.contents();
-        let text = if text.starts_with(FILLER) { "" } else { text };
+        let text = visible_text(cell.contents());
         Some(PaneCell::new(text, cell_style(cell), columns))
 ```
 
@@ -950,7 +958,7 @@ with:
 
 ```rust
 
-/// One cell as a reader of the screen sees it, without fillers.
+/// One cell as a reader sees it, with replacements restored and fillers hidden.
 pub fn to_pane_cell(cell: &vt100::Cell) -> PaneCell<'_> {
     let columns = if cell.is_wide_continuation() {
         0
@@ -959,8 +967,7 @@ pub fn to_pane_cell(cell: &vt100::Cell) -> PaneCell<'_> {
     } else {
         1
     };
-    let text = cell.contents();
-    let text = if text.starts_with(FILLER) { "" } else { text };
+    let text = visible_text(cell.contents());
     PaneCell::new(text, cell_style(cell), columns)
 }
 
@@ -1051,7 +1058,7 @@ with:
 
 Run: `cargo test -p avandar-tui-pty --all-features`
 
-Expected: PASS, 210 tests: 182 in the crate, 8, 10, 2 and 3 in `tests/`, and 5
+Expected: PASS, 214 tests: 186 in the crate, 8, 10, 2 and 3 in `tests/`, and 5
 doc tests. Windows and Linux count differently, because `tests/unix.rs` and some
 tests of `shutdown` are for one platform.
 
@@ -1567,6 +1574,8 @@ fn every_neighbor_of_a_long_character_stays_in_its_column() {
         ("🏳\u{fe0f}\u{200d}🌈", "a🏳  b"),
         ("❤\u{fe0f}", "a❤b"),
         ("中", "a中 b"),
+        ("\u{fffd}", "a\u{fffd}b"),
+        ("\u{17d8}", "a\u{fffd}b"),
         ("e\u{301}", "aéb"),
         ("ｶ\u{ff9e}", "aｶ b"),
         // These are the same everywhere, so each cell keeps its part.
@@ -2331,7 +2340,7 @@ whole exchange.
 
 Run: `cargo test -p avandar-tui-pty --all-features`
 
-Expected: PASS, 232 tests: 195 in the crate, 4, 8, 10, 2, 4 and 3 in `tests/`,
+Expected: PASS, 236 tests: 199 in the crate, 4, 8, 10, 2, 4 and 3 in `tests/`,
 and 6 doc tests.
 
 - [ ] **Step 5: Commit**
@@ -4890,7 +4899,7 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-pty` has the 232 tests of Task 3, and
+Expected: all succeed. `avandar-tui-pty` has the 236 tests of Task 3, and
 `check-features.sh` lists the crate alone, with `mouse` and in the umbrella. If
 one fails, fix what it reports, then run all of them again.
 
@@ -5298,7 +5307,7 @@ with:
 
 Run: `cargo test -p avandar-tui-pty --all-features surface::`
 
-Expected: PASS, 16 tests.
+Expected: PASS, 17 tests.
 
 - [ ] **Step 3: Commit, and go on with Task 2**
 

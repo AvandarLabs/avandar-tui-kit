@@ -11,7 +11,8 @@ program to start, what output becomes on a screen, and what follows an end.
 
 **Architecture:** Output goes through a scanner that hands the emulator whole
 characters and sequences only, so app text and a new size can come at any time.
-One file feeds `vt100` and hides its three faults. Rules that differ per
+One file feeds `vt100`. Readers see the text of the pane through `ScreenView`.
+Rules that differ per
 platform are data or arguments of pure functions, so every platform tests all of
 them.
 
@@ -325,6 +326,7 @@ are longer than their module are in a file of their own, `<module>/tests.rs`.
 | `src/screen/scanner.rs` | Create | Cuts output into whole pieces and finds the questions |
 | `src/queries.rs` | Create | `PaneColors`, the questions and their replies |
 | `src/screen/emulator.rs` | Create | The only file that feeds `vt100` |
+| `src/screen/emulator/tests.rs`, `src/screen/emulator/tests/edges.rs` | Create | Screen behavior, replacement cells and resizes |
 | `src/screen/view.rs` | Create | The emulator's screen as a `PaneScreen` |
 | `src/screen/app_text.rs` | Create | The app's styled text as output |
 | `src/screen/clusters.rs` | Create | Which cells form one character |
@@ -2147,7 +2149,8 @@ fn a_wide_character_is_a_piece_of_its_own() {
 #[test]
 fn the_width_is_the_one_the_emulator_counts() {
     assert_eq!(scan("ｶ\u{ff9e}\u{ff9f}"), [output("ｶ\u{ff9e}\u{ff9f}")]);
-    assert_eq!(scan("a\u{17d8}b"), [output("a\u{fffd}b")]);
+    assert_eq!(scan("a\u{17d8}b"), [output("a\u{fdd0}b")]);
+    assert_eq!(scan("a\u{fffd}b"), [output("a\u{fdd0}b")]);
 }
 
 #[test]
@@ -2196,11 +2199,11 @@ fn a_filler_from_a_child_is_dropped() {
 
 #[test]
 fn invalid_bytes_become_replacement_characters_and_hide_nothing() {
-    assert_eq!(scan_in_parts(&[b"a\xffb"]), [output("a\u{fffd}b")]);
-    assert_eq!(scan_in_parts(&[b"a\xe4\xb8b"]), [output("a\u{fffd}b")]);
+    assert_eq!(scan_in_parts(&[b"a\xffb"]), [output("a\u{fdd0}b")]);
+    assert_eq!(scan_in_parts(&[b"a\xe4\xb8b"]), [output("a\u{fdd0}b")]);
     assert_eq!(
         scan_in_parts(&[b"\xe4\x1b[1m"]),
-        [output("\u{fffd}\x1b[1m")]
+        [output("\u{fdd0}\x1b[1m")]
     );
     assert_eq!(scan_in_parts(&[b"a\x9bb"]), [output("ab")]);
 }
@@ -2349,6 +2352,9 @@ const MAX_HELD_BYTES: usize = 256;
 /// it as never being text.
 pub const FILLER: char = '\u{10fffe}';
 
+/// One printable cell inside vt100. Readers see U+FFFD.
+pub(super) const REPLACEMENT: char = '\u{fdd0}';
+
 const ESCAPE: u8 = 0x1b;
 const CANCEL: u8 = 0x18;
 const SUBSTITUTE: u8 = 0x1a;
@@ -2462,6 +2468,11 @@ impl OutputScanner {
         if character == FILLER || character.is_control() {
             return;
         }
+        let character = if character == char::REPLACEMENT_CHARACTER {
+            REPLACEMENT
+        } else {
+            character
+        };
         match count_columns(character) {
             0 | 1 => {
                 let mut buffer = [0; 4];
@@ -2604,7 +2615,7 @@ git commit -m "feat(pty): cut a child's output into whole pieces and find its qu
 
 **Files:**
 
-- Create: `crates/avandar-tui-pty/src/screen/emulator.rs`, `crates/avandar-tui-pty/src/screen/emulator/tests.rs`, `crates/avandar-tui-pty/src/screen/view.rs`, `crates/avandar-tui-pty/src/screen/app_text.rs`
+- Create: `crates/avandar-tui-pty/src/screen/emulator.rs`, `crates/avandar-tui-pty/src/screen/emulator/tests.rs`, `crates/avandar-tui-pty/src/screen/emulator/tests/edges.rs`, `crates/avandar-tui-pty/src/screen/view.rs`, `crates/avandar-tui-pty/src/screen/app_text.rs`
 - Change: `crates/avandar-tui-pty/src/screen.rs`
 
 - [ ] **Step 1: Write the failing tests**
@@ -2694,6 +2705,8 @@ mod tests;
 Create `crates/avandar-tui-pty/src/screen/emulator/tests.rs`:
 
 ```rust
+mod edges;
+
 use ratatui::{
     style::{Color, Modifier, Style, Stylize as _},
     text::Line,
@@ -2977,53 +2990,6 @@ fn a_new_child_cannot_go_back_to_a_cursor_the_old_one_saved() {
 }
 
 #[test]
-fn a_size_is_never_too_small_for_the_emulator() {
-    let mut emulator = emulator(0, 0);
-    assert_eq!(emulator.size(), Size::new(2, 2));
-
-    emulator.feed("中文a".as_bytes());
-    assert!(!emulator.resize(Size::new(1, 1)));
-    assert!(emulator.resize(Size::new(3, 0)));
-    emulator.feed("中文a".as_bytes());
-    assert_eq!(emulator.size(), Size::new(3, 2));
-}
-
-#[test]
-fn a_narrower_screen_may_cut_a_wide_character_on_either_screen() {
-    for enter in ["", "\x1b[?47h", "\x1b[?47h中文字\x1b[?47l"] {
-        let mut emulator = fed(6, 3, "a中文\r\n中文字");
-        emulator.feed(enter.as_bytes());
-        emulator.feed("\x1b[2;1H中文字".as_bytes());
-
-        emulator.resize(Size::new(3, 3));
-        for leave in ["", "\x1b[?47h", "\x1b[?47l"] {
-            emulator.feed(leave.as_bytes());
-            for row in 1..=3 {
-                emulator.feed(format!("\x1b[{row};3Hx").as_bytes());
-            }
-        }
-
-        assert!(
-            emulator
-                .view()
-                .text()
-                .lines()
-                .all(|line| line.ends_with('x'))
-        );
-    }
-}
-
-#[test]
-fn a_resize_keeps_the_users_place_in_the_history() {
-    let mut emulator = fed(6, 2, "1\r\n2\r\n3\r\n4");
-    emulator.scroll_by(-1);
-
-    emulator.resize(Size::new(4, 2));
-
-    assert_eq!(emulator.view().rows_above_end(), 1);
-}
-
-#[test]
 fn the_scanner_knows_which_characters_the_emulator_gives_two_cells() {
     let mut emulator = emulator(8, 2);
     let characters = ('\u{a0}'..='\u{33ff}').chain('\u{a000}'..='\u{1fbff}');
@@ -3110,6 +3076,130 @@ fn no_output_and_no_size_can_make_it_panic() {
             emulator.view().cursor();
         }
     }
+}
+```
+
+Create `crates/avandar-tui-pty/src/screen/emulator/tests/edges.rs`:
+
+```rust
+use super::*;
+
+#[test]
+fn a_replacement_keeps_one_cell_at_every_byte_split() {
+    let cases: &[&[u8]] = &[
+        b"a\xffb",
+        b"a\xe4\xb8b",
+        "a\u{fffd}b".as_bytes(),
+        "a\u{17d8}b".as_bytes(),
+        "a\u{fdd0}b".as_bytes(),
+    ];
+    for bytes in cases {
+        for cut in 0..=bytes.len() {
+            let mut pane = emulator(8, 2);
+            let (first, second) = bytes.split_at(cut);
+            pane.feed(first);
+            pane.feed(second);
+
+            assert_eq!(pane.live_text(), "a\u{fffd}b", "{bytes:?} at {cut}");
+            let view = pane.view();
+            assert_eq!(view.text(), "a\u{fffd}b");
+            assert_eq!(view.cell(1, 0), Some(PaneCell::new("\u{fffd}", Style::new(), 1)));
+            assert_eq!(view.cell(2, 0).unwrap().text, "b");
+            assert_eq!(view.cursor(), Some(Position::new(3, 0)));
+            assert_eq!(pane.parser.screen().cell(0, 1).unwrap().contents(), "\u{fdd0}");
+        }
+    }
+}
+
+#[test]
+fn a_size_is_never_too_small_for_the_emulator() {
+    let mut emulator = emulator(0, 0);
+    assert_eq!(emulator.size(), Size::new(2, 2));
+
+    emulator.feed("中文a".as_bytes());
+    assert!(!emulator.resize(Size::new(1, 1)));
+    assert!(emulator.resize(Size::new(3, 0)));
+    emulator.feed("中文a".as_bytes());
+    assert_eq!(emulator.size(), Size::new(3, 2));
+}
+
+#[test]
+fn a_narrower_screen_may_cut_a_wide_character_on_either_screen() {
+    for (enter, hide, show) in [
+        ("", "", ""),
+        ("\x1b[?47h", "", ""),
+        ("\x1b[?47h", "\x1b[?47l", "\x1b[?47h"),
+        ("", "\x1b[?1049h", "\x1b[?1049l"),
+    ] {
+        for wide in ["☰", "🫩", "ｶﾞ中"] {
+            for edit in ["\x1b[K", "x", "\x1b[P", "\x1b[X"] {
+                let mut pane = fed(8, 3, &format!("{enter}\x1b[1;3H{wide}{hide}"));
+                let width = if wide == "ｶﾞ中" { 5 } else { 3 };
+                let alternate = pane.view().is_alternate();
+                assert!(pane.resize(Size::new(width, 3)));
+                assert_eq!(pane.view().is_alternate(), alternate);
+                pane.feed(show.as_bytes());
+                assert_eq!(pane.view().cell(width - 1, 0).unwrap().text, "");
+                pane.feed(format!("\x1b[1;{width}H{edit}\x1b[2;1Hok").as_bytes());
+                assert!(pane.live_text().ends_with("ok"));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_shrink_keeps_a_split_command_and_origin_relative_positioning() {
+    for at_decoder in [false, true] {
+        let mut pane = fed(8, 5, "ab中\x1b[2;4r\x1b[?6h\x1b[1;1H\x1b[1m");
+        if at_decoder {
+            // Exercise the decoder independently of the scanner's holdback.
+            pane.parser.process(b"\x1b[3");
+        } else {
+            pane.feed(b"\x1b[3");
+        }
+        pane.resize(Size::new(3, 5));
+        assert_eq!(pane.view().cursor(), Some(Position::new(0, 1)));
+        if at_decoder {
+            pane.parser.process(b"1m");
+        } else {
+            pane.feed(b"1m");
+        }
+        pane.feed(b"\x1b[2;1Hok");
+        let style = Style::new().fg(Color::Indexed(1)).add_modifier(Modifier::BOLD);
+        assert_eq!(pane.view().cell(0, 2), Some(PaneCell::new("o", style, 1)));
+        assert_eq!(pane.live_text(), "ab\n\nok");
+    }
+}
+
+#[test]
+fn a_shrink_without_a_cut_keeps_both_edges_and_saved_cursors() {
+    for active in ["", "\x1b[?47l"] {
+        let mut pane = fed(8, 3, "abc\x1b[1;3H\x1b7\x1b[?47hxyz\x1b[1;3H\x1b7");
+        pane.feed(active.as_bytes());
+        pane.resize(Size::new(3, 3));
+        assert_eq!(pane.view().is_alternate(), active.is_empty());
+        for (switch, expected) in [(LEAVE_ALTERNATE, "abc"), (ENTER_ALTERNATE, "xyz")] {
+            pane.feed(switch);
+            assert_eq!(pane.live_text(), expected);
+            assert_eq!(pane.view().cursor(), Some(Position::new(2, 0)));
+            pane.feed(b"\x1b[2;1H\x1b8");
+            assert_eq!(pane.view().cursor(), Some(Position::new(2, 0)));
+        }
+    }
+}
+
+#[test]
+fn a_resize_keeps_the_users_place_in_the_history() {
+    let mut emulator = fed(6, 2, "1\r\n2\r\n3\r\nabc中");
+    emulator.scroll_by(-1);
+
+    emulator.resize(Size::new(4, 2));
+
+    assert_eq!(emulator.view().rows_above_end(), 1);
+    assert_eq!(emulator.view().text(), "2\n3");
+    emulator.scroll_to_end();
+    emulator.feed(b"\x1b[2;4H\x1b[Xx");
+    assert_eq!(emulator.live_text(), "3\nabcx");
 }
 ```
 
@@ -3234,7 +3324,18 @@ use ratatui::{
     style::{Color, Modifier, Style},
 };
 
-use super::{PaneCell, PaneModes, PaneScreen, scanner::FILLER};
+use super::{PaneCell, PaneModes, PaneScreen, scanner::{FILLER, REPLACEMENT}};
+
+/// The two reserved cells have different meanings for a reader.
+fn visible_text(text: &str) -> &str {
+    if text.starts_with(FILLER) {
+        ""
+    } else if text.starts_with(REPLACEMENT) {
+        "\u{fffd}"
+    } else {
+        text
+    }
+}
 
 /// The visible part of an emulator's screen.
 pub struct ScreenView<'a> {
@@ -3275,8 +3376,7 @@ impl PaneScreen for ScreenView<'_> {
         } else {
             1
         };
-        let text = cell.contents();
-        let text = if text.starts_with(FILLER) { "" } else { text };
+        let text = visible_text(cell.contents());
         Some(PaneCell::new(text, cell_style(cell), columns))
     }
 
@@ -3445,7 +3545,12 @@ impl Emulator {
             return false;
         }
         if size.width < current.width {
-            self.erase_cut_characters(size.width);
+            // Only the screen travels. Neither decoder state nor the scanner's
+            // partial command may consume a byte of the repair.
+            let mut scratch = Self::new(SMALLEST_SIZE, 0);
+            std::mem::swap(self.parser.screen_mut(), scratch.parser.screen_mut());
+            scratch.erase_cut_characters(size.width);
+            std::mem::swap(self.parser.screen_mut(), scratch.parser.screen_mut());
         }
         self.parser.screen_mut().set_size(size.height, size.width);
         true
@@ -3578,8 +3683,8 @@ impl Emulator {
             .process(format!("\x1b[{row}d\x1b[{column}G").as_bytes());
     }
 
-    /// The emulator keeps the first half of a wide character that a narrower
-    /// screen cuts, and panics when something is written over it.
+    /// On the temporary decoder, clear only a wide lead at the new edge of
+    /// either live grid. Mode 47 retains both grids and both saved cursors.
     fn erase_cut_characters(&mut self, new_width: u16) {
         let offset = self.parser.screen().scrollback();
         let there_and_back = if self.view().is_alternate() {
@@ -3635,7 +3740,7 @@ fn limit_size(size: Size) -> Size {
 
 Run: `cargo test -p avandar-tui-pty screen::`
 
-Expected: PASS, 40 tests: 23 of `screen::emulator` and 4 of `screen::app_text`
+Expected: PASS, 43 tests: 26 of `screen::emulator` and 4 of `screen::app_text`
 are new.
 
 - [ ] **Step 5: Commit**
@@ -5206,13 +5311,14 @@ bytes -> scanner -> emulator (vt100) -> ScreenView -> PaneScreen
   of terminal, and its two colors. The scanner finds the question,
   `queries.rs` writes the reply, and the colors are the ones the app knows. An
   unknown color gets no reply. Everything else a child asks stays unanswered.
-- **`emulator.rs` is the only file that feeds `vt100`.** It also hides what is
-  wrong there:
+- **`emulator.rs` is the only file that feeds `vt100`.** The scanner and the
+  screen view agree on two reserved characters.
 
 | `vt100` | Here |
 | --- | --- |
-| Panics on a zero size, when it scrolls a single row, and on a character of three columns | No size is under 2 by 2, and that character is shown as U+FFFD |
-| Panics when a narrower screen cut a wide character and something is written there | Such characters are erased before the size changes |
+| Needs room for a wide character and a scroll | No size is under 2 by 2 |
+| Skips U+FFFD and has no three-column cell | Malformed text, literal U+FFFD and U+17D8 use U+FDD0 internally. Readers see one U+FFFD and the next column stays in place. |
+| Resizes both grids, even the hidden one | A temporary decoder clears just the wide characters cut at the new edge of either live grid. The child's decoder, partial input, origin mode, saved cursors and history position stay intact. |
 | Does not mark a row as wrapped when a wide character did not fit in its last column | The column gets a filler, U+10FFFE, that no reader of the screen ever sees |
 
 A test feeds random output, sizes and app text with fixed seeds and expects no
@@ -5337,7 +5443,7 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-pty` has 101 tests in the crate and 1 in its
+Expected: all succeed. `avandar-tui-pty` has 104 tests in the crate and 1 in its
 docs, and `check-features.sh` lists it. If one fails, fix what it reports, then
 run all of them again.
 
@@ -5365,7 +5471,7 @@ run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 
 gh run watch "$run" --exit-status
 ```
 
-Expected: every job succeeds. In the Windows job `avandar_tui_pty` has 101
+Expected: every job succeeds. In the Windows job `avandar_tui_pty` has 104
 passed too: a test about paths with a backslash takes the place of the one about
 text that is not Unicode.
 

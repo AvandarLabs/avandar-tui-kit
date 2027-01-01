@@ -732,6 +732,9 @@ M2.
   three platforms. A cleanup reports success only when the child and every
   attached descendant are gone (a process group on Unix, a job object on
   Windows), and a dropped handle's leftovers are stopped by a reaper.
+- A drop waits for earlier cancelled work within its budget. Cancelling a
+  finished async task drops its uncollected result on the calling thread,
+  where a destructor panic runs the hook and is caught.
 - `cargo tree -p avandar-tui-tasks` shows no ratatui.
 - Feature checks: no features, `process`, `tokio`, every feature.
 - huckleberry-cli and dif adoptions merged, with their tests passing.
@@ -808,6 +811,9 @@ M3 (dif's paste step) and M4 (`style`). M1 for the `mouse` feature.
   ConPTY, the child's session signalled and then killed, the Windows job seen
   empty, the default environment allowlists, and a program found through
   `PATH` and `PATHEXT` with a `.cmd` run through `cmd.exe`.
+- A replacement occupies a single cell in the pane, a snapshot and a copy.
+  On either screen a narrowing across a wide character preserves a partial
+  command and later output, including after a return to the hidden screen.
 - Feature checks: no features, `mouse`, every feature.
 - dif's adoption merged, with its tests passing.
 - Docs: the spec, `architecture.md`, `terminals.md` for anything measured.
@@ -1313,6 +1319,8 @@ brain's move to ratatui 0.30 (see
 - brain's local copies and the tests the toolkit now owns are deleted. Its
   own tests pass, and its source-parsing architecture guards are updated to
   the new boundaries and pass.
+- The panel and the reply snapshot agree on replacement cells and their
+  neighbors. A reply still arrives after a resize across a hidden wide cell.
 - The bugs brain's inventory page lists are gone: the missing panic hook, the
   unbracketed paste, the help modal's scroll limit, the log modal's stuck `k`,
   footer hints naming the wrong keys, and width math. The mouse wheel is

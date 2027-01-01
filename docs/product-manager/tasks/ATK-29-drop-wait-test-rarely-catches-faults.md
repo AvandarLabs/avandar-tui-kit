@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [testing]
 estimate: 2
 project: PROJ-1
-milestone:
+milestone: MS-6
 cycle:
 parent:
 github:
@@ -35,3 +35,4 @@ updated: 2026-12-31
 ### Log
 
 - 2026-12-31 created.
+- 2026-12-31 taken into slice `m6-tasks-process` as a test-only change.

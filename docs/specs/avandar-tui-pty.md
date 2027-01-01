@@ -798,6 +798,13 @@ impl Pane {
 - **Order of a resize.** The screen changes first, then the child is told,
   outside the screen's lock. On Windows, telling the console can wait for
   output to be read, and the reader needs that lock.
+- **Narrowing across a wide character.** Check the new edge on live rows of
+  both grids, including the one hidden by mode 47 or 1049. Clear only a wide
+  lead whose second cell would be cut off. Use a temporary decoder with the
+  same screen for the grid switches and absolute row and column commands.
+  Restore the active grid and scrollback before resizing. Keep the child's
+  decoder, styles, origin mode, scroll region and saved cursors intact.
+  With no cut, the last retained column and cursors follow ordinary resizing.
 - **App text and half a sequence.** If the child's output stopped in the middle
   of an escape sequence or a character, that half stays in the scanner and never
   reaches the emulator. So app text and a new size may come at any time, and the
@@ -855,8 +862,13 @@ their terminal, so it answers.
   most 256 bytes of an unfinished sequence, however long that sequence gets: one
   that sets 32 colors is longer than 32 bytes and must reach the emulator whole.
 - The scanner drops titles, clipboard requests, hyperlinks, images, every other
-  string and the 8-bit control characters. A character three columns wide becomes
-  U+FFFD, because the emulator has no cell for the third.
+  control string and the 8-bit control characters. Valid UTF-8 split between
+  reads stays intact. A malformed or interrupted character, a literal U+FFFD
+  or the three-column U+17D8 occupies one cell. `vt100` 0.16 skips U+FFFD,
+  so the scanner sends the reserved U+FDD0 for that cell. `ScreenView`
+  exposes U+FFFD, including for a child-supplied U+FDD0. The next character
+  keeps its column. Drawing, snapshots and copying use the same conversion.
+  U+10FFFE still denotes only the invisible wrap filler.
 - Output up to and including the question is applied to the screen before the
   answer is built, so the position is the right one.
 - At most 64 answers wait to be written. A child that asks without reading
@@ -1518,6 +1530,8 @@ in the build's `examples` directory.
 | Command line for `cmd.exe` | Each row of its table through a simulated double pass, the length limit | encoding |
 | Queries | Each question split at every byte, two in one read, one after a cursor move, a sequence of 1 MB that never ends | encoding |
 | Screen | 0 by 0, 1 by 1 and wide characters at the edge never panic. Random bytes and random sizes never panic. App text and a resize in the middle of a sequence. Fillers: set, scrolled away, printed by a child, never in any text. | encoding |
+| Replacements | Feed `a\xffb`, `a\xe4\xb8b`, `a�b` and `a\u{17d8}b` at every byte split through the emulator. Read `a�b`, with `b` at column 2 counting from zero. The same cells appear in copies and drawings. | encoding, render |
+| Narrowing | Cut a wide cell with either screen active or hidden. Erase, overwrite and delete at the edge, then read later output. Check a split command, origin-relative positioning, attributes, history, both cursors and an intact last column without a cut. | encoding |
 | Characters over cells | Each row of their table, a wrap at each cell of a family, two families side by side, a cluster in several colors, scripts that use a joiner | encoding |
 | Supervision | Every row of its table, each end reported once | encoding |
 | Redaction | The marker test of each type in [the table](#what-is-never-printed) | with the type |
@@ -1667,6 +1681,11 @@ keys, where a paste goes, the one cursor, and where a failed start is reported.
 
 This slice turns on the guard's paste step, which `m13-brain-guard` left off,
 because only now something can take a paste.
+
+Carry the upgrade's screen checks through the switch. The panel and reply
+snapshot show the same replacement and following column. A real program can
+return to a retained alternate screen after a shrink and still produce a
+reply. The toolkit owns the byte-split and hidden-grid cases.
 
 brain's agent controller, its grants and its checks around a start keep their
 shape. What changes: a multi-line paste arrives as one, a started session whose

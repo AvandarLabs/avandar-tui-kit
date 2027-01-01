@@ -1055,7 +1055,7 @@ answered.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m6-tasks-core` | The crate with `task`, `last_good`, `watch` and its slots, `debounce`, `jobs` and `input_queue` on threads | No child processes, no async. Not in the umbrella yet. | `m2-publish-ready` |
-| `m6-tasks-process` | `process` and the `tokio` forms, proved with real children and grandchildren on three platforms, the umbrella's `tasks` | Completes the crate | `m6-tasks-core` |
+| `m6-tasks-process` | `process` and the `tokio` forms, proved with real children and grandchildren on three platforms, the umbrella's `tasks` | Completes the crate. Includes the test for previously cancelled work (ATK-29). | `m6-tasks-core` |
 | `m6-dif-watchers` | The git watcher, the review-server poller, the take-once slot and the settle debounce | The wording of alerts stays dif's | `m6-tasks-process`, `m4-dif-theme` |
 | `m6-huckleberry-tasks` | The version check, the facts and data holders and the input queue | The hosted output still travels as strings until M9.a | `m6-tasks-process`, `m5-huckleberry-data-table` |
 
@@ -1063,7 +1063,7 @@ answered.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m7-pty-encoding` | The crate with `error`, `env`, `keys`, `paste`, `screen`, `queries`, `supervise` and the program lookup | Pure: no child is started and nothing is written. Not in the umbrella yet. | `m4-style` |
+| `m7-pty-encoding` | The crate with `error`, `env`, `keys`, `paste`, `screen`, `queries`, `supervise` and the program lookup. Check replacement cells and resizes on both grids. | Pure tests without a child. Not in the umbrella yet. | `m4-style` |
 | `m7-pty-pane` | The Windows proofs first, then `pane` and `shutdown` with their threads, and a minimal `pane_lab` that proves input, resize, queries, tracked writes and cleanup in layers 3 to 7 | Only what the lab needs is drawn. Not in the umbrella yet. | `m7-pty-encoding`, `m3-term-labs` |
 | `m7-pty-render` | `render`, the `mouse` feature, the remaining `pane_lab` scenarios and the full matrix, the umbrella's `pty` and its `mouse` glue | Completes the crate | `m7-pty-pane` |
 | `m7-dif-panes` | dif's agent pane and log pane are the toolkit's, bracketed paste is on and pastes are forwarded, and dif depends on the umbrella | Prompt typing stays until M8 | `m7-pty-render`, `m6-dif-watchers` |
@@ -1148,7 +1148,7 @@ umbrella's `mouse` glue they share.
 | --- | --- | --- | --- |
 | `brain-ratatui-030` | ratatui 0.30, crossterm 0.29, `tui-tree-widget` 0.24, `tui-term` 0.3 and `vt100` 0.16, in one change. Both manifests, `Cargo.toml` and `crates/brain-sync/Cargo.toml`, declare Rust 1.88. | No toolkit crate. The new versions draw an agent's faint text faint and keep the drawn cursor off rows of the history. A person sees nothing else change. | none |
 | `m13-brain-guard` | The guard, the panic hook, drawing on the controlling terminal. brain's present mouse setup, which leaves drags to the terminal, is a guard step of its own. | Fixes the missing restore after a crash. Bracketed paste stays off. | `brain-ratatui-030`, `m7-pty-render` |
-| `m13-brain-pane` | The pane with its environment, keys, paste, drawing, supervision and shutdown. The guard's bracketed paste step is turned on. | brain's agent controller keeps its shape around it. Fixes the unbracketed paste. | `m13-brain-guard` |
+| `m13-brain-pane` | The pane with its environment, keys, paste, drawing, supervision and shutdown. The guard's bracketed paste step is turned on. | Keep the existing controller and preserve replacement cells and reply snapshots through a resize. | `m13-brain-guard` |
 | `m13-brain-agent-input` | Input sequences, quoting, launch specs, adapters and resume evidence | Each active frontend keeps its stored key and launch rules. The three entries in `AgentKind::ALL` determine the set. Retired names stay retired. | `m13-brain-pane`, `m8-agent-control` |
 | `m13-brain-agent-control` | The controller, transport and registry | Two-phase launch with its checks stays possible | `m13-brain-agent-input` |
 | `m13-brain-style` | Roles, Oklab, wrapping, truncation and width math | Fixes width math | `m13-brain-agent-control` |

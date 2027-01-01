@@ -35,3 +35,4 @@ Found while building slice `m3-lab-files`. Five Python unit tests of the iTerm2 
 ### Log
 
 - 2026-12-31 created.
+- 2026-12-31 correction: the fault is in `rig/iterm2/driver/agent_probe.py` (line 52) and `rig/iterm2/driver/vnc_input.py` (line 97), so real runs, not only tests, can fail on Python 3.9. No 3.9 floor is stated outside later plans.

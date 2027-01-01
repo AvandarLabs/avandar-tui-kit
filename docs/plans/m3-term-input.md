@@ -6,7 +6,7 @@
 
 **Architecture:** An `InputReader` sits where an app called crossterm's `poll` and `read`. Behind it are two small deciders over plain values: one tells a paste from typing, the other tells a color answer from typing. The clipboard is a list of routes chosen from the environment and tried in order, and the laboratory proves all three in real terminals.
 
-**Tech Stack:** Rust 1.88, edition 2024, crossterm 0.29, ratatui 0.30 without default features, for its color type. The harness as it is: Node 22 or later, Playwright, Python 3.9 or later.
+**Tech Stack:** Rust 1.88, edition 2024, crossterm 0.29, ratatui 0.30 without default features, for its color type. The harness uses Node 22 or later and Playwright. Use Python 3.10 or later with the current iTerm2 driver.
 
 **Repository:** `AvandarLabs/avandar-tui-kit`, from `main`.
 
@@ -15,6 +15,8 @@
 ---
 
 ## Before you start
+
+Follow the [toolkit checks](README.md#toolkit-checks) first, including the lab setup and the Python check for iTerm2.
 
 `m3-term-guard` has landed. Its crate has the errors and the environment this slice uses, and its laboratory passes:
 
@@ -28,10 +30,10 @@ Expected: `57 passed` and `3 passed`, then JSON with `"package":"avandar-tui-ter
 The harness can run here:
 
 ```sh
-npm --prefix rig/xterm ci && npm --prefix rig/xterm test
+npm --prefix rig/xterm test
 ```
 
-Expected: no failing test. A first run also needs Chromium once: `npx --prefix rig/xterm playwright install chromium`.
+Expected: no failing test.
 
 ### Assumptions about earlier slices
 
