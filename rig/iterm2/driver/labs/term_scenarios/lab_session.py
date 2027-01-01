@@ -90,22 +90,30 @@ class LabSession:
 
     def _look(self, name: str, is_expected: Callable[[list[str] | None], bool]) -> None:
         """Keeps the last look either way."""
+        last_error: DriverRuntimeError | None = None
 
         def read_when_shown() -> bool | None:
+            nonlocal last_error
             try:
                 rows = read_tmux_rows(self.context.vm, self.session)
-            except DriverRuntimeError:
+            except DriverRuntimeError as read_error:
                 # A run with no 'ready' record is looked at while tmux still starts.
+                last_error = read_error
                 return None
             self.looks[name] = {"rows": rows, "terminalState": None, "paneFlags": None}
             return is_expected(rows) or None
 
         try:
             poll_until(read_when_shown, self.context.timeout_seconds, f"the screen of '{name}'")
-        except DriverRuntimeError:
+        except DriverRuntimeError as timeout_error:
             # The checks say what is missing, with the rows at hand.
-            if name not in self.looks:
+            if name in self.looks:
+                return
+            if last_error is None:
                 raise
+            raise DriverRuntimeError(
+                f"{timeout_error.message} Last error: {last_error.message}", last_error.recovery_hint
+            ) from last_error
 
     def take_step(self, step: Mapping[str, object]) -> None:
         """Does one step, and waits for the record it leads to."""

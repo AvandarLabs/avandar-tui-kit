@@ -82,6 +82,14 @@ class LabSessionTests(unittest.TestCase):
             self.session.take_step({"action": "look", "value": "entered"})
         self.assertEqual(self.session.looks["entered"]["rows"], ["$"])
 
+    def test_a_screen_that_never_reads_fails_with_the_last_reason(self) -> None:
+        failure = DriverRuntimeError("tmux capture-pane: no server running", "Inspect the VM screenshot.")
+        with (
+            mock.patch.object(lab_session, "read_tmux_rows", side_effect=failure),
+            self.assertRaisesRegex(DriverRuntimeError, "the screen of 'after'.*no server running"),
+        ):
+            self.session.look_at_text("after", "a result")
+
 
 class PatternTests(unittest.TestCase):
     def test_a_pattern_matches_a_record_that_has_at_least_its_fields(self) -> None:
