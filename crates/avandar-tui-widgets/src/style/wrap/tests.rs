@@ -307,3 +307,29 @@ fn an_indented_row_is_never_too_wide() {
         }
     }
 }
+
+#[test]
+fn what_is_too_wide_beside_a_dropped_space_is_dropped_with_it() {
+    // The text, what the first row owns, and where the second one starts.
+    let cases = [
+        ("a\u{6F22} b", 0..1, 5),
+        ("a \u{6F22}b", 0..1, 5),
+        ("a\u{6F22}\u{200B} b", 0..1, 8),
+        ("a\u{200B}\u{6F22} b", 0..4, 8),
+        // No whitespace is dropped here.
+        ("a\u{6F22}b", 0..4, 4),
+        ("a\u{200B} b", 0..4, 5),
+    ];
+    for (text, owned, next_start) in cases {
+        let rows = wrap_text(text, 1);
+        assert_eq!(rows.len(), 2, "{text:?}");
+        assert_eq!(rows[0].source_range(), owned, "{text:?}");
+        assert_eq!(rows[0].source_at(0), owned, "{text:?}");
+        assert_eq!(rows[0].column_of(owned.end), 1, "{text:?}");
+        assert_eq!(rows[0].next_start(), next_start, "{text:?}");
+        let end = rows[1].source_at(0).end;
+        assert_eq!(&text[rows[0].source_at(0).start..end], text);
+    }
+    // A space at the end of the line is dropped too.
+    assert_eq!(wrap_text("a\u{6F22} ", 1)[0].source_range(), 0..1);
+}

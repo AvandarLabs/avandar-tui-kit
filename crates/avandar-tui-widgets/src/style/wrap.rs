@@ -285,9 +285,9 @@ fn create_row(
     clusters: &[PortableCluster<'_>],
     row: RowSplit,
 ) -> WrappedRow {
-    let drawn = &clusters[row.drawn];
+    let drawn = &clusters[row.drawn.clone()];
     let mut width = 0;
-    let cells = drawn
+    let mut cells: Vec<RowCell> = drawn
         .iter()
         .map(|cluster| {
             let column = width;
@@ -298,10 +298,16 @@ fn create_row(
             }
         })
         .collect();
+    // What is too wide and stands before dropped whitespace is dropped too.
+    let is_space_dropped = row.next_row_cluster > row.drawn.end;
+    let overwide_start = drawn.last().and_then(|cluster| cluster.overwide_start);
+    if let (true, Some(end), Some(cell)) = (is_space_dropped, overwide_start, cells.last_mut()) {
+        cell.source.end = end;
+    }
     let text_end = joined.text.len();
     WrappedRow {
         line: create_line_like(source, joined.to_spans(drawn)),
-        source_range: match drawn {
+        source_range: match cells.as_slice() {
             [first, .., last] => first.source.start..last.source.end,
             [only] => only.source.clone(),
             [] => 0..text_end,

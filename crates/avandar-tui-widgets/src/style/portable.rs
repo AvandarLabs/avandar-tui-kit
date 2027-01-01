@@ -24,6 +24,9 @@ pub(super) struct PortableCluster<'a> {
     /// Bytes of the source. Clusters that draw nothing are part of the one
     /// before them, or of the first one.
     pub source: Range<usize>,
+    /// Where in `source` the first cluster too wide to draw starts, when one
+    /// follows what is drawn.
+    pub overwide_start: Option<usize>,
     /// The byte of its first character, whose span gives it its style.
     /// `source` may start earlier.
     style_offset: usize,
@@ -118,6 +121,7 @@ pub(super) fn portable_clusters(text: &str, max_width: usize) -> Vec<PortableClu
             width: cluster_width(&drawn),
             text: drawn,
             source: start..start + cluster.len(),
+            overwide_start: None,
             style_offset: start,
         };
         let whole = if is_at_seam || is_rewritten {
@@ -145,10 +149,13 @@ fn join_to_last<'a>(
         return cluster;
     }
     let text = cluster_to_portable(&both).into_owned();
+    // Nothing drawn was added, so what is too wide still follows the drawn text.
+    let overwide_start = last.overwide_start.filter(|_| cluster.text.is_empty());
     let joined = PortableCluster {
         width: cluster_width(&text),
         text: Cow::Owned(text),
         source: last.source.start..cluster.source.end,
+        overwide_start,
         style_offset: last.style_offset,
     };
     clusters.pop();
@@ -164,7 +171,12 @@ fn push_cluster<'a>(
 ) -> bool {
     let is_drawn = (1..=max_width).contains(&cluster.width);
     match clusters.last_mut() {
-        Some(last) if !is_drawn => last.source.end = cluster.source.end,
+        Some(last) if !is_drawn => {
+            if cluster.width > max_width {
+                last.overwide_start.get_or_insert(cluster.source.start);
+            }
+            last.source.end = cluster.source.end;
+        }
         None if is_drawn => cluster.source.start = 0,
         _ => {}
     }
