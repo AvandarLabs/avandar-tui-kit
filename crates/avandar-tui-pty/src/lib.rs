@@ -1,5 +1,21 @@
 //! Terminal panes for ratatui apps: a child program in a pane, with its keys,
 //! its screen and its end.
+//!
+//! The parts here need no child. They are the bytes a child gets, the variables
+//! it starts with, its screen, and what follows when it ends.
+//!
+//! | To | Use |
+//! | --- | --- |
+//! | Send a key to a child | [`key_to_bytes`] |
+//! | Send a paste to a child | [`paste_to_bytes`] |
+//! | Decide which variables a child gets | [`PaneEnvironment`] |
+//! | Read a screen, or stand in for one in a test | [`PaneScreen`] |
+//! | Decide what follows when a child ends | [`PaneSupervisor`] |
+//!
+//! # Private text
+//!
+//! `Debug`, `Display` and errors never show a program, an argument, a
+//! variable, typed text or what is on a screen.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
@@ -24,3 +40,8 @@ pub use queries::PaneColors;
 pub use screen::{PaneCell, PaneModes, PaneScreen};
 pub use status::{PaneExit, PaneStatus};
 pub use supervise::{PaneEnding, PaneSupervisor, SupervisorSettings};
+
+/// Compiles the README's example.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;

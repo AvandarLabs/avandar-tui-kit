@@ -17,6 +17,7 @@ CHANGELOG.md            one changelog for the whole workspace
 justfile                one-command entry points for every check and test layer
 crates/
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
+├── avandar-tui-pty/    a child program in a pane: its keys, its screen, its end
 ├── avandar-tui-tasks/  background work on threads: tasks, watchers, debouncers, jobs
 ├── avandar-tui-widgets/ theme roles, text width, wrapping and fitting
 └── ratatui-mouse/      reporting, selection, keyboard select mode, pane routing
@@ -29,6 +30,7 @@ docs/
 ├── milestones.md       the order the crates are built in, and what ends each
 ├── mouse.md            mouse integration, surfaces, routing, and laboratory contract
 ├── plans/              in-progress or queued implementation plans (deleted on completion)
+├── pty.md              terminal panes: how the parts fit, and why
 ├── specs/              unimplemented designs waiting to be built
 ├── tasks.md            background work: which part for what, and the rules they share
 ├── terminals.md        the first-class terminals and platforms, and what each does
@@ -140,7 +142,7 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `ratatui-core` | Buffers, layout and styles for `ratatui-mouse`, which draws no widget. Its types are the ones ratatui re-exports. |
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
 | `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, and the widgets crate's measuring and wrapping; shared with ratatui's dependency tree. |
-| `vt100` | Optional emulator-backed mouse surfaces, enabled only by the mouse crate's `vt100` feature. |
+| `vt100` | The emulator behind a terminal pane, and optional mouse surfaces over one, enabled by the mouse crate's `vt100` feature. |
 | `unicode-normalization` | Tests only: the Unicode data the widgets crate's table of accents is compared with. |
 
 Adding to this table means saying what the crate is for, in one line, in the
@@ -212,6 +214,24 @@ The umbrella has the crate as `widgets`.
 | `crossterm` | Key event types. `style` does not use them. |
 | `unicode-segmentation` | Grapheme clusters, the unit of measuring and wrapping. |
 | `unicode-normalization`, `serde_json` | Tests only. |
+
+## avandar-tui-pty
+
+[Terminal panes](pty.md): what a child gets, what it has drawn, and what follows
+when it ends. So far the crate starts no child. Everything in it is a decision
+that needs no process: keys and pastes as bytes, the child's variables, the
+program to start, the output scanner and the emulator behind `PaneScreen`, and
+`PaneSupervisor`.
+
+| Dependency | Pty crate use |
+| --- | --- |
+| `ratatui`, `crossterm` | Cells, styles, text and the key event |
+| `avandar-tui-widgets` | `style::cell_width`, so a pane counts columns as every other part does |
+| `unicode-segmentation` | Finds the characters that lie in several cells |
+| `vt100` | The emulator. Private: no public signature names its types. |
+
+It is not published and not in the umbrella until a pane can be started, drawn
+and ended.
 
 ## Public READMEs and crate docs
 
