@@ -54,10 +54,17 @@ impl Scarce {
 
 impl Clone for Scarce {
     fn clone(&self) -> Self {
-        let took = self
-            .num_copies
-            .fetch_update(SeqCst, SeqCst, |num_left| num_left.checked_sub(1));
-        assert!(took.is_ok(), "no copy left");
+        let mut num_left = self.num_copies.load(SeqCst);
+        loop {
+            assert!(num_left > 0, "no copy left");
+            let taken = self
+                .num_copies
+                .compare_exchange(num_left, num_left - 1, SeqCst, SeqCst);
+            match taken {
+                Ok(_) => break,
+                Err(num_now) => num_left = num_now,
+            }
+        }
         Self {
             num_copies: Arc::clone(&self.num_copies),
             is_dying: self.is_dying,
