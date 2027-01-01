@@ -379,8 +379,8 @@ mod tests {
         (decision, now)
     }
 
-    #[test]
-    fn what_is_known_decides_when_a_run_is_over() {
+    /// What is known all the time, how long, and what the run came to.
+    fn end_rows() -> [(Known, Duration, Option<Outcome>); 12] {
         let trouble = Known {
             trouble: Some(TOO_MUCH),
             ..ALIVE
@@ -394,8 +394,7 @@ mod tests {
             are_streams_open: false,
             ..UNKNOWN
         };
-        // What is known all the time, how long, and what the run came to.
-        for (known, duration, expected) in [
+        [
             (ALIVE, ALMOST_TIMEOUT, None),
             (ALIVE, TIMEOUT, Some(Outcome::TimedOut(TIMEOUT))),
             (UNKNOWN, ALMOST_BUDGET, None),
@@ -408,7 +407,12 @@ mod tests {
             (quiet, TIMEOUT, Some(Outcome::TimedOut(TIMEOUT))),
             (quiet_unknown, ALMOST_BUDGET, None),
             (quiet_unknown, BUDGET, Some(Outcome::NoAnswer)),
-        ] {
+        ]
+    }
+
+    #[test]
+    fn what_is_known_decides_when_a_run_is_over() {
+        for (known, duration, expected) in end_rows() {
             let (mut decision, now) = start();
             let _ = decision.advance(known, now);
             let step = decision.advance(known, now + duration);
@@ -424,8 +428,11 @@ mod tests {
             assert_eq!(step == Step::Unknown, is_unknown);
             assert_eq!(step == Step::Running, !is_unknown);
         }
+    }
 
-        // The timeout comes while the grace after the child's end still runs.
+    /// The timeout comes while the grace after the child's end still runs.
+    #[test]
+    fn a_timeout_counts_while_the_grace_still_runs() {
         let (mut decision, now) = start();
         let _ = decision.advance(ALIVE, now);
         let _ = decision.advance(held(), now + TIMEOUT - Duration::from_secs(1));
