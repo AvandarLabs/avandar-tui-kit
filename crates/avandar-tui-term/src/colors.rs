@@ -1,13 +1,23 @@
 //! Whether the terminal is dark or light, from its own answer.
+//!
+//! A terminal answers a background query with bytes that crossterm reads as
+//! typed keys. An app with its own event loop writes the query with
+//! [`write_background_query`] and passes its events through a
+//! [`BackgroundListener`].
 
 use std::io::Write;
+use std::time::Duration;
 
 use ratatui::style::Color;
 
 use crate::error::TermError;
 
+mod listener;
+mod reply;
 #[cfg(test)]
 mod tests;
+
+pub use listener::BackgroundListener;
 
 /// Black text reads as well as white text on a background of this luminance.
 const DARK_LUMINANCE: f64 = 0.179;
@@ -58,6 +68,28 @@ fn channel_to_linear(channel: u8) -> f64 {
 impl From<BackgroundColor> for Color {
     fn from(color: BackgroundColor) -> Self {
         Self::Rgb(color.red, color.green, color.blue)
+    }
+}
+
+/// How long to wait for the answer to a background query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BackgroundSettings {
+    /// How long `request_background` waits. 200 ms.
+    pub wait: Duration,
+    /// How long after the query an answer is still recognized. 2 s.
+    pub listen_window: Duration,
+    /// How long keys that might start an answer are held. 50 ms.
+    pub max_hold: Duration,
+}
+
+impl Default for BackgroundSettings {
+    fn default() -> Self {
+        Self {
+            wait: Duration::from_millis(200),
+            listen_window: Duration::from_secs(2),
+            max_hold: Duration::from_millis(50),
+        }
     }
 }
 

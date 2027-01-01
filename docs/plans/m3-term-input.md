@@ -2843,7 +2843,7 @@ git commit -m "feat(term): tell a dark background from a light one"
 
 crossterm turns the answer into typed keys. Until `11;rgb:` is complete they may be a person's, so they are held and given back in order when they turn out to be.
 
-- [ ] **Step 1: The failing tests**
+- [x] **Step 1: The failing tests**
 
 Replace all of `crates/avandar-tui-term/src/colors/tests.rs` with:
 
@@ -3182,13 +3182,13 @@ fn debug_says_how_many_events_are_held_and_not_which() {
 }
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: FAIL with ``cannot find type `BackgroundListener` in this scope`` and ``cannot find type `BackgroundSettings` in this scope``.
 
-- [ ] **Step 3: The answer, key by key**
+- [x] **Step 3: The answer, key by key**
 
 Create `crates/avandar-tui-term/src/colors/reply.rs`:
 
@@ -3317,7 +3317,7 @@ fn parse_channel(digits: &str) -> Option<u8> {
 }
 ```
 
-- [ ] **Step 4: The listener**
+- [x] **Step 4: The listener**
 
 Create `crates/avandar-tui-term/src/colors/listener.rs`:
 
@@ -3559,13 +3559,13 @@ impl Default for BackgroundSettings {
 /// Writes the query and flushes.
 ```
 
-- [ ] **Step 5: See them pass**
+- [x] **Step 5: See them pass**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: PASS, 13 more unit tests and at least 4 documentation tests.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 git add crates/avandar-tui-term
