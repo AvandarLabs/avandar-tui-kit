@@ -65,7 +65,8 @@ pub enum StatusOutcome {
 
 /// One row that shows the strongest of up to four messages.
 ///
-/// A message without a style of its own takes the one of its tier.
+/// A message without a style of its own takes the one of its tier. The
+/// alignment of a message or of the pinned text is ignored.
 ///
 /// ```
 /// use avandar_tui_widgets::layout::{FlashEnd, StatusLine, StatusOutcome, StatusTier};
@@ -193,9 +194,11 @@ impl StatusLine {
     }
 }
 
-/// `line` in `style`, unless it has a style.
+/// `line` in `style`, unless it has a style, and without an alignment: the
+/// row decides where its texts go.
 fn with_default_style(line: &Line<'static>, style: Style) -> Line<'static> {
     let mut line = line.clone();
+    line.alignment = None;
     if line.style == Style::new() {
         line.style = style;
     }

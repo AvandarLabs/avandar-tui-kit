@@ -42,7 +42,9 @@ fn a_share_is_kept_between_1_and_99() {
         primary_percent: 0,
         ..SplitSettings::default()
     };
-    assert_eq!(divide(settings).0.width, 1);
+    // At 200 cells, 1 percent is 2 cells, and 0 percent would be 1.
+    let areas = SplitState::new(settings).areas(Rect::new(0, 0, 200, 1));
+    assert_eq!(areas.primary.width, 2);
 }
 
 #[test]
@@ -89,4 +91,25 @@ fn a_swap_moves_the_panes_and_not_the_focus() {
     assert_eq!(split.focused_pane(), SplitPane::Secondary);
     split.swap_sides();
     assert_eq!(split.areas(AREA).primary, Rect::new(4, 2, 20, 30));
+}
+
+#[test]
+fn a_tight_area_keeps_its_gap_with_the_primary_on_either_side() {
+    for side in [SplitSide::Start, SplitSide::End] {
+        for width in 0..12_u16 {
+            for gutter in 0..14 {
+                let settings = SplitSettings::default()
+                    .with_gutter(gutter)
+                    .with_primary_side(side);
+                let areas = SplitState::new(settings).areas(Rect::new(7, 0, width, 3));
+                let (start, end) = match side {
+                    SplitSide::Start => (areas.primary, areas.secondary),
+                    SplitSide::End => (areas.secondary, areas.primary),
+                };
+                assert_eq!(start.left(), 7);
+                assert_eq!(end.right(), 7 + width);
+                assert_eq!(end.left() - start.right(), gutter.min(width.saturating_sub(2)));
+            }
+        }
+    }
 }

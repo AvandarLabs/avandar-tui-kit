@@ -47,7 +47,7 @@ fn a_status_line_draws_its_row() {
     for message in TEXTS {
         for pinned in [None, Some(TEXTS[2])] {
             let mut status = StatusLine::new();
-            status.set_hint(Some(Line::from(message).italic()));
+            status.set_hint(Some(Line::from(message).italic().centered()));
             status.set_pinned(pinned.map(Line::from));
             for_each_theme_and_size(|theme, size| {
                 let lines = status.to_lines(WidthLimit::Cells(size.width), theme);

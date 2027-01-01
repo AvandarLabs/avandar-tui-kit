@@ -54,3 +54,21 @@ fn neighbors_with_equal_styles_are_one_span() {
     }
     assert_eq!(spans, ["ab".bold(), "c".into()]);
 }
+
+#[test]
+fn the_style_of_a_line_fills_its_row() {
+    let area = Rect::new(0, 0, 4, 1);
+    let mut buffer = Buffer::empty(area);
+    LinesWidget(|_| vec![Line::from("a").on_red()]).render(area, &mut buffer);
+    let mut expected = Buffer::with_lines(["a   "]);
+    expected.set_style(area, Style::new().on_red());
+    assert_eq!(buffer, expected);
+}
+
+#[test]
+fn a_line_without_spans_leaves_its_row_alone() {
+    let area = Rect::new(0, 0, 4, 1);
+    let mut buffer = Buffer::filled(area, ratatui::buffer::Cell::new("."));
+    LinesWidget(|_| vec![Line::default().on_red()]).render(area, &mut buffer);
+    assert_eq!(buffer, Buffer::with_lines(["...."]));
+}

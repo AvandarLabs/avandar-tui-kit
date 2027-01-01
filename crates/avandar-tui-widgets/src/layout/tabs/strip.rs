@@ -111,11 +111,16 @@ fn build_spans<I>(
         if index > 0 {
             push_text(&mut spans, &settings.separator, muted);
         }
-        let start = count_portable_cells(&spans);
+        let is_active = index == active_index;
+        // Counted for the active tab alone: a count reads the whole row.
+        let start = if is_active {
+            count_portable_cells(&spans)
+        } else {
+            0
+        };
         if settings.is_numbered {
             push_text(&mut spans, &format!("{} ", index + 1), muted);
         }
-        let is_active = index == active_index;
         push_text(
             &mut spans,
             &tab.label,

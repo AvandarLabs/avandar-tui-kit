@@ -124,6 +124,31 @@ fn the_border_does_not_shine_through_the_title() {
 }
 
 #[test]
+fn the_focus_picks_the_role_of_the_border_and_the_hint_stays_muted() {
+    let theme = Theme::from_palette(Palette::Dark);
+    for (is_focused, role) in [(true, Role::Accent), (false, Role::Muted)] {
+        let panel = Panel::new("Menu")
+            .with_hint("Alt+Left")
+            .with_focus(is_focused);
+        let buffer = draw_panel(&panel, 14, &theme);
+        let border = theme.style(role);
+        assert_eq!(Some(buffer[(0, 0)].fg), border.fg);
+        let hint = &buffer[(2, 2)];
+        let muted = theme.style(Role::Muted);
+        assert_eq!(Some(hint.fg), muted.fg);
+        assert_eq!(hint.modifier, muted.add_modifier);
+    }
+}
+
+#[test]
+fn an_area_of_the_least_width_has_two_columns() {
+    let area = Rect::new(3, 5, 80, 4);
+    let (left, right) = split_columns(area, 80, 2);
+    assert_eq!(left, Rect::new(3, 5, 39, 4));
+    assert_eq!(right, Some(Rect::new(44, 5, 39, 4)));
+}
+
+#[test]
 fn borders_are_drawn_with_measured_glyphs() {
     let theme = Theme::from_palette(Palette::NoColor);
     for is_focused in [false, true] {

@@ -171,3 +171,10 @@ fn a_wider_row_leaves_no_blank_at_the_end() {
 fn the_mark_is_a_measured_glyph() {
     assert_eq!(find_unmeasured_glyph(CUT_MARK), None);
 }
+
+#[test]
+fn a_cut_follows_the_cells_of_portable_text() {
+    let mut tabs = create_tabs(1);
+    tabs.rename(&0, "\u{2764}\u{FE0F}".repeat(4));
+    assert_eq!(row(&tabs, 9), "…2 notes…");
+}

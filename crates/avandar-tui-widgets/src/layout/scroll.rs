@@ -36,7 +36,8 @@ pub fn first_row_to_show(
 /// second value is how far it moved.
 ///
 /// An `offset` past the last full page, which a shorter text or a taller
-/// window leaves behind, counts from that page.
+/// window leaves behind, counts from that page. A `visible_rows` of 0 is
+/// treated as a window of one row.
 ///
 /// ```
 /// use avandar_tui_widgets::layout::scroll_offset_by;
