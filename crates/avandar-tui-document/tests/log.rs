@@ -334,3 +334,53 @@ fn positions_count_from_the_oldest_line_kept() {
     let range = log.positions_between(first_word.0, first_word.1);
     assert_eq!(log.source_text(range), "");
 }
+
+#[test]
+fn scrolling_by_no_rows_changes_nothing() {
+    let mut log = create_log(100, 10);
+    log.scroll_by(-1);
+    log.lay_out(Size::new(20, 5), &dark_theme());
+    assert_eq!(log.scroll_by(0), 0);
+    assert!(!log.is_following());
+    push_lines(&mut log, 10..11);
+    log.lay_out(Size::new(20, 5), &dark_theme());
+    assert_eq!(log.scroll_offset(), cell(5, 0));
+}
+
+#[test]
+fn going_to_the_start_before_layout_follows_a_log_that_fits() {
+    let mut log = LogState::new(LogSettings::default());
+    push_lines(&mut log, 0..2);
+    log.scroll_to_start();
+    log.lay_out(SIZE, &dark_theme());
+    assert!(log.is_following());
+    push_lines(&mut log, 2..4);
+    log.lay_out(SIZE, &dark_theme());
+    assert_eq!(shown(&log), number_lines(1..4));
+
+    // A long log starts paused.
+    let mut log = LogState::new(LogSettings::default());
+    push_lines(&mut log, 0..9);
+    log.scroll_to_start();
+    log.lay_out(SIZE, &dark_theme());
+    assert!(!log.is_following());
+    assert_eq!(shown(&log), number_lines(0..3));
+}
+
+#[test]
+fn the_end_and_clear_cancel_a_start_that_waits_for_a_layout() {
+    for is_cleared in [false, true] {
+        let mut log = LogState::new(LogSettings::default());
+        push_lines(&mut log, 0..9);
+        log.scroll_to_start();
+        if is_cleared {
+            log.clear();
+            push_lines(&mut log, 0..9);
+        } else {
+            log.scroll_to_end();
+        }
+        log.lay_out(SIZE, &dark_theme());
+        assert!(log.is_following(), "{is_cleared}");
+        assert_eq!(shown(&log), number_lines(6..9));
+    }
+}

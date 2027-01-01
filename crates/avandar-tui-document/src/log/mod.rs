@@ -88,6 +88,9 @@ pub struct LogState {
     /// The width and theme the rows were laid out for.
     layout_key: Option<(u16, Theme)>,
     is_following: bool,
+    /// Whether the start was asked for while nothing was laid out, so the
+    /// next layout with cells says whether the log fits.
+    is_start_pending: bool,
     /// How many rows went from the front since every line was laid out.
     num_rows_gone: i64,
     #[cfg(test)]
@@ -109,6 +112,7 @@ impl LogState {
             window: RowWindow::default(),
             layout_key: None,
             is_following: true,
+            is_start_pending: false,
             num_rows_gone: 0,
             #[cfg(test)]
             num_lines_wrapped: 0,
@@ -191,6 +195,10 @@ impl LogState {
         }
         self.num_laid_out = self.lines.len();
         self.window.resize(size);
+        if has_cells && std::mem::take(&mut self.is_start_pending) {
+            self.window.scroll_to_start();
+            self.is_following = self.window.last_first_row() == 0;
+        }
         if self.is_following && has_cells {
             self.window.scroll_to_row(self.window.last_first_row());
         }
@@ -323,6 +331,9 @@ impl LogState {
     /// Scrolls by `rows` and returns the rows moved. Moving up stops
     /// following. Reaching the last row starts it again.
     pub fn scroll_by(&mut self, rows: i32) -> i32 {
+        if rows == 0 {
+            return 0;
+        }
         let moved = self.window.scroll_by(rows);
         if self.layout_key.is_some() {
             self.is_following = self.window.first().row == self.window.last_first_row();
@@ -342,13 +353,15 @@ impl LogState {
             self.lay_out(self.window.size(), &theme);
         }
         self.window.scroll_to_start();
-        self.is_following = self.layout_key.is_some() && self.window.last_first_row() == 0;
+        self.is_start_pending = self.layout_key.is_none();
+        self.is_following = !self.is_start_pending && self.window.last_first_row() == 0;
     }
 
     /// Shows the last row and follows.
     pub fn scroll_to_end(&mut self) {
         self.window.scroll_to_row(self.window.last_first_row());
         self.is_following = true;
+        self.is_start_pending = false;
     }
 
     /// The height given to the last layout. 0 before the first.
