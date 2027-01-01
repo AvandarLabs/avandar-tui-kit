@@ -1,5 +1,8 @@
 //! A child that leads a process group of its own.
 
+#[cfg(all(test, not(target_os = "macos")))]
+mod fake_proc;
+
 use std::{
     io,
     os::unix::process::{CommandExt, ExitStatusExt},
@@ -13,6 +16,14 @@ use rustix::{
 };
 
 use super::{Group, Left, Look, Started, table};
+
+// What the lister asks Linux with. A test can answer in its place.
+#[cfg(all(test, not(target_os = "macos")))]
+use fake_proc::{fs, getegid, geteuid, getgroups};
+#[cfg(not(any(test, target_os = "macos")))]
+use rustix::process::{getegid, geteuid, getgroups};
+#[cfg(not(any(test, target_os = "macos")))]
+use std::{fs, os::unix::fs::MetadataExt};
 
 /// Starts `command` as the leader of a new process group.
 pub fn start(mut command: Command) -> io::Result<Started> {
@@ -124,15 +135,13 @@ fn list_processes() -> Option<Vec<table::Entry>> {
 /// Every process of every user, or `None` when the system would not say.
 #[cfg(not(target_os = "macos"))]
 fn list_processes() -> Option<Vec<table::Entry>> {
-    use std::{fs, os::unix::fs::MetadataExt};
-
     // The first process belongs to root on a normal system. When its entry is
     // hidden, those of other users are too, and a survivor could be one of
     // them. In a container it may be the app's own user's. Reading it shows
     // nothing about the rest then, and the way `/proc` is mounted decides.
     fs::read_to_string("/proc/1/stat").ok()?;
     let first_owner = fs::metadata("/proc/1").ok()?.uid();
-    let user = rustix::process::geteuid().as_raw();
+    let user = geteuid().as_raw();
     if !table::has_every_user(first_owner, user, hides_nobody) {
         return None;
     }
@@ -160,13 +169,16 @@ fn list_processes() -> Option<Vec<table::Entry>> {
 /// without the groups or their map nobody is exempt.
 #[cfg(not(target_os = "macos"))]
 fn hides_nobody() -> bool {
-    use rustix::process::{Gid, getegid, getgroups};
+    use rustix::process::Gid;
 
     // Not every mount point has a name in UTF-8.
-    let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
-    let group_map = std::fs::read_to_string("/proc/self/gid_map").unwrap_or_default();
+    let mounts = fs::read("/proc/self/mounts").unwrap_or_default();
+    let group_map = fs::read_to_string("/proc/self/gid_map").unwrap_or_default();
     let mut groups = getgroups().unwrap_or_default();
     groups.push(getegid());
     let groups: Vec<_> = groups.into_iter().map(Gid::as_raw).collect();
     table::hides_nobody(&String::from_utf8_lossy(&mounts), &groups, &group_map)
 }
+
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests;

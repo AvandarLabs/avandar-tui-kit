@@ -137,7 +137,7 @@ pub fn hides_nobody(mounts: &str, groups: &[u32], group_map: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     const CHILD: i32 = 4242;
@@ -155,7 +155,7 @@ mod tests {
     }
 
     /// A line of `/proc/<id>/stat` as Linux 6 writes it.
-    fn build_stat(id: i32, name: &str, state: char, group: i32, num_threads: u32) -> String {
+    pub fn build_stat(id: i32, name: &str, state: char, group: i32, num_threads: u32) -> String {
         format!(
             "{id} ({name}) {state} 1 {group} {group} 0 -1 4228108 141 0 0 0 0 0 0 0 20 0 \
              {num_threads} 0 8161 0 0 18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 5 0 0 0 0 0\n"
@@ -286,11 +286,11 @@ mod tests {
 
     const APP: u32 = 1500;
     /// `/proc/self/gid_map` outside of any user namespace.
-    const ALL_GROUPS: &str = "         0          0 4294967295\n";
+    pub const ALL_GROUPS: &str = "         0          0 4294967295\n";
 
     /// `/proc/self/mounts` in a container, with these options after those that
     /// `/proc` always has.
-    fn build_mounts(options: &str) -> String {
+    pub fn build_mounts(options: &str) -> String {
         format!(
             "overlay / overlay rw,relatime 0 0\n\
              proc /proc proc rw,nosuid,nodev,noexec,relatime{options} 0 0\n\
