@@ -1,12 +1,11 @@
 # avandar-tui-tasks
 
-Background work for terminal apps, on plain threads. The app owns its event
-loop: it starts work, goes on drawing, and collects what is there on each pass.
-Nothing it calls on that path waits for background work.
+Background work for terminal apps on plain threads, on tokio, and in child
+processes. The app owns its event loop. It starts work, goes on drawing, and
+collects what is there on each pass without waiting for background work.
 
-It has no dependencies, draws nothing, and is of use to any program with a
-loop. If your app already runs on an async runtime and never blocks its
-drawing, you may not need it.
+Without features it has no dependencies. It draws nothing and is of use to any
+program with a loop.
 
 | To | Use |
 | --- | --- |
@@ -17,6 +16,8 @@ drawing, you may not need it.
 | Act after events go quiet, or after a value holds still | `Debouncer`, `ValueDebouncer` |
 | Queue changes that outlive their dialog, and show them early | `JobLanes`, `PendingChanges` |
 | Keep what was typed before its question is ready | `InputQueue` |
+| Run a program, read what it writes, and end it with all it started | `Process`, `run_process` |
+| Do the same for a future | `AsyncTask`, `AsyncWatch`, `AsyncProcess` |
 
 ```rust
 use avandar_tui_tasks::{LastGood, Task, TaskStatus};
@@ -39,6 +40,40 @@ loop {
 assert_eq!(readings.get(), Some(&42));
 ```
 
+## Features
+
+None is on by default.
+
+| Feature | Adds | Brings |
+| --- | --- | --- |
+| `process` | `Process`, `run_process` and their types | `rustix` on Unix, `process-wrap` on Windows |
+| `tokio` | `AsyncTask` and `AsyncWatch`, and with `process` also `AsyncProcess` | `tokio`, on the runtime your app already has |
+
+## Child processes
+
+A `Process` owns its child and everything the child starts. It reads both
+outputs all the time, whole or line by line, with a limit on what it keeps. A
+timeout, a `kill` or a drop ends the child and what it started, and so does the
+child's own end. The crate sets the child's process group (Unix) or creation
+flags (Windows), replacing any set on the command.
+
+- **Finished means gone.** The result comes only on evidence: the system's list
+  of processes on Unix, a job object's count on Windows. When the cleanup
+  budget ends without it, the error says what is left and carries the run's
+  output, and `kill` tries again.
+- **A failing exit status is a result**, not an error.
+- **No shell, and no terminal to ask on.** Give a program that may prompt its
+  "never prompt" option, or a timeout.
+- **On Unix a program can leave**, by making a process group of its own. It is
+  then not ended.
+- **On Windows a descendant holds the output open**, even one started with null
+  standard streams, so a normal end waits for the `stream_grace`.
+- **A child that should outlive the app** is started with
+  `std::process::Command`. The docs of the `process` module show how.
+
+Your app must not collect children it did not start, and must not ignore
+`SIGCHLD`.
+
 ## What holds everywhere
 
 - **Reading a result never waits.** Time is an argument, except in the parts
@@ -53,11 +88,12 @@ assert_eq!(readings.get(), Some(&42));
 - **Destructors must not block** for values dropped on the calling thread,
   including a result that is ready and not collected. A cancel or a drop runs
   them there, outside every configured wait.
-- **Private text stays out of print.** This covers input in an `InputQueue`,
-  failure notes and panic messages. `Debug` shows typed input as a count, and
-  `Debug` and errors show notes and panic messages as lengths. Values you hand
-  over, such as a job's request, a task's result or a debounced value, print
-  through their own `Debug`, and a `String` prints in full.
+- **Private text stays out of print.** `Debug` shows typed input in an
+  `InputQueue` as a count. For failure notes, panic messages and a child's
+  input, output and lines, `Debug` and errors show at most the lengths.
+  They omit the command, its arguments, directory and environment. Values you
+  hand over, such as a job's request, a task's result or a debounced value,
+  print through their own `Debug`, and a `String` prints in full.
 
 Your panic hook runs before a panic becomes a value, on the thread that
 panicked. If it gives the terminal back, let it do so only for the thread that

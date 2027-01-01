@@ -28,30 +28,36 @@ setup_theme() {
   fi
 }
 
-# Prints the name of every lab file, one a line.
-list_lab_names() {
+# No process substitution in this script: macOS bash 3.2 does not restart a
+# write that a child's exit interrupts, and 'set -e' turns that into status 1.
+
+# Sets lab_names to the name of every lab file.
+read_lab_names() {
   local lab_path lab_name
+  lab_names=()
   for lab_path in "$script_directory"/labs/*.mjs; do
-    lab_name="${lab_path##*/}"; printf '%s\n' "${lab_name%.mjs}"
+    lab_name="${lab_path##*/}"; lab_names+=("${lab_name%.mjs}")
   done
 }
 
 # Prints every lab with its scenarios, or only the names when they cannot be read.
 print_labs() {
-  local lab_name
+  local lab_name lab_names
   if command -v node >/dev/null 2>&1 && node "$script_directory/run_lab.mjs" list; then return; fi
-  while IFS= read -r lab_name; do
+  read_lab_names
+  for lab_name in "${lab_names[@]}"; do
     printf '  %s\n' "$lab_name"
-  done < <(list_lab_names)
+  done
 }
 
 print_examples() {
-  local lab_name
-  while IFS= read -r lab_name; do
+  local lab_name lab_names
+  read_lab_names
+  for lab_name in "${lab_names[@]}"; do
     printf '  just orca %s\n' "$lab_name"
     printf '  just orca --tmux full %s --interactive\n' "$lab_name"
     printf '  ./rig/orca/run.sh %s --timeout-ms 30000\n' "$lab_name"
-  done < <(list_lab_names)
+  done
 }
 
 print_usage_block() {
@@ -255,9 +261,11 @@ if [ -n "$tmux_mode" ]; then
 fi
 
 log_info "Building workspace example '$program_name'..."
-build_arguments=()
-while IFS= read -r build_argument; do build_arguments+=("$build_argument"); done \
-  < <(node "$repository_root/rig/xterm/src/describe_lab.mjs" "$program_name" --cargo-args)
+# One argument a line. A failure leaves the list empty or short of the program.
+build_lines="$(node "$repository_root/rig/xterm/src/describe_lab.mjs" "$program_name" --cargo-args)" || true
+saved_field_separator="$IFS"; IFS=$'\n'; set -f
+build_arguments=($build_lines)
+set +f; IFS="$saved_field_separator"
 [ "${#build_arguments[@]}" -gt 0 ] || fail_error "Could not read how to build '$program_name'." \
   "Correct the lab file named above, then retry."
 cargo "${build_arguments[@]}" >&2 \

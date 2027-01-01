@@ -179,14 +179,13 @@ impl<T> fmt::Debug for Task<T> {
 }
 
 #[cfg(test)]
+mod drop_tests;
+
+#[cfg(test)]
 mod tests {
     use std::{
         panic::panic_any,
-        sync::{
-            Arc,
-            atomic::{AtomicUsize, Ordering},
-            mpsc,
-        },
+        sync::mpsc,
         thread::{self, ThreadId},
     };
 
@@ -198,16 +197,6 @@ mod tests {
     fn wait_for_answer<T>(task: &Task<T>) {
         let run = task.pending.as_ref().unwrap();
         assert!(run.has_ended_within(LONG), "the work did not end");
-    }
-
-    /// Work that ends when it is cancelled and counts that it did.
-    fn count_when_cancelled(num_ended: &Arc<AtomicUsize>) -> impl FnOnce(&CancelToken) + use<> {
-        let num_ended = Arc::clone(num_ended);
-        move |token| {
-            if token.wait_timeout(LONG) {
-                num_ended.fetch_add(1, Ordering::SeqCst);
-            }
-        }
     }
 
     #[test]
@@ -326,23 +315,6 @@ mod tests {
         drop(task);
 
         assert!(!token.is_cancelled());
-    }
-
-    #[test]
-    fn a_drop_waits_for_all_work_that_notices() {
-        let num_ended = Arc::new(AtomicUsize::new(0));
-        let mut task = Task::new().with_drop_wait(LONG);
-        for _ in 0..3 {
-            task.cancel();
-            assert_eq!(
-                task.start(count_when_cancelled(&num_ended)),
-                TaskStart::Started
-            );
-        }
-
-        drop(task);
-
-        assert_eq!(num_ended.load(Ordering::SeqCst), 3);
     }
 
     #[test]
