@@ -209,7 +209,7 @@ fn read_mount() -> mount::Mount {
     use rustix::process::Gid;
 
     let mounts = fs::read("/proc/self/mounts");
-    let group_map = fs::read_to_string("/proc/self/gid_map").ok();
+    let group_map = fs::read_to_string("/proc/self/gid_map");
     let groups = getgroups().ok().map(|groups| {
         let groups = groups.into_iter().chain([getegid()]);
         groups.map(Gid::as_raw).collect::<Vec<_>>()

@@ -190,6 +190,19 @@ fn what_a_restricted_list_shows_still_counts() {
 }
 
 #[test]
+fn without_a_group_map_the_exemption_is_known() {
+    let visible = [create_first(), create_child()];
+    for (options, expected) in [
+        (HIDING, UNAVAILABLE),
+        (",gid=1500,hidepid=invisible", Left::Nobody),
+    ] {
+        let proc = create_proc(options, &visible);
+        let proc = proc.with_failure("/proc/self/gid_map", io::ErrorKind::NotFound);
+        assert_eq!(find_left(proc), expected, "{options}");
+    }
+}
+
+#[test]
 fn an_exempt_app_sees_everybody() {
     let visible = [create_first(), create_child()];
     let proc = create_proc(",gid=1500,hidepid=invisible", &visible);

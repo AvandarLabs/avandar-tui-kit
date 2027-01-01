@@ -20,12 +20,12 @@ pub enum Mount {
 }
 
 /// Reads `/proc/self/mounts`, where the last entry for a place counts. `groups`
-/// are the app's own, and `group_map` is `/proc/self/gid_map`. Each is `None`
-/// when it could not be read.
+/// are the app's own, or `None` when they could not be read, and `group_map` is
+/// `/proc/self/gid_map`.
 pub fn read_mount(
     mounts: Result<&[u8], &io::Error>,
     groups: Option<&[u32]>,
-    group_map: Option<&str>,
+    group_map: Result<&str, &io::Error>,
 ) -> Mount {
     let mounts = match mounts {
         // Not every mount point has a name in UTF-8.
@@ -41,15 +41,7 @@ pub fn read_mount(
         let mut options = mount.split([' ', ',']);
         options.find_map(|option| option.strip_prefix(name))
     };
-    // One group is exempt. Its number is the one outside of every user
-    // namespace, so inside of one the app's own numbers say nothing, unless the
-    // namespace keeps them all.
-    let is_exempt = || {
-        let (groups, group_map) = (groups?, group_map?);
-        let exempt = find("gid=").unwrap_or("0");
-        let has_exempt = groups.iter().any(|group| group.to_string() == exempt);
-        Some(has_exempt && group_map.split_whitespace().eq(["0", "0", "4294967295"]))
-    };
+    let is_exempt = || is_in_group(find("gid=").unwrap_or("0"), groups, group_map);
     // Linux before 5.8 writes the numbers.
     match find("hidepid=") {
         Some("1" | "noaccess") if is_exempt() == Some(false) => Mount::Refusing,
@@ -65,6 +57,29 @@ pub fn read_mount(
         Some("ptraceable") => Mount::Hiding,
         Some(_) => Mount::Untold,
     }
+}
+
+/// Whether one of `groups` is `exempt`, the group that a mount hides nothing
+/// from. `None` when that cannot be told.
+///
+/// The mount names the group by its number outside of every user namespace. In
+/// one that renumbers groups the app's own numbers say nothing, and that never
+/// changes. What the mount hides is then refused as evidence for good, which is
+/// a restriction, and an abandoned run must not wait for it to end. So the
+/// answer is no there.
+fn is_in_group(
+    exempt: &str,
+    groups: Option<&[u32]>,
+    group_map: Result<&str, &io::Error>,
+) -> Option<bool> {
+    let groups = groups?;
+    let is_renumbered = match group_map {
+        Ok(group_map) => !group_map.split_whitespace().eq(["0", "0", "4294967295"]),
+        // A kernel without user namespaces has no map, and renumbers nothing.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(_) => return None,
+    };
+    Some(!is_renumbered && groups.iter().any(|group| group.to_string() == exempt))
 }
 
 /// What a list from `/proc` misses, judged by its first process. `first_owner`
@@ -131,7 +146,7 @@ pub mod tests {
 
     /// Whether a list is evidence for an app whose user also owns process 1.
     fn is_evidence(mounts: &str, groups: &[u32], group_map: &str) -> bool {
-        let mount = read_mount(Ok(mounts.as_bytes()), Some(groups), Some(group_map));
+        let mount = read_mount(Ok(mounts.as_bytes()), Some(groups), Ok(group_map));
         find_gap(Ok(APP), APP, || mount).is_none()
     }
 
@@ -236,7 +251,7 @@ pub mod tests {
         ];
         for (options, groups, expected) in rows {
             let mounts = build_mounts(options);
-            let mount = read_mount(Ok(mounts.as_bytes()), Some(groups), Some(ALL_GROUPS));
+            let mount = read_mount(Ok(mounts.as_bytes()), Some(groups), Ok(ALL_GROUPS));
             assert_eq!(mount, expected, "{options} for {groups:?}");
         }
     }
@@ -244,6 +259,8 @@ pub mod tests {
     #[test]
     fn an_exemption_that_cannot_be_told_leaves_the_restriction_open() {
         let groups: &[u32] = &[APP];
+        let refused = io::Error::from(PermissionDenied);
+        let missing = io::Error::from(NotFound);
         for (options, expected) in [
             ("", Mount::Open),
             (",hidepid=noaccess", Mount::Open),
@@ -252,9 +269,10 @@ pub mod tests {
             (",hidepid=ptraceable", Mount::Hiding),
         ] {
             for (groups, group_map) in [
-                (None, Some(ALL_GROUPS)),
-                (Some(groups), None),
-                (None, None),
+                (None, Ok(ALL_GROUPS)),
+                (None, Err(&missing)),
+                (Some(groups), Err(&refused)),
+                (None, Err(&refused)),
             ] {
                 let mounts = build_mounts(options);
                 let mount = read_mount(Ok(mounts.as_bytes()), groups, group_map);
@@ -264,16 +282,33 @@ pub mod tests {
     }
 
     #[test]
+    fn a_system_without_a_group_map_keeps_the_numbers_of_all_groups() {
+        let missing = io::Error::from(NotFound);
+        let rows: [(&str, &[u32], Mount); 5] = [
+            (",hidepid=invisible", &[APP], Mount::Hiding),
+            (",hidepid=invisible", &[0], Mount::Open),
+            (",gid=1500,hidepid=invisible", &[APP], Mount::Open),
+            (",hidepid=noaccess", &[APP], Mount::Refusing),
+            (",hidepid=noaccess", &[0], Mount::Open),
+        ];
+        for (options, groups, expected) in rows {
+            let mounts = build_mounts(options);
+            let mount = read_mount(Ok(mounts.as_bytes()), Some(groups), Err(&missing));
+            assert_eq!(mount, expected, "{options} for {groups:?}");
+        }
+    }
+
+    #[test]
     fn mounts_that_cannot_be_read_are_not_a_restriction() {
         let read = |kind: io::ErrorKind| {
             let error = io::Error::from(kind);
-            read_mount(Err(&error), Some(&[APP]), Some(ALL_GROUPS))
+            read_mount(Err(&error), Some(&[APP]), Ok(ALL_GROUPS))
         };
 
         assert_eq!(read(NotFound), Mount::Absent);
         assert_eq!(read(PermissionDenied), Mount::Untold);
         assert_eq!(read(io::ErrorKind::Other), Mount::Untold);
-        let empty = read_mount(Ok(b""), Some(&[APP]), Some(ALL_GROUPS));
+        let empty = read_mount(Ok(b""), Some(&[APP]), Ok(ALL_GROUPS));
         assert_eq!(empty, Mount::Untold);
     }
 
@@ -319,12 +354,17 @@ pub mod tests {
 
     #[test]
     fn a_group_of_a_user_namespace_is_not_known_to_be_the_exempt_one() {
-        let hiding = build_mounts(",hidepid=invisible");
-        let open = build_mounts("");
-
         for group_map in ["         0     100000      65536\n", "0 0 65536\n", ""] {
-            assert!(!is_evidence(&hiding, &[0], group_map), "{group_map}");
-            assert!(is_evidence(&open, &[0], group_map), "{group_map}");
+            for (options, expected) in [
+                ("", Mount::Open),
+                (",hidepid=invisible", Mount::Hiding),
+                (",hidepid=noaccess", Mount::Refusing),
+                (",hidepid=ptraceable", Mount::Hiding),
+            ] {
+                let mounts = build_mounts(options);
+                let mount = read_mount(Ok(mounts.as_bytes()), Some(&[0]), Ok(group_map));
+                assert_eq!(mount, expected, "{options} with {group_map}");
+            }
         }
     }
 }

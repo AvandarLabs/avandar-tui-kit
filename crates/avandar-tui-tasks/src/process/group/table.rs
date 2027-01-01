@@ -55,9 +55,11 @@ impl Listing {
 
 /// Who is left of the group of `child`, which has ended and is uncollected.
 ///
-/// The child is listed until it is collected, so a list of others without it
-/// cannot be trusted, whatever else is missing. A survivor that is listed counts
-/// also when others are missing.
+/// The child is there until it is collected, so a list that claims to be whole
+/// and misses it is wrong, and nothing in it counts. One with a gap may miss the
+/// child as it misses others, so a survivor that it does show counts. Showing
+/// others, but neither the child nor a survivor, stays inconsistent: nothing
+/// tells that the gap is why.
 pub fn who_is_left(listing: &Listing, child: i32) -> Left {
     let mut members = listing.entries.iter().filter(|entry| entry.group == child);
     let has_child = members.clone().any(|entry| entry.id == child);
