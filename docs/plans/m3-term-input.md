@@ -4950,7 +4950,7 @@ git commit -m "test(term): prove the background color in a real terminal"
 - Modify: `crates/avandar-tui-term/src/lib.rs`
 - Test: `crates/avandar-tui-term/src/clipboard/tests.rs`, and the test module in `osc52.rs`
 
-- [ ] **Step 1: The failing tests**
+- [x] **Step 1: The failing tests**
 
 In `crates/avandar-tui-term/src/lib.rs`, replace:
 
@@ -5221,13 +5221,13 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: FAIL with ``cannot find function `choose_clipboard_routes` in this scope`` and ``cannot find function `build_osc52` in this scope``.
 
-- [ ] **Step 3: The escape sequence**
+- [x] **Step 3: The escape sequence**
 
 Replace all of `crates/avandar-tui-term/src/clipboard/osc52.rs` with:
 
@@ -5318,7 +5318,7 @@ mod tests {
 }
 ```
 
-- [ ] **Step 4: What tmux may say, and what a copy can end in**
+- [x] **Step 4: What tmux may say, and what a copy can end in**
 
 Create `crates/avandar-tui-term/src/clipboard/tmux.rs`:
 
@@ -5532,7 +5532,7 @@ impl Error for ClipboardError {
 }
 ```
 
-- [ ] **Step 5: The routes**
+- [x] **Step 5: The routes**
 
 Create `crates/avandar-tui-term/src/clipboard/routes.rs`:
 
@@ -5677,13 +5677,13 @@ pub use routes::{ClipboardPreference, ClipboardRoute, choose_clipboard_routes};
 pub use tmux::TmuxClipboard;
 ```
 
-- [ ] **Step 6: See them pass**
+- [x] **Step 6: See them pass**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: PASS, 10 more unit tests and at least 5 documentation tests.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 git add crates/avandar-tui-term
