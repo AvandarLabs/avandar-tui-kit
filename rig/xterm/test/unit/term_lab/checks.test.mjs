@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { checkRun } from '../../../src/labs/term_lab/checks.mjs';
 import { listRuns, TEXTS } from '../../../src/labs/term_lab/runs.mjs';
-import { createEvidence, DIRECT_CONFIGURATION } from '../../fixtures/term_lab_evidence.mjs';
+import { createEvidence, DIRECT_CONFIGURATION, FRAME_ROWS } from '../../fixtures/term_lab_evidence.mjs';
 
 const [cleanRun] = listRuns('exit-clean', DIRECT_CONFIGURATION);
 const [panicRun] = listRuns('exit-panic', DIRECT_CONFIGURATION);
@@ -38,7 +38,7 @@ const FAULTS = [
   ['text of a mode reaches the shell', /what the shell reads afterwards/, (evidence) => {
     findKind(evidence, 'line_after_exit').text = '\x1b[200~typed after the exit\x1b[201~';
   }],
-  ['the frame is torn', /the first frame is whole/, (evidence) => {
+  ['the frame is torn', /a logged frame is whole in 'entered'/, (evidence) => {
     evidence.looks.entered.rows[1] = '01 ?界';
   }],
   ['the result is not on the screen', /is on the shell's screen/, (evidence) => {
@@ -83,8 +83,8 @@ test('the app step has to come last and to go first', () => {
 });
 
 /** A faultless clean run through ConPTY, by a terminal that answers no mode. */
-function createWindowsEvidence() {
-  const evidence = createEvidence(cleanRun);
+function createWindowsEvidence(run = cleanRun, records = []) {
+  const evidence = createEvidence(run, records);
   evidence.configuration = { ...DIRECT_CONFIGURATION, platform: 'windows' };
   evidence.measured.modes.bracketed_paste.after_enable = null;
   for (const record of evidence.records) {
@@ -104,4 +104,48 @@ test('on Windows the terminal has to be back on its normal screen after the exit
   const evidence = createWindowsEvidence();
   evidence.looks.after.terminalState.activeBuffer = 'alternate';
   assert.throws(() => checkRun('exit-clean', cleanRun, evidence), /^AssertionError.*exit-clean: screen of the terminal/s);
+});
+
+test('on Windows a resize right after ready may redraw before the first look', () => {
+  const rows = ['00 term_lab frame 2', '01 é界'];
+  const evidence = createWindowsEvidence(cleanRun, [
+    { kind: 'event', event: { kind: 'Resize', columns: 100, rows: 30 } },
+    { kind: 'frame', number: 2, is_repaint: true, rows },
+  ]);
+  evidence.looks.entered.rows = [...rows];
+  checkRun('exit-clean', cleanRun, evidence);
+});
+
+test('on Windows a paste switched on is listed as skipped after the other steps', () => {
+  const [run] = listRuns('paste-switch', { ...DIRECT_CONFIGURATION, platform: 'windows' });
+  const others = [{ step: 'focus', reason: 'always-on' }, { step: 'keyboard-flags', reason: 'unsupported' }];
+  const paste = { step: 'paste', reason: 'unsupported' };
+  const check = (skippedLists) => {
+    const evidence = createWindowsEvidence(run, skippedLists.flatMap((skipped) => [
+      { kind: 'guard', phase: 'paste-switched', active_steps: ['raw-mode'], skipped_steps: skipped },
+      { kind: 'terminal_state', phase: 'paste-switched', modes: {} },
+    ]));
+    findKind(evidence, 'guard', 'entered').skipped_steps = others;
+    for (const name of ['on', 'off', 'on-again']) evidence.looks[name] = evidence.looks.entered;
+    checkRun('paste-switch', run, evidence);
+  };
+  check([[...others, paste], others, [...others, paste]]);
+  assert.throws(() => check([others, others, [...others, paste]]), /on: step listed as skipped/);
+  assert.throws(() => check([[...others, paste], [...others, paste], [...others, paste]]), /off: step listed as skipped/);
+});
+
+test('a redirected run has to draw a frame after the typed key', () => {
+  const [run] = listRuns('redirected', DIRECT_CONFIGURATION);
+  const redirected = { kind: 'redirected_stdout', text: `${TEXTS.result}\n` };
+  const key = { kind: 'event', event: { kind: 'Key', key_kind: 'Press' } };
+  const frame = { kind: 'frame', number: 2, is_repaint: false, rows: [...FRAME_ROWS] };
+  const check = (records) => {
+    const evidence = createEvidence(run, records);
+    evidence.looks.typed = evidence.looks.entered;
+    // Nothing of the lab is left on the screen: the result went to a file.
+    evidence.looks.after.rows = [''];
+    checkRun('redirected', run, evidence);
+  };
+  check([key, frame, redirected]);
+  assert.throws(() => check([key, redirected]), /a frame is drawn after the key/);
 });

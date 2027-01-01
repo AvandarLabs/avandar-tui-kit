@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 
-import { findLastFrameRows, isShown } from './evidence.mjs';
+import { isShown } from './evidence.mjs';
 import { CLICKED_CELL, TEXTS } from './runs.mjs';
 import { checkAnswers, checkLook, checkNothingLeft, findRecord } from './state_checks.mjs';
 
@@ -44,8 +44,8 @@ function checkEveryRun(run, evidence) {
     const held = findRecord(records, 'line_settings', 'held');
     assert.ok(!held.is_echo && !held.is_line_mode, 'raw mode holds');
     checkAnswers(evidence, 'entered', run.modes);
-    const firstFrame = findLastFrameRows(records.slice(0, records.findIndex((record) => record.kind === 'ready')));
-    assert.ok(isShown(looks.entered, { frameRows: firstFrame }), 'the first frame is whole');
+    // Any logged frame: Windows sends a resize at startup, which redraws before the look.
+    checkFrameSeen(evidence, 'entered');
     checkLook(evidence, 'entered', run.modes);
   }
   checkNothingLeft(evidence);
@@ -68,6 +68,9 @@ function checkSetupFails(run, { records }) {
 function checkRedirected(run, evidence) {
   const [redirected] = ofKind(evidence.records, 'redirected_stdout');
   assert.equal(redirected.text, `${TEXTS.result}\n`, 'standard output holds only the result');
+  const { records } = evidence;
+  const keyIndex = records.findIndex((record) => record.kind === 'event' && record.event.key_kind === 'Press');
+  assert.ok(keyIndex >= 0 && ofKind(records.slice(keyIndex), 'frame').length > 0, 'a frame is drawn after the key');
   checkFrameSeen(evidence, 'typed');
 }
 
@@ -163,7 +166,10 @@ function checkPasteSwitch(run, evidence) {
   names.forEach((name, index) => {
     const isOn = name !== 'off' && !isWindows;
     assert.equal(switches[index].active_steps.includes('paste'), isOn, `${name}: step in the report`);
-    if (isWindows) assert.equal(switches[index].skipped_steps[0].step, 'paste', `${name}: step listed as skipped`);
+    if (isWindows) {
+      const isListed = switches[index].skipped_steps.some(({ step }) => step === 'paste');
+      assert.equal(isListed, name !== 'off', `${name}: step listed as skipped`);
+    }
     if (Object.keys(states[index].modes).length > 0) {
       assert.equal(states[index].modes[2004], isOn ? 1 : 2, `${name}: mode 2004`);
     }
