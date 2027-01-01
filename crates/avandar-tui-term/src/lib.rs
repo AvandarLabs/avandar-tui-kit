@@ -4,5 +4,6 @@
 
 pub mod environment;
 pub mod error;
+pub mod guard;
 pub mod keyboard;
 pub mod screen;

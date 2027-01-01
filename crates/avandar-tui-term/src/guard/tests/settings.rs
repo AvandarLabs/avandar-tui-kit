@@ -1,0 +1,62 @@
+//! What the presets hold, and what each change does to them.
+
+use super::*;
+use crossterm::event::KeyboardEnhancementFlags;
+
+fn list_steps(settings: &TerminalSettings) -> Vec<TerminalStep> {
+    plan_steps(settings, UNIX_RULES).0
+}
+
+fn write_nothing(writer: &mut dyn Write) -> std::io::Result<()> {
+    writer.flush()
+}
+
+#[test]
+fn the_presets_hold_what_their_names_say() {
+    assert_eq!(
+        list_steps(&TerminalSettings::full_screen()),
+        EVERY_COMMON_STEP[..4]
+    );
+    assert_eq!(
+        list_steps(&TerminalSettings::inline_prompt()),
+        [TerminalStep::RawMode, TerminalStep::Paste]
+    );
+}
+
+#[test]
+fn steps_are_added_and_left_out_one_by_one() {
+    let mut settings = TerminalSettings::inline_prompt();
+    for step in EVERY_COMMON_STEP {
+        settings = settings.with_step(step);
+        assert!(settings.has_step(step));
+        assert!(!settings.without_step(step).has_step(step));
+    }
+    assert_eq!(list_steps(&settings), EVERY_COMMON_STEP);
+}
+
+#[test]
+fn the_app_step_needs_its_two_halves() {
+    let settings = TerminalSettings::inline_prompt().with_step(TerminalStep::App);
+    assert!(!settings.has_step(TerminalStep::App));
+    let settings = settings.with_app_step(write_nothing, write_nothing);
+    assert!(settings.has_step(TerminalStep::App));
+    assert_eq!(list_steps(&settings).last(), Some(&TerminalStep::App));
+    assert!(
+        !settings
+            .without_step(TerminalStep::App)
+            .has_step(TerminalStep::App)
+    );
+}
+
+#[test]
+fn keyboard_flags_come_with_their_step() {
+    let settings = TerminalSettings::inline_prompt().with_step(TerminalStep::KeyboardFlags);
+    assert_eq!(
+        settings.keyboard_flags,
+        crate::keyboard::DEFAULT_KEYBOARD_FLAGS
+    );
+    let flags = KeyboardEnhancementFlags::REPORT_EVENT_TYPES;
+    let settings = TerminalSettings::inline_prompt().with_keyboard_flags(flags);
+    assert!(settings.has_step(TerminalStep::KeyboardFlags));
+    assert_eq!(settings.keyboard_flags, flags);
+}
