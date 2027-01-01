@@ -35,12 +35,38 @@ behind a lock, so the app never waits for the system. `AsyncProcess` is the same
 
 ## Before you start
 
-This slice needs `m6-tasks-core`. Both commands show that it has landed:
+Use the [toolkit checks](README.md#toolkit-checks) in the prepared worktree.
+Check the landed `m6-tasks-core` before adding either feature.
 
 ```sh
-ls docs/plans/m6-tasks-core.md                              # No such file or directory
-cargo test -p avandar-tui-tasks 2>&1 | grep 'test result'   # five lines, all ok
+test ! -e docs/plans/m6-tasks-core.md
+test -f crates/avandar-tui-tasks/src/jobs/tests/drop.rs
+cargo test --locked -p avandar-tui-tasks
 ```
+
+Expect 91 unit tests, 5 in `private_text`, 4 in `send_sync`, 3 in `settings`
+and 9 doctests, all passing. Keep these groups separate when checking totals.
+
+`m3-lab-files` can land during this slice. It moves the runner tests from
+`rig/probe/tests` to `rig/checks/tests` and the Windows shim check to
+`rig-checks`. The Linux runner and the process fixture stay in their own
+directories. On a sync keep the new workspace member, the dependency rows
+and both sets of lockfile entries. Keep the rig and background-work sections
+of `docs/architecture.md`. Run these checks on the combined tree before
+repeating the affected task checks and the final workspace checks.
+
+```sh
+if test -f rig/checks/Cargo.toml; then
+  npm --prefix rig/xterm ci
+  cargo test --locked -p rig-checks -p rig-probe
+else
+  cargo test --locked -p rig-probe
+fi
+cargo test --locked -p avandar-tui-tasks --all-features
+```
+
+Use the worktree's own `target` for both layouts. Run the shared Linux
+container tests separately from other slices using its cache.
 
 ### Assumptions about earlier slices
 
@@ -49,9 +75,10 @@ cargo test -p avandar-tui-tasks 2>&1 | grep 'test result'   # five lines, all ok
 | `worker.rs` has `Worker::start(name, work) -> io::Result<Worker>`, `run_caught`, `discard` and, in tests, `refusal::script` | `grep -n 'pub fn' crates/avandar-tui-tasks/src/worker.rs` | Use what does the same now. `streams.rs` and `asynchronous/` are the only callers. |
 | `slot::Slot` has `new`, `put` and `take`, and `cancel::Flag` has `set` and `is_set` | `grep -n 'fn ' crates/avandar-tui-tasks/src/slot.rs crates/avandar-tui-tasks/src/cancel.rs` | The same. Their callers here are `asynchronous/task.rs` and the tests. |
 | The crate's manifest has `publish = false` under a comment, and an empty `default` feature | `grep -n 'publish\|default' crates/avandar-tui-tasks/Cargo.toml` | Remove what keeps the crate unpublished in Task 9, however it is written |
+| The lane tests are under `src/jobs/tests/`. The README, crate docs and `docs/tasks.md` distinguish the count of typed items, lengths of private text and values formatted by the app. The Tests section mentions the lane's clock. | Check each quoted block in its named file immediately before editing. Use the files as the preceding steps left them. | If a block moved, locate the same passage and preserve those distinctions. Add how the crate handles a child's input, output and command. Keep the lane and slot proofs. |
 | The root manifest has a `rustix` row, and its features are only `fs` and `event` | `grep -n -B1 '^rustix' Cargo.toml` | Put the comment of Task 1 above the row by hand. The crate names the feature it needs itself, so other features do no harm. |
 | The root `README.md` has a crate table with a row for `ratatui-mouse` | `grep -n 'crates/ratatui-mouse/README.md' README.md` | Put the row of Task 9 where the crates are listed |
-| CI runs clippy with warnings as errors, and the tests with every feature on stable and on Rust 1.88, on all three platforms | `grep -n 'all-features' .github/workflows/ci.yml` | Say in the pull request which run is missing. This slice does not edit the workflow. |
+| CI runs clippy with warnings as errors, and the tests with every feature on stable and on Rust 1.88, on all three platforms | `grep -n 'all-features' .github/workflows/ci.yml` | Report any missing proof before landing. This slice does not edit the workflow. |
 
 ## Interfaces
 
@@ -223,7 +250,7 @@ impl<T: Send + 'static> AsyncTask<T> {
     pub fn cancel(&mut self);
 }
 
-impl<T> Drop for AsyncTask<T>;  // aborts, never waits
+impl<T> Drop for AsyncTask<T>;  // aborts without joining, drops a finished result here
 impl<T> Debug for AsyncTask<T>; // whether work is pending
 
 pub struct AsyncWatch<T> { /* private */ }
@@ -293,6 +320,8 @@ Paths are under `crates/avandar-tui-tasks/` unless they start with `crates/`,
 | `src/process/fake.rs`, `src/process/tests.rs`, `src/process/group/tests.rs` | Create | Tests, and the stand-ins they use |
 | `src/asynchronous/mod.rs`, `src/asynchronous/task.rs`, `src/asynchronous/watch.rs`, `src/asynchronous/process.rs` | Create | The three async forms |
 | `src/asynchronous/testing.rs` | Create | What their tests share |
+| `src/task.rs`, `src/worker.rs` | Change in tests only | ATK-29, a drop waits for earlier cancelled work |
+| `src/task/drop_tests.rs` | Create in tests only | Order the two runs around the earlier wait |
 | `examples/process_fixture.rs` | Create | The child that the tests start |
 | `tests/common/mod.rs` | Create | Starting it, and seeing who is alive |
 | `tests/process_children.rs`, `tests/async_process.rs` | Create | Real children through the public API |
@@ -301,8 +330,8 @@ Paths are under `crates/avandar-tui-tasks/` unless they start with `crates/`,
 | `crates/avandar-tui-kit/tests/tasks.rs` | Create | The three features reach the crate |
 | `docs/tasks.md`, `docs/architecture.md` | Change | Child processes, the async forms, where they stand |
 
-`board.rs` is one file more than the spec's tree has. Without it the keeper and
-the readers would each need to know `Process`.
+`board.rs` lets the keeper and the readers share state without either having
+to know `Process`.
 
 ## Rules for this slice
 
@@ -415,6 +444,7 @@ process-wrap = { workspace = true, optional = true }
 In `crates/avandar-tui-tasks/Cargo.toml`, after:
 
 ```toml
+[lints]
 workspace = true
 ```
 
@@ -2205,7 +2235,7 @@ impl Error for ProcessError {
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 82 tests in the crate, 6 in `private_text`, 3 in `send_sync`, 4
+Expected: PASS, 106 tests in the crate, 6 in `private_text`, 4 in `send_sync`, 4
 in `settings`, 10 in the docs.
 
 - [ ] **Step 5: Commit**
@@ -3055,7 +3085,7 @@ fn to_text(line: &[u8]) -> String {
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 101 tests in the crate and the others as before. The compiler
+Expected: PASS, 125 tests in the crate and the others as before. The compiler
 says that nothing uses the two modules yet.
 
 - [ ] **Step 5: Commit**
@@ -3927,7 +3957,7 @@ fn next_pause(pause: Duration, order: Order) -> Duration {
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 113 tests in the crate and the others as before.
+Expected: PASS, 137 tests in the crate and the others as before.
 
 - [ ] **Step 5: Commit**
 
@@ -5053,8 +5083,8 @@ fn to_stdio(mode: StreamMode) -> Stdio {
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 122 tests in the crate, 6 in `private_text`, 17 in
-`process_children`, 4 in `send_sync`, 4 in `settings`, 10 in the docs.
+Expected: PASS, 146 tests in the crate, 6 in `private_text`, 17 in
+`process_children`, 5 in `send_sync`, 4 in `settings`, 10 in the docs.
 
 - [ ] **Step 5: Commit**
 
@@ -5398,8 +5428,8 @@ pub fn drive(
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 122 tests in the crate, 9 in `private_text`, 21 in
-`process_children`, 4 in `send_sync`, 4 in `settings`, 11 in the docs.
+Expected: PASS, 146 tests in the crate, 9 in `private_text`, 21 in
+`process_children`, 5 in `send_sync`, 4 in `settings`, 11 in the docs.
 
 - [ ] **Step 5: Look for races**
 
@@ -5489,6 +5519,109 @@ Expected: every job succeeds, and these are among the lines with "ok":
 | `a_survivor_of_another_user_is_an_incomplete_cleanup` | macOS | `CleanupIncomplete` with `Descendants` |
 
 When one fails, do what Task 1 says.
+
+### Task 6a. Prove that drop waits for a cancelled run (ATK-29)
+
+**Files.** Only test code in `src/task.rs`, `src/task/drop_tests.rs` and
+`src/worker.rs`. Leave the non-test build and the public API unchanged.
+Replace the existing test
+`task::tests::a_drop_waits_for_all_work_that_notices`. Its count stays one.
+
+- [ ] **Step 1. Observe the earlier wait in test builds only**
+
+In `src/worker.rs` put each of these additions behind `#[cfg(test)]`.
+Give `Worker` a `pub(crate) wait_started: Option<std::sync::mpsc::Sender<()>>`
+field, initialized to `None` in `spawn`. At entry to `Worker::wait` add
+this before the existing `self.ended.wait_timeout(limit)` call.
+
+```rust
+#[cfg(test)]
+if let Some(started) = &self.wait_started {
+    let _ = started.send(());
+}
+```
+
+In the test-only `impl<T> Run<T>` expose the actual completion flag,
+set after the work ends.
+
+```rust
+/// Set once this run has let go of everything its work held.
+pub(crate) fn end_flag(&self) -> Arc<Flag> {
+    Arc::clone(&self.worker.as_ref().expect("worker started").ended)
+}
+```
+
+- [ ] **Step 2. Check the test against a missing earlier worker**
+
+In `src/task.rs` remove the old test, `count_when_cancelled` and the unused
+atomic and `Arc` imports. Declare `mod drop_tests;` under its own `#[cfg(test)]`
+beside the existing `tests` module. For the negative control only, insert
+`task.earlier.clear()` immediately before `drop(task)` in the test. Dropping
+the sender cannot count as entering a wait.
+
+Create `crates/avandar-tui-tasks/src/task/drop_tests.rs`:
+
+```rust
+use std::sync::mpsc;
+
+use super::*;
+
+const LONG: Duration = Duration::from_secs(60);
+
+#[test]
+fn a_drop_waits_for_all_work_that_notices() {
+    let (signal_wait, waiting) = mpsc::channel();
+    let (send_flag, later) = mpsc::channel::<std::sync::Arc<crate::cancel::Flag>>();
+    let (send_result, result) = mpsc::channel();
+    let mut task = Task::new().with_drop_wait(LONG);
+    let first = move |token: &CancelToken| {
+        let finished = token.wait_timeout(LONG)
+            && waiting.recv_timeout(LONG).is_ok()
+            && later.recv_timeout(LONG).is_ok_and(|flag| flag.wait_timeout(LONG));
+        let _ = send_result.send(finished);
+    };
+    assert_eq!(task.start(first), TaskStart::Started);
+    task.cancel();
+    task.earlier.first_mut().expect("cancelled worker").wait_started = Some(signal_wait);
+    let (send_cancel, cancelled) = mpsc::channel();
+    let last = move |token: &CancelToken| {
+        let _ = send_cancel.send(token.wait_timeout(LONG));
+    };
+    assert_eq!(task.start(last), TaskStart::Started);
+    send_flag.send(task.pending.as_ref().unwrap().end_flag()).unwrap();
+
+    drop(task);
+
+    assert_eq!(cancelled.try_recv(), Ok(true));
+    assert_eq!(result.try_recv(), Ok(true));
+}
+```
+
+```sh
+cargo test -p avandar-tui-tasks --lib -- task::drop_tests::a_drop_waits_for_all_work_that_notices --exact
+```
+
+Expect one failed test at the last assertion. The earlier run cannot
+succeed until its own wait starts and the later closure has finished.
+
+- [ ] **Step 3. Remove only the negative control and run the same command**
+
+Expect one pass. Repeat both cases against the built test binary for 300
+runs apiece, recording the result of each run. Require 300 failures at the
+last assertion with the control and 300 passes without it. Build each
+version once with `cargo test -p avandar-tui-tasks --lib --no-run` and use
+the executable Cargo prints with the same filter and `--exact`. End with
+the control removed. Check the diff for test-only changes.
+
+```sh
+cargo fmt -p avandar-tui-tasks
+cargo test -p avandar-tui-tasks --all-features
+git add crates/avandar-tui-tasks/src/task.rs crates/avandar-tui-tasks/src/task/drop_tests.rs crates/avandar-tui-tasks/src/worker.rs
+git commit -m "test(tasks): order the earlier and later runs in the drop check"
+```
+
+Expect the counts of Task 6. A sleep or a deadline used as evidence of
+completion would make the test depend on scheduling.
 
 ### Task 7: `AsyncTask` and `AsyncWatch`
 
@@ -5652,7 +5785,7 @@ mod tests {
     use tokio::{runtime::Builder, sync::oneshot, task::yield_now};
 
     use super::*;
-    use crate::asynchronous::testing::{DropSignal, on_both_runtimes};
+    use crate::asynchronous::testing::{DropSignal, on_both_runtimes, wait_until};
 
     /// Collects until there is something other than pending work.
     async fn wait_for_answer<T: Send + 'static>(task: &mut AsyncTask<T>) -> TaskStatus<T> {
@@ -5750,6 +5883,47 @@ mod tests {
 
                 was_dropped.recv().await;
             }
+        });
+    }
+
+    /// The panic hook is process-wide. Install it only in the isolated run.
+    #[test]
+    fn cancelling_a_finished_result_runs_its_panic_hook_here() {
+        use std::{env, panic, process::Command, sync::mpsc, thread};
+
+        const CHILD: &str = "TASKS_TEST_CANCEL_HOOK";
+        struct Bomb;
+        impl Drop for Bomb {
+            fn drop(&mut self) {
+                panic!("uncollected result");
+            }
+        }
+
+        if env::var_os(CHILD).is_none() {
+            let output = Command::new(env::current_exe().unwrap())
+                .args(["--exact", "asynchronous::task::tests::cancelling_a_finished_result_runs_its_panic_hook_here"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+            return;
+        }
+
+        on_both_runtimes(|| async {
+            let mut task = AsyncTask::new();
+            assert_eq!(task.start(async { Bomb }), TaskStart::Started);
+            let future = task.pending.as_ref().unwrap().future.as_ref().unwrap();
+            wait_until(|| future.is_finished()).await;
+            let (send, receive) = mpsc::channel();
+            let previous = panic::take_hook();
+            panic::set_hook(Box::new(move |_| {
+                let _ = send.send(thread::current().id());
+            }));
+            task.cancel();
+            panic::set_hook(previous);
+            assert_eq!(receive.try_recv(), Ok(thread::current().id()));
+            assert!(matches!(task.collect(), TaskStatus::Idle));
         });
     }
 
@@ -6126,6 +6300,11 @@ impl<T: Send + 'static> AsyncTask<T> {
     }
 
     /// Aborts the future and forgets its result.
+    ///
+    /// A finished future's ready, uncollected result is dropped on the calling
+    /// thread, as in [`Task::cancel`](crate::Task::cancel). Its destructor must
+    /// not block. If it panics, the hook runs there before the panic is caught.
+    /// If the future is still running, the last owner drops the result.
     pub fn cancel(&mut self) {
         self.abort();
     }
@@ -6149,7 +6328,7 @@ impl<T: Send + 'static> Default for AsyncTask<T> {
 }
 
 impl<T> Drop for AsyncTask<T> {
-    /// Aborts, and never waits.
+    /// Aborts without joining. The same destructor rules apply as on cancel.
     fn drop(&mut self) {
         self.abort();
     }
@@ -6317,12 +6496,13 @@ impl<T> fmt::Debug for AsyncWatch<T> {
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 133 tests in the crate, 10 in `private_text`, 21 in
-`process_children`, 5 in `send_sync`, 4 in `settings`, 12 in the docs.
+Expected: PASS, 158 tests in the crate, 10 in `private_text`, 21 in
+`process_children`, 6 in `send_sync`, 4 in `settings`, 12 in the docs.
 
 - [ ] **Step 5: Commit**
 
 ```sh
+cargo fmt -p avandar-tui-tasks
 git add Cargo.toml Cargo.lock crates/avandar-tui-tasks
 git commit -m "feat(tasks): add a task and a watcher for apps on tokio"
 ```
@@ -6852,8 +7032,8 @@ add:
 
 Run: `cargo test -p avandar-tui-tasks --all-features`
 
-Expected: PASS, 133 tests in the crate, 7 in `async_process`, 11 in
-`private_text`, 21 in `process_children`, 5 in `send_sync`, 4 in `settings`, 12
+Expected: PASS, 158 tests in the crate, 7 in `async_process`, 11 in
+`private_text`, 21 in `process_children`, 6 in `send_sync`, 4 in `settings`, 12
 in the docs.
 
 - [ ] **Step 5: Commit**
@@ -7046,7 +7226,7 @@ In `crates/avandar-tui-tasks/README.md`, replace:
 ```markdown
 Background work for terminal apps, on plain threads. The app owns its event
 loop: it starts work, goes on drawing, and collects what is there on each pass.
-Nothing it calls on that path waits.
+Nothing it calls on that path waits for background work.
 
 It has no dependencies, draws nothing, and is of use to any program with a
 loop. If your app already runs on an async runtime and never blocks its
@@ -7056,9 +7236,9 @@ drawing, you may not need it.
 with:
 
 ```markdown
-Background work for terminal apps: on plain threads, on tokio, and in child
-processes. The app owns its event loop: it starts work, goes on drawing, and
-collects what is there on each pass. Nothing it calls on that path waits.
+Background work for terminal apps on plain threads, on tokio, and in child
+processes. The app owns its event loop. It starts work, goes on drawing, and
+collects what is there on each pass without waiting for background work.
 
 Without features it has no dependencies. It draws nothing and is of use to any
 program with a loop.
@@ -7122,14 +7302,22 @@ Your app must not collect children it did not start, and must not ignore
 In `crates/avandar-tui-tasks/README.md`, replace:
 
 ```markdown
-  text, notes and panic messages, never the text.
+- **Private text stays out of print.** This covers input in an `InputQueue`,
+  failure notes and panic messages. `Debug` shows typed input as a count, and
+  `Debug` and errors show notes and panic messages as lengths. Values you hand
+  over, such as a job's request, a task's result or a debounced value, print
+  through their own `Debug`, and a `String` prints in full.
 ```
 
 with:
 
 ```markdown
-  text, notes, panic messages and a child's output, never the text. They do not
-  name a child's command.
+- **Private text stays out of print.** `Debug` shows typed input in an
+  `InputQueue` as a count. For failure notes, panic messages and a child's
+  input, output and lines, `Debug` and errors show at most the lengths.
+  They omit the command, its arguments, directory and environment. Values you
+  hand over, such as a job's request, a task's result or a debounced value,
+  print through their own `Debug`, and a `String` prints in full.
 ```
 
 In `crates/avandar-tui-tasks/src/lib.rs`, replace:
@@ -7184,14 +7372,22 @@ with:
 In `crates/avandar-tui-tasks/src/lib.rs`, replace:
 
 ```rust
-//!   as typed input or a panic's message. They show its length.
+//! - `Debug` and `Display` never show input in an [`InputQueue`], failure
+//!   notes or panic messages. Typed input appears as a count, notes and panic
+//!   messages as lengths. Values you hand over, such as a job's request, a
+//!   task's result or a debounced value, print through their own `Debug`, and a
+//!   `String` prints in full.
 ```
 
 with:
 
 ```rust
-//!   as typed input, a child's output or a panic's message. They show its
-//!   length.
+//! - `Debug` shows typed input in an [`InputQueue`] as a count. `Debug`,
+//!   `Display` and errors show at most the lengths of failure notes, panic
+//!   messages and a child's input, output and lines. They omit the command,
+//!   its arguments, directory and environment. Values you hand over, such as
+//!   a job's request, a task's result or a debounced value, print through
+//!   their own `Debug`, and a `String` prints in full.
 ```
 
 In `crates/avandar-tui-tasks/src/process/mod.rs`, after:
@@ -7347,18 +7543,20 @@ with:
 In `docs/tasks.md`, replace:
 
 ```markdown
-- **Private text stays private.** Typed input, notes and panic messages appear
-  in `Debug`, `Display` and errors as lengths. Values of the app's own types
-  print through the app's own `Debug`.
+- **Private text stays private.** Input in an `InputQueue` appears in `Debug`
+  as a count, and failure notes and panic messages appear in `Debug`, `Display`
+  and errors as lengths. Values the app hands over print through the app's own
+  `Debug`.
 ```
 
 with:
 
 ```markdown
-- **Private text stays private.** Typed input, notes, panic messages and what a
-  child reads and writes appear in `Debug`, `Display` and errors as lengths. A
-  child's command does not appear at all. Values of the app's own types print
-  through the app's own `Debug`.
+- **Private text stays private.** Input in an `InputQueue` appears in `Debug`
+  as a count. `Debug`, `Display` and errors show at most the lengths of failure
+  notes, panic messages and a child's input, output and lines. They omit the
+  command, its arguments, directory and environment. Values the app hands
+  over print through the app's own `Debug`.
 ```
 
 In `docs/tasks.md`, before:
@@ -7422,6 +7620,9 @@ A child that should outlive the app is not for this crate. The docs of the
 
 The async forms are types of their own. `AsyncTask` and `AsyncWatch` spawn on
 the current runtime and are read without waiting, like the thread forms.
+Cancelling or dropping a finished `AsyncTask` drops its uncollected result
+on the calling thread. As for `Task`, the destructor must not block. If it
+panics, the hook runs on that thread before the panic is caught.
 `AsyncProcess` is a `Process` that one thread of tokio's blocking pool polls, so
 limits, cleanup and errors are the same code. An app drops it before the
 runtime: a runtime that is dropped waits for its blocking threads.
@@ -7433,7 +7634,8 @@ In `docs/tasks.md`, replace:
 ```markdown
 Layers 1 and 2 of [testing.md](testing.md): the crate neither reads nor writes
 a terminal. No test sleeps. Threads meet through channels and tokens, and time
-is an `Instant` the test makes up. The slot's test has two producers and a
+is an `Instant` the test makes up. One lane test uses the real clock, to check
+that a drop waits at least its limit. The slot's test has two producers and a
 taker at full speed, and checks that no request is lost, doubled or split.
 ```
 
@@ -7442,8 +7644,10 @@ with:
 ````markdown
 Layers 1, 2 and 7 of [testing.md](testing.md): the crate neither reads nor
 writes a terminal. No test sleeps. Threads meet through channels and tokens,
-and time is an `Instant` the test makes up. The slot's test has two producers
-and a taker at full speed, and checks that no request is lost, doubled or split.
+and pure tests supply their own `Instant`. One lane test uses the real clock
+to check that a drop waits at least its limit. The slot's test has two
+producers and a taker at full speed, and checks that no request is lost,
+doubled or split.
 
 The child in the tests is `examples/process_fixture.rs` on every platform, so
 none needs a shell. The child and the grandchild it starts each hold a
@@ -7521,7 +7725,7 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-tasks` has 133 tests in the crate, 48 from
+Expected: all succeed. `avandar-tui-tasks` has 158 tests in the crate, 49 from
 outside it and 14 in its docs. `check-features.sh` checks it with no feature,
 with `process`, with `tokio` and with both, and the umbrella with `tasks`,
 `process` and `tokio`. If one fails, fix what it reports, then run all of them

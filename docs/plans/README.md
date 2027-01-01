@@ -58,10 +58,21 @@ mkdir -p target
 For lab work, run the following before any descriptor lookup or harness
 test. Use a dedicated shell with a clean environment for tmux. Reserve
 the shared VM for one run at a time and use only background Orca terminals.
+Run labs one at a time per target directory. Before running the Orca signal
+tests, check that the registry loads and the descriptor for each changed lab
+prints successfully. Check the exit status of the command itself.
 
 ```sh
 npm --prefix rig/xterm ci
 npx --prefix rig/xterm playwright install chromium
+```
+
+For the current iTerm2 driver, use a Python that supports `zip(strict=True)`
+and unions in `isinstance`. Check the interpreter that will run the driver.
+Recheck this setup when ATK-27 is settled.
+
+```sh
+python3 -c 'assert list(zip([1], [2], strict=True)) == [(1, 2)] and isinstance(1, int | float)'
 ```
 
 If the first release ran early, use the current workspace version for
@@ -71,7 +82,9 @@ a copy of the root `LICENSE` and run
 
 `m3-lab-files` moves the checks and updates the xterm report normalizer
 and terminal guide. `m4-style` measures widths with that rig after the move.
-`m6-tasks-core` uses the standard library and can run alongside the move.
+Both `m6-tasks-core` and `m6-tasks-process` are independent of the move.
+When the move lands, run `cargo test --locked -p rig-checks -p rig-probe`
+on the combined branch. The process tests still use their own fixture.
 
 ## Brain checks
 

@@ -122,7 +122,7 @@ That one run has:
 | 4 | Every lab in xterm.js on three platforms, and in stock and full tmux on Linux and macOS |
 | 5 | The tests below, on three platforms |
 
-- [ ] **Step 2: See that the tests about modes and processes ran**
+- [ ] **Step 2: Check terminal modes, processes, task cancellation and pane output**
 
 A test that is skipped or renamed also leaves a run green, so look for them by
 name.
@@ -157,6 +157,13 @@ every what_a_drop_could_not_prove_the_reaper_does
 every a_kill_ends_the_child_and_what_it_started
 every a_drop_ends_the_child_and_what_it_started
 every a_dropped_runtime_ends_the_processes_its_futures_hold
+every a_drop_waits_for_all_work_that_notices
+every cancelling_a_finished_result_runs_its_panic_hook_here
+every a_replacement_keeps_one_cell_at_every_byte_split
+every a_narrower_screen_may_cut_a_wide_character_on_either_screen
+every a_shrink_keeps_a_split_command_and_origin_relative_positioning
+every a_shrink_without_a_cut_keeps_both_edges_and_saved_cursors
+every a_copy_reads_the_replacement_and_the_next_column
 every after_a_failed_shutdown_only_another_shutdown_helps
 every a_shutdown_ends_the_agent_and_what_it_started
 unix a_child_that_ignores_both_signals_is_killed
@@ -668,6 +675,8 @@ brain a_name_in_wide_letters_keeps_the_columns_in_line
 brain a_folder_in_wide_letters_keeps_the_columns_in_line
 brain a_value_in_wide_letters_keeps_the_descriptions_in_line
 brain faint_text_is_faint_until_its_reset
+brain replacements_keep_the_following_cell_in_the_panel_and_snapshot
+brain a_reply_survives_a_shrink_with_a_hidden_wide_cell_and_a_split_command
 brain the_cell_under_the_cursor_is_drawn_as_the_agent_printed_it
 brain the_cursor_is_where_typing_goes
 brain an_agent_that_hides_its_cursor_or_has_ended_has_none

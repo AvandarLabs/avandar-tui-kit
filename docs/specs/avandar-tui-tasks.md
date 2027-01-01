@@ -127,11 +127,11 @@ crate root, so an app writes `avandar_tui_kit::tasks::Task`.
   call replaces is dropped after the lock is free.
 - **A poisoned lock is recovered**, not reported. By the rule above nothing
   can panic halfway through a change, so what is found there is whole.
-- **Nothing private is printed.** Text this crate did not write never appears
-  in a `Debug`, a `Display` or an error: typed input, a child's lines, output
-  and input, a command's arguments, directory and environment, the message of
-  a panic, an app's note about a failure. Its length does. An app that wants
-  the text reads the field. Types that share a value between threads say
+- **Nothing private is printed.** `Debug` reports the number of typed items
+  in an `InputQueue`. `Debug`, `Display` and errors show at most the lengths
+  of a child's input, output and lines, a panic message or a failure note.
+  They omit the child's command, arguments, directory and environment.
+  An app that wants the text reads the field. Shared slots say
   whether they hold one, not what it is. A value of the app's own type inside
   `TaskStatus`, `JobSettlement`, `LastGood` and the like prints through the
   app's own `Debug`.
@@ -1081,7 +1081,7 @@ impl<T: Send + 'static> AsyncTask<T> {
     /// Aborts the future and forgets its result.
     pub fn cancel(&mut self);
 }
-impl<T> Drop for AsyncTask<T>;  // aborts, never waits
+impl<T> Drop for AsyncTask<T>;  // aborts without joining
 impl<T> Debug for AsyncTask<T>; // whether work is pending
 
 /// [`Watch`] for an async computation.
@@ -1138,6 +1138,10 @@ impl Debug for AsyncProcess; // the id and the state
 
 - An aborted future is dropped at its next pause. A future that never pauses
   cannot be aborted.
+- As with [`Task`](#task), cancelling or dropping an `AsyncTask` after its
+  future has finished drops a ready, uncollected result on the caller's
+  thread. Its destructor must not block. If it panics, the hook runs on that
+  thread before the panic is caught. During a race the last owner drops it.
 - `AsyncWatch` needs the runtime's timer. Without it the computation panics,
   and `status()` says so.
 - **`AsyncProcess` is `Process`**, driven on one thread of tokio's blocking
@@ -1235,7 +1239,7 @@ opens it, which makes an incomplete cleanup of real processes repeatable.
 | 1 | macOS and Linux only | A child collected by the test: `Lost`, and the grandchild's connection stays open, because nothing signaled it. A descendant that made its own session keeps running and holds a stream: `has_stream_left_open`. |
 | 1 | macOS and Linux only, in CI | A grandchild that belongs to another user: `CleanupIncomplete` with `Descendants` |
 | 7 | Windows only | The test program starts itself again as the app, which starts a child and a grandchild and is killed: both connections close |
-| 1, 7 | Async forms | The `Task` and `Watch` cases; on a current-thread and a multi-thread runtime; no runtime; an aborted future that holds an `AsyncProcess`; a dropped runtime |
+| 1, 7 | Async forms | The `Task` and `Watch` cases on both runtime types. Cancel a finished task whose result panics on drop and verify the hook runs on the caller and cancel returns. Check a missing runtime, an aborted future holding an `AsyncProcess` and a dropped runtime. |
 | 2 | Both cross targets | `group` for each platform |
 
 Compile-time checks: `Task<T>`, `Process` and `AsyncProcess` are `Send`, and

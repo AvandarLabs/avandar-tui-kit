@@ -6,7 +6,7 @@
 
 **Architecture:** A guard holds an ordered set of steps and undoes them in the exact reverse. What a step does is behind one private trait, so the order, the failures and the panic hook are tested over a terminal that only records. A laboratory, `term_lab`, proves the same in real terminals: its scenarios and checks are plain JavaScript data that the browser harness, Orca and iTerm2 share.
 
-**Tech Stack:** Rust 1.88, edition 2024, crossterm 0.29, `crossterm_winapi` 0.9 on Windows, `ratatui-mouse` behind `mouse`. The harness as it is: Node 22 or later, Playwright, Python 3.9 or later.
+**Tech Stack:** Rust 1.88, edition 2024, crossterm 0.29, `crossterm_winapi` 0.9 on Windows, `ratatui-mouse` behind `mouse`. The harness uses Node 22 or later and Playwright. Use Python 3.10 or later with the current iTerm2 driver.
 
 **Repository:** `AvandarLabs/avandar-tui-kit`, from `main`.
 
@@ -16,10 +16,12 @@
 
 ## Before you start
 
+Follow the [toolkit checks](README.md#toolkit-checks) first, including the lab setup and the Python check for iTerm2.
+
 `m3-lab-files` has landed. Its registry lists the labs:
 
 ```sh
-node rig/xterm/src/describe_lab.mjs mouse_lab | head -3
+node rig/xterm/src/describe_lab.mjs mouse_lab
 ls rig/orca/labs rig/iterm2/driver/labs rig/checks
 ```
 
@@ -37,10 +39,10 @@ Expected: one line, then `1` or more.
 The harness can run here:
 
 ```sh
-npm --prefix rig/xterm ci && npm --prefix rig/xterm test
+npm --prefix rig/xterm test
 ```
 
-Expected: no failing test. A first run also needs Chromium once: `npx --prefix rig/xterm playwright install chromium`.
+Expected: no failing test.
 
 ### Assumptions about earlier slices
 

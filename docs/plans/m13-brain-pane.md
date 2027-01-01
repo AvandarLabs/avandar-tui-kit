@@ -48,6 +48,7 @@ Expected: both files, `1`, and one line each for `term` and `pty`.
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
 | The umbrella re-exports the pty crate flat, as `avandar_tui_kit::pty` | `docs/pty.md` in the toolkit | Change the `use` lines |
+| The upgrade's visible replacement glyph and resize behavior carry over to toolkit panes | Before deleting anything, list the cases with `rg -n 'fffd\|fdd0\|17d8\|resize\|47h\|1049h' -i src/pty_pane* src/tui/app_brain/tests/panel_screen.rs docs/decisions.md`. Compare with the pinned toolkit's `screen/emulator/tests.rs` and Task 1 below. | Keep any additional app-facing assertions when replacing those files. A missing emulator proof goes to the toolkit before switching the pin. |
 | `shell_settings()` in `src/tui/runtime/terminal.rs` is the one place that turns the shell's paste step off | The `grep -c` above | Remove the step where it is |
 | `PaneView` draws no mark for the cursor, and its state says where the terminal's cursor goes: `None` without the keyboard, after the program's end, and when the program hides it or its row is not in view | Task 1's four tests about the cursor in `panel_screen.rs` | The fix is a slice in the toolkit. brain paints nothing over an agent's text. |
 | `PaneExit` has no public constructor | `cargo doc -p avandar-tui-pty` | If it has one, `ended_status` in Task 2 can build a status without a program |
@@ -133,6 +134,11 @@ brain keeps the tests about its own part.
   do.
 - Faint text stays faint, as `brain-ratatui-030` left it. Its test in
   `src/tui/app_brain/tests/panel_screen.rs` stays.
+- The toolkit owns replacement decoding and resize protection. Check both
+  the drawn panel and the reply snapshot. Retire the old pane's private
+  conversion and resize helpers with it. Preserve any width adjustments for
+  brain's own text and its existing tests. Apply the edits to the landed
+  upgrade, retaining its unrelated notes and tests even if an anchor moved.
 - There is one cursor. The block that was drawn at the agent's cursor goes away,
   and neither brain nor the toolkit draws another. The terminal's own cursor is
   at the agent's while its panel has the keyboard, the program runs and shows a
@@ -360,6 +366,23 @@ fn input_for_a_pane_without_a_program_is_an_error() {
         ended.send(InputSequence::bytes(b"late")),
         Err(AgentError::Transport(_))
     ));
+}
+
+#[test]
+fn a_reply_survives_a_shrink_with_a_hidden_wide_cell_and_a_split_command() {
+    let mut pane = start(concat!(
+        r"stty raw -echo; printf '\033[?47hab中\033[?47lgo\033[3'; ",
+        r"dd bs=1 count=1 >/dev/null 2>&1; ",
+        r"printf '1m\033[?47h\033[1;3H\033[K\033[2;1Hok'"
+    ));
+    wait_for_text(&pane, "go");
+    AgentTransport::resize(&mut pane, 4, 3);
+    assert_eq!(pane.size().width, 3);
+    let key = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
+    assert_eq!(pane.forward_key(&key), Ok(true));
+    wait_for_text(&pane, "ok");
+    assert_eq!(AgentTransport::snapshot(&pane), "ab\nok");
+    assert!(pane.take_error().is_none());
 }
 
 #[test]
@@ -628,6 +651,24 @@ fn faint_text_is_faint_until_its_reset() {
         ["one", "two", "three", "four"].map(is_faint),
         [true, false, true, false]
     );
+}
+
+#[test]
+fn replacements_keep_the_following_cell_in_the_panel_and_snapshot() {
+    let mut screen = Screen::showing(
+        r"printf 'a\377b|a\344\270b|a\357\277\275b|a\341\237\230b|done'",
+        "done",
+    );
+    let text = "a\u{fffd}b|a\u{fffd}b|a\u{fffd}b|a\u{fffd}b|done";
+    let first = screen.find(text).expect("all four replacements are drawn");
+    let buffer = screen.terminal.backend().buffer();
+    for offset in [1, 5, 9, 13] {
+        assert_eq!(buffer[(first.x + offset, first.y)].symbol(), "\u{fffd}");
+        assert_eq!(buffer[(first.x + offset + 1, first.y)].symbol(), "b");
+    }
+    let reply = screen.agent().snapshot().expect("reply");
+    assert!(reply.contains(text));
+    assert!(!reply.contains('\u{fdd0}'));
 }
 
 /// 60 numbered rows, and a prompt below them.
@@ -1910,7 +1951,16 @@ cargo test --profile fast-test --lib
 cargo test --profile fast-test --test agent_and_tui_logging --test tui_receiver_dispatch_architecture
 ```
 
-Expected: PASS. `agent::pane` has 7 tests and `panel_screen` 3.
+Expected: PASS. Run the two focused groups as well.
+
+```sh
+cargo test --profile fast-test --lib agent::pane::tests::
+cargo test --profile fast-test --lib panel_screen::
+```
+
+Expect all 8 pane tests and all 7 panel tests above to run, along with
+any additional cases retained from the upgrade. A blank snapshot, a
+missing following column or a visible U+FDD0 fails the adoption.
 
 - [ ] **Step 10: Bring the docs along**
 
@@ -2117,6 +2167,12 @@ Three corrections came with that set, all in the agent panel:
 - The block that marked the agent's cursor scrolled away with its line. It used
   to stay on the same row over the history. The toolkit's panes draw no block.
 ```
+
+Keep the history of the upgrade in `docs/decisions.md`. Where it describes
+the pane's own workarounds, note that the toolkit now supplies one visible
+U+FFFD for a replacement and protects both screen grids on a resize. The
+panel and reply snapshots use the same decoded cells. Preserve the notes
+about the app's own text, cursor policy and width limits.
 
 In `docs/decisions.md`, replace:
 

@@ -3434,7 +3434,7 @@ impl ProcessSystem for SystemProcesses {
 
 Run: `cargo test -p avandar-tui-pty`
 
-Expected: PASS, 123 tests in the crate: 11 of `pane::child` and 4 of
+Expected: PASS, 126 tests in the crate: 11 of `pane::child` and 4 of
 `shutdown::unix::process_list` are new.
 
 - [ ] **Step 5: Commit**
@@ -3742,7 +3742,7 @@ cargo clippy -p avandar-tui-pty --all-targets --all-features --target x86_64-pc-
 cargo test -p avandar-tui-pty
 ```
 
-Expected: clippy finds nothing, and the same 123 tests pass as in Task 3.
+Expected: clippy finds nothing, and the same 126 tests pass as in Task 3.
 
 - [ ] **Step 3: Commit, push and run them on Windows**
 
@@ -7980,7 +7980,7 @@ program cannot be started. If your app has a logger, turn the target
 
 Run: `cargo test -p avandar-tui-pty`
 
-Expected: PASS: 167 tests in the crate, 8 in `input`, 10 in `lifecycle`, 2 in
+Expected: PASS: 170 tests in the crate, 8 in `input`, 10 in `lifecycle`, 2 in
 `shutdown`, 3 in `unix` and 3 in the docs. On Windows `unix` has none.
 
 - [ ] **Step 5: Commit**
@@ -10687,7 +10687,7 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-pty` has the 193 tests of Task 8. If one
+Expected: all succeed. `avandar-tui-pty` has the 196 tests of Task 8. If one
 fails, fix what it reports, then run all of them again.
 
 - [ ] **Step 3: Run the terminal layers**

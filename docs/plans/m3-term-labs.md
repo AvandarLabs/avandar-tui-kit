@@ -6,7 +6,7 @@
 
 **Architecture:** The probe becomes an example of the crate. It keeps its questions, its options and its output, and what was its own guard, color parser and event burst is now the crate's `guard`, `colors` and `input`. `rig/probe` leaves the workspace, and `rig/checks` reads the probe's width samples where they are now.
 
-**Tech Stack:** Rust 1.88, edition 2024, crossterm 0.29, ratatui 0.30. The harness as it is: Node 22 or later, Playwright, Python 3.9 or later.
+**Tech Stack:** Rust 1.88, edition 2024, crossterm 0.29, ratatui 0.30. The harness uses Node 22 or later and Playwright. Use Python 3.10 or later with the current iTerm2 driver.
 
 **Repository:** `AvandarLabs/avandar-tui-kit`, from `main`.
 
@@ -15,6 +15,8 @@
 ---
 
 ## Before you start
+
+Follow the [toolkit checks](README.md#toolkit-checks) first, including the lab setup and the Python check for iTerm2.
 
 `m3-term-input` has landed, and with it every scenario of `term_lab`:
 
@@ -37,10 +39,10 @@ Expected: one line, then `0 failed`.
 The harness can run here:
 
 ```sh
-npm --prefix rig/xterm ci && npm --prefix rig/xterm test
+npm --prefix rig/xterm test
 ```
 
-Expected: no failing test. A first run also needs Chromium once: `npx --prefix rig/xterm playwright install chromium`.
+Expected: no failing test.
 
 ### Assumptions about earlier slices
 

@@ -2767,6 +2767,20 @@ fn a_shell_profile_brings_no_variable_back() {
     assert!(pane.snapshot().contains("absent|end"));
 }
 
+#[test]
+fn a_reply_survives_a_shrink_with_a_hidden_wide_cell_and_a_split_command() {
+    let mut pane = start(concat!(
+        r"stty raw -echo; printf '\033[?47hab中\033[?47lgo\033[3'; ",
+        r"dd bs=1 count=1 >/dev/null 2>&1; ",
+        r"printf '1m\033[?47h\033[1;3H\033[K\033[2;1Hok'"
+    ));
+    wait_for_text(&pane, "go");
+    pane.resize(4, 3).expect("shrink the pane");
+    pane.forward_paste("x").expect("release child");
+    wait_for_text(&pane, "ok");
+    assert_eq!(pane.snapshot(), "ab\nok");
+}
+
 /// Several lines arrive in one piece between the marks. Before, each line
 /// break was an Enter, and an agent took the first line as a whole prompt.
 #[test]
