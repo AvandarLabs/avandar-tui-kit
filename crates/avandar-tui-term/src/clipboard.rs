@@ -19,6 +19,9 @@
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! Inside tmux, ask it first with [`probe_tmux_clipboard`] and pass on what it
+//! says.
 
 use std::io::{self, Write};
 use std::time::Duration;
@@ -36,7 +39,7 @@ pub use report::{
     ClipboardError, ClipboardReport, CopyDelivery, NoRouteReason, RouteFailure, RouteFailureKind,
 };
 pub use routes::{ClipboardPreference, ClipboardRoute, choose_clipboard_routes};
-pub use tmux::TmuxClipboard;
+pub use tmux::{TmuxClipboard, probe_tmux_clipboard};
 
 use tools::Tool;
 

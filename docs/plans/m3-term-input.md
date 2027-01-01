@@ -6484,7 +6484,7 @@ git commit -m "feat(term): copy to the clipboard and say what is known"
 - Modify: `crates/avandar-tui-term/src/clipboard/tmux.rs`, `crates/avandar-tui-term/src/clipboard.rs`
 - Test: `crates/avandar-tui-term/src/clipboard/tests.rs`, `crates/avandar-tui-term/src/clipboard/tests/unix_tools.rs`
 
-- [ ] **Step 1: The failing tests**
+- [x] **Step 1: The failing tests**
 
 In `crates/avandar-tui-term/src/clipboard/tests.rs`, replace:
 
@@ -6566,13 +6566,13 @@ fn a_tmux_that_fails_or_stays_silent_is_no_answer() {
 }
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: FAIL with ``cannot find function `parse_answer` in module `tmux` `` and ``cannot find function `probe_with` in module `tmux` ``.
 
-- [ ] **Step 3: Ask tmux**
+- [x] **Step 3: Ask tmux**
 
 One command asks for both options of the app's own pane and for the clients of its session. No answer is not a block.
 
@@ -6700,13 +6700,13 @@ with:
 pub use tmux::{TmuxClipboard, probe_tmux_clipboard};
 ```
 
-- [ ] **Step 4: See them pass**
+- [x] **Step 4: See them pass**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: PASS, 2 more unit tests and at least 6 documentation tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-term

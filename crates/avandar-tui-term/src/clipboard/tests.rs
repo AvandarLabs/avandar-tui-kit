@@ -253,6 +253,31 @@ fn each_reason_reads_as_a_sentence() {
 }
 
 #[test]
+fn an_answer_of_tmux_is_read_line_by_line() {
+    let tmux = TmuxClipboard::new();
+    let cases = [
+        ("off|external\n", Some(tmux)),
+        ("off|external\n0\n0\n", Some(tmux)),
+        ("off|external\n0\n1\n", Some(tmux.with_control_client(true))),
+        ("on|off\n", Some(tmux.with_passthrough_allowed(true))),
+        (
+            "all|on\n0\n",
+            Some(
+                tmux.with_passthrough_allowed(true)
+                    .with_set_clipboard_on(true),
+            ),
+        ),
+        // A tmux that does not know the option.
+        ("|on\n", None),
+        ("", None),
+        ("no server running", None),
+    ];
+    for (answer, expected) in cases {
+        assert_eq!(tmux::parse_answer(answer), expected, "{answer:?}");
+    }
+}
+
+#[test]
 fn windows_text_is_utf_16_with_the_low_byte_first_and_no_mark() {
     assert_eq!(
         tools::encode_utf16("aé🦀"),

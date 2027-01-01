@@ -1,4 +1,4 @@
-//! What only a Unix tool does.
+//! What only a Unix tool does, and tmux, which only runs there.
 
 use std::process::Command;
 use std::{env, fs, process};
@@ -45,4 +45,19 @@ fn a_process_that_a_tool_leaves_behind_holds_nobody() {
     let result = copy_with_tools(&text, &routes, &mut Vec::new(), &settings, find_tool);
     fs::remove_file(&path).unwrap();
     assert_eq!(result.unwrap().delivery, CopyDelivery::Confirmed);
+}
+
+#[test]
+fn a_tmux_that_fails_or_stays_silent_is_no_answer() {
+    let cases = [
+        ("printf 'on|off\\n1\\n'", PATIENT, true),
+        ("printf 'on|off\\n1\\n'; exit 1", PATIENT, false),
+        ("exec sleep 300", Duration::from_millis(50), false),
+    ];
+    for (script, timeout, has_answer) in cases {
+        let answer = tmux::probe_with(create_shell_command(script), timeout);
+        assert_eq!(answer.is_some(), has_answer, "{script}");
+    }
+    let missing_command = Command::new("/nonexistent/tmux");
+    assert_eq!(tmux::probe_with(missing_command, PATIENT), None);
 }
