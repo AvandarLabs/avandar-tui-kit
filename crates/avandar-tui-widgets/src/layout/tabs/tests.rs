@@ -2,7 +2,11 @@
 
 use std::collections::HashSet;
 
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+
 use super::*;
+use crate::style::theme::Palette;
 
 /// Tabs with the ids 0 to `num_tabs` - 1, the first one active.
 fn create_tabs(num_tabs: u8) -> TabsState<u8> {
@@ -131,4 +135,25 @@ fn moving_by_tabs_wraps_at_both_ends() {
     }
     assert!(!create_tabs(3).cycle(6));
     assert!(!create_tabs(1).cycle(1));
+}
+
+#[test]
+fn a_draw_without_cells_does_not_scroll_the_strip() {
+    let theme = Theme::from_palette(Palette::NoColor);
+    let mut tabs = TabsState::new(Tab::permanent("Main", "Main"));
+    for label in ["notes", "reports", "mail"] {
+        tabs.insert(Tab::new(label, label));
+    }
+    tabs.select(&"notes");
+    let mut draw = |width, height| {
+        let area = Rect::new(0, 0, width, height);
+        let mut buffer = Buffer::empty(area);
+        tabs.to_widget_mut(&theme).render(area, &mut buffer);
+        buffer
+    };
+    let first = draw(20, 1);
+    draw(5, 0);
+    assert_eq!(draw(20, 1), first);
+    draw(5, 1);
+    assert_ne!(draw(20, 1), first);
 }

@@ -290,7 +290,7 @@ impl<I: Clone + Eq> TabsState<I> {
     #[must_use]
     pub fn to_widget_mut<'a>(&'a mut self, theme: &'a Theme) -> impl Widget + 'a {
         LinesWidget(move |size: Size| {
-            if size.width > 0 {
+            if size.width > 0 && size.height > 0 {
                 let strip = self.create_strip(theme);
                 self.first_cell = strip.first_cell_to_show(self.first_cell, size.width.into());
             }
