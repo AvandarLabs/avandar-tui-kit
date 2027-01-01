@@ -29,10 +29,9 @@ use crate::{
 /// holds it, cancels the run.
 ///
 /// It holds one thread of tokio's blocking pool for the whole run. While no
-/// thread is free, nothing follows the child: no timeout, no cleanup, no
-/// wake-up for `next_line` and no result from `finish`. So do not wait for
-/// `finish` on the last thread of that pool. Once it has a thread, a cancel
-/// starts the cleanup within 25 ms. That takes at most the cleanup budget.
+/// thread is free, nothing follows the child: no timeout, no cleanup and no
+/// wake-up for `next_line`. Once it has a thread, a cancel starts the cleanup
+/// within 25 ms. That takes at most the cleanup budget.
 ///
 /// A runtime that is dropped waits for its blocking threads, so drop this
 /// before the runtime. `shutdown_background` does not wait: an app that uses
