@@ -7,6 +7,8 @@ use super::*;
 mod app_step;
 #[cfg(unix)]
 mod bytes;
+#[cfg(unix)]
+mod flags;
 mod paste;
 mod recovery;
 mod settings;

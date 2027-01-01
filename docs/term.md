@@ -63,6 +63,16 @@ exceptions. One pop too many of the keyboard flags would take an entry that
 belongs to someone else, and turning the mouse off on Windows is an error when
 it was never on.
 
+**The keyboard flags count once the writer has the whole sequence.** The guard
+counts a push or a pop when the writer accepts all of it, and still tries to
+flush. A failure of that flush alone leaves one pop due for an accepted push and
+no retry due for an accepted pop, because otherwise a buffered writer could leave
+a setting behind or pop someone else's entry. A later operation can report its
+own error, but the flush failure may never surface. `report()` can list flags
+still in the writer's buffer. A refused push gets no pop, and a failed write of
+the pop is retried only on the screen the flags were pushed on. The public
+`push_keyboard_flags` and `pop_keyboard_flags` still report flush errors.
+
 **What a platform lacks is skipped and listed.** `report()` says what is in
 force and what was skipped, with the reason. On Windows those are keyboard flags
 and whole pastes, which its console does not have, and focus events, which it

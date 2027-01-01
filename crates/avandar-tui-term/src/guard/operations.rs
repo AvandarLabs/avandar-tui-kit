@@ -6,7 +6,8 @@ use crossterm::cursor::{Hide, Show};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use crossterm::{Command, ExecutableCommand};
+use crossterm::event::{PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
+use crossterm::{Command, ExecutableCommand, QueueableCommand};
 #[cfg(feature = "mouse")]
 use ratatui_mouse::MouseError;
 
@@ -14,7 +15,7 @@ use super::{TerminalSettings, TerminalStep};
 use crate::error::TermError;
 use crate::keyboard::{
     disable_focus_reporting, disable_paste_reporting, enable_focus_reporting,
-    enable_paste_reporting, pop_keyboard_flags, push_keyboard_flags,
+    enable_paste_reporting,
 };
 
 /// Takes and undoes one step. Tests record them instead.
@@ -44,7 +45,7 @@ impl<W: Write + Send> TerminalOperations for CrosstermOperations<W> {
             TerminalStep::Paste => enable_paste_reporting(writer).map_err(into_cause),
             TerminalStep::Focus => enable_focus_reporting(writer).map_err(into_cause),
             TerminalStep::KeyboardFlags => {
-                push_keyboard_flags(writer, settings.keyboard_flags).map_err(into_cause)
+                write_flags(writer, PushKeyboardEnhancementFlags(settings.keyboard_flags))
             }
             #[cfg(feature = "mouse")]
             TerminalStep::Mouse => {
@@ -62,7 +63,7 @@ impl<W: Write + Send> TerminalOperations for CrosstermOperations<W> {
             TerminalStep::HiddenCursor => execute(writer, Show),
             TerminalStep::Paste => disable_paste_reporting(writer).map_err(into_cause),
             TerminalStep::Focus => disable_focus_reporting(writer).map_err(into_cause),
-            TerminalStep::KeyboardFlags => pop_keyboard_flags(writer).map_err(into_cause),
+            TerminalStep::KeyboardFlags => write_flags(writer, PopKeyboardEnhancementFlags),
             #[cfg(feature = "mouse")]
             TerminalStep::Mouse => {
                 ratatui_mouse::disable_mouse_reporting(writer).map_err(into_mouse_cause)
@@ -74,6 +75,16 @@ impl<W: Write + Send> TerminalOperations for CrosstermOperations<W> {
 
 fn execute(writer: &mut impl Write, command: impl Command) -> io::Result<()> {
     writer.execute(command).map(|_| ())
+}
+
+/// A push or pop of the keyboard flags counts once the writer has accepted the
+/// whole sequence. It is still flushed, but a failure of the flush alone is not
+/// the step's: a buffered writer keeps the sequence, so taking it as not written
+/// would leave the flags set, or pop an entry that belongs to someone else.
+fn write_flags(writer: &mut impl Write, command: impl Command) -> io::Result<()> {
+    writer.queue(command)?;
+    let _ = writer.flush();
+    Ok(())
 }
 
 /// The cause inside an error of [`crate::keyboard`], so that
