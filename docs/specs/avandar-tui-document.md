@@ -1233,9 +1233,9 @@ The command lines, as pure functions a test on any platform can call:
 - `SystemOpener` hands an address or path to the `open` crate, which chooses
   its launcher and protects a path that looks like an option. On macOS that
   call waits for the launcher. Elsewhere it watches for a failure for up to a
-  quarter of a second, and a thread of the `open` crate collects the launcher
-  later. An app that cannot spare the pause calls it from a task. The rustdoc
-  says all of this.
+  quarter of a second for each launcher it tries, and a thread of the `open`
+  crate collects the launcher later. An app that cannot spare the pause calls it
+  from a task. The rustdoc says all of this.
 - tmux gets the editor and each argument separately, so it starts the editor
   directly and no shell reads the path. One thing tmux itself would read is
   escaped: a `;` that ends an argument.

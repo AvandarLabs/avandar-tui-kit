@@ -46,7 +46,9 @@ unicode-segmentation = "1"
 # The markdown parser of the document crate, behind its `markdown` feature.
 pulldown-cmark = { version = "0.13", default-features = false }
 # The system handler for a file or an address, behind the document crate's opener.
-open = "5"
+# What the docs of `SystemOpener` promise needs 5.4.5: each launcher gets the target
+# as one value, and is watched briefly for a failure.
+open = "5.4.5"
 # Optional emulator-backed mouse surfaces; apps without terminal panes do not compile it.
 vt100 = "0.16"
 

@@ -37,9 +37,9 @@ pub trait Opener {
 /// `mailto:a@b.com` as an address.
 ///
 /// On macOS a call waits for the launcher. On Linux and Windows it watches for
-/// a failure for up to a quarter of a second, and a thread of that crate
-/// collects the launcher later. An app that cannot spare the pause calls this
-/// from a task.
+/// a failure for up to a quarter of a second for each launcher it tries, and a
+/// thread of that crate collects the launcher later. An app that cannot spare
+/// the pause calls this from a task.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemOpener;
 
