@@ -55,7 +55,9 @@ async function drive(scenarioName, { configuration = DIRECT_CONFIGURATION, frame
     waitForExit: async () => run.exitCode,
   };
   const collected = await collectEvidence(session, run);
-  checkRun(scenarioName, run, { ...evidence, ...collected });
+  const finished = { ...evidence, ...collected };
+  checkRun(scenarioName, run, finished);
+  return { run, evidence: finished };
 }
 
 /** The newest frame up to `number`: where a screen that stops updating stays. */
@@ -149,15 +151,17 @@ const switched = (phase, isOn) => [
 ];
 
 /** `outer` says whether the outer terminal brackets pastes, given whether the guard does. */
-function switchPastes(tmuxVersion, outer) {
+function switchPastes(tmuxVersion, outer, { screen = lastRows, hasRelease = false } = {}) {
   let numSwitches = 0;
   const isOn = () => numSwitches % 2 === 1;
   const answers = { get p() {
     numSwitches += 1;
-    return [...switched('paste-switched', isOn()), createFrame(numSwitches + 1, "Char('p')")];
+    const number = (hasRelease ? 2 * numSwitches : numSwitches + 1);
+    const release = hasRelease ? [createFrame(number + 1, "Char('p')")] : [];
+    return [...switched('paste-switched', isOn()), createFrame(number, "Char('p')"), ...release];
   } };
   return drive('paste-switch', {
-    configuration: configurationOf('xterm', 'stock'), answers, screen: lastRows,
+    configuration: configurationOf('xterm', 'stock'), answers, screen,
     paste: () => ({ terminalState: null, paneFlags: PANE, tmuxVersion, isOuterPasteOn: outer(isOn()) }),
     alter: (evidence) => {
       evidence.measured.modes.bracketed_paste.after_enable = null;
@@ -176,6 +180,25 @@ test('under tmux 3.3 the outer paste mode has to follow the guard', async () => 
 
 test('tmux 3.8 may keep the outer paste mode on throughout', async () => {
   await switchPastes('tmux 3.8a', () => true);
+});
+
+test('a screen that stays at the frame of an earlier paste switch fails at the next one', async () => {
+  const followsGuard = (isOn) => isOn;
+  await assert.rejects(switchPastes('tmux 3.3a', followsGuard, { screen: rowsOf(2) }), NOT_SEEN('off'));
+  await assert.rejects(switchPastes('tmux 3.3a', followsGuard, { screen: rowsOf(3) }), NOT_SEEN('on-again'));
+});
+
+test('a later frame of a paste switch, from a release, may be on the screen', async () => {
+  await switchPastes('tmux 3.3a', (isOn) => isOn, { hasRelease: true });
+});
+
+test('unrelated rows of a paste switch fail when its evidence is checked again', async () => {
+  const { run, evidence } = await switchPastes('tmux 3.3a', (isOn) => isOn);
+  for (const name of ['on', 'off', 'on-again']) {
+    const looks = { ...evidence.looks, [name]: { ...evidence.looks[name], rows: ['Not a logged frame'] } };
+    assert.throws(() => checkRun('paste-switch', run, { ...evidence, looks }),
+      new RegExp(`a logged frame is whole in '${name}'`));
+  }
 });
 
 test('a run that never gets ready takes no look at a frame', () => {

@@ -29,9 +29,21 @@ export function isShown(look, { frameRows = null, text = null }) {
     : frameRows.every((row, index) => row === (rows[index] ?? '')) && rows.length <= frameRows.length;
 }
 
-/** Whether a look shows a logged frame, from the first drawn for the key it is `drawnFor`, if any. */
+/** The records after the paste switch of that number, from 1, and none before it happened. */
+function listRecordsAfterSwitch(records, switchNumber) {
+  const switched = records.filter(
+    (record) => record.kind === 'terminal_state' && record.phase === 'paste-switched')[switchNumber - 1];
+  return switched === undefined ? [] : records.slice(records.indexOf(switched) + 1);
+}
+
+/**
+ * Whether a look shows a logged frame, from the first drawn for the key it is `drawnFor`, if any,
+ * and after the paste switch it names.
+ */
 export function isFrameShown(look, records, drawnFor = null) {
-  const frames = records.filter((record) => record.kind === 'frame');
+  const since = drawnFor?.paste_switch === undefined
+    ? records : listRecordsAfterSwitch(records, drawnFor.paste_switch);
+  const frames = since.filter((record) => record.kind === 'frame');
   const start = drawnFor === null ? 0 : frames.findIndex((frame) => (!drawnFor.is_repaint || frame.is_repaint)
     && frame.rows.some((row) => row.includes(`last event: ${drawnFor.last_event}`)));
   return start >= 0 && frames.slice(start).some((frame) => isShown(look, { frameRows: frame.rows }));

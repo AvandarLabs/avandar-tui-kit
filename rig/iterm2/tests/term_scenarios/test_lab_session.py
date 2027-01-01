@@ -94,6 +94,30 @@ class LabSessionTests(unittest.TestCase):
         with mock.patch.object(lab_session, "read_tmux_rows", return_value=["release, last event: Char('t')"]):
             self.session.take_step(step)
 
+    def test_a_look_after_a_paste_switch_needs_a_frame_drawn_since_that_switch(self) -> None:
+        def row(number: int) -> str:
+            return f"frame {number}, last event: Char('p')"
+
+        def look(switch: int, screen: str) -> None:
+            step = {"action": "look", "value": "switched",
+                    "drawn_for": {"last_event": "Char('p')", "paste_switch": switch}}
+            with mock.patch.object(lab_session, "read_tmux_rows", return_value=[screen]):
+                self.session.take_step(step)
+
+        switched = {"kind": "terminal_state", "phase": "paste-switched"}
+        self._record({"kind": "frame", "rows": [row(1)]})
+        with self.assertRaisesRegex(DriverRuntimeError, "never saw"):
+            look(1, row(1))
+        self._record(switched, {"kind": "frame", "rows": [row(2)]}, switched,
+                     {"kind": "frame", "rows": [row(3)]}, {"kind": "frame", "rows": [row(4)]})
+        look(1, row(2))
+        look(2, row(4))
+        with self.assertRaisesRegex(DriverRuntimeError, "never saw"):
+            look(2, row(2))
+        self._record(switched, {"kind": "frame", "rows": [row(5)]})
+        with self.assertRaisesRegex(DriverRuntimeError, "never saw"):
+            look(3, row(3))
+
     def test_a_screen_that_cannot_be_captured_yet_is_looked_at_again(self) -> None:
         self._record({"kind": "frame", "rows": ["$"]})
         not_started = DriverRuntimeError("no tmux server yet", "Wait.")

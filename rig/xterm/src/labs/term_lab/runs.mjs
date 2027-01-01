@@ -120,15 +120,16 @@ function listAppStepRuns() {
 
 function listPasteRuns() {
   const shared = { args: ['--without', 'paste'], modes: PASTE_OFF_MODES, isOuterPasteMatched: true };
-  const switchPaste = (name) => [
-    press('p', { kind: 'terminal_state', phase: 'paste-switched' }), lookAs(name, { last_event: "Char('p')" }),
+  const switchPaste = (name, switchNumber) => [
+    press('p', { kind: 'terminal_state', phase: 'paste-switched' }),
+    lookAs(name, { last_event: "Char('p')", paste_switch: switchNumber }),
   ];
   return [
     createRun('paste-switch', {
       ...shared,
-      steps: [...switchPaste('on'), ...switchPaste('off'), ...switchPaste('on-again'), press('q')],
+      steps: [...switchPaste('on', 1), ...switchPaste('off', 2), ...switchPaste('on-again', 3), press('q')],
     }),
-    createRun('paste-switch-panic', { ...shared, ...PANIC_END, steps: [...switchPaste('on'), press('!')] }),
+    createRun('paste-switch-panic', { ...shared, ...PANIC_END, steps: [...switchPaste('on', 1), press('!')] }),
   ];
 }
 

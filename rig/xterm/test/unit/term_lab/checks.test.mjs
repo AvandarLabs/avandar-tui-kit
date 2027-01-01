@@ -121,12 +121,14 @@ test('on Windows a paste switched on is listed as skipped after the other steps'
   const others = [{ step: 'focus', reason: 'always-on' }, { step: 'keyboard-flags', reason: 'unsupported' }];
   const paste = { step: 'paste', reason: 'unsupported' };
   const check = (skippedLists) => {
+    const rows = ["00 last event: Char('p')"];
     const evidence = createWindowsEvidence(run, skippedLists.flatMap((skipped) => [
       { kind: 'guard', phase: 'paste-switched', active_steps: ['raw-mode'], skipped_steps: skipped },
       { kind: 'terminal_state', phase: 'paste-switched', modes: {} },
+      { kind: 'frame', number: 2, is_repaint: false, rows },
     ]));
     findKind(evidence, 'guard', 'entered').skipped_steps = others;
-    for (const name of ['on', 'off', 'on-again']) evidence.looks[name] = evidence.looks.entered;
+    for (const name of ['on', 'off', 'on-again']) evidence.looks[name] = { ...evidence.looks.entered, rows };
     checkRun('paste-switch', run, evidence);
   };
   check([[...others, paste], others, [...others, paste]]);

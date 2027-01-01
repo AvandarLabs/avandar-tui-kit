@@ -49,9 +49,19 @@ def is_shown(rows: list[str] | None, frame_rows: list[str] | None, text: str | N
     return trimmed + missing_rows == frame_rows
 
 
+def list_records_after_switch(records: list[dict[str, object]],
+                              switch_number: int) -> list[dict[str, object]]:
+    """The records after the paste switch of that number, from 1, and none before it happened."""
+    switches = [index for index, record in enumerate(records)
+                if record["kind"] == "terminal_state" and record.get("phase") == "paste-switched"]
+    return records[switches[switch_number - 1] + 1:] if len(switches) >= switch_number else []
+
+
 def is_frame_shown(rows: list[str] | None, records: list[dict[str, object]],
                    drawn_for: Mapping[str, object] | None) -> bool:
     """The rule of `isFrameShown` in the shared checks."""
+    if drawn_for is not None and "paste_switch" in drawn_for:
+        records = list_records_after_switch(records, drawn_for["paste_switch"])  # type: ignore[arg-type]
     frames = [record for record in records if record["kind"] == "frame"]
     if drawn_for is not None:
         named = f"last event: {drawn_for['last_event']}"

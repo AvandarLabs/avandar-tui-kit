@@ -186,6 +186,7 @@ function checkPasteSwitch(run, evidence) {
       assert.equal(states[index].modes[2004], isOn ? 1 : 2, `${name}: mode 2004`);
     }
     checkLook(evidence, name, { ...run.modes, paste: isOn });
+    checkFrameSeen(evidence, run, name);
   });
   if (run.name === 'paste-switch-panic') checkInterfacePanic(records, 'main', false);
 }

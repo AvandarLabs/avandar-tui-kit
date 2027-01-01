@@ -234,8 +234,8 @@ bring the keys and collect the evidence, so all of them assert the same.
 
 A look at the screen is tied to what it is there to see. After a key it waits for
 a frame the lab drew for that key, or a later one, and after a redraw for a
-repaint. The looks after a paste switch accept any frame from the first `p` on,
-also after a later `p`. A look that never sees its frame fails the run. Only
+repaint. A look after a paste switch waits for a frame drawn since that switch,
+not one of an earlier `p`. A look that never sees its frame fails the run. Only
 iTerm2 without tmux may have no rows to read, and under tmux 3.3 the looks of the
 paste switch runs also wait for the outer terminal's paste mode.
 [`testing.md`](testing.md) has the commands of each layer.
