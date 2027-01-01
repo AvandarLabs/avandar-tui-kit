@@ -69,7 +69,8 @@ impl<S: EventSource> InputReader<S> {
 
     /// Throws away everything typed so far, without waiting for more, and says
     /// whether any key in it asked to quit. `is_force_quit` sees every press
-    /// thrown away.
+    /// thrown away. Resizes and every other event are thrown away too, so draw
+    /// afterwards.
     ///
     /// # Errors
     ///
