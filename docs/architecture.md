@@ -16,19 +16,23 @@ release-plz.toml        how a release is versioned, tagged and described
 CHANGELOG.md            one changelog for the whole workspace
 justfile                one-command entry points for every check and test layer
 crates/
+├── avandar-tui-charts/ text charts, as rows to draw or to print
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
+├── avandar-tui-pty/    a child program in a pane: its keys, its screen, its end
 ├── avandar-tui-tasks/  background work: tasks, watchers, debouncers, jobs, child processes
-├── avandar-tui-widgets/ theme roles, text width, wrapping and fitting
+├── avandar-tui-widgets/ theme, text width, splits, tabs, modals and the status line
 └── ratatui-mouse/      reporting, selection, keyboard select mode, pane routing
 docs/
 ├── archive/            completed specs, moved from specs/ for reference
 ├── architecture.md     this file
+├── charts.md           text charts: rows, scales, stripes, and what fits where
 ├── code-walkthroughs/  dated code walkthroughs copied from review-prep
 ├── decisions.md        one section per decision worth remembering
 ├── inventory/          every extractable UI element in the source apps
 ├── milestones.md       the order the crates are built in, and what ends each
 ├── mouse.md            mouse integration, surfaces, routing, and laboratory contract
 ├── plans/              in-progress or queued implementation plans (deleted on completion)
+├── pty.md              terminal panes: how the parts fit, and why
 ├── specs/              unimplemented designs waiting to be built
 ├── tasks.md            background work: which part for what, and the rules they share
 ├── terminals.md        the first-class terminals and platforms, and what each does
@@ -139,8 +143,8 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `ratatui` | The rendering library every part builds on. Declared without default features so each crate turns on only what it uses. |
 | `ratatui-core` | Buffers, layout and styles for `ratatui-mouse`, which draws no widget. Its types are the ones ratatui re-exports. |
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
-| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, and the widgets crate's measuring and wrapping; shared with ratatui's dependency tree. |
-| `vt100` | Optional emulator-backed mouse surfaces, enabled only by the mouse crate's `vt100` feature. |
+| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, the widgets crate's measuring and wrapping, and the characters a terminal pane finds over several cells; shared with ratatui's dependency tree. |
+| `vt100` | The emulator behind a terminal pane, and optional mouse surfaces over one, enabled by the mouse crate's `vt100` feature. |
 | `rustix` | Safe Unix system calls: process groups for `avandar-tui-tasks` behind `process`, and terminal reads in the mouse laboratory. |
 | `process-wrap` | Job objects for child processes on Windows, behind `process` in `avandar-tui-tasks`. |
 | `tokio` | The app's async runtime, for the async forms behind `tokio` in `avandar-tui-tasks`. |
@@ -205,12 +209,21 @@ is, and no type of them is public.
 
 ## avandar-tui-widgets
 
-The [widgets building block](widgets.md) has one family so far. `style` is the
-shared home of theme roles, cell width, wrapping, fitting and the list of
-measured glyphs. The charts, document and pty crates are to depend on this
-crate for `style` alone, so it imports nothing from the rest of the crate, and
-without features the crate stays at three dependencies. Both are checked: the
-first by `rig/style-alone`, which compiles the module alone, and the second by
+The [widgets building block](widgets.md) is a crate of families of modules. A
+family may import from the ones above it in this table and never from one below:
+
+| Family | What it has |
+| --- | --- |
+| `style` | Theme roles, cell width, wrapping, fitting, the list of measured glyphs |
+| `layout` | Rectangles, splits, tabs, modals, frames, the status line and the banner |
+
+`draw.rs` is private and puts the lines of a part into a buffer. A part that
+draws rows makes lines first, and its widget draws those lines and nothing else.
+
+The charts, document and pty crates are to depend on this crate for `style`
+alone, so it imports nothing from the rest of the crate, and without features
+the crate stays at three dependencies. Both are checked: the first by
+`rig/style-alone`, which compiles the module alone, and the second by
 `./scripts/ci/check-features.sh`.
 
 `style/portable.rs` holds the rules for text that terminals measure
@@ -227,6 +240,35 @@ The umbrella has the crate as `widgets`.
 | `crossterm` | Key event types. `style` does not use them. |
 | `unicode-segmentation` | Grapheme clusters, the unit of measuring and wrapping. |
 | `unicode-normalization`, `serde_json` | Tests only. |
+
+## avandar-tui-charts
+
+The [chart building block](charts.md) lays numbers out as rows of ratatui
+`Line`s, and each part's widget draws those rows. It is pure: no terminal, no
+clock, no keys, and so no example program.
+
+| Dependency | Charts crate use |
+| --- | --- |
+| `ratatui` | Lines, styles, sizes, buffers and the widget traits, with default features disabled. |
+| `avandar-tui-widgets` | The `style` module: theme, widths, truncation and the list of measured glyphs. No features. |
+
+## avandar-tui-pty
+
+[Terminal panes](pty.md): what a child gets, what it has drawn, and what follows
+when it ends. So far the crate starts no child. Everything in it is a decision
+that needs no process: keys and pastes as bytes, the child's variables, the
+program to start, the output scanner and the emulator behind `PaneScreen`, and
+`PaneSupervisor`.
+
+| Dependency | Pty crate use |
+| --- | --- |
+| `ratatui`, `crossterm` | Cells, styles, text and the key event |
+| `avandar-tui-widgets` | `style::cell_width`, so a pane counts columns as every other part does |
+| `unicode-segmentation` | Finds the characters that lie in several cells |
+| `vt100` | The emulator. Private: no public signature names its types. |
+
+It is not published and not in the umbrella until a pane can be started, drawn
+and ended.
 
 ## Public READMEs and crate docs
 

@@ -1,7 +1,7 @@
 ---
 id: ATK-5
 title: Build and adopt avandar-tui-charts
-status: todo
+status: in-progress
 priority: medium
 assignee: jpsyx
 labels: [feature, release, adoption]
@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: [ATK-4]
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2027-01-01
 ---
 
 # ATK-5: Build and adopt avandar-tui-charts

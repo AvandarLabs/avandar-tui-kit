@@ -51,7 +51,7 @@ Expected: both files, `1`, and one line each for `term` and `pty`.
 | The upgrade's visible replacement glyph and resize behavior carry over to toolkit panes | Before deleting anything, list the cases with `rg -n 'fffd\|fdd0\|17d8\|resize\|47h\|1049h' -i src/pty_pane* src/tui/app_brain/tests/panel_screen.rs docs/decisions.md`. Compare with the pinned toolkit's `screen/emulator/tests.rs` and Task 1 below. | Keep any additional app-facing assertions when replacing those files. A missing emulator proof goes to the toolkit before switching the pin. |
 | `shell_settings()` in `src/tui/runtime/terminal.rs` is the one place that turns the shell's paste step off | The `grep -c` above | Remove the step where it is |
 | `PaneView` draws no mark for the cursor, and its state says where the terminal's cursor goes: `None` without the keyboard, after the program's end, and when the program hides it or its row is not in view | Task 1's four tests about the cursor in `panel_screen.rs` | The fix is a slice in the toolkit. brain paints nothing over an agent's text. |
-| `PaneExit` has no public constructor | `cargo doc -p avandar-tui-pty` | If it has one, `ended_status` in Task 2 can build a status without a program |
+| The pinned toolkit has `PaneExit::new(code, signal)` | Compile the `ended_status` fixture in Task 2 | Check the pin includes the encoding and rendering changes before continuing. |
 | `PaneEnvironment::cleared()` passes `HOME`, `PATH`, `SHELL`, `USER`, the locale names and `TMPDIR` | Task 3's test `each_agent_gets_only_the_variables_it_documents` | Add the missing name to `EXTRA_NAMES` |
 
 ## Interfaces
@@ -63,12 +63,13 @@ From `avandar_tui_kit::pty`:
 ```rust
 Pane::new(PaneSettings) -> Pane                                // settings.colors: PaneColors
 Pane::spawn(&mut self, &PaneCommand) -> Result<(), PtyError>
-Pane::write(&self, &[PaneWrite]) -> Result<(), PtyError>
-Pane::write_key(&self, &KeyEvent) -> Result<bool, PtyError>
-Pane::write_paste(&self, &str) -> Result<(), PtyError>
+Pane::write(&mut self, &[PaneWrite]) -> Result<(), PtyError>
+Pane::write_key(&mut self, &KeyEvent) -> Result<bool, PtyError>
+Pane::write_paste(&mut self, &str) -> Result<(), PtyError>
 Pane::take_error(&self) -> Option<PtyError>
 Pane::status(&self) -> Option<PaneStatus>                      // Running, Exited(PaneExit), Unknown, Lost
-Pane::shutdown(&mut self) -> Result<PaneShutdown, PtyError>    // .exit: Option<PaneExit>
+PaneExit::new(Option<u32>, Option<i32>) -> PaneExit
+Pane::shutdown(&mut self) -> Result<ShutdownReport, PtyError>    // .exit: Option<PaneExit>
 Pane::{live_text, size, resize, child_pid, scroll_by, scroll_to_end, with_screen}
 PaneCommand::new(..).with_arguments(..).with_directory(..).with_environment(..)
 PaneEnvironment::cleared().with_allowed_names(..).with_allowed_prefixes(..).with_variable(..)
@@ -177,6 +178,32 @@ git diff --stat Cargo.lock
 
 Expected: `1`. `Cargo.lock` gains `avandar-tui-pty` and what it needs, and every
 toolkit crate comes from the new commit.
+
+- [ ] Check that exact revision in a separate toolkit checkout before
+  deleting the old pane. On macOS require the toolkit's real observer
+  delay test from `m7-pty-pane` (BR-63). It holds the exit observer on
+  a channel before its wait, while the reader runs. The test requires
+  `spawn` to return and the final output to arrive before the observer
+  is released. A delay in the app alone cannot prove that. Also verify
+  the two-by-two floor and one-cell decoding (BR-64).
+
+```sh
+TOOLKIT="$(mktemp -d)/kit"
+git clone --no-checkout https://github.com/AvandarLabs/avandar-tui-kit.git "$TOOLKIT" || exit 1
+git -C "$TOOLKIT" checkout --detach "$TOOLKIT_REV" || exit 1
+(
+  cd "$TOOLKIT" || exit 1
+  test "$(git rev-parse HEAD)" = "$TOOLKIT_REV" || exit 1
+  for test_name in start_returns_before_exit_observation a_size_is_never_too_small_for_the_emulator a_replacement_keeps_one_cell_at_every_byte_split; do
+    cargo test --locked -p avandar-tui-pty --lib "$test_name" || exit 1
+  done
+)
+```
+
+Require the three named passes on macOS. Zero matching tests or a
+different pin holds the switch. In Brain use the toolkit's size limit
+for construction and every resize. Keep drawing clipped to the actual
+panel, including a panel with zero cells.
 
 - [ ] **Step 2: Write the failing tests**
 
@@ -366,6 +393,53 @@ fn input_for_a_pane_without_a_program_is_an_error() {
         ended.send(InputSequence::bytes(b"late")),
         Err(AgentError::Transport(_))
     ));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_fast_exit_returns_before_the_app_observes_it() {
+    let (send, receive) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let pane = start("printf done");
+        assert!(send.send(pane).is_ok());
+    });
+    let mut pane = receive.recv_timeout(Duration::from_secs(120)).expect("start returned");
+    wait_for_text(&pane, "done");
+    assert_eq!(AgentTransport::snapshot(&pane), "done");
+    wait_for_end(&pane);
+    assert_eq!(AgentTransport::shutdown(&mut pane), Ok(()));
+    worker.join().expect("start thread");
+}
+
+#[test]
+fn tiny_panels_keep_the_reader_and_reply_usable() {
+    use avandar_tui_kit::pty::{PaneView, PaneViewState};
+    use ratatui::{buffer::Buffer, layout::{Rect, Size}, widgets::StatefulWidget};
+
+    for (rows, columns) in [(0, 0), (1, 4), (4, 1), (1, 1), (2, 2)] {
+        let mut pane = start(concat!(
+            r"stty raw -echo; printf go; dd bs=1 count=1 >/dev/null 2>&1; ",
+            r"printf '\033[2J\033[H\341\237\230x'; dd bs=1 count=1 >/dev/null 2>&1; ",
+            r"printf '\033[2;1Hok'"
+        ));
+        wait_for_text(&pane, "go");
+        AgentTransport::resize(&mut pane, rows, columns);
+        assert_eq!(pane.size(), Size::new(columns.max(2), rows.max(2)));
+        let key = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
+        assert_eq!(pane.forward_key(&key), Ok(true));
+        wait_for_text(&pane, "\u{fffd}x");
+        assert_eq!(AgentTransport::snapshot(&pane), "\u{fffd}x");
+        let area = Rect::new(0, 0, 2, 2);
+        let mut buffer = Buffer::empty(area);
+        PaneView::new(&pane).render(area, &mut buffer, &mut PaneViewState::default());
+        assert_eq!(buffer[(0, 0)].symbol(), "\u{fffd}");
+        assert_eq!(buffer[(1, 0)].symbol(), "x");
+        assert_eq!(pane.forward_key(&key), Ok(true));
+        wait_for_text(&pane, "ok");
+        assert_eq!(AgentTransport::snapshot(&pane), "\u{fffd}x\nok");
+        assert!(pane.take_error().is_none());
+        wait_for_end(&pane);
+    }
 }
 
 #[test]
@@ -1958,8 +2032,11 @@ cargo test --profile fast-test --lib agent::pane::tests::
 cargo test --profile fast-test --lib panel_screen::
 ```
 
-Expect all 8 pane tests and all 7 panel tests above to run, along with
-any additional cases retained from the upgrade. A blank snapshot, a
+Require the eight existing pane cases, `tiny_panels_keep_the_reader_and_reply_usable`
+and on macOS `a_fast_exit_returns_before_the_app_observes_it`. Require
+all seven panel tests plus any retained from the upgrade. Record both
+revisions and the delayed observer result for BR-63. For BR-64 retain
+the pinned decoding and minimum-size checks alongside the app assertions. A blank snapshot, a
 missing following column or a visible U+FDD0 fails the adoption.
 
 - [ ] **Step 10: Bring the docs along**
@@ -2400,15 +2477,9 @@ use avandar_tui_kit::pty::Pane;
 with:
 
 ```rust
-use std::{
-    path::Path,
-    sync::OnceLock,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
-use avandar_tui_kit::pty::{Pane, PaneStatus};
-
-use super::create_pane_from_command;
+use avandar_tui_kit::pty::{Pane, PaneExit, PaneStatus};
 ```
 
 In `src/agent/pane/test_support.rs`, replace:
@@ -2422,20 +2493,9 @@ with:
 
 ```rust
 
-/// The status of a program that ended, for a transport that stands in for a
-/// pane. Only a pane makes one, so it comes from a real program.
+/// The exit status for a test transport.
 pub(crate) fn ended_status(is_success: bool) -> PaneStatus {
-    static STATUSES: OnceLock<[PaneStatus; 2]> = OnceLock::new();
-    let [failed, succeeded] = STATUSES.get_or_init(|| ["exit 1", "exit 0"].map(run_to_its_end));
-    if is_success { succeeded } else { failed }.clone()
-}
-
-fn run_to_its_end(command: &str) -> PaneStatus {
-    let pane = create_pane_from_command(command, &[], Path::new("/")).expect("start a program");
-    wait_until("the program ends", || {
-        matches!(pane.status(), Some(PaneStatus::Exited(_)))
-    });
-    pane.status().expect("a status")
+    PaneStatus::Exited(PaneExit::new(Some(u32::from(!is_success)), None))
 }
 
 /// Waits until `text` is on the screen of `pane`.

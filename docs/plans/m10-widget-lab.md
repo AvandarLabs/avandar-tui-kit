@@ -53,7 +53,7 @@ The second prints three features. The third passes with 75 tests.
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
 | The private `draw::LinesWidget` holds a function from a `Size` to lines, and five parts use it: `banner`, `status`, `tabs`, the palette and the help window | `grep -rn 'LinesWidget(' crates/avandar-tui-widgets/src` | Task 1 gives the function a `Rect`. Change every other use the same way |
-| `layout/tabs/strip.rs` makes the strip with `build_spans` and keeps the cells of the active tab only | `grep -n 'active_cells' crates/avandar-tui-widgets/src/layout/tabs/strip.rs` | Keep its tests as they are, and give `TabStrip` a `tab_areas` that passes those of Task 1 |
+| `layout/tabs/strip.rs` uses `create_spans`, imports `count_portable_cells` from `crate::draw` and documents `TabStrip::new` | `grep -nE 'create_spans\|count_portable_cells\|The whole strip' crates/avandar-tui-widgets/src/layout/tabs/strip.rs` | Preserve the helper, shared width calculation and constructor docs. Check any changes in the portable line conversion before adding source ranges. |
 | `ratatui_mouse::HitAreas` has `new`, `clear`, `push`, `target_at` and `iter`, and drops an area without cells | `grep -n 'pub fn\|pub const fn' crates/ratatui-mouse/src/hit.rs` | Stop and report |
 | `DocumentState::to_surface_mut` and `DocumentSurface` are behind `mouse` in the document crate | `grep -rn 'fn to_surface_mut' crates/avandar-tui-document/src` | Stop and report: copying through anything else would copy borders |
 | The guard takes a mouse step: `TerminalSettings::full_screen().with_step(TerminalStep::Mouse)`, behind the feature `mouse` of `avandar-tui-term` | `grep -rn 'fn with_step\|Mouse' crates/avandar-tui-term/src/guard.rs` | Follow what `examples/term_lab.rs` of that crate does |
@@ -137,6 +137,7 @@ In the umbrella, `mouse` also turns on `avandar-tui-widgets?/mouse` and
 | `src/draw.rs`, `src/draw/tests.rs` | Change | A widget learns its area, not only its size |
 | `src/draw/areas.rs` | Create | `DrawnAreas`: where a part drew its things |
 | `src/layout/tabs.rs`, `src/layout/tabs/strip.rs`, `src/layout/mod.rs` | Change | Where each tab is |
+| `src/style/portable.rs`, `src/style/width.rs` | Change | Internal mapping from the bytes of a whole line to drawn cells |
 | `src/layout/tabs/target.rs`, `target/tests.rs` | Create | `TabsTarget` and the registration |
 | `src/command/palette.rs`, `palette/layout.rs`, `src/command/mod.rs` | Change | Where each command is |
 | `src/command/palette/target.rs`, `target/tests.rs` | Create | `PaletteTarget` and the registration |
@@ -173,6 +174,7 @@ In the umbrella, `mouse` also turns on `avandar-tui-widgets?/mouse` and
   `src/layout/tabs/target/tests.rs` in `crates/avandar-tui-widgets/`
 - Modify: `Cargo.toml`, `src/draw.rs`, `src/draw/tests.rs`,
   `src/layout/{banner,mod,status,tabs}.rs`, `src/layout/tabs/strip.rs`,
+  `src/style/portable.rs`, `src/style/width.rs`,
   `src/command/palette.rs`, `src/command/shortcuts/help.rs` in
   `crates/avandar-tui-widgets/`; `Cargo.lock`
 
@@ -353,6 +355,28 @@ fn a_tab_has_its_number_and_the_separator_belongs_to_none() {
 }
 
 #[test]
+fn a_cluster_across_labels_does_not_shift_the_next_target() {
+    let settings = TabStripSettings::default().with_numbers(false).with_separator("");
+    let mut tabs = TabsState::new(Tab::new(0, "abc👨\u{200D}")).with_settings(settings);
+    tabs.insert(Tab::new(1, "👩def"));
+    tabs.insert(Tab::new(2, "G"));
+    for initial in [0, 1] {
+        tabs.select(&initial);
+        if initial == 1 {
+            let _ = draw(&mut tabs, Rect::new(3, 2, 5, 1));
+        }
+        let (buffer, areas) = draw(&mut tabs, Rect::new(3, 2, 20, 1));
+        let position = Position::new(3 + 9, 2);
+        assert_eq!(buffer[position].symbol(), "G");
+        let Some(TabsTarget::Tab(id)) = areas.target_at(position) else {
+            panic!("the displayed G must be clickable");
+        };
+        assert!(tabs.select(id));
+        assert_eq!(tabs.active_id(), &2);
+    }
+}
+
+#[test]
 fn a_click_selects_the_tab_under_it() {
     let mut tabs = create_tabs(0);
     let (_, hit_areas) = draw(&mut tabs, Rect::new(0, 0, 50, 1));
@@ -503,8 +527,51 @@ impl<I: Clone> DrawnAreas<I> {
 }
 ```
 
-The strip measured the active tab alone. It now measures each one, and what it
-shows is worked out once, for the row and for the areas.
+Use one portable conversion for drawing and target positions. A cluster
+can cover multiple labels or a separator. Its cells belong to the source
+of its style, even when the first bytes of the line draw nothing. Widths
+of separately converted labels cannot locate later tabs.
+
+In `crates/avandar-tui-widgets/src/style/portable.rs`, replace:
+
+```rust
+    style_offset: usize,
+```
+
+with:
+
+```rust
+    pub(super) style_offset: usize,
+```
+
+In `crates/avandar-tui-widgets/src/style/width.rs` import `std::ops::Range`
+and add this private helper alongside `line_to_portable`. Its caller supplies
+non-overlapping byte ranges in order, allowing one pass over the clusters.
+
+```rust
+/// A portable line and the cells drawn for each ordered source range.
+pub(crate) fn line_to_portable_with_ranges(
+    line: &Line<'_>,
+    ranges: &[Range<usize>],
+) -> (Line<'static>, Vec<Range<usize>>) {
+    let joined = JoinedLine::from_line(line);
+    let clusters = joined.clusters(usize::MAX);
+    let portable = create_line_like(line, joined.to_spans(&clusters));
+    let mut remaining = clusters.iter().peekable();
+    let mut cell = 0;
+    let mut cell_at = |offset: usize| {
+        while let Some(cluster) = remaining.next_if(|cluster| cluster.style_offset < offset) {
+            cell += cluster.width;
+        }
+        cell
+    };
+    let cells = ranges
+        .iter()
+        .map(|range| cell_at(range.start)..cell_at(range.end))
+        .collect();
+    (portable, cells)
+}
+```
 
 Replace all of `crates/avandar-tui-widgets/src/layout/tabs/strip.rs` with:
 
@@ -520,9 +587,9 @@ use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Tab, TabStripSettings};
-use crate::draw::{count_cells, push_text};
+use crate::draw::{count_cells, count_portable_cells, push_text};
 use crate::style::theme::{Role, Theme};
-use crate::style::width::{cell_width, line_to_portable, text_to_portable};
+use crate::style::width::{cell_width, line_to_portable_with_ranges};
 
 #[cfg(test)]
 mod tests;
@@ -537,33 +604,32 @@ pub(super) fn create_natural_line<I>(
     settings: &TabStripSettings,
     theme: &Theme,
 ) -> Line<'static> {
-    build_spans(tabs, active_index, settings, theme).into()
+    create_spans(tabs, active_index, settings, theme).0.into()
 }
 
 /// The whole strip in portable text.
 pub(super) struct TabStrip {
     line: Line<'static>,
     num_cells: usize,
-    /// The cells of each tab, with its number.
+    /// The cells of every tab, including its number.
     tab_cells: Vec<Range<usize>>,
     active_index: usize,
 }
 
 impl TabStrip {
+    /// The whole strip of these tabs, keeping the cells of each and the active index.
     pub(super) fn new<I>(
         tabs: &[Tab<I>],
         active_index: usize,
         settings: &TabStripSettings,
         theme: &Theme,
     ) -> Self {
-        let spans = build_spans(tabs, active_index, settings, theme);
-        let line = line_to_portable(&spans.into());
-        Self {
-            num_cells: count_cells(&line.spans),
-            line,
-            tab_cells: measure_tabs(tabs, settings),
-            active_index,
-        }
+        let (spans, ranges) = create_spans(tabs, active_index, settings, theme);
+        let natural = Line::from(spans);
+        let (line, tab_cells) = line_to_portable_with_ranges(&natural, &ranges);
+        let num_cells = count_cells(&line.spans);
+        debug_assert_eq!(num_cells, count_portable_cells(&natural.spans));
+        Self { num_cells, line, tab_cells, active_index }
     }
 
     /// The first cell to show in `width` cells so that the active tab is
@@ -572,11 +638,11 @@ impl TabStrip {
     pub(super) fn first_cell_to_show(&self, first_cell: usize, width: usize) -> usize {
         let active_cells = &self.tab_cells[self.active_index];
         // A cut end gives one cell to its mark.
-        let earliest = (active_cells.end + 1).saturating_sub(width);
-        let latest = active_cells.start.saturating_sub(1);
+        let earliest_first_cell = (active_cells.end + 1).saturating_sub(width);
+        let latest_first_cell = active_cells.start.saturating_sub(1);
         first_cell
-            .max(earliest)
-            .min(latest)
+            .max(earliest_first_cell)
+            .min(latest_first_cell)
             .min(self.num_cells.saturating_sub(width))
     }
 
@@ -641,79 +707,66 @@ struct ShownPart {
     cells: Range<usize>,
 }
 
-/// The pieces of the strip.
-fn build_spans<I>(
+/// Spans and ordered byte ranges in their concatenated text, including numbers.
+fn create_spans<I>(
     tabs: &[Tab<I>],
     active_index: usize,
     settings: &TabStripSettings,
     theme: &Theme,
-) -> Vec<Span<'static>> {
-    let muted = theme.style(Role::Muted);
-    let active = theme.style(Role::Accent).add_modifier(Modifier::BOLD);
+) -> (Vec<Span<'static>>, Vec<Range<usize>>) {
+    let muted_style = theme.style(Role::Muted);
+    let active_style = theme.style(Role::Accent).add_modifier(Modifier::BOLD);
     // A strip with a prefix is part of a sentence, and one without stands
     // alone, a space away from both edges.
     let edge = if settings.prefix.is_some() { "" } else { " " };
     let mut spans = Vec::new();
-    push_text(&mut spans, edge, muted);
+    let mut ranges = Vec::with_capacity(tabs.len());
+    push_text(&mut spans, edge, muted_style);
     if let Some(prefix) = &settings.prefix {
-        push_text(&mut spans, prefix, muted);
-        push_text(&mut spans, &settings.separator, muted);
+        push_text(&mut spans, prefix, muted_style);
+        push_text(&mut spans, &settings.separator, muted_style);
     }
+    let mut offset: usize = spans.iter().map(|span| span.content.len()).sum();
     for (index, tab) in tabs.iter().enumerate() {
         if index > 0 {
-            push_text(&mut spans, &settings.separator, muted);
+            push_text(&mut spans, &settings.separator, muted_style);
+            offset += settings.separator.len();
         }
-        if settings.is_numbered {
-            push_text(&mut spans, &format!("{} ", index + 1), muted);
-        }
+        let start = offset;
         let is_active = index == active_index;
+        if settings.is_numbered {
+            let number = format!("{} ", index + 1);
+            push_text(&mut spans, &number, muted_style);
+            offset += number.len();
+        }
         push_text(
             &mut spans,
             &tab.label,
-            if is_active { active } else { muted },
+            if is_active { active_style } else { muted_style },
         );
+        offset += tab.label.len();
+        ranges.push(start..offset);
     }
-    push_text(&mut spans, edge, muted);
-    spans
-}
-
-/// The cells of each tab with its number, once the strip is portable.
-fn measure_tabs<I>(tabs: &[Tab<I>], settings: &TabStripSettings) -> Vec<Range<usize>> {
-    let count = |text: &str| cell_width(&text_to_portable(text));
-    let separator_cells = count(&settings.separator);
-    // Without a prefix the strip starts with one space.
-    let mut start = settings
-        .prefix
-        .as_deref()
-        .map_or(1, |prefix| count(prefix) + separator_cells);
-    let mut tab_cells = Vec::with_capacity(tabs.len());
-    for (index, tab) in tabs.iter().enumerate() {
-        let number_cells = if settings.is_numbered {
-            count(&format!("{} ", index + 1))
-        } else {
-            0
-        };
-        let end = start + number_cells + count(&tab.label);
-        tab_cells.push(start..end);
-        start = end + separator_cells;
-    }
-    tab_cells
+    push_text(&mut spans, edge, muted_style);
+    (spans, ranges)
 }
 
 /// Adds the clusters of `line` that lie in `cells`. A wide one that lies half
 /// outside leaves a space.
 fn push_cells(spans: &mut Vec<Span<'static>>, line: &Line<'static>, cells: &Range<usize>) {
-    let mut start = 0;
+    let mut start_cell = 0;
     for span in &line.spans {
         for cluster in span.content.graphemes(true) {
-            let end = start + cell_width(cluster);
-            let num_shown = end.min(cells.end).saturating_sub(start.max(cells.start));
-            if num_shown == end - start {
+            let end_cell = start_cell + cell_width(cluster);
+            let num_shown = end_cell
+                .min(cells.end)
+                .saturating_sub(start_cell.max(cells.start));
+            if num_shown == end_cell - start_cell {
                 push_text(spans, cluster, span.style);
             } else {
                 push_text(spans, &" ".repeat(num_shown), Style::new());
             }
-            start = end;
+            start_cell = end_cell;
         }
     }
 }
@@ -773,7 +826,7 @@ In `crates/avandar-tui-widgets/src/layout/tabs.rs`, replace:
 
 ```rust
         LinesWidget(move |size: Size| {
-            if size.width > 0 {
+            if size.width > 0 && size.height > 0 {
                 let strip = self.create_strip(theme);
                 self.first_cell = strip.first_cell_to_show(self.first_cell, size.width.into());
             }
@@ -792,7 +845,7 @@ with:
 
     /// Remembers which part of the strip is drawn, and where each tab is.
     fn record_area(&mut self, area: Rect, theme: &Theme) {
-        if area.width == 0 {
+        if area.is_empty() {
             self.drawn_tabs.replace([]);
             return;
         }
@@ -955,7 +1008,10 @@ with:
 
 Run: `cargo test -p avandar-tui-widgets --features mouse --lib target`
 
-Expected: PASS, 4 tests.
+Expected: PASS, 5 tests. In particular, the third tab responds at local
+column 9 both at width 20 and after shrinking to 5 and expanding to 20.
+Run `grep -rnE 'fn (build_spans|count_portable_cells)' crates/avandar-tui-widgets/src`.
+Expect only the definition in `draw.rs`.
 
 Run: `cargo test -p avandar-tui-widgets --lib`
 
@@ -1276,7 +1332,7 @@ impl<A: Clone> PaletteState<A> {
 
 Run: `cargo test -p avandar-tui-widgets --features mouse --lib target`
 
-Expected: PASS, 8 tests.
+Expected: PASS, 9 tests.
 
 - [ ] **Step 5: Commit**
 

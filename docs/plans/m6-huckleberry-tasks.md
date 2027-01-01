@@ -42,7 +42,7 @@ path is relative to that repository.
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
 | `tasks` has the items under [Consumes](#consumes) at its root | `cargo doc -p avandar-tui-tasks --all-features --no-deps`, then its index page | Import from the module that holds it. A missing item is a toolkit change: stop and say so. |
-| `AsyncTask` is there with `tokio` alone, without `tasks-process` | `grep -nE "^(tasks\|tokio)" crates/avandar-tui-kit/Cargo.toml` in the toolkit | Add the feature that it needs to the line in Task 1. |
+| `tokio` enables `tasks` and `AsyncTask` without `process` | `cargo tree -p avandar-tui-kit --no-default-features --features tokio -e normal` in the toolkit shows the tasks crate and Tokio | Check the pinned umbrella and tasks manifests before proceeding. Keep child-process dependencies out of this adoption. |
 | `Facts` still has the fields `is_refreshing` and `trouble`, and `Job` a field `exchange` | `grep -n "is_refreshing\|trouble" src/tui/facts.rs; grep -n "exchange" src/tui/job.rs` | Use the names that are there. |
 | `tests/support/piped_output.py` exists | `ls tests/support` | It belongs to `m4-huckleberry-width`: finish that first. |
 

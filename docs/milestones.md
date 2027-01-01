@@ -536,8 +536,9 @@ probe migration change the rig in that order.
 
 ### Exit criteria
 
-- `m3-term-guard` begins with ATK-25, ATK-33 and ATK-38. Prove the runner
-  preserves its status on interrupted writes under load. Before input starts,
+- `m3-term-guard` begins with ATK-25 and ATK-33. Keep the runner's usage
+  status and complete diagnostics under load (ATK-38, delivered with
+  `m6-tasks-process`). Before input starts,
   resolve ATK-30 with a diagnosed fix and 20 successful runs each under
   parallel Orca tmux load and in iTerm2 full tmux.
 - `m3-term-input` resolves ATK-32 before the probe moves. Require a
@@ -689,6 +690,11 @@ M4.
 
 - Layers 1 and 2: every chart asserted on ratatui's `TestBackend`, and the
   glyph check.
+- `m5-charts-tables` resolves ATK-42 before `m5-huckleberry-plots`.
+  At an exact boundary the dots and their number align with the top of
+  a bar of the same value. Verify this on the daily summary screen and
+  preserve piped output. Check dashboard marks and their legend against
+  the measured glyphs.
 - Feature checks: no features, every feature.
 - huckleberry-cli's adoption merged, with its tests passing.
 - Docs: the spec, `architecture.md`, the recipes.
@@ -756,7 +762,9 @@ M2.
   and reconcile the stream flag comment (ATK-40).
   An abandoned Unix run meeting the [roadmap](specs/roadmap.md) exception
   collects its ended child once, releases its keeper and retains the unknown
-  outcome. The same evidence with a live owner still allows retries.
+  outcome. Only a group signal issued while owned that succeeds or returns
+  `EPERM` on macOS meets the signal condition. A macOS success still
+  requires an independent recheck. A live owner retains the right to retry.
 - A drop waits for earlier cancelled work within its budget. Cancelling a
   finished async task drops its uncollected result on the calling thread,
   where a destructor panic runs the hook and is caught.
@@ -836,6 +844,14 @@ M3 (dif's paste step) and M4 (`style`). M1 for the `mouse` feature.
   ConPTY, the child's session signalled and then killed, the Windows job seen
   empty, the default environment allowlists, and a program found through
   `PATH` and `PATHEXT` with a `.cmd` run through `cmd.exe`.
+- Before starting real children, exercise all six error sources and a
+  rejected script with a marker (ATK-50). A failed size notification can be
+  retried. On a shrink the cursor row remains visible and displaced main
+  rows reach history. A Linux process list must cover every user.
+- Before drawing and copying, preserve soft wraps across height changes
+  and keep hard breaks between unrelated characters (ATK-45, ATK-47).
+  Before making the crate publishable, draw line graphics and repeat the
+  previous character with a bounded count (ATK-44).
 - A replacement occupies a single cell in the pane, a snapshot and a copy.
   On either screen a narrowing across a wide character preserves a partial
   command and later output, including after a return to the hidden screen.
@@ -1346,6 +1362,10 @@ brain's move to ratatui 0.30 (see
 - brain's local copies and the tests the toolkit now owns are deleted. Its
   own tests pass, and its source-parsing architecture guards are updated to
   the new boundaries and pass.
+- In `m13-brain-pane` a child that prints and exits immediately on macOS
+  lets startup return while the exit observer is held (BR-63). Test the
+  two-by-two minimum through the app, including U+17D8 in two columns
+  and input after a resize (BR-64).
 - The panel and the reply snapshot agree on replacement cells and their
   neighbors. A reply still arrives after a resize across a hidden wide cell.
 - The bugs brain's inventory page lists are gone: the missing panic hook, the
@@ -1373,7 +1393,8 @@ tag until the first building block has a real user, and that publishing to
 crates.io starts then. dif using `ratatui-mouse` at the end of M1 is that
 user, so **M2 makes the workspace ready to publish**. Whether and when the
 first release happens is a person's decision, and apps pin landed commits
-until then. Even an early first release waits for `m6-tasks-reaping` (ATK-34).
+until then. Even an early first release waits for `m6-tasks-reaping` (ATK-34)
+and `m7-pty-render` (ATK-44).
 
 | Milestone | Release | Done by |
 | --- | --- | --- |

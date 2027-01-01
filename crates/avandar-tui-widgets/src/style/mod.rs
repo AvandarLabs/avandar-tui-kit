@@ -6,7 +6,7 @@
 //! writes the terminal.
 
 #[cfg(test)]
-mod corpus;
+pub(crate) mod corpus;
 pub mod elide;
 pub mod fit;
 pub mod glyph;

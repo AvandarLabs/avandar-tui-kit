@@ -1,0 +1,32 @@
+[package]
+name = "avandar-tui-pty"
+description = "Terminal panes for ratatui apps: a child program in a pane, its keys, its screen, and its end."
+readme = "README.md"
+keywords = ["ratatui", "tui", "terminal", "pty"]
+categories = ["command-line-interface"]
+# Out of releases until a pane can be started, drawn and ended.
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[features]
+default = []
+
+[dependencies]
+avandar-tui-widgets.workspace = true
+crossterm.workspace = true
+ratatui.workspace = true
+unicode-segmentation.workspace = true
+vt100.workspace = true
+
+[lints]
+workspace = true

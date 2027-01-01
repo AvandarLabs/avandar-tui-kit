@@ -42,10 +42,16 @@ This slice needs `m7-pty-encoding` and `m3-term-labs`. These commands show that
 both have landed:
 
 ```sh
-ls docs/plans/m7-pty-encoding.md docs/plans/m3-term-labs.md     # No such file or directory, twice
+test ! -e docs/plans/m7-pty-encoding.md && test ! -e docs/plans/m3-term-labs.md || exit 1
+cargo test --locked -p avandar-tui-pty
+cargo test --locked -p avandar-tui-pty -- --list
 grep -n 'pub fn build_command_line' crates/avandar-tui-pty/src/lookup/cmd_shim.rs     # one line
 ls crates/avandar-tui-term/examples/term_lab/main.rs            # the file
 ```
+
+Record passing tests by suite and platform. Keep the encoding tests,
+including the `PaneExit::new` example and the cursor-row checks on
+both grids. Compare each subsequent run with its own baseline.
 
 ### Assumptions about earlier slices
 
@@ -57,6 +63,7 @@ ls crates/avandar-tui-term/examples/term_lab/main.rs            # the file
 | A lab is one file per rig, and `rig/xterm/src/run_labs.mjs` runs every `ci` entry | `ls rig/xterm/src/labs rig/orca/labs rig/iterm2/driver/labs` | Put the three files of Task 9 where the others are |
 | The Windows job of CI uploads the reports of the labs as `windows-event-logs` | `grep -n 'windows-event-logs' .github/workflows/ci.yml` prints one line | Take the two values Task 9 needs from the job's log |
 | `docs/architecture.md` has the row for `vt100` and the section `avandar-tui-pty` as `m7-pty-encoding` wrote them, and `docs/terminals.md` has the heading "The capability probe" | `grep -n 'The emulator behind a terminal pane\|^## avandar-tui-pty' docs/architecture.md; grep -n '^## The capability probe' docs/terminals.md` prints three lines | Put the rows and sections of Task 10 in the same places by hand |
+| The introduction and formatting paragraphs in `src/lib.rs` and the paste and test paragraphs of `docs/pty.md` match Tasks 8 and 10 | `grep -Ec 'it starts with, its screen\|PaneEnding::RelaunchFresh' crates/avandar-tui-pty/src/lib.rs` and `grep -Ec '^  them, so a marker\|^Most rules that differ' docs/pty.md` each print 2 | Apply those edits by meaning and retain newer wording. Preserve the supervisor's ID, the sandbox qualification and the alternate screen's history rule. |
 
 ## Interfaces
 
@@ -286,6 +293,7 @@ longer tests has them in `<module>/tests.rs`.
 | `src/lib.rs`, `README.md` | Change | The new exports and the first page |
 | `src/pane.rs` | Create | `Pane`: start, status, errors, shutdown, drop |
 | `src/pane/command.rs`, `src/pane/settings.rs`, `src/pane/writes.rs` | Create | The types an app fills in and reads |
+| `src/env.rs`, `src/env/tests.rs` | Change | Parent names, explicit values and platform case rules |
 | `src/pane/launch.rs` | Create | From a command to exactly what the system is asked to start |
 | `src/pane/child.rs`, `src/pane/child/windows.rs`, `src/pane/terminal.rs` | Create | The start of a child, and the app's end of its terminal |
 | `src/pane/queue.rs` | Create | The order of all input, its waits and its results |
@@ -295,6 +303,8 @@ longer tests has them in `<module>/tests.rs`.
 | `src/shutdown/ownership.rs`, `src/shutdown/ownership/stages.rs` | Create | Who may touch the child, and who drives it to its end |
 | `src/shutdown/unix.rs`, `src/shutdown/unix/process_list.rs`, `src/shutdown/unix/process_list/*.rs` | Create | Sessions, signals and the process list |
 | `src/shutdown/windows.rs` | Create | Two jobs and the console |
+| `src/error.rs`, `src/lookup/cmd_shim/tests.rs` | Change | Error formatting and marker checks before Task 3 (ATK-50) |
+| `docs/specs/avandar-tui-pty.md` | Change | Launch rules, Linux visibility, resize retries and P6 after encoding lands |
 | `src/lookup.rs`, `src/screen.rs` | Change | One mark each for what a platform or this slice does not use |
 | `tests/lifecycle.rs`, `tests/input.rs`, `tests/shutdown.rs`, `tests/unix.rs` | Create | Real children in a pane, through the public API |
 | `examples/pane_lab.rs`, `examples/pane_lab/*.rs` | Create | A pane and a status line |
@@ -1031,7 +1041,58 @@ git commit -m "test(pty): add a child that writes down what reaches it"
 **Files:**
 
 - Create: `crates/avandar-tui-pty/src/pane.rs`, `crates/avandar-tui-pty/src/pane/command.rs`, `crates/avandar-tui-pty/src/pane/launch.rs`, `crates/avandar-tui-pty/src/pane/launch/tests.rs`
-- Change: `crates/avandar-tui-pty/src/lib.rs`, `crates/avandar-tui-pty/src/lookup.rs`
+- Change: `crates/avandar-tui-pty/src/lib.rs`, `crates/avandar-tui-pty/src/lookup.rs`, `crates/avandar-tui-pty/src/env.rs`, `crates/avandar-tui-pty/src/env/tests.rs`
+
+- [ ] **Step 0: Separate the parent's variables from the app's settings**
+
+Append this test to `crates/avandar-tui-pty/src/env/tests.rs`.
+
+```rust
+#[test]
+fn only_an_explicit_setting_can_supply_a_transport_name() {
+    let parent = [
+        ("AVANDAR_TUI_PTY_COMMAND", "parent"),
+        ("AVANDAR_TUI_PTY_EXTRA", "parent"),
+        ("avandar_tui_pty_other", "parent"),
+    ];
+    for environment in [
+        PaneEnvironment::inherited(),
+        PaneEnvironment::cleared()
+            .with_allowed_names(["AVANDAR_TUI_PTY_COMMAND"])
+            .with_allowed_prefixes(["AVANDAR_TUI_PTY_", "avandar_tui_pty_"]),
+    ] {
+        assert!(resolve(&environment, &defaults::WINDOWS, &parent).is_empty());
+        assert_eq!(
+            resolve(&environment, &defaults::UNIX, &parent),
+            ["TERM=xterm-256color", "avandar_tui_pty_other=parent"]
+        );
+        let explicit = environment.with_variable("AVANDAR_TUI_PTY_COMMAND", "app");
+        assert_eq!(
+            resolve(&explicit, &defaults::WINDOWS, &parent),
+            ["AVANDAR_TUI_PTY_COMMAND=app"]
+        );
+        assert_eq!(
+            resolve(&explicit, &defaults::UNIX, &parent),
+            ["AVANDAR_TUI_PTY_COMMAND=app", "TERM=xterm-256color", "avandar_tui_pty_other=parent"]
+        );
+    }
+}
+```
+
+Run `cargo test -p avandar-tui-pty only_an_explicit_setting_can_supply_a_transport_name`.
+Expect the parent names in the Windows result. In `src/env.rs`, insert this
+condition just after `&& !is_terminal_name` in `lets_through`.
+
+```rust
+            && !has_prefix(name, OsStr::new("AVANDAR_TUI_PTY_"), is_case_ignored)
+```
+
+Keep explicit variables last in `resolve_on`. Update the docs for
+`cleared`, `inherited`, both allowlist builders and `resolve`. Both modes
+omit these parent names even when allowed, with the platform's case
+rules. An app can explicitly set them. The launch step replaces only the
+exact names it uses to carry the command. Run the test again, then
+`cargo test -p avandar-tui-pty env::`. Require both to pass.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1156,6 +1217,14 @@ fn a_missing_directory_is_never_replaced_by_another_one() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn a_drive_relative_directory_does_not_reach_program_lookup() {
+    let command = PaneCommand::new(r"bin\tool.exe").with_directory(r"C:work");
+    let answer = Launch::resolve_with(&command, |_| panic!("lookup before an absolute directory"));
+    assert!(matches!(answer, Err(PtyError::MissingDirectory)));
+}
+
 #[test]
 fn a_program_outside_the_childs_path_is_not_found() {
     let nowhere = PaneEnvironment::cleared().with_variable("PATH", "");
@@ -1186,6 +1255,19 @@ fn text_no_system_can_carry_is_refused() {
 }
 
 #[test]
+fn transport_replaces_only_the_name_in_use() {
+    let mut variables = vec![
+        ("avandar_tui_pty_command".into(), "app".into()),
+        ("AVANDAR_TUI_PTY_COMMAND_1".into(), "keep".into()),
+    ];
+    set_transport(&mut variables, COMMAND_VARIABLE, "line".into());
+    assert_eq!(variables.len(), 2);
+    assert_eq!(variables[0].1, "keep");
+    assert_eq!(variables[1].0, COMMAND_VARIABLE);
+    assert_eq!(variables[1].1, "line");
+}
+
+#[test]
 fn a_script_is_run_by_cmd_with_its_line_in_a_variable() {
     let script = Launch {
         program: PathBuf::from("dir with space/tool.cmd"),
@@ -1212,6 +1294,15 @@ fn a_script_is_run_by_cmd_with_its_line_in_a_variable() {
     );
 }
 ```
+
+Add Windows launch tests here for Task 4's path cases before writing
+`prepare_script`. Use the same verbatim directory for one test and as
+the script's parent in another. Compare both canonical identities after
+conversion. For a trailing dot on a directory component, supply two
+distinct fixtures with and without that dot. Fail the test if setup
+cannot distinguish them. Require `Unsupported` for the lossy spelling
+and for UNC and device working directories. Preserve missing-directory
+errors and the native executable path.
 
 - [ ] **Step 2: Run them**
 
@@ -1295,6 +1386,14 @@ impl PaneCommand {
     }
 
     /// The environment the child gets.
+    ///
+    /// On macOS and Linux, `portable-pty` supplies `SHELL` even when
+    /// `with_excluded_names` removed it from the resolved list.
+    /// Both modes filter the parent's `AVANDAR_TUI_PTY_*` names, including
+    /// allowed names. Explicit settings survive except for transport names
+    /// used for this launch. Descendants can inherit the resulting variables.
+    /// On Windows a script also gets `NoDefaultCurrentDirectoryInExePath=1`
+    /// if the resolved environment lacks the name.
     #[must_use]
     pub fn with_environment(mut self, environment: PaneEnvironment) -> Self {
         self.environment = environment;
@@ -1339,6 +1438,13 @@ pub struct Launch {
 impl Launch {
     /// Checks everything that can be checked before a program runs.
     pub fn resolve(command: &PaneCommand) -> Result<Self, PtyError> {
+        Self::resolve_with(command, file_kind)
+    }
+
+    fn resolve_with(
+        command: &PaneCommand,
+        kind_of: impl Fn(&Path) -> FileKind,
+    ) -> Result<Self, PtyError> {
         let directory = find_directory(command.directory.as_deref())?;
         let variables = command.environment.resolve(std::env::vars_os());
         check_text(command, &variables)?;
@@ -1347,7 +1453,7 @@ impl Launch {
             search_path: find_variable(&variables, "PATH"),
             extensions: &program_extensions(&variables),
         }
-        .find(&command.program, file_kind)
+        .find(&command.program, kind_of)
         .ok_or(PtyError::ProgramNotFound)?;
         prepare_for_platform(Self {
             program,
@@ -1365,7 +1471,7 @@ fn find_directory(directory: Option<&Path>) -> Result<PathBuf, PtyError> {
         Some(directory) => own.map_err(|_| PtyError::MissingDirectory)?.join(directory),
         None => own.map_err(|_| PtyError::MissingDirectory)?,
     };
-    if found.is_dir() {
+    if found.is_absolute() && found.is_dir() {
         Ok(found)
     } else {
         Err(PtyError::MissingDirectory)
@@ -1452,6 +1558,7 @@ fn prepare_for_platform(launch: Launch) -> Result<Launch, PtyError> {
     use crate::lookup::windows_programs::{is_command_script, is_console_program};
 
     if is_command_script(&launch.program) {
+        let launch = prepare_script(launch)?;
         let system_root = std::env::var_os("SystemRoot").ok_or(PtyError::ProgramNotFound)?;
         return wrap_script(launch, Path::new(&system_root));
     }
@@ -1467,6 +1574,55 @@ fn prepare_for_platform(launch: Launch) -> Result<Launch, PtyError> {
     }
 }
 
+/// Only command scripts use the script directory and search rules.
+#[cfg(windows)]
+fn prepare_script(mut launch: Launch) -> Result<Launch, PtyError> {
+    const SEARCH_NAME: &str = "NoDefaultCurrentDirectoryInExePath";
+    launch.program = script_path(launch.program)?;
+    launch.directory = script_path(launch.directory)?;
+    let prefix = launch.directory.as_os_str().as_encoded_bytes().get(..2);
+    if prefix.is_some_and(|bytes| bytes.iter().all(|byte| matches!(byte, b'\\' | b'/'))) {
+        return Err(PtyError::Unsupported { what: "the script working directory" });
+    }
+    if !launch.variables.iter().any(|(name, _)| name.eq_ignore_ascii_case(OsStr::new(SEARCH_NAME))) {
+        launch.variables.push((SEARCH_NAME.into(), "1".into()));
+    }
+    Ok(launch)
+}
+
+/// Shorten a verbatim local drive path only when its identity survives.
+#[cfg(windows)]
+fn script_path(path: PathBuf) -> Result<PathBuf, PtyError> {
+    use std::{
+        os::windows::ffi::{OsStrExt as _, OsStringExt as _},
+        path::{Component, Prefix},
+    };
+
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return Ok(path);
+    };
+    if !matches!(prefix.kind(), Prefix::VerbatimDisk(_)) {
+        return Ok(path);
+    }
+    let units: Vec<_> = path.as_os_str().encode_wide().skip(4).collect();
+    let ordinary = PathBuf::from(OsString::from_wide(&units));
+    if ordinary.is_absolute()
+        && let Ok(original) = fs::canonicalize(&path)
+        && let Ok(shortened) = fs::canonicalize(&ordinary)
+        && original.as_os_str() == shortened.as_os_str()
+    {
+        return Ok(ordinary);
+    }
+    Err(PtyError::Unsupported { what: "a verbatim script path" })
+}
+
+/// Windows treats the spelling of an environment name without regard to case.
+#[cfg(any(windows, test))]
+fn set_transport(variables: &mut Vec<(OsString, OsString)>, name: &str, value: OsString) {
+    variables.retain(|(key, _)| !key.eq_ignore_ascii_case(OsStr::new(name)));
+    variables.push((name.into(), value));
+}
+
 /// The variable that carries a script's whole line past the quoting that
 /// `portable-pty` does to every argument.
 #[cfg(any(windows, test))]
@@ -1478,7 +1634,7 @@ const COMMAND_VARIABLE: &str = "AVANDAR_TUI_PTY_COMMAND";
 fn wrap_script(launch: Launch, system_root: &Path) -> Result<Launch, PtyError> {
     let line = crate::lookup::cmd_shim::build_command_line(&launch.program, &launch.arguments)?;
     let mut variables = launch.variables;
-    variables.push((COMMAND_VARIABLE.into(), line.into()));
+    set_transport(&mut variables, COMMAND_VARIABLE, line.into());
     Ok(Launch {
         program: system_root.join("System32").join("cmd.exe"),
         arguments: ["/D", "/V:OFF", "/S", "/C", "%AVANDAR_TUI_PTY_COMMAND%"]
@@ -1512,13 +1668,111 @@ with:
 
 Run: `cargo test -p avandar-tui-pty pane::`
 
-Expected: PASS, 7 tests in the crate.
+Expected: the common tests pass, including `transport_replaces_only_the_name_in_use`. On Windows require
+`a_drive_relative_directory_does_not_reach_program_lookup` too.
+Repeat it with an existing drive-relative directory so an absent
+directory alone cannot make it pass. Keep relative directories resolved
+against the app's directory when that gives an absolute path.
 
 - [ ] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-pty/src
 git commit -m "feat(pty): find what to start before anything is started"
+```
+
+### Task 2a: Check error formatting before starting a child (ATK-50)
+
+**Files:** `crates/avandar-tui-pty/src/error.rs` and
+`crates/avandar-tui-pty/src/lookup/cmd_shim/tests.rs`. Finish before Task 3.
+
+- [ ] In the existing error tests, keep `every_error` and add this test.
+  Check absent optional sources too. The original error must stay available
+  through `Error::source` even when the formatting shows only its kind
+  and raw OS number.
+
+```rust
+#[test]
+fn error_formats_keep_the_source_private() {
+    let marker = "sample-marker";
+    let cause = || io::Error::other(marker);
+    let cases = [
+        PtyError::OpenTerminal { source: Some(cause()) },
+        PtyError::Spawn { source: Some(cause()) },
+        PtyError::Contain { source: Some(cause()) },
+        PtyError::Read { source: cause() },
+        PtyError::Write { source: cause() },
+        PtyError::Resize { source: Some(cause()) },
+    ];
+    for error in cases {
+        assert_eq!(error.source().unwrap().to_string(), marker);
+        let debug = format!("{error:?}");
+        assert!(!format!("{error} {debug} {error:#?}").contains(marker));
+        assert!(debug.contains("Other"));
+    }
+    let source = io::Error::from_raw_os_error(12345);
+    let error = PtyError::Read { source };
+    assert!(format!("{error:?}").contains("12345"));
+}
+```
+
+- [ ] In the shim tests check the actual refusal, with a marker in the
+  path and an argument. Keep it on the script route if Task 11 or 13
+  changes the builder signature.
+
+```rust
+#[test]
+fn a_refused_script_omits_its_text() {
+    let marker = "sample-marker";
+    let argument = format!("{marker}\n");
+    let error = build_command_line(Path::new("sample-marker.cmd"), &[argument.into()])
+        .expect_err("a line break");
+    assert!(matches!(error, PtyError::Unsupported { .. }));
+    assert!(!format!("{error} {error:?} {error:#?}").contains(marker));
+}
+```
+
+- [ ] Run `cargo test -p avandar-tui-pty --lib error_formats_keep_the_source_private`.
+  Require a failure on the marker assertion. The script guard may already pass.
+- [ ] Replace the derived `Debug` on `PtyError`. Keep `Display` and
+  `Error::source` as they are.
+
+```rust
+impl fmt::Debug for PtyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (name, source) = match self {
+            Self::OpenTerminal { source } => ("OpenTerminal", source.as_ref()),
+            Self::Spawn { source } => ("Spawn", source.as_ref()),
+            Self::Contain { source } => ("Contain", source.as_ref()),
+            Self::Resize { source } => ("Resize", source.as_ref()),
+            Self::Read { source } => ("Read", Some(source)),
+            Self::Write { source } => ("Write", Some(source)),
+            Self::StillRunning { live_count } => return formatter.debug_struct("StillRunning")
+                .field("live_count", live_count).finish(),
+            Self::WritesDropped { count } => return formatter.debug_struct("WritesDropped")
+                .field("count", count).finish(),
+            Self::Unsupported { .. } => return formatter.write_str("Unsupported"),
+            Self::MissingDirectory => return formatter.write_str("MissingDirectory"),
+            Self::ProgramNotFound => return formatter.write_str("ProgramNotFound"),
+            Self::CleanupUncertain => return formatter.write_str("CleanupUncertain"),
+            Self::ChildLost => return formatter.write_str("ChildLost"),
+            Self::NotRunning => return formatter.write_str("NotRunning"),
+        };
+        let mut debug = formatter.debug_struct(name);
+        if let Some(error) = source {
+            debug.field("kind", &error.kind()).field("raw_os_error", &error.raw_os_error());
+        }
+        debug.finish()
+    }
+}
+```
+
+- [ ] Run `cargo test -p avandar-tui-pty --lib`. Require both named cases,
+  existing text and source tests, and the whole baseline to pass.
+
+```sh
+git add crates/avandar-tui-pty/src/error.rs crates/avandar-tui-pty/src/lookup/cmd_shim/tests.rs
+git commit -m "test(pty): check pane error formatting and preserve error sources"
 ```
 
 ### Task 3: A child on a terminal, and what is left of it
@@ -2357,6 +2611,35 @@ mod tests {
     }
 
     #[test]
+    fn the_first_process_must_prove_visibility_or_the_mount_must() {
+        assert!(has_every_user(0, 42, || unreachable!()));
+        assert!(has_every_user(0, 0, || unreachable!()));
+        assert!(!has_every_user(42, 42, || false));
+        let full = "0 0 4294967295";
+        let hidden = "proc /proc proc rw,hidepid=invisible,gid=17 0 0\n";
+        let open = "proc /proc proc rw 0 0\n";
+        let sees = |mounts: &str, groups: &[u32], map: &str| {
+            has_every_user(42, 42, || shows_every_user(mounts, groups, map))
+        };
+        assert!(!sees("", &[17], full));
+        assert!(!sees(&format!("{open}{hidden}"), &[0], full));
+        assert!(sees(&format!("{hidden}{open}"), &[], ""));
+        assert!(sees(hidden, &[42, 17], full));
+        assert!(!sees(hidden, &[17], "0 0 65536"));
+        assert!(!sees(hidden, &[17], ""));
+        assert!(!sees(&format!("{hidden}proc /proc/bus proc rw 0 0"), &[0], full));
+        for (option, expected) in [
+            ("off", true), ("0", true), ("noaccess", true), ("1", true),
+            ("ptraceable", false), ("4", false), ("unknown", false),
+        ] {
+            let row = format!("proc /proc proc rw,hidepid={option} 0 0");
+            assert_eq!(sees(&row, &[0], full), expected, "{option}");
+        }
+        assert!(sees("proc /proc proc rw,hidepid=2 0 0", &[0], full));
+        assert!(!sees("proc /proc proc rw,hidepid=2 0 0", &[42], full));
+    }
+
+    #[test]
     fn a_list_without_the_sessions_first_process_is_not_trusted() {
         let nobody = Pid::from_raw(i32::MAX).expect("not zero");
 
@@ -3107,9 +3390,13 @@ use super::ProcessRow;
 pub fn read_session(session: Pid, limit: Duration) -> Option<Vec<ProcessRow>> {
     let deadline = Instant::now() + limit;
     let session = session.as_raw_nonzero().get();
-    // The system's first process belongs to root. Where a user may not see
-    // it, a process that changed its user in this session is hidden too.
+    use std::os::unix::fs::MetadataExt as _;
     fs::read("/proc/1/stat").ok()?;
+    let owner = fs::metadata("/proc/1").ok()?.uid();
+    let user = rustix::process::geteuid().as_raw();
+    if !has_every_user(owner, user, mount_shows_every_user) {
+        return None;
+    }
     let mut rows = Vec::new();
     let mut has_first = false;
     for entry in fs::read_dir("/proc").ok()? {
@@ -3129,7 +3416,38 @@ pub fn read_session(session: Pid, limit: Duration) -> Option<Vec<ProcessRow>> {
             rows.extend(ProcessRow::new(stat.process, stat.group));
         }
     }
-    has_first.then_some(rows)
+    (has_first && Instant::now() <= deadline).then_some(rows)
+}
+
+fn has_every_user(owner: u32, user: u32, check_mount: impl FnOnce() -> bool) -> bool {
+    owner != user || user == 0 || check_mount()
+}
+
+fn mount_shows_every_user() -> bool {
+    use rustix::process::{Gid, getegid, getgroups};
+
+    let mounts = fs::read("/proc/self/mounts").unwrap_or_default();
+    let map = fs::read_to_string("/proc/self/gid_map").unwrap_or_default();
+    let mut groups = getgroups().unwrap_or_default();
+    groups.push(getegid());
+    let groups: Vec<_> = groups.into_iter().map(Gid::as_raw).collect();
+    shows_every_user(&String::from_utf8_lossy(&mounts), &groups, &map)
+}
+
+fn shows_every_user(mounts: &str, groups: &[u32], map: &str) -> bool {
+    let Some((_, mount)) = mounts.lines().rev().find_map(|line| line.split_once(" /proc ")) else {
+        return false;
+    };
+    let setting = |key: &str| mount.split([',', ' ']).find_map(|part| part.strip_prefix(key));
+    match setting("hidepid=") {
+        None | Some("off" | "0" | "noaccess" | "1") => true,
+        Some("invisible" | "2") => {
+            let exempt = setting("gid=").unwrap_or("0");
+            map.split_whitespace().eq(["0", "0", "4294967295"])
+                && groups.iter().any(|group| group.to_string() == exempt)
+        }
+        Some(_) => false,
+    }
 }
 
 fn is_process(path: &Path) -> bool {
@@ -3436,8 +3754,14 @@ impl ProcessSystem for SystemProcesses {
 
 Run: `cargo test -p avandar-tui-pty`
 
-Expected: PASS, 126 tests in the crate: 11 of `pane::child` and 4 of
-`shutdown::unix::process_list` are new.
+Require the new child and process-list tests and the baseline. The Linux
+reader is compiled only on Linux. Reserve the Linux build volume and run
+`just linux cargo test -p avandar-tui-pty --lib the_first_process_must_prove_visibility_or_the_mount_must`.
+Check the named test actually ran and passed. Exercise the Linux session
+reader with `just linux cargo test -p avandar-tui-pty shutdown::unix::process_list`.
+Keep the pane's session search and time limit independent of the task
+runner. An unreadable, incomplete or late list is uncertain. Do not apply
+the abandoned-task collection exception to panes.
 
 - [ ] **Step 5: Commit**
 
@@ -3451,7 +3775,7 @@ git commit -m "feat(pty): start a child on a terminal and see what is left of it
 **Files:**
 
 - Create: `crates/avandar-tui-pty/src/pane/child/tests/containment.rs`, `crates/avandar-tui-pty/src/pane/child/tests/scripts.rs`
-- Change: `crates/avandar-tui-pty/src/pane/child/tests.rs`
+- Change: `crates/avandar-tui-pty/src/pane/child/tests.rs`, `crates/avandar-tui-pty/examples/echo_input/program.rs`
 
 - [ ] **Step 1: Write proofs 1, 4 and 5**
 
@@ -3734,6 +4058,30 @@ fn what_a_script_cannot_get_is_refused() {
 }
 ```
 
+- [ ] **Step 1a: Prove the launch rules with real Windows children**
+
+Extend `scripts.rs` for both `.cmd` and `.bat`. Use the same readiness and
+exit signals as `check_arguments`. Give the Windows test fixture in
+`examples/echo_input/program.rs` an opt-in probe for these tests. Record
+only fixture IDs and boolean comparisons against synthetic values,
+including checks in a descendant it starts. Keep the ordinary log free
+of values. Set the parent environment on an isolated test process with
+`Command::env`, leaving the runner's environment alone.
+
+| Windows test | Setup and required observation |
+| --- | --- |
+| `transport_names_belong_to_this_launch` | Supply synthetic parent values for the command name, a numbered name and a mixed-case extra name. Check both inherited and cleared with the exact name and prefix allowed. Neither child nor descendant sees the parent markers. Repeat with explicit mixed-case settings. Inspect `Launch.variables` for exactly one entry per used name, verify the intended arguments arrive and that the child and descendant retain explicit values under unused names. Also run a direct executable. Only names its launch actually uses may change. |
+| `a_script_uses_path_or_an_explicit_local_path` | Put two distinct copies of `echo_input.exe` in the working directory and a separate directory on the resolved `PATH`. Have the probe compare `current_exe` with the expected copy. From the same script directory, run `@echo_input.exe %*`, then `@.\echo_input.exe %*`. Require the PATH copy, then the local copy. Repeat with the working directory explicitly first on PATH and require the local copy for the bare name. |
+| `the_script_search_setting_reaches_descendants` | For the script, check `NoDefaultCurrentDirectoryInExePath` is `1` when absent. With a differently cased existing name (including `0` and a nonnumeric value) require a single entry with the original value. Verify the value after another spawn and repeat on an ordinary executable, which gets no extra setting. |
+| `the_script_and_its_working_directory_keep_their_identity` | Pass verbatim drive paths from `canonicalize` for the script and a different working directory, separately and together. Check the actual script by a distinct fixture marker and `%~f0`, and the child's `current_dir` against that directory, comparing canonical paths. Include names with spaces. |
+| `a_refused_script_never_starts` | Use an existing verbatim drive path whose ordinary spelling selects another object or none (for example a trailing dot), for both the script and the directory. Also use a reachable UNC directory such as `\\localhost\C$\` and its verbatim form with a local script. Require `PtyError::Unsupported` before the terminal opens. Count calls at the launch boundary and assert zero, with no child log or marker. A missing share or permission error is not evidence. Provide an accessible test share on the Windows runner. |
+
+In Task 4 run the full cases on
+Windows with `cargo test -p avandar-tui-pty pane::child::tests::scripts`.
+Require all five new test names in the Windows job. A failing row blocks
+the slice until the corresponding rule passes, including after a fallback
+in Tasks 11 through 14.
+
 - [ ] **Step 2: Check them for Windows here**
 
 Run:
@@ -3744,12 +4092,12 @@ cargo clippy -p avandar-tui-pty --all-targets --all-features --target x86_64-pc-
 cargo test -p avandar-tui-pty
 ```
 
-Expected: clippy finds nothing, and the same 126 tests pass as in Task 3.
+Expected: clippy finds nothing, and all of Task 3 still passes.
 
 - [ ] **Step 3: Commit, push and run them on Windows**
 
 ```sh
-git add crates/avandar-tui-pty/src/pane
+git add crates/avandar-tui-pty/src/pane crates/avandar-tui-pty/examples/echo_input/program.rs
 git commit -m "test(pty): prove on Windows that a child is held before it runs"
 git push -u origin HEAD
 run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
@@ -4933,7 +5281,7 @@ impl<S: ProcessSystem> OwnedChild<S> {
 
 Run: `cargo test -p avandar-tui-pty shutdown`
 
-Expected: PASS, 24 tests in the crate: 17 of `shutdown::ownership`, 2 of
+Expected: PASS. Keep the platform-specific process-list tests. 17 of `shutdown::ownership`, 2 of
 `shutdown` and the one that calls again are new.
 
 - [ ] **Step 5: Commit**
@@ -5860,7 +6208,7 @@ impl WriteQueue {
 
 Run: `cargo test -p avandar-tui-pty pane::`
 
-Expected: PASS, 37 tests in the crate: 17 of `pane::queue` and 1 of
+Expected: PASS. Keep every previous pane test. 17 of `pane::queue` and 1 of
 `pane::writes` are new.
 
 - [ ] **Step 5: Commit**
@@ -6354,7 +6702,7 @@ fn write_all(target: &mut dyn Write, bytes: &[u8]) -> Result<(), WriteFailure> {
 
 Run: `cargo test -p avandar-tui-pty pane::`
 
-Expected: PASS, 43 tests in the crate: 3 of `pane::reader` and 3 of
+Expected: PASS. Keep every previous pane test. 3 of `pane::reader` and 3 of
 `pane::writer` are new.
 
 - [ ] **Step 5: Commit**
@@ -6373,7 +6721,49 @@ git commit -m "feat(pty): read a child's output and write its input on threads"
 
 - [ ] **Step 1: Write the failing tests**
 
-They use the public API alone, with real children.
+Exercise the public API with real children. Also put this unit test in
+`src/pane/view.rs` before adding `notify_resize`. Run
+`cargo test -p avandar-tui-pty --lib resize_retries_only_until_success`.
+Require the missing helper first, then check that returning immediately
+on an unchanged size fails the second assertion. Keep the flag in
+`CurrentChild` so a replacement starts with no pending size.
+
+```rust
+#[cfg(test)]
+#[test]
+fn resize_retries_only_until_success() {
+    let mut attempts = 0;
+    let mut pending = false;
+    let mut resize = |changed| notify_resize(changed, &mut pending, || {
+        attempts += 1;
+        if attempts == 1 { Err(PtyError::Resize { source: None }) } else { Ok(()) }
+    });
+    assert!(matches!(resize(true), Err(PtyError::Resize { .. })));
+    assert!(matches!(resize(false), Ok(true)));
+    assert!(matches!(resize(false), Ok(false)));
+    assert_eq!(attempts, 2);
+}
+```
+
+In the test of an actual child, retain the one-notification assertion.
+Also drive `Pane::resize` with the same new size three times through a
+test terminal that fails once. Check the same three results and two calls
+at the clamped size. In the stub, prove the screen can be locked during
+the call. Replace a child after a failure and require the first unchanged
+request for the replacement to return `Ok(false)`.
+
+For the immediate-exit case used by `m13-brain-pane` (BR-63), add a
+macOS unit test `start_returns_before_exit_observation` in `src/pane.rs`.
+Pass a per-test pair of channels into `ObserverWork` under `cfg(test)`.
+Signal arrival and wait for release just before `owned.watch`. Call
+`Pane::spawn` with `/bin/sh -c 'printf done'` on a separate thread and
+send the result and pane back over a channel. Require arrival, successful
+return and `done` in `live_text` while the observer is held. Release it,
+then require a successful exit and shutdown. Use bounded channel receives
+and release on failure by dropping the sender. Never delay the reader or
+wait for the child before handing it to the reader. Run the named test
+with `cargo test -p avandar-tui-pty --lib start_returns_before_exit_observation`
+on macOS and keep its result with the revision. No production test switch.
 
 Create `crates/avandar-tui-pty/tests/support/pane.rs`:
 
@@ -7006,6 +7396,27 @@ use support::{
 };
 use test_pane::create_patient_pane;
 
+#[test]
+fn the_terminal_supplies_shell_when_the_resolved_list_omits_it() {
+    use avandar_tui_pty::PaneEnvironment;
+    use support::{echo_log::EchoLog, temp_directory::TempDirectory};
+
+    let environment = PaneEnvironment::cleared().with_excluded_names(["SHELL"]);
+    let parent = [("SHELL".into(), "/bin/sh".into())];
+    assert!(environment.resolve(parent).iter().all(|(name, _)| name != "SHELL"));
+    let directory = TempDirectory::new("shell");
+    let log = EchoLog::new(directory.join("child.jsonl"));
+    let command = PaneCommand::new(echo_input())
+        .with_arguments(["--log"])
+        .with_arguments([log.path()])
+        .with_environment(environment);
+    let mut pane = create_patient_pane(PaneSettings::default());
+    pane.spawn(&command).expect("start");
+    let start = log.wait_for("start");
+    assert!(start["variables"].as_array().unwrap().iter().any(|name| name == "SHELL"));
+    pane.shutdown().expect("end");
+}
+
 /// Runs `script` with `$1` as `echo_input` and `$2` as the address.
 fn start_script(shell: &str, options: &[&str], script: &str) -> (Pane, Member) {
     let family = Family::new();
@@ -7257,6 +7668,20 @@ use ratatui::{layout::Size, text::Text};
 use super::Pane;
 use crate::{PaneColors, PaneModes, PaneStatus, PtyError, screen::PaneScreen};
 
+fn notify_resize(
+    changed: bool,
+    pending: &mut bool,
+    notify: impl FnOnce() -> Result<(), PtyError>,
+) -> Result<bool, PtyError> {
+    if !changed && !*pending {
+        return Ok(false);
+    }
+    *pending = true;
+    notify()?;
+    *pending = false;
+    Ok(true)
+}
+
 impl Pane {
     /// Reads the screen. Output waits meanwhile, so copy what you need and
     /// return. Calling this pane from inside `read` can wait forever.
@@ -7304,26 +7729,24 @@ impl Pane {
         self.screen.lock().emulator.size()
     }
 
-    /// Changes the size of the screen and tells the child. `false` when the
-    /// size was already this one, so it can be called on every frame. Less
-    /// than 2 columns or 2 rows counts as 2.
+    /// Changes the screen and tells the child. A failed notification
+    /// stays pending for this child. An unchanged size without a pending
+    /// notification returns `false`. Both dimensions are at least two.
     ///
     /// # Errors
     ///
     /// [`PtyError::Resize`] when the child could not be told.
     pub fn resize(&mut self, size: Size) -> Result<bool, PtyError> {
-        let mut screen = self.screen.lock();
-        if !screen.emulator.resize(size) {
-            return Ok(false);
-        }
-        let size = screen.emulator.size();
-        // Windows may read output before it answers, and the reader needs the
-        // screen for that.
-        drop(screen);
-        if let Some(current) = &self.current {
-            current.terminal.resize(size)?;
-        }
-        Ok(true)
+        let (changed, actual) = {
+            let mut screen = self.screen.lock();
+            let changed = screen.emulator.resize(size);
+            (changed, screen.emulator.size())
+        };
+        let Some(current) = &mut self.current else {
+            return Ok(changed);
+        };
+        // The reader must be able to take the screen during terminal I/O.
+        notify_resize(changed, &mut current.resize_pending, || current.terminal.resize(actual))
     }
 
     /// Moves the view. Negative is toward the oldest row. Returns the rows
@@ -7538,6 +7961,7 @@ pub struct Pane {
 
 /// The latest child, running or not.
 struct CurrentChild {
+    resize_pending: bool,
     process_id: u32,
     owned: Arc<OwnedChild<SystemProcesses>>,
     queue: SharedQueue,
@@ -7645,6 +8069,7 @@ impl Pane {
             exit_waiter: started.exit_waiter,
         });
         self.current = Some(CurrentChild {
+            resize_pending: false,
             process_id: started.process_id,
             owned,
             queue,
@@ -7770,7 +8195,7 @@ In `crates/avandar-tui-pty/src/lib.rs`, replace:
 
 ```rust
 //! The parts here need no child. They are the bytes a child gets, the variables
-//! it starts with, what it has drawn, and what follows when it ends.
+//! it starts with, its screen, and what follows when it ends.
 ```
 
 with:
@@ -7946,14 +8371,16 @@ In `crates/avandar-tui-pty/src/lib.rs`, replace:
 
 ```rust
 //! `Debug`, `Display` and errors never show a program, an argument, a
-//! variable, typed text or what is on a screen. They show counts.
+//! variable, typed text or what is on a screen. [`PaneSupervisor`] and
+//! [`PaneEnding::RelaunchFresh`] show the app's own `Id` in `Debug`.
 ```
 
 with:
 
 ```rust
 //! `Debug`, `Display` and errors never show a program, an argument, a
-//! variable, typed text or what is on a screen. They show counts.
+//! variable, typed text or what is on a screen. [`PaneSupervisor`] and
+//! [`PaneEnding::RelaunchFresh`] show the app's own `Id` in `Debug`.
 //!
 //! On Windows, `portable-pty` writes the command line to the `log` crate when a
 //! program cannot be started. This crate cannot take that back: an app with a
@@ -7982,8 +8409,10 @@ program cannot be started. If your app has a logger, turn the target
 
 Run: `cargo test -p avandar-tui-pty`
 
-Expected: PASS: 170 tests in the crate, 8 in `input`, 10 in `lifecycle`, 2 in
-`shutdown`, 3 in `unix` and 3 in the docs. On Windows `unix` has none.
+Require all unit and doc tests including the encoding examples and
+the resize retry. Expect at least 8 in `input`, 10 in `lifecycle`, 2 in
+`shutdown` and on Unix at least 3 in `unix` plus the shell case.
+Save the passing names for Task 10. On Windows `unix` has none.
 
 - [ ] **Step 5: Commit**
 
@@ -7993,6 +8422,24 @@ git commit -m "feat(pty): run a child in a pane"
 ```
 
 ### Task 9: `pane_lab` and its scenarios
+
+**P6 acceptance in addition to the size records below.** In the X and T
+paths of `runResize`, I's `run_resize` and the W run of the resize case,
+start `echo_input --print` with numbered short rows ending at a distinct
+cursor marker. Print more rows than the initial screen holds. Wait for the
+marker on the live screen before reducing the height. Keep each row shorter
+than both widths and end the marker without a newline. Add a lab command
+to copy the live rows, cursor and main history tail into the test report
+using `with_screen`, `scroll_by` and `scroll_to_end` in separate calls.
+Collect once before and once after the child confirms the final size.
+Keep this test data out of ordinary lab output.
+
+Check that the cursor row remains visible and the rows pushed off the top
+appear in order at the end of history, once each. Compare the fine-grained
+size records separately, allowing intermediate sizes during the iTerm2 drag.
+On Windows save the actual console output after resizing and distinguish
+its redraw from history. Use the same fixture in the scenario unit tests.
+The size-only examples below need these assertions before P6 passes.
 
 **Files:**
 
@@ -10345,10 +10792,50 @@ A value that starts with `1b4f41` has `ESC O A`, and one that starts with
 
 **Files:**
 
-- Change: `docs/pty.md`, `docs/architecture.md`, `docs/terminals.md`
+- Change: `docs/pty.md`, `docs/architecture.md`, `docs/terminals.md`, `docs/specs/avandar-tui-pty.md`
 - Delete: `docs/plans/m7-pty-pane.md`
 
 - [ ] **Step 1: Write the docs**
+
+Reconcile `docs/specs/avandar-tui-pty.md` with the landed encoding spec.
+Check each rule before its task and keep the resulting wording through
+the last commit.
+
+- Under **The pane**, require an absolute resolved directory before lookup.
+  The Windows extension list defaults when unset or when it yields no
+  endings. Keep the exact Unix locale list.
+- Under the environment rules and **What a child starts with** in
+  `docs/pty.md`, qualify `inherited` and both allowlists. Omit ambient
+  `AVANDAR_TUI_PTY_*` names in both modes using platform case rules.
+  Explicit app settings survive except for the exact transport names
+  used by that launch. Descendants can inherit the resulting variables.
+- In the Windows script section of both documents describe the setting
+  added only for `.cmd` and `.bat`. If `NoDefaultCurrentDirectoryInExePath`
+  is absent add `1`. Preserve any existing value, including `0`. Presence
+  skips implicit current-directory lookup. `PATH` still applies and `.\`
+  explicitly names a local program. Descendants inherit the setting.
+  For script and working directory shorten a verbatim drive path only
+  when it identifies the same object. Return `Unsupported` before spawn
+  for lossy conversion or any working directory still starting with `\\`.
+  Explain that scripts may reparse `%*`, including `set ARGS=%*`, and
+  delayed expansion can replace `!NAME!` in an argument. Keep these
+  qualifications alongside the argument tests and the script rustdoc.
+- Under **Process life**, require a readable Linux PID 1 and the session
+  leader. A different owner of PID 1 or effective UID zero is sufficient
+  for the user-visibility check. Otherwise require the last `/proc` mount
+  itself to show every user. Missing `hidepid`, `off`, `0`, `noaccess` or `1`
+  permits enumeration. For `invisible` or `2` require the exempt group
+  (`gid`, default 0) among effective or supplementary groups and the full
+  identity `gid_map`. Treat any other mode, unreadable required evidence,
+  unreadable live entry or timeout as uncertain. Only a vanished entry
+  may be skipped. Retain the two looks and the group test.
+- Under **Size**, specify a retry on the next equal size after failure
+  for that child, followed by `false` after success. Extend the P6 row
+  for X, T, I and W with Task 9's cursor, history and console checks.
+- Under **What a child starts with** in `docs/pty.md` state that on
+  macOS and Linux `portable-pty` supplies `SHELL` even when
+  `with_excluded_names` left it out. Retain the distinction between the
+  resolved list and what the child receives.
 
 In the row "Arrow keys" of the table in `docs/terminals.md`, the Windows cell
 says what the report of Task 9 has. If one of its two values starts with
@@ -10398,13 +10885,13 @@ app -> Pane -> queue -> writer thread -> the child's terminal
 In `docs/pty.md`, replace:
 
 ```markdown
-  the escape character among them, so a marker inside the text is harmless.
+  them, so a marker inside the text is harmless.
 ```
 
 with:
 
 ```markdown
-  the escape character among them, so a marker inside the text is harmless.
+  them, so a marker inside the text is harmless.
 
 ## Input in order
 
@@ -10492,8 +10979,8 @@ In `docs/pty.md`, replace:
 ## Tests
 
 Layers 1 and 2 of [testing.md](testing.md). Nothing here writes to a terminal.
-Rules that differ per platform are data or arguments, so each is tested on every
-platform.
+Most rules that differ per platform are data or arguments, so they are tested on
+every platform.
 ```
 
 with:
@@ -10544,6 +11031,13 @@ with:
 | `avandar-tui-pty` | Embedded terminal panes, key encoding, child supervision | portable-pty, vt100 |
 ```
 
+In `docs/architecture.md`, extend the existing workspace dependency
+row in place. Keep any other uses added since then.
+
+```markdown
+| `rustix` | Safe Unix system calls for process groups behind `avandar-tui-tasks`'s `process` feature, reads in the mouse laboratory, and observing and ending pane sessions on macOS and Linux. |
+```
+
 In `docs/architecture.md`, before:
 
 ```markdown
@@ -10554,7 +11048,6 @@ add:
 
 ```markdown
 | `portable-pty` | A terminal for a child of a pane, and the start of that child: a pseudo-terminal on macOS and Linux, a pseudo-console on Windows. |
-| `rustix` | System calls without `unsafe` code: seeing and ending the processes of a terminal pane on macOS and Linux, and terminal reads in an example. |
 | `win32job` | Windows only: the jobs that hold a pane's child and everything it starts, without `unsafe` code here. |
 ```
 
@@ -10666,7 +11159,7 @@ tmux with both configurations, and in Orca and iTerm2 as the last row says.
 | Bracketed paste (P3) | The pane sees the request. The child gets one marked paste, with the line break as `CR`. | The console passes the request on, and the child gets the same bytes |
 | Paste for a child that never asks (P4) | Typed once the wait since its start is over, the line break as Enter | The same, as key events |
 | Questions (P5) | The cursor's position, the kind of terminal and both colors are answered | The position and the kind are answered. The questions about colors stay in the console. |
-| A new size (P6) | One new size for the child per change of the pane | The same |
+| A new size (P6) | One size per change, cursor row visible, displaced main rows at the end of history | Record the console's output after the change and the same screen and history checks |
 | What outlives the child (P11) | A process in a group of its own. The end of a shell hangs up only the group in front. | Every process. The end of the child ends none of the others. |
 | What outlives the app | A process that ignores the hang-up | Nothing |
 | Keys the terminal keeps | iTerm2 never sees Control with an arrow: macOS switches spaces with it. Orca is sent the bytes of each key, because its command line has no keys. | None of those tried |
@@ -10689,7 +11182,7 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-pty` has the 196 tests of Task 8. If one
+Expected: all succeed. Require every passing test from Task 8. If one
 fails, fix what it reports, then run all of them again.
 
 - [ ] **Step 3: Run the terminal layers**
@@ -10726,7 +11219,7 @@ Run: `git rm docs/plans/m7-pty-pane.md`
 - [ ] **Step 5: Commit, push and read CI**
 
 ```sh
-git add docs/pty.md docs/architecture.md docs/terminals.md
+git add docs/pty.md docs/architecture.md docs/terminals.md docs/specs/avandar-tui-pty.md
 git commit -m "docs(pty): describe a child in a pane"
 git push -u origin HEAD
 run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
@@ -11168,7 +11661,7 @@ with:
 In `crates/avandar-tui-pty/src/lookup/cmd_shim.rs`, replace:
 
 ```rust
-        what: "a command script with an argument that is not Unicode",
+        what: "a command script with text that is not Unicode",
 ```
 
 with:
@@ -11186,7 +11679,7 @@ In `crates/avandar-tui-pty/src/lookup/cmd_shim.rs`, replace:
 fn quote_for_cmd(argument: &str) -> Result<String, PtyError> {
     if argument.contains(['\0', '\r', '\n']) {
         return Err(PtyError::Unsupported {
-            what: "a command script with a line break in an argument",
+            what: "a command script with a line break or a zero byte",
 ```
 
 with:
@@ -11196,7 +11689,7 @@ with:
 fn quote_for_cmd(argument: &str, target: Target) -> Result<String, PtyError> {
     if argument.contains(['\0', '\r', '\n']) {
         return Err(PtyError::Unsupported {
-            what: "a line break in an argument on Windows",
+            what: "a line break or a zero byte in an argument on Windows",
 ```
 
 In `crates/avandar-tui-pty/src/lookup/cmd_shim.rs`, replace:
@@ -11221,6 +11714,7 @@ fn prepare_for_platform(launch: Launch) -> Result<Launch, PtyError> {
     use crate::lookup::windows_programs::{is_command_script, is_console_program};
 
     if is_command_script(&launch.program) {
+        let launch = prepare_script(launch)?;
         let system_root = std::env::var_os("SystemRoot").ok_or(PtyError::ProgramNotFound)?;
         return wrap_script(launch, Path::new(&system_root));
 ```
@@ -11240,6 +11734,7 @@ fn prepare_for_platform(launch: Launch) -> Result<Launch, PtyError> {
 
     let system_root = std::env::var_os("SystemRoot").ok_or(PtyError::ProgramNotFound)?;
     if is_command_script(&launch.program) {
+        let launch = prepare_script(launch)?;
         return wrap_in_cmd(launch, Target::Script, Path::new(&system_root));
 ```
 
@@ -11291,7 +11786,12 @@ fn wrap_in_cmd(
     use crate::lookup::cmd_shim::build_command_line;
 
     let line = build_command_line(&launch.program, &launch.arguments, target)?;
+    let mut launch = launch;
+    launch.variables.retain(|(name, _)| !name.eq_ignore_ascii_case(OsStr::new("AVANDAR_TUI_PTY_GATE")));
 ```
+
+Only this fallback uses the gate name. Keep `prepare_script` inside the script
+branch. Recheck the exact names used for both programs and scripts in Task 4.
 
 In `crates/avandar-tui-pty/src/pane/launch.rs`, replace:
 
@@ -11675,7 +12175,10 @@ replaces them.
 
 If Task 11 was done too, `wrap_in_cmd` takes the place of `wrap_script` here: put
 the variables behind `set/pAVANDAR_TUI_PTY_GATE=&` in the last argument, each one
-as an argument of its own.
+as an argument of its own. Keep the gate handling in that case. Replace
+only the numbered names actually referenced. Prove that an explicit
+unnumbered name and a number beyond the last part survive. Repeat the
+Task 4 collision and search tests with this command format.
 
 **Files:**
 
@@ -11866,7 +12369,7 @@ In `crates/avandar-tui-pty/src/pane/launch.rs`, replace:
 fn wrap_script(launch: Launch, system_root: &Path) -> Result<Launch, PtyError> {
     let line = crate::lookup::cmd_shim::build_command_line(&launch.program, &launch.arguments)?;
     let mut variables = launch.variables;
-    variables.push((COMMAND_VARIABLE.into(), line.into()));
+    set_transport(&mut variables, COMMAND_VARIABLE, line.into());
     Ok(Launch {
         program: system_root.join("System32").join("cmd.exe"),
         arguments: ["/D", "/V:OFF", "/S", "/C", "%AVANDAR_TUI_PTY_COMMAND%"]
@@ -11886,7 +12389,7 @@ fn wrap_script(launch: Launch, system_root: &Path) -> Result<Launch, PtyError> {
     for (number, part) in parts.into_iter().enumerate() {
         let name = format!("{COMMAND_VARIABLE}_{number}");
         arguments.push(format!("%{name}%").into());
-        variables.push((name.into(), part.into()));
+        set_transport(&mut variables, &name, part.into());
     }
     Ok(Launch {
         program: system_root.join("System32").join("cmd.exe"),

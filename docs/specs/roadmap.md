@@ -215,8 +215,9 @@ request.
 
 A late release delays nothing but the switches. `m2-first-release` comes after
 the last toolkit slice in the plan, and if it is authorized sooner it runs
-between two waves, after `m6-tasks-reaping` and while no other slice has the
-manifests open. An early authorization cannot waive ATK-34.
+between two waves, after `m6-tasks-reaping` and `m7-pty-render` and while
+no other slice has the manifests open. An early authorization cannot waive
+ATK-34 or ATK-44.
 
 ## Shared interfaces and invariants
 
@@ -565,14 +566,21 @@ use the same words.
 - A drop returns within its bound and claims nothing. A background reaper takes
   over what is left and follows the same rules.
 - **ATK-34, Unix tasks only.** After `m6-tasks-process`, the
-  `m6-tasks-reaping` slice updates the tasks spec and keeper together.
+  `m6-tasks-reaping` slice implements the
+  [abandonment rules](avandar-tui-tasks.md#process-life).
   Only after explicit abandonment and exhaustion of the cleanup budget may
   the keeper collect once and exit without proving the group empty. It must
-  have signaled the group and confirmed the direct child ended and is still
-  owned. The only remaining uncertainty must be an unavailable or restricted
-  process list. Keep `CleanupIncomplete` with `Unknown`. Never report success,
-  query or signal a released id. A live owner, a known survivor or conflicting
-  evidence preserves retries. Lost ownership still stops all signaling.
+  have issued a group `SIGKILL` while ownership was confirmed and verified
+  that the direct child ended and is still owned. Only success or macOS
+  `EPERM` counts for this exception. A skipped call, an unknown result or
+  any other error does not qualify. A signal that reached a live member on
+  macOS requires an independent recheck. A later refusal or unavailable
+  list cannot clear that evidence. Neither signal outcome establishes that
+  the group is empty. The only remaining uncertainty must be an unavailable
+  or restricted process list. Keep `CleanupIncomplete` with `Unknown`.
+  Never report success. Never query or signal a released id. A live
+  owner, a known survivor or conflicting evidence preserves retries.
+  Lost ownership still stops all signaling.
   Windows jobs and panes keep their existing rules.
 - On Windows the evidence is an empty job that held the child before it ran
   anything. A closed pseudo-console alone proves nothing.
@@ -912,6 +920,7 @@ person using an app.
 | huckleberry-cli | Columns are padded by cells, also in a pipe. Only the spaces between them change, where a text is wide or joined. Every text in them keeps its bytes. | M4 |
 | huckleberry-cli | In panels, text over several lines, menu rows and descriptions wrap at spaces. A label with one line ends in an ellipsis where it is shortened. | M4 |
 | huckleberry-cli | A group or subgroup heading of the summary table that the window cuts ends in an ellipsis. One that fits is whole, and piped output is the same. | M5 |
+| huckleberry-cli | In the daily summary on screen, the average dots and their scale number move down one row where rounding put them above the top of an equal bar. Other rows and piped output are unchanged by this correction. | M5 |
 | huckleberry-cli | Hours beside dashboard stripes align right, summary notes wrap at spaces, separators take their row's color, and one misaligned plot axis row is fixed. For that, a plot with a maximum of 5,000 is one column narrower, also in a pipe. Nothing else in a pipe changes after M4. | M5 |
 | huckleberry-cli | A read that crashes says `the read stopped:` and the reason, without the runtime's words around it | M6 |
 | huckleberry-cli | The pager's row of keys ends in an ellipsis where it is cut, and a line break inside one detail of an entry stays a line break in the panel | M9.a |
@@ -1047,10 +1056,10 @@ The release itself is under [Releases](#releases), after the engineering.
 | `m3-huckleberry-term` | The session owner, the inline prompts' raw mode, key-or-paste waits and the panic hook are the toolkit's. The declared Rust version is 1.88. | No drawing change | `m3-term-labs` |
 
 `m3-term-guard` needs `m4-style` because both record measurements in
-`docs/terminals.md`. Start the guard slice with ATK-25, ATK-33 and ATK-38.
-On macOS prove the runner returns the intended usage status on an interrupted
-write and under load before adding a lab.
-It must resolve ATK-30 before `m3-term-input` starts. Input must resolve
+`docs/terminals.md`. Start the guard slice with ATK-25 and ATK-33.
+ATK-38 landed with `m6-tasks-process`. Preserve the runner's slow-reader
+and concurrent-child regressions. The guard slice must resolve ATK-30
+before `m3-term-input` starts. Input must resolve
 ATK-32 before `m3-term-labs` starts. The [terminal spec](avandar-tui-term.md#preconditions-for-the-probe-move)
 defines the required evidence. A recurrence during width measurement
 must be recorded and investigated before accepting that run.
@@ -1075,9 +1084,9 @@ answered.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m5-charts-series` | The crate with `format`, `bar`, `sparkline`, `stripes` and `columns` | No plot, no tables. Not in the umbrella yet. | `m4-style` |
-| `m5-charts-tables` | `plot` and `table`, the dashboard and version recipes, the umbrella's `charts` | Completes the crate | `m5-charts-series` |
-| `m5-huckleberry-text-charts` | Format helpers, trends, stripes and the receipt table | Output that is not a terminal stays byte for byte the same | `m5-charts-tables`, `m4-huckleberry-theme` |
-| `m5-huckleberry-plots` | The daily columns, the comparison line plot and the curve smoothing under it | The metric catalog stays | `m5-huckleberry-text-charts` |
+| `m5-charts-tables` | Apply the chart spec’s average row rule (ATK-42), then `plot` and `table`, the dashboard and version recipes, the umbrella's `charts` | Completes the crate | `m5-charts-series` |
+| `m5-huckleberry-text-charts` | Format helpers, trends, stripes and the receipt table | Pin the ATK-42 fix and verify the dashboard markers and legend against the measured glyphs. Piped output stays byte for byte the same. | `m5-charts-tables`, `m4-huckleberry-theme` |
+| `m5-huckleberry-plots` | The daily columns, the comparison line plot and the curve smoothing under it | Requires the ATK-42 correction in the pinned toolkit. Verify dots and scale together. The metric catalog stays. | `m5-huckleberry-text-charts`, `m5-charts-tables` |
 | `m5-huckleberry-data-table` | The browsable table with grouped headers | The metric catalog stays | `m5-huckleberry-plots` |
 
 ### M6: `avandar-tui-tasks`
@@ -1086,7 +1095,7 @@ answered.
 | --- | --- | --- | --- |
 | `m6-tasks-core` | The crate with `task`, `last_good`, `watch` and its slots, `debounce`, `jobs` and `input_queue` on threads | No child processes, no async. Not in the umbrella yet. | `m2-publish-ready` |
 | `m6-tasks-process` | `process` and the `tokio` forms, proved with real children and grandchildren on three platforms, the umbrella's `tasks` | Includes the test for previously cancelled work (ATK-29). ATK-34 follows separately. | `m6-tasks-core` |
-| `m6-tasks-reaping` | Prove the Linux lister first and bound retained keepers (ATK-34). Check abandoned async runs (ATK-39) and correct the stream flag comment (ATK-40). | Only abandoned runs meeting the Unix exception. Required before the brain background slice and any first release. | `m6-tasks-process` |
+| `m6-tasks-reaping` | Prove the Linux lister first and bound retained keepers (ATK-34). Check abandoned async runs (ATK-39) and verify the corrected stream flag comment (ATK-40). | Only abandoned runs meeting the Unix exception. Required before the brain background slice and any first release. | `m6-tasks-process` |
 | `m6-dif-watchers` | The git watcher, the review-server poller, the take-once slot and the settle debounce | The wording of alerts stays dif's | `m6-tasks-process`, `m4-dif-theme` |
 | `m6-huckleberry-tasks` | The version check, the facts and data holders and the input queue | The hosted output still travels as strings until M9.a | `m6-tasks-process`, `m5-huckleberry-data-table` |
 
@@ -1095,8 +1104,8 @@ answered.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m7-pty-encoding` | The crate with `error`, `env`, `keys`, `paste`, `screen`, `queries`, `supervise` and the program lookup. Check replacement cells and resizes on both grids. | Pure tests without a child. Not in the umbrella yet. | `m4-style` |
-| `m7-pty-pane` | The Windows proofs first, then `pane` and `shutdown` with their threads, and a minimal `pane_lab` that proves input, resize, queries, tracked writes and cleanup in layers 3 to 7 | Only what the lab needs is drawn. Not in the umbrella yet. | `m7-pty-encoding`, `m3-term-labs` |
-| `m7-pty-render` | `render`, the `mouse` feature, the remaining `pane_lab` scenarios and the full matrix, the umbrella's `pty` and its `mouse` glue | Completes the crate | `m7-pty-pane` |
+| `m7-pty-pane` | Check error formatting before Task 3 (ATK-50), then the Windows proofs, `pane` and `shutdown` with their threads. Prove input, resize retries, cursor history, queries, tracked writes and cleanup in layers 3 to 7 with `pane_lab`. | Only what the lab needs is drawn. Not in the umbrella yet. | `m7-pty-encoding`, `m3-term-labs` |
+| `m7-pty-render` | Preserve wraps and distinguish hard breaks before `PaneSurface` (ATK-45, ATK-47). Add `render`, `mouse`, the remaining `pane_lab` scenarios and full matrix, then line drawing and repeat (ATK-44) before enabling `pty` and its `mouse` glue. | Completes the crate before any first release | `m7-pty-pane` |
 | `m7-dif-panes` | dif's agent pane and log pane are the toolkit's, bracketed paste is on and pastes are forwarded, and dif depends on the umbrella | Prompt typing stays until M8 | `m7-pty-render`, `m6-dif-watchers` |
 
 ### M8: `avandar-tui-agent`
@@ -1179,7 +1188,7 @@ umbrella's `mouse` glue they share.
 | --- | --- | --- | --- |
 | `brain-ratatui-030` | ratatui 0.30, crossterm 0.29, `tui-tree-widget` 0.24, `tui-term` 0.3 and `vt100` 0.16, in one change. Both manifests, `Cargo.toml` and `crates/brain-sync/Cargo.toml`, declare Rust 1.88. | No toolkit crate. The new versions draw an agent's faint text faint and keep the drawn cursor off rows of the history. A person sees nothing else change. | none |
 | `m13-brain-guard` | The guard, the panic hook, drawing on the controlling terminal. brain's present mouse setup, which leaves drags to the terminal, is a guard step of its own. | Fixes the missing restore after a crash. Bracketed paste stays off. | `brain-ratatui-030`, `m7-pty-render` |
-| `m13-brain-pane` | The pane with its environment, keys, paste, drawing, supervision and shutdown. The guard's bracketed paste step is turned on. | Keep the existing controller and preserve replacement cells and reply snapshots through a resize. | `m13-brain-guard` |
+| `m13-brain-pane` | The pane with its environment, keys, paste, drawing, supervision and shutdown. The guard's bracketed paste step is turned on. | Keep the existing controller and preserve replacement cells and reply snapshots through a resize. Check an immediate exit with observation delayed (BR-63) and the two-by-two minimum (BR-64). | `m13-brain-guard` |
 | `m13-brain-agent-input` | Input sequences, quoting, launch specs, adapters and resume evidence | Each active frontend keeps its stored key and launch rules. The three entries in `AgentKind::ALL` determine the set. Retired names stay retired. | `m13-brain-pane`, `m8-agent-control` |
 | `m13-brain-agent-control` | The controller, transport and registry | Two-phase launch with its checks stays possible | `m13-brain-agent-input` |
 | `m13-brain-style` | Roles, Oklab, wrapping, truncation and width math | Fixes width math | `m13-brain-agent-control` |
@@ -1198,7 +1207,7 @@ umbrella's `mouse` glue they share.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `roadmap-acceptance` | Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
-| `m2-first-release` | ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-34 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping` |
+| `m2-first-release` | ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-34 and ATK-44 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
 | `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
 | `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |
 | `brain-published-crates` | brain builds from one published version | The same. If `m13-brain-mouse` has started, this waits for it and builds on it. | `m2-first-release`, `m13-brain-cleanup` |
@@ -1345,6 +1354,8 @@ plans rest on. It was given for the user, not by them.
 | PX70, ATK-35 | Retain the fixed step or set a floor for dark selections | Add the floor for visibility | On dark backgrounds use the greater of 0.25 and the original Oklab lightness plus 0.125. Keep the light rule. | A fixed step alone on dark backgrounds | Yes | Require contrast of at least 1.30 on black and 1.25 through RGB(6,6,6). |
 | PX71, ATK-35 and ATK-37 | Together or separate, and which boundaries govern a copy | One style follow-up and one outward expansion when copying | `m4-style-corrections` owns both. Map drawn graphemes to source bytes and widen the final document selection once. | Separate fixes in different slices, copying a partial original grapheme | Yes | Keeps selection, width and source checks together without changing editing. |
 | PX72, ATK-40 | Correct the first sentence on `has_stream_left_open` or leave it | Describe the end of the wait accurately | Update only that sentence in `m6-tasks-reaping` after the process slice lands. | Retaining the old sentence or changing both | Yes | Reading may continue after the wait ends. The truncation sentence stays. |
+| PX79, ATK-34 | Which signal outcomes qualify under PX69? | Count a successful call or macOS `EPERM` for this exception alone | The keeper must actually issue the group signal with confirmed ownership. Keep the independent macOS recheck and every other PX69 guard. | Requiring success on macOS, accepting skips or other errors, or inferring an empty group | Yes | Even a lone ended child can give `EPERM` on macOS. A hidden descendant may survive. |
+| PX80, ATK-42 | Which daily summary row carries the average at an exact boundary? | Keep the formula and align with a bar of equal value | Draw the dots and number on the top filled row of that bar. Preserve clamping and all other rows. | Keeping the earlier screen row, rounding every position to the nearest row or using a broad tolerance | Yes | With 10, 8, 6, 8 over five rows, 10.0 stays on row one and 8.0 accompanies the dots on row two. No piped bytes change. |
 
 ### Open, with the default the plans use
 
@@ -1369,6 +1380,10 @@ In `m4-style` the 25 additional glyphs each measured one cell and the first
 person of a family measured two in every one of the thirteen configurations.
 The retained samples and reports back the glyph checks in later slices.
 
+The [process proofs](avandar-tui-tasks.md#process-proofs) landed with
+`m6-tasks-process`, including the Windows job and the macOS survivor.
+Keep their regressions green through the separate abandonment checks.
+
 Designs that a measurement can still change. Each is the first task of its
 slice, so a surprise arrives before the code that depends on it. A proof has a
 criterion. If the first design misses it, the slice changes the design and
@@ -1382,8 +1397,7 @@ behavior works.
 | Text another thread prints during a frame leaves nothing behind | `m3-term-guard` | The screen is clean after the next repaint, in every configuration |
 | Long, multi-line and non-ASCII pastes on Windows. One short line arrived as one burst in M0. | `m3-term-input` | Each arrives as one paste, whole |
 | `clip.exe` reads UTF-16 without a mark | `m3-term-input` | Text outside ASCII, down to one character, comes back whole |
-| Ending a job on the Windows runner ends the child and a grandchild, and the child's own end is seen while the grandchild holds a stream | `m6-tasks-process` | Both connections close and the job is empty after a timeout, a kill and a drop |
-| A survivor of another user is not taken for an empty group on macOS | `m6-tasks-process` | The run reports an incomplete cleanup that names a descendant |
+| An abandoned Unix run with an unavailable process list releases its keeper and ended child under the narrow exception | `m6-tasks-reaping` | Repeated runs leave no retained keeper or child. An owner can still retry, contrary evidence prevents release, and no abandoned run reports success on this evidence. |
 | A Windows child is in its job before it runs anything | `m7-pty-pane` | 400 starts in a row, half of them on a busy runner, and with the assignment held back on purpose |
 | The Windows child and a grandchild, attached or detached, are gone after a normal exit, a kill, a drop, a retry and the end of the app | `m7-pty-pane` | Each connection ends by itself and the job counts no process |
 | A Windows child's request for bracketed paste reaches the pane, and a child that never asks gets its text after the wait | `m7-pty-pane` | Both forms arrive whole |
