@@ -76,7 +76,10 @@ fn poll_queued() -> io::Result<bool> {
 
 /// Only the Windows console has records that hide the ones behind them.
 #[cfg(not(windows))]
-#[allow(clippy::unnecessary_wraps)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the Windows one, where reading can fail"
+)]
 const fn poll_queued() -> io::Result<bool> {
     Ok(false)
 }

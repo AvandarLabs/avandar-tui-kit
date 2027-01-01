@@ -8852,6 +8852,10 @@ that over plain values:
 Every paste has `\n` for a line break. One over a million characters arrives in
 pieces, and `settings_mut` changes these numbers or turns joining off.
 
+crossterm's `poll` says no after a console record that is no event, such as Shift
+or half an emoji, so `CrosstermEvents` reads on until it finds an event or no
+records are left.
+
 **An app that was busy** calls `discard_pending`, which throws away what was typed
 at a screen that is no longer there. It shows every key to the app first, so that
 Ctrl+Q still quits.
