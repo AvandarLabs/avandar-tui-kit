@@ -337,6 +337,8 @@ impl Drop for Process {
     /// earlier wait already took one. The keeper goes on with what is left.
     fn drop(&mut self) {
         self.board.close();
+        // Nobody takes the output any more, so nothing more is kept of it.
+        drop(self.board.take_output(std::process::ExitStatus::default()));
         if self.decision.order() != Order::EndSlowly {
             self.board.give_order(Order::End);
             self.board.wait_for_cleanup(self.cleanup_budget);

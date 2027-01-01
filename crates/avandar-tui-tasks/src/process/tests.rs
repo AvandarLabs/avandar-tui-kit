@@ -134,6 +134,21 @@ fn no_line_comes_after_the_report_that_says_settled() {
     assert_eq!(report.num_dropped_lines, 0);
 }
 
+#[test]
+fn output_after_a_drop_is_not_kept() {
+    let fake = FakeGroup::new(&[ended()], &[Left::Nobody]);
+    let mut settings = silent();
+    settings.stdout = StreamMode::Capture;
+    let process = Process::start(settings, Instant::now(), || Ok(fake.to_started())).unwrap();
+    let board = Arc::clone(&process.board);
+    board.keep_bytes(ProcessStream::Stdout, b"early");
+
+    drop(process);
+    board.keep_bytes(ProcessStream::Stdout, b"late");
+
+    assert_eq!(board.take_output(ExitStatus::default()).stdout, b"");
+}
+
 /// Cancels a run whose child is gone while a stream stays open, and counts the
 /// looks it takes to come to its result.
 fn count_looks_of_a_cancelled_run(is_cancel_a_drop: bool) -> u32 {
