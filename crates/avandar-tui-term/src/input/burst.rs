@@ -22,15 +22,36 @@ impl PressedKeys {
         let Event::Key(key) = event else { return };
         let code = to_same_key(key.code);
         if key.kind == KeyEventKind::Release {
-            self.codes.remove(&code);
-        } else {
+            if !self.codes.remove(&code) && matches!(code, KeyCode::Char(_)) {
+                self.remove_one_character();
+            }
+        } else if !matches!(key.code, KeyCode::Char('\u{10000}'..)) {
+            // A character above U+FFFF gets no release, so it is never down.
             self.codes.insert(code);
         }
+    }
+
+    fn remove_one_character(&mut self) {
+        let down = self.codes.iter().copied().find(is_character);
+        if let Some(code) = down {
+            self.codes.remove(&code);
+        }
+    }
+
+    /// Whether a release of `code` ends a key that is down. A symbol whose
+    /// modifier is let go first is released as the key's other character, so
+    /// any character that is down will do.
+    fn is_ended_by(&self, code: KeyCode) -> bool {
+        self.contains(code) || (is_character(&code) && self.codes.iter().any(is_character))
     }
 
     fn contains(&self, code: KeyCode) -> bool {
         self.codes.contains(&to_same_key(code))
     }
+}
+
+const fn is_character(code: &KeyCode) -> bool {
+    matches!(code, KeyCode::Char(_))
 }
 
 /// One value for a key with and without Shift, which may be let go first.
@@ -44,11 +65,11 @@ fn to_same_key(code: KeyCode) -> KeyCode {
 }
 
 /// What an event is to a run of keys.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(super) enum Part {
     /// This character of a paste.
     Character(char),
-    /// The release of a key whose press was seen. It adds nothing.
+    /// The release that ends a key seen to be down. It adds nothing.
     Release,
     /// Not part of a run.
     Other,
@@ -62,7 +83,7 @@ pub(super) fn classify_event(event: &Event, pressed_keys: &PressedKeys) -> Part 
     match key.kind {
         KeyEventKind::Press => key_to_character(key).map_or(Part::Other, Part::Character),
         KeyEventKind::Repeat => Part::Other,
-        KeyEventKind::Release if pressed_keys.contains(key.code) => Part::Release,
+        KeyEventKind::Release if pressed_keys.is_ended_by(key.code) => Part::Release,
         // The Windows console delivers a character that is not on the keyboard
         // as one release, with no press before it.
         KeyEventKind::Release => match key.code {

@@ -252,3 +252,29 @@ fn what_was_read_before_a_failure_is_passed_on_first() {
     );
     assert!(reader.next_event(LONG_WAIT).is_err());
 }
+
+#[test]
+fn a_symbol_whose_modifier_is_let_go_first_adds_one_character() {
+    let alt_gr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    for (symbol, modifiers, released) in
+        [('!', KeyModifiers::SHIFT, '1'), ('@', alt_gr, 'q')]
+    {
+        let mut keys = paste_as_keys("Wow");
+        keys.push(press_with(KeyCode::Char(symbol), modifiers));
+        keys.push(release(KeyCode::Char(released)));
+        keys.extend(paste_as_keys(" nice"));
+        // No key is left down, so a release alone is still a character.
+        keys.push(release(KeyCode::Char('界')));
+        let expected_text = format!("Wow{symbol} nice界");
+        assert_eq!(read_without_waiting(keys), [create_paste(&expected_text)]);
+    }
+}
+
+#[test]
+fn a_character_with_no_release_does_not_stay_down() {
+    // crossterm gives a character above U+FFFF as a press alone.
+    let mut keys = paste_as_keys("abcdefg");
+    keys.push(press(KeyCode::Char('🦀')));
+    keys.push(release(KeyCode::Char('界')));
+    assert_eq!(read_without_waiting(keys), [create_paste("abcdefg🦀界")]);
+}
