@@ -611,6 +611,9 @@ alongside the reply parsers. When Milestone 3 builds `avandar-tui-term`,
 `capability_probe` is rewritten over that crate's modules and `rig/probe`
 leaves the workspace.
 
+**Note.** The `.cmd` shim measurement (`cmd_shim`) now lives in `rig/checks`,
+not `rig/probe`. The consequences above are kept as first decided.
+
 **Revisit when.** Milestone 3 lands `avandar-tui-term` and moves
 `capability_probe` into its permanent home.
 

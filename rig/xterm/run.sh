@@ -14,7 +14,7 @@ fail_missing_node() {
     color_reset=$'\033[0m'
   fi
   printf '%s❌ run.sh: Could not find '\''node'\'' in PATH.%s\n' "$color_error" "$color_reset" >&2
-  printf '  %s⚠️ Install Node.js (>= 20) and ensure '\''node'\'' is in PATH, then retry.%s\n' "$color_warn" "$color_reset" >&2
+  printf '  %s⚠️ Install Node.js (>= 22) and ensure '\''node'\'' is in PATH, then retry.%s\n' "$color_warn" "$color_reset" >&2
   exit 1
 }
 
