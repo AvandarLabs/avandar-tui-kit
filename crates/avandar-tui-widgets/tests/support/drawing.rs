@@ -1,5 +1,6 @@
 //! What every part that draws lines is held to.
 
+use avandar_tui_widgets::style::width::cell_width;
 use avandar_tui_widgets::{Palette, Theme};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::{Rect, Size};
@@ -45,16 +46,20 @@ pub fn assert_draws_lines(widget: impl Widget, lines: &[Line<'_>], size: Size) {
     let area = Rect::new(2, 1, size.width, size.height);
     let screen = Rect::new(0, 0, size.width + 4, size.height + 2);
     let mut expected = Buffer::filled(screen, Cell::new("~"));
-    for (row, line) in area.rows().zip(lines) {
-        let room = Rect::new(0, 0, size.width + 9, 1);
-        let mut wide = Buffer::filled(room, Cell::new("~"));
-        line.render(room, &mut wide);
-        let outside = &wide.content()[usize::from(size.width)..];
+    for line in lines {
+        let text: String = line.spans.iter().map(|span| &*span.content).collect();
         assert!(
-            outside.iter().all(|cell| cell.symbol() == "~"),
+            cell_width(&text) <= usize::from(size.width),
             "{line:?} is wider than {size}"
         );
-        line.render(row, &mut expected);
+    }
+    for (row, line) in area.rows().zip(lines) {
+        assert_eq!(line.alignment, None, "{line:?}");
+        // Not `Line::render`, which measures a span as one string.
+        if !line.spans.is_empty() {
+            expected.set_style(row, line.style);
+            expected.set_line(row.x, row.y, line, row.width);
+        }
     }
     let mut drawn = Buffer::filled(screen, Cell::new("~"));
     widget.render(area, &mut drawn);
