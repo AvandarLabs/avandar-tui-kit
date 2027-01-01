@@ -109,6 +109,14 @@ fn both_sides_keep_the_style_of_their_line() {
 }
 
 #[test]
+fn the_left_side_looks_the_same_with_and_without_the_right_one() {
+    let left = Line::from("status").on_blue().right_aligned();
+    let alone = Line::from("status".on_blue());
+    assert_eq!(join_to_width(&left, &Line::default(), 20), alone);
+    assert_eq!(join_to_width(&left, &Line::from("3 of 12"), 8), alone);
+}
+
+#[test]
 fn a_narrow_column_leaves_its_share_to_the_wide_ones() {
     assert_eq!(allocate_column_widths(&[4, 40, 9], 30), [4, 17, 9]);
     assert_eq!(allocate_column_widths(&[3, 5, 7], 40), [3, 5, 7]);

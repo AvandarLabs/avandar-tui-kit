@@ -74,7 +74,9 @@ pub fn join_to_width(left: &Line<'_>, right: &Line<'_>, width: u16) -> Line<'sta
     // The space between the two, and as much of the left text.
     let space = usize::from(left_width > 0);
     if right_width == 0 || right_width + space + space > width {
-        return truncate_line(left, width);
+        let mut spans = Vec::new();
+        push_line(&mut spans, &truncate_line(left, width));
+        return Line::from(spans);
     }
     let room = width - right_width;
     let left = truncate_line(left, room - space);
