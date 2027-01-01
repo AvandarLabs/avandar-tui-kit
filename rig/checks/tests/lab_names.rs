@@ -68,7 +68,8 @@ fn list_entries(directory: &Path) -> Vec<PathBuf> {
 }
 
 fn is_skipped_file(path: &Path) -> bool {
-    path.file_name().is_some_and(|name| name == SKIPPED_FILE_NAME)
+    path.file_name()
+        .is_some_and(|name| name == SKIPPED_FILE_NAME)
         || path.extension().is_some_and(|extension| {
             SKIPPED_FILE_EXTENSIONS
                 .iter()
