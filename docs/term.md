@@ -200,4 +200,10 @@ the line may be there.
 The scenarios are plain data in `rig/xterm/src/labs/term_lab/runs.mjs`, and the
 checks are in `checks.mjs` beside it. The browser harness, Orca and iTerm2 only
 bring the keys and collect the evidence, so all of them assert the same.
+
+A look at the screen is tied to what it is there to see. After a key it waits for
+a frame the lab drew for that key, or a later one, and after a redraw for a
+repaint. A look that never sees it fails the run. Only iTerm2 without tmux may
+have no rows to read, and under tmux 3.3 the looks around a paste switch also
+wait for the outer terminal's paste mode.
 [`testing.md`](testing.md) has the commands of each layer.

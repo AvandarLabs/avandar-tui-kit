@@ -43,8 +43,8 @@ const FULL_MODES = Object.freeze({
 export const CLICKED_CELL = Object.freeze({ column: 4, row: 4 });
 
 const press = (key, until = null) => ({ action: 'press', value: key, until });
-/** Waits until the last frame is on the screen, and keeps what is seen by name. */
-const lookAs = (name) => ({ action: 'look', value: name });
+/** Waits until a frame is on the screen, one drawn for a key if named, and keeps what is seen. */
+const lookAs = (name, drawnFor = null) => ({ action: 'look', value: name, drawn_for: drawnFor });
 const PRESSED = Object.freeze({ kind: 'event', event: { kind: 'Key', key_kind: 'Press' } });
 
 /** What happens once the lab has given the terminal back and reads one line. */
@@ -82,7 +82,7 @@ function listRedirectedRuns() {
   return ['stderr', 'tty'].map((screen) => createRun(`redirected-${screen}`, {
     args: ['--screen', screen, '--redirect-stdout'],
     // A key that arrives with no Enter shows that raw mode holds.
-    steps: [press('x', PRESSED), lookAs('typed'), press('q')],
+    steps: [press('x', PRESSED), lookAs('typed', { last_event: "Char('x')" }), press('q')],
     // The result is in the file, so nothing of the lab is left on the screen.
     finalText: null,
   }));
@@ -119,9 +119,9 @@ function listAppStepRuns() {
 }
 
 function listPasteRuns() {
-  const shared = { args: ['--without', 'paste'], modes: PASTE_OFF_MODES };
+  const shared = { args: ['--without', 'paste'], modes: PASTE_OFF_MODES, isOuterPasteMatched: true };
   const switchPaste = (name) => [
-    press('p', { kind: 'terminal_state', phase: 'paste-switched' }), lookAs(name),
+    press('p', { kind: 'terminal_state', phase: 'paste-switched' }), lookAs(name, { last_event: "Char('p')" }),
   ];
   return [
     createRun('paste-switch', {
@@ -167,16 +167,16 @@ const RUN_LISTS = Object.freeze({
   inline: () => [createRun('inline', {
     args: ['--profile', 'inline', '--log-output'],
     modes: { 'alternate-screen': false, 'hidden-cursor': false, paste: true, focus: false, mouse: false },
-    steps: [press('x', PRESSED), lookAs('typed'), press('q')],
+    steps: [press('x', PRESSED), lookAs('typed', { last_event: "Char('x')" }), press('q')],
   })],
   'child-program': () => [createRun('child-program', {
     args: ['--log-output'],
-    steps: [press('s', { kind: 'frame', is_repaint: true }), lookAs('resumed'), press('q')],
+    steps: [press('s', { kind: 'frame', is_repaint: true }), lookAs('resumed', { last_event: "Char('s')", is_repaint: true }), press('q')],
   })],
   'panic-background': () => [createRun('panic-background', {
     args: ['--log-output'],
     steps: [
-      press('t', { kind: 'frame', is_repaint: true }), lookAs('repainted'),
+      press('t', { kind: 'frame', is_repaint: true }), lookAs('repainted', { last_event: "Char('t')", is_repaint: true }),
       press('x', PRESSED), press('q'),
     ],
   })],

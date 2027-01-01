@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 
-import { isShown } from './evidence.mjs';
+import { isFrameShown, isShown } from './evidence.mjs';
 import { CLICKED_CELL, TEXTS } from './runs.mjs';
 import { checkAnswers, checkLook, checkNothingLeft, findRecord } from './state_checks.mjs';
 
@@ -36,7 +36,7 @@ function checkSkippedSteps({ records, configuration }, run) {
 
 /** What holds in every run: modes while it runs, and nothing left after it. */
 function checkEveryRun(run, evidence) {
-  const { records, looks, exitCode } = evidence;
+  const { records, looks, exitCode, configuration } = evidence;
   assert.equal(exitCode, run.exitCode, 'exit code');
   assert.equal(ofKind(records, 'child_exit')[0].exit_code, run.exitCode, 'exit code of the lab itself');
   if (run.isReadyExpected) {
@@ -45,18 +45,22 @@ function checkEveryRun(run, evidence) {
     assert.ok(!held.is_echo && !held.is_line_mode, 'raw mode holds');
     checkAnswers(evidence, 'entered', run.modes);
     // Any logged frame: Windows sends a resize at startup, which redraws before the look.
-    checkFrameSeen(evidence, 'entered');
+    checkFrameSeen(evidence, run, 'entered');
     checkLook(evidence, 'entered', run.modes);
   }
+  // Only iTerm2 without tmux has no way to read its screen.
+  const unread = Object.keys(looks).find((name) => looks[name].rows === null);
+  assert.ok(unread === undefined || (configuration.terminal === 'iterm2' && configuration.tmux === 'none'),
+    `the rows of '${unread}' cannot be read`);
   checkNothingLeft(evidence);
   assert.ok(isShown(looks.after, { text: run.finalText }), `'${run.finalText}' is on the shell's screen`);
   assert.equal(ofKind(records, 'line_after_exit')[0].text, TEXTS.afterExit, 'what the shell reads afterwards');
 }
 
-/** The look shows a frame the lab logged. Which one was current then is not recorded. */
-function checkFrameSeen({ records, looks }, name) {
-  const frames = ofKind(records, 'frame').map((record) => record.rows);
-  assert.ok(frames.some((frameRows) => isShown(looks[name], { frameRows })), `a logged frame is whole in '${name}'`);
+/** The look shows a frame the run's step waits for, by the same rule as the wait. */
+function checkFrameSeen({ records, looks }, run, name) {
+  const { drawn_for: drawnFor } = run.steps.find((step) => step.action === 'look' && step.value === name);
+  assert.ok(isFrameShown(looks[name], records, drawnFor), `a logged frame is whole in '${name}'`);
 }
 
 function checkSetupFails(run, { records }) {
@@ -71,7 +75,7 @@ function checkRedirected(run, evidence) {
   const { records } = evidence;
   const keyIndex = records.findIndex((record) => record.kind === 'event' && record.event.key_kind === 'Press');
   assert.ok(keyIndex >= 0 && ofKind(records.slice(keyIndex), 'frame').length > 0, 'a frame is drawn after the key');
-  checkFrameSeen(evidence, 'typed');
+  checkFrameSeen(evidence, run, 'typed');
 }
 
 function checkInline(run, evidence) {
@@ -80,7 +84,7 @@ function checkInline(run, evidence) {
     assert.ok(!output.includes(sequence), `${label} in the output of a prompt`);
   }
   assert.ok(output.includes('\x1b[?25h'), 'the cursor is always shown');
-  checkFrameSeen(evidence, 'typed');
+  checkFrameSeen(evidence, run, 'typed');
 }
 
 function checkChildProgram(run, evidence) {
@@ -89,7 +93,7 @@ function checkChildProgram(run, evidence) {
   checkAnswers(evidence, 'restored', nothing);
   checkAnswers(evidence, 'resumed', run.modes);
   checkLook(evidence, 'resumed', run.modes);
-  checkFrameSeen(evidence, 'resumed');
+  checkFrameSeen(evidence, run, 'resumed');
   assert.ok(isShown(looks.after, { text: TEXTS.child }), 'the line of the child on the shell\'s screen');
   assert.ok(!joinOutput(records).includes('\x1b[6n'), 'no question for the cursor');
 }
@@ -106,7 +110,7 @@ function checkPanicBackground(run, evidence) {
   assert.match(kept.location, /interface\.rs:\d+:\d+$/);
   checkAnswers(evidence, 'after-background-panic', run.modes);
   checkLook(evidence, 'repainted', run.modes);
-  checkFrameSeen(evidence, 'repainted');
+  checkFrameSeen(evidence, run, 'repainted');
 }
 
 function checkPanicOtherThread(run, { records }) {

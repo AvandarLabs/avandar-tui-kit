@@ -138,10 +138,11 @@ test('a redirected run has to draw a frame after the typed key', () => {
   const [run] = listRuns('redirected', DIRECT_CONFIGURATION);
   const redirected = { kind: 'redirected_stdout', text: `${TEXTS.result}\n` };
   const key = { kind: 'event', event: { kind: 'Key', key_kind: 'Press' } };
-  const frame = { kind: 'frame', number: 2, is_repaint: false, rows: [...FRAME_ROWS] };
+  const rows = ["00 term_lab frame 2 last event: Char('x')"];
+  const frame = { kind: 'frame', number: 2, is_repaint: false, rows };
   const check = (records) => {
     const evidence = createEvidence(run, records);
-    evidence.looks.typed = evidence.looks.entered;
+    evidence.looks.typed = { ...evidence.looks.entered, rows: [...rows] };
     // Nothing of the lab is left on the screen: the result went to a file.
     evidence.looks.after.rows = [''];
     checkRun('redirected', run, evidence);

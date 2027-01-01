@@ -49,6 +49,20 @@ def is_shown(rows: list[str] | None, frame_rows: list[str] | None, text: str | N
     return trimmed + missing_rows == frame_rows
 
 
+def is_frame_shown(
+    rows: list[str] | None, records: list[dict[str, object]], drawn_for: Mapping[str, object] | None
+) -> bool:
+    """The rule of `isFrameShown` in the shared checks."""
+    frames = [record for record in records if record["kind"] == "frame"]
+    if drawn_for is not None:
+        named = f"last event: {drawn_for['last_event']}"
+        start = next((index for index, frame in enumerate(frames)
+                      if (not drawn_for.get("is_repaint") or frame["is_repaint"])
+                      and any(named in row for row in frame["rows"])), len(frames))  # type: ignore[union-attr]
+        frames = frames[start:]
+    return any(is_shown(rows, frame["rows"], None) for frame in frames)  # type: ignore[arg-type]
+
+
 class LabSession:
     """Does what a run's steps say, and keeps each look at the screen by name."""
 
@@ -75,14 +89,17 @@ class LabSession:
 
         return poll_until(find, self.context.timeout_seconds, f"a record like {dict(pattern)}")
 
-    def look_at_frame(self, name: str) -> None:
-        """Waits until the last frame is on the screen, and keeps what is seen."""
+    def look_at_frame(self, name: str, drawn_for: Mapping[str, object] | None) -> None:
+        """Waits until a frame the step may show is on the screen, and fails if none ever is."""
 
-        def is_frame_shown(rows: list[str] | None) -> bool:
-            frames = [record["rows"] for record in self.read_records() if record["kind"] == "frame"]
-            return is_shown(rows, frames[-1] if frames else None, None)  # type: ignore[arg-type]
+        def is_expected(rows: list[str] | None) -> bool:
+            return is_frame_shown(rows, self.read_records(), drawn_for)
 
-        self._look(name, is_frame_shown)
+        self._look(name, is_expected)
+        rows = self.looks[name]["rows"]
+        if not is_expected(rows):  # type: ignore[arg-type]
+            reason = f"The look '{name}' never saw what it waited for, with the rows {rows}."
+            raise DriverRuntimeError(reason, "Inspect the archived lab log and the VM screenshot.")
 
     def look_at_text(self, name: str, text: str | None) -> None:
         """Waits until `text` is on the screen, and keeps what is seen."""
@@ -118,7 +135,7 @@ class LabSession:
     def take_step(self, step: Mapping[str, object]) -> None:
         """Does one step, and waits for the record it leads to."""
         if step["action"] == "look":
-            self.look_at_frame(str(step["value"]))
+            self.look_at_frame(str(step["value"]), step.get("drawn_for"))  # type: ignore[arg-type]
             return
         num_records = len(self.read_records())
         getattr(self, f"_{step['action']}")(step.get("value"))

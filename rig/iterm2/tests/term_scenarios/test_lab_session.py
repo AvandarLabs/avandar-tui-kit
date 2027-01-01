@@ -76,7 +76,26 @@ class LabSessionTests(unittest.TestCase):
             self.session.look_at_text("after", "a result")
         self.assertEqual(self.session.looks["after"]["rows"], ["$"])
 
+    def test_a_look_at_a_frame_that_never_shows_fails_with_its_name_and_rows(self) -> None:
+        self._record(
+            {"kind": "frame", "is_repaint": False, "rows": ["last event: none"]},
+            {"kind": "frame", "is_repaint": False, "rows": ["last event: Char('t')"]},
+        )
+        step = {"action": "look", "value": "repainted",
+                "drawn_for": {"last_event": "Char('t')", "is_repaint": True}}
+        for screen in ("last event: none", "last event: Char('t')"):
+            with (
+                mock.patch.object(lab_session, "read_tmux_rows", return_value=[screen]),
+                self.assertRaisesRegex(DriverRuntimeError, "look 'repainted' never saw.*last event"),
+            ):
+                self.session.take_step(step)
+        self._record({"kind": "frame", "is_repaint": True, "rows": ["repaint, last event: Char('t')"]},
+                     {"kind": "frame", "is_repaint": False, "rows": ["release, last event: Char('t')"]})
+        with mock.patch.object(lab_session, "read_tmux_rows", return_value=["release, last event: Char('t')"]):
+            self.session.take_step(step)
+
     def test_a_screen_that_cannot_be_captured_yet_is_looked_at_again(self) -> None:
+        self._record({"kind": "frame", "rows": ["$"]})
         not_started = DriverRuntimeError("no tmux server yet", "Wait.")
         with mock.patch.object(lab_session, "read_tmux_rows", side_effect=[not_started, ["$"]]):
             self.session.take_step({"action": "look", "value": "entered"})

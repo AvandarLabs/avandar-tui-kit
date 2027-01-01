@@ -1,5 +1,7 @@
 /** Drives one run of the terminal laboratory and collects what there is to check. */
 
+import assert from 'node:assert/strict';
+
 import { isTmux33Version } from '../../tmux_version.mjs';
 import { STEPS_AFTER_EXIT } from './runs.mjs';
 
@@ -10,11 +12,6 @@ export function matchesPattern(value, pattern) {
   if (pattern === null || typeof pattern !== 'object') return value === pattern;
   return value !== null && typeof value === 'object'
     && Object.entries(pattern).every(([key, expected]) => matchesPattern(value[key], expected));
-}
-
-/** The rows of the last frame the lab says it drew, or `null` before the first. */
-export function findLastFrameRows(records) {
-  return records.findLast((record) => record.kind === 'frame')?.rows ?? null;
 }
 
 /**
@@ -32,6 +29,14 @@ export function isShown(look, { frameRows = null, text = null }) {
     : frameRows.every((row, index) => row === (rows[index] ?? '')) && rows.length <= frameRows.length;
 }
 
+/** Whether a look shows a logged frame, from the first drawn for the key it is `drawnFor`, if any. */
+export function isFrameShown(look, records, drawnFor = null) {
+  const frames = records.filter((record) => record.kind === 'frame');
+  const start = drawnFor === null ? 0 : frames.findIndex((frame) => (!drawnFor.is_repaint || frame.is_repaint)
+    && frame.rows.some((row) => row.includes(`last event: ${drawnFor.last_event}`)));
+  return start >= 0 && frames.slice(start).some((frame) => isShown(look, { frameRows: frame.rows }));
+}
+
 /** Looks until the terminal has caught up, and returns the last look either way. */
 async function lookUntil(session, isExpected) {
   const deadline = Date.now() + session.timeoutMs;
@@ -43,10 +48,18 @@ async function lookUntil(session, isExpected) {
   return look;
 }
 
-async function takeStep(session, step, looks) {
+async function takeStep(session, run, step, looks) {
   if (step.action === 'look') {
-    looks[step.value] = await lookUntil(session, (look) => (
-      isShown(look, { frameRows: findLastFrameRows(session.readRecords()) })));
+    const isExpected = (look) => {
+      const records = session.readRecords();
+      // tmux 3.3's client follows its pane: the outer pastes are what the guard's last record says.
+      return isFrameShown(look, records, step.drawn_for) && !(run.isOuterPasteMatched && isTmux33Version(look.tmuxVersion)
+        && look.isOuterPasteOn !== records.findLast((record) => record.kind === 'guard').active_steps.includes('paste'));
+    };
+    const look = await lookUntil(session, isExpected);
+    assert.ok(isExpected(look), `${run.name}: the look '${step.value}' never saw what it waited for, `
+      + `with the rows ${JSON.stringify(look.rows)}`);
+    looks[step.value] = look;
     return;
   }
   const numRecords = session.readRecords().length;
@@ -83,12 +96,12 @@ export function isShellState({ terminalState, paneFlags, isOuterPasteOn = false,
 export async function collectEvidence(session, run) {
   const looks = {};
   if (run.isReadyExpected) await session.waitForReady();
-  for (const step of run.steps) await takeStep(session, step, looks);
+  for (const step of run.steps) await takeStep(session, run, step, looks);
   await session.waitForRecords(
     (records) => records.find((record) => record.kind === 'supervised'), 'the end of the lab');
   looks.after = await lookUntil(session, (look) => (
     isShellState(look) && isShown(look, { text: run.finalText })));
-  for (const step of STEPS_AFTER_EXIT) await takeStep(session, step, looks);
+  for (const step of STEPS_AFTER_EXIT) await takeStep(session, run, step, looks);
   const exitCode = await session.waitForExit();
   return { records: session.readRecords(), looks, exitCode };
 }
