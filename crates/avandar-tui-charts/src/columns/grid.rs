@@ -47,7 +47,11 @@ mod tests {
                     for value in 0..=peak {
                         let scale = f64::from(divisor);
                         let expected = (peak - value) * u32::from(height) / peak;
-                        let row = find_average_row(f64::from(value) / scale, f64::from(peak) / scale, height);
+                        let row = find_average_row(
+                            f64::from(value) / scale,
+                            f64::from(peak) / scale,
+                            height,
+                        );
                         assert_eq!(u32::from(row), expected.min(u32::from(height - 1)));
                     }
                 }

@@ -17,7 +17,10 @@ fn average_dots_follow_exact_boundaries() {
     let rows = draw(&[10.0, 8.0, 6.0, 8.0], 8.0, 5);
     assert!(rows[0].trim_start().starts_with("10.0\u{2502}"));
     assert!(!rows[0].contains('\u{b7}'));
-    assert_eq!(rows[1].trim_start(), format!("8.0\u{2502}{}", "\u{b7}".repeat(16)));
+    assert_eq!(
+        rows[1].trim_start(),
+        format!("8.0\u{2502}{}", "\u{b7}".repeat(16))
+    );
     let chart = ColumnChart::new([10.0, 8.0, 6.0, 8.0].map(Some)).with_average(Some(8.0));
     crate::support::check_part(
         |size, theme| chart.to_lines(size, theme),
@@ -39,5 +42,9 @@ fn check_row(peak: i32, scaled: i32, height: u16, divisor: i32) {
     let maximum = f64::from(peak) / f64::from(divisor);
     let rows = draw(&[maximum, average], average, height);
     let actual = rows.iter().position(|row| row.contains('\u{b7}'));
-    assert_eq!(actual, usize::try_from(expected).ok(), "{peak} {scaled} {height} {divisor}");
+    assert_eq!(
+        actual,
+        usize::try_from(expected).ok(),
+        "{peak} {scaled} {height} {divisor}"
+    );
 }

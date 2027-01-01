@@ -273,12 +273,18 @@ fn a_padded_selected_cell_is_trimmed_when_its_column_is_narrowed() {
     let mut state = create_state(&table, 9, &[]);
     assert_eq!(browse(&table, &mut state, 9, 3)[1], "a \u{2502}  [12]");
     let _ = state.apply(DataTableMotion::NextRow);
-    assert_eq!(browse(&table, &mut state, 9, 3)[2], "b \u{2502} [12\u{2026}]");
+    assert_eq!(
+        browse(&table, &mut state, 9, 3)[2],
+        "b \u{2502} [12\u{2026}]"
+    );
 }
 
 #[test]
 fn notes_are_drawn_at_the_left() {
-    let notes = vec![Line::raw("mid").centered(), Line::raw("end").right_aligned()];
+    let notes = vec![
+        Line::raw("mid").centered(),
+        Line::raw("end").right_aligned(),
+    ];
     let table = create_garden().with_notes(notes);
     let state = DataTableState::new();
     let lines = table.browse(&state).to_lines(Size::new(40, 8), &theme());

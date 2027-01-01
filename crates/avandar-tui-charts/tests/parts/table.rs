@@ -124,7 +124,10 @@ fn each_printed_row_has_the_paint_of_its_kind() {
 fn a_narrowed_column_trims_before_it_cuts() {
     let table = DataTable::new(
         vec![TableColumn::new("   Padded", 3)],
-        vec![create_row("x", &["      123456"]), create_row("y", &[" 7 "])],
+        vec![
+            create_row("x", &["      123456"]),
+            create_row("y", &[" 7 "]),
+        ],
     );
     let lines = |heading: &str, long: &str, short: &str| {
         [

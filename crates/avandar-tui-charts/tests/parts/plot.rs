@@ -207,17 +207,9 @@ fn to_cells(line: &Line<'_>) -> Vec<(char, Style)> {
 fn every_piece_of_a_plot_has_its_paint() {
     let red = Style::new().fg(Color::Red);
     let green = Style::new().fg(Color::Green);
-    let flat = PlotSeries::new(
-        points(&[(0.0, 1.0), (10.0, 1.0)]),
-        PlotPattern::Solid,
-        red,
-    )
-    .with_markers(vec![marker(5.0, 2.0, 'o')]);
-    let upright = PlotSeries::new(
-        points(&[(5.0, 0.0), (5.0, 2.0)]),
-        PlotPattern::Solid,
-        green,
-    );
+    let flat = PlotSeries::new(points(&[(0.0, 1.0), (10.0, 1.0)]), PlotPattern::Solid, red)
+        .with_markers(vec![marker(5.0, 2.0, 'o')]);
+    let upright = PlotSeries::new(points(&[(5.0, 0.0), (5.0, 2.0)]), PlotPattern::Solid, green);
     let lines = LinePlot::new(vec![flat, upright], 10.0)
         .with_ticks(ticks(&[(0.0, "a"), (10.0, "b")]))
         .to_lines(Size::new(17, 5), &theme());
