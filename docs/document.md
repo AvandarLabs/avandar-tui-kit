@@ -115,11 +115,14 @@ Lines may come and go many times between two draws. The next layout catches up:
 3. A log that follows goes to its last page.
 
 A selection counts rows from the first line the log held, so it stays on its
-text while old lines go.
+text while old lines go. `LogState::lay_out` starts the numbering again for a
+new width or theme, and after `replace_lines`, so the app drops the selection
+then.
 
-`LogTail` reads the end of a file: one look at its metadata, one bounded read,
-whole lines, except when one line is longer than the byte limit. It opens
-nothing but a regular file, because opening a pipe can block. There is no
+`LogTail` reads the end of a file. It checks that it is a regular file before it
+opens it, because opening a pipe can block, and then does one bounded read from
+its end. It gives whole lines, except when one line is longer than the byte
+limit. There is no
 watcher and no timer here. The app reads again when it wants to and calls
 `replace_lines`.
 
@@ -146,8 +149,10 @@ target. Without one there is no target. Widening restores the saved place.
 
 ## Opening
 
-An `Opener` opens a target without taking over the terminal. What it would run
-is a `CommandLine`, a value that is the same on every platform the tests run on.
+An `Opener` opens a target without taking over the terminal. A command this
+crate builds itself is a `CommandLine`, a value the tests compare on every
+platform. `SystemOpener`, and `RevealOpener` on Linux, go through the `open`
+crate instead.
 
 | Opener | Runs |
 | --- | --- |
@@ -159,9 +164,10 @@ is a `CommandLine`, a value that is the same on every platform the tests run on.
 A path comes from text on screen, so the openers that build its argument keep it
 data:
 
-- No command goes through a shell. tmux gets the editor and each argument
-  separately, with the one thing it would read itself escaped: a `;` that ends an
-  argument.
+- No path or address becomes part of a shell command. On Windows the `open`
+  crate starts PowerShell, which reads the target from an environment variable.
+  tmux gets the editor and each argument separately, with the one thing it would
+  read itself escaped: a `;` that ends an argument.
 - A relative path for the system handler or `open -R` gets `./` in front,
   because a name such as `mailto:a@b.com` is also an address.
 - For an editor, a path that starts with `-` or `+` gets `./` in front, because
@@ -181,6 +187,6 @@ Layers 1 and 2 of [testing.md](testing.md): the crate neither reads nor writes a
 terminal, and every glyph it adds is one the capability probe measured. The copy
 tests put text through every width and compare what comes back with the source.
 
-Command lines are compared as values for every platform. Two tests start a
-program: the test program itself, and an editor in a private tmux server on
-macOS and Linux.
+Command lines are compared as values for every platform. Two test files start
+programs: one runs the test program itself, and one runs an editor in a private
+tmux server on macOS and Linux.

@@ -1257,7 +1257,8 @@ in front.
   `is_text_file` for a path, and the system handler for everything else.
 - An app resolves a relative path with `Target::resolved_against` before it
   opens one. An opener does not guess a base directory.
-- The openers work on three platforms. Which systems an app supports is still
+- The openers work on three platforms, except `RevealOpener`, which is held on
+  Windows. Which systems an app supports is still
   that app's own statement, and adopting this crate changes none.
 
 ### Errors
@@ -1697,5 +1698,5 @@ Editing extends what is then released and changes none of it.
 | --- | --- | --- |
 | 1 | Wrap an upstream editor, or own the buffer? | Settled by the [survey](#survey-result): own the buffer. |
 | 2 | Should raw HTML in markdown be shown? | No for now, and the docs say so. Show it in `Faint` if an app's documents lose text that matters. |
-| 3 | Can the hosted Windows runner show that Explorer selected the revealed file? | Try it first in `m9a-document-open`. If it cannot, revealing on Windows is held until this spec is changed, and does not count as done. |
+| 3 | Can the hosted Windows runner show that Explorer selected the revealed file? | It was tried in `m9a-document-open` and the hosted run failed, so revealing on Windows is held until this spec is changed, and does not count as done. See the [pending proofs](roadmap.md#pending-proofs). |
 | 4 | Should a long log lay out only what is in view? | Not until 10,000 lines are measured to be slow. |
