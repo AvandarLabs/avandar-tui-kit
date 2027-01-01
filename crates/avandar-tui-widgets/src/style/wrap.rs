@@ -122,9 +122,10 @@ impl fmt::Debug for WrappedRow {
 pub fn wrap_line_to_rows(line: &Line<'_>, width: u16) -> Vec<WrappedRow> {
     let joined = JoinedLine::from_line(line);
     let clusters = joined.clusters(usize::from(width));
+    let mut span_index = 0;
     split_into_rows(&clusters, width)
         .into_iter()
-        .map(|row| create_row(line, &joined, &clusters, &row))
+        .map(|row| create_row(line, &joined, &clusters, &row, &mut span_index))
         .collect()
 }
 
@@ -285,6 +286,7 @@ fn create_row(
     joined: &JoinedLine<'_>,
     clusters: &[PortableCluster<'_>],
     row: &RowSplit,
+    span_index: &mut usize,
 ) -> WrappedRow {
     let drawn = &clusters[row.drawn.clone()];
     let mut width = 0;
@@ -307,7 +309,7 @@ fn create_row(
     }
     let text_end = joined.text.len();
     WrappedRow {
-        line: create_line_like(source, joined.to_spans(drawn)),
+        line: create_line_like(source, joined.to_spans_from(span_index, drawn)),
         source_range: match cells.as_slice() {
             [first, .., last] => first.source.start..last.source.end,
             [only] => only.source.clone(),

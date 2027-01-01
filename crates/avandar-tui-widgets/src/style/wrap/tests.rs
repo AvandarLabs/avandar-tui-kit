@@ -11,6 +11,7 @@ use crate::style::{truncate_line, truncate_to_width};
 
 mod differential;
 mod limit;
+mod spans;
 
 fn wrap_text(text: &str, width: u16) -> Vec<WrappedRow> {
     wrap_line_to_rows(&Line::from(Span::raw(text)), width)

@@ -12,8 +12,10 @@ use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::width::{MAX_COUNTED_CELLS, cluster_width, is_past_limit};
+use count_span_ends_read::count_span_end_read;
 
 mod count_bytes_read;
+pub(super) mod count_span_ends_read;
 mod rewrite;
 mod rules;
 mod settle;
@@ -76,23 +78,29 @@ impl<'a> JoinedLine<'a> {
     /// `clusters` in the styles of their spans. Neighbors with equal styles
     /// are one span.
     pub fn to_spans(&self, clusters: &[PortableCluster<'_>]) -> Vec<Span<'static>> {
+        self.to_spans_from(&mut 0, clusters)
+    }
+
+    /// [`Self::to_spans`] for clusters that start in the span at `span_index`
+    /// or after it. Leaves there the span of the last one, so rows styled in
+    /// order pass each span once.
+    pub fn to_spans_from(
+        &self,
+        span_index: &mut usize,
+        clusters: &[PortableCluster<'_>],
+    ) -> Vec<Span<'static>> {
         // The clusters are in order, so the span of each is found by walking
         // on from the span of the one before it.
-        let mut index = clusters.first().map_or(0, |first| {
-            self.span_ends
-                .partition_point(|(end, _)| *end <= first.style_offset)
-        });
         clusters.iter().fold(Vec::new(), |mut spans, cluster| {
-            while self
-                .span_ends
-                .get(index)
-                .is_some_and(|(end, _)| *end <= cluster.style_offset)
-            {
-                index += 1;
+            while self.span_ends.get(*span_index).is_some_and(|(end, _)| {
+                count_span_end_read();
+                *end <= cluster.style_offset
+            }) {
+                *span_index += 1;
             }
             let style = self
                 .span_ends
-                .get(index)
+                .get(*span_index)
                 .map_or_else(Style::new, |(_, style)| *style);
             push_text(&mut spans, &cluster.text, style);
             spans
