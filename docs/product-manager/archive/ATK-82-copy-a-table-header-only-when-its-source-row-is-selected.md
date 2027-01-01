@@ -1,7 +1,7 @@
 ---
 id: ATK-82
 title: "Copy a table header only when its source row is selected"
-status: backlog
+status: done
 priority: medium
 assignee: jpsyx
 labels: [bug]
@@ -26,7 +26,7 @@ The same source range copies the same text at any width. With body records, a st
 
 ## Acceptance criteria
 
-- [ ] In both directions, a drag across all stacked records copies the body only, matching the same source range in a grid. Crossing the header from earlier text or selecting the whole visible header includes it once. Test one and several records and a header-only table. A triple click copies one logical record through all wraps. A generated label or border selected alone copies nothing. Keep partial selections partial, recover cut values in full when their whole cell is selected and preserve ATK-77's leading tab for an empty first cell in a whole record.
+- [x] In both directions, a drag across all stacked records copies the body only, matching the same source range in a grid. Crossing the header from earlier text or selecting the whole visible header includes it once. Test one and several records and a header-only table. A triple click copies one logical record through all wraps. A generated label or border selected alone copies nothing. Keep partial selections partial, recover cut values in full when their whole cell is selected and preserve ATK-77's leading tab for an empty first cell in a whole record.
 
 ## Notes
 
@@ -39,3 +39,4 @@ The same source range copies the same text at any width. With body records, a st
 - 2027-01-01 created.
 - 2027-01-01 placed in slice `m9a-document-open` with ATK-77, to be settled before `m9a-dif-documents`.
 - 2027-01-01 width rule decided; retitled.
+- 2027-01-01 done: landed with slice `m9a-document-open` (e20b671).

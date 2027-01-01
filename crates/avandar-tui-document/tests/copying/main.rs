@@ -1,7 +1,10 @@
 //! What a copy between two cells returns: the text, never the drawing.
 #![cfg(all(feature = "markdown", feature = "mouse"))]
 
+#[path = "../common/mod.rs"]
 mod common;
+
+mod records;
 
 use avandar_tui_document::{Document, DocumentSettings, DocumentState, MarkdownSettings};
 use avandar_tui_widgets::style::{Palette, Theme};

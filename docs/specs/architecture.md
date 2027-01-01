@@ -545,7 +545,7 @@ bindings, because `unsafe` is forbidden.
 | The local clipboard tool | macOS: `pbcopy`. Linux: `wl-copy` when Wayland is in use, then `xclip`, then `xsel`. Under WSL: `clip.exe`. | `clip.exe`, fed UTF-16 so text outside ASCII survives | `term::clipboard` | `std::process` |
 | The clipboard over OSC 52 | Plain, and wrapped for tmux when inside tmux | Plain | `term::clipboard` | bytes |
 | Opening a file or link | `open`, `xdg-open` | The system handler | `document::open` | the `open` crate |
-| Revealing a file | macOS: `open -R`. Linux: open the parent directory. | `explorer /select,` | `document::open` | `std::process` |
+| Revealing a file | macOS: `open -R`. Linux: open the parent directory. | `explorer /select,` (held: `RevealOpener` returns `Unsupported`) | `document::open` | `std::process` |
 | An editor in a new window | A new tmux window when inside tmux. Otherwise the app's own `Opener`. | The app's own `Opener` | `document::open` | `std::process` |
 | The home directory | `std::env::home_dir` | The same | `style::fit`, `tree` | std |
 

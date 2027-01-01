@@ -227,10 +227,11 @@ Modules are private. The crate root re-exports every public item, as
 | `log/view.rs` | `LogView` |
 | `log/tail.rs` | `LogTail`, `TailSettings` |
 | `row_window.rs` | Scroll arithmetic and `positions_between`, shared by documents and logs. Private. |
+| `row_paint.rs` | Cutting rows to the view and drawing them. Private. |
 | `surface.rs` | `DocumentSurface`, behind `mouse` |
 | `target/mod.rs` | `Target`, `PathTarget`, `PathStyle` |
 | `target/token.rs` | The token under a column |
-| `target/line_reference.rs` | `:12`, `:L12`, `:L1-L6`, `:12:5`. Private. |
+| `target/line_reference.rs` | `:12`, `:L12`, `:L1-L6`, `:12:5`, `:12:5-9`. Private. |
 | `target/urls.rs` | URLs in text |
 | `open/mod.rs` | `Opener`, `SystemOpener`, `CommandOpener` |
 | `open/command_line.rs` | `CommandLine` and running one |
@@ -1072,11 +1073,13 @@ pub fn find_urls(text: &str) -> Vec<&str>;
 - A URL starts with `http://` or `https://` and runs to whitespace or one of
   `< > ( ) [ ] { } | \ ^`. Trailing `. , ; : ! ? " ' » …` and a backtick are
   dropped.
-- Any other `scheme://` is not a target. Text on screen must not be able to
-  start an arbitrary handler.
+- Any other `scheme://` is not a target, so an address in a text cannot start
+  the handler of another scheme. A path can still name a program, and
+  `SystemOpener` runs one: a macOS `.app` or a Windows `.exe`, for example.
 - A path holds a `.` or a `/`, or a `\` in the Windows style.
-- Line references: `:12`, `:L12`, `:L1-L6` (the first), `:12:5` and `:12-20`.
-  A column is read and dropped, so `file.rs:12:5` is line 12 of `file.rs`.
+- Line references: `:12`, `:L12`, `:L1-L6` (the first), `:12:5`, `:12-20`,
+  `:12:5-9` and `:12:5-13:1`.
+  A column, or a range of columns, is read and dropped, so `file.rs:12:5` is line 12 of `file.rs`.
   Line 0 becomes 1. In the Windows style the
   colon of `C:\` is never a reference.
 - A path with spaces is not recognized, and the docs say so.
@@ -1226,16 +1229,22 @@ The command lines, as pure functions a test on any platform can call:
 | Action | macOS | Linux | Windows |
 | --- | --- | --- | --- |
 | System handler | Built by the `open` crate | The same | The same |
-| Reveal a file | `open`, `-R`, the path | The parent directory with the system handler | `explorer.exe`, `/select,`, the path with `\` as its only separator |
+| Reveal a file | `open`, `-R`, the path | The parent directory with the system handler, which `RevealOpener` gives it only when it is a directory | `explorer.exe`, `/select,`, the path with `\` as its only separator |
 | Reveal a directory with no parent | The directory with the system handler | The same | The same |
 | Editor in tmux | `tmux`, `new-window`, `--`, the editor, its arguments, `+12`, the path | The same | None: use another opener |
+
+On Windows the reveal command is built but not run: revealing is held, and
+`RevealOpener` returns `Unsupported` there. On macOS a relative path gets `./`
+in front.
 
 - `SystemOpener` hands an address or path to the `open` crate, which chooses
   its launcher and protects a path that looks like an option. On macOS that
   call waits for the launcher. Elsewhere it watches for a failure for up to a
-  quarter of a second, and a thread of the `open` crate collects the launcher
-  later. An app that cannot spare the pause calls it from a task. The rustdoc
-  says all of this.
+  quarter of a second for each launcher it tries, and a thread of the `open`
+  crate collects the launcher later. An app that cannot spare the pause calls it
+  from a task. The rustdoc says all of this.
+- A relative path gets `./` in front before `SystemOpener` hands it over,
+  because a name such as `mailto:a@b.com` is also an address.
 - tmux gets the editor and each argument separately, so it starts the editor
   directly and no shell reads the path. One thing tmux itself would read is
   escaped: a `;` that ends an argument.
@@ -1250,7 +1259,8 @@ The command lines, as pure functions a test on any platform can call:
   `is_text_file` for a path, and the system handler for everything else.
 - An app resolves a relative path with `Target::resolved_against` before it
   opens one. An opener does not guess a base directory.
-- The openers work on three platforms. Which systems an app supports is still
+- The openers work on three platforms, except `RevealOpener`, which is held on
+  Windows. Which systems an app supports is still
   that app's own statement, and adopting this crate changes none.
 
 ### Errors
@@ -1538,9 +1548,7 @@ One more test, in the Linux container and on macOS where tmux is installed:
 directory and its arguments to a file. The directory is the app's, not the
 file's, and the arguments arrive unchanged for the paths in the opener row.
 
-On the Windows runner, `RevealOpener` reveals a file in a folder whose name has
-a space, and the test asks the Windows shell which item its new window has
-selected.
+On the Windows runner, `RevealOpener` returns `Unsupported` for a path.
 
 ### Layer 2 and features
 
@@ -1682,7 +1690,7 @@ Editing extends what is then released and changes none of it.
 | Following is a flag | An offset past the end | That offset is what makes the first `k` do nothing |
 | A tail replaces bad bytes and says so | Refusing the file | One bad byte must not hide a log. A caller that must refuse can. |
 | tmux gets separate arguments | One quoted shell line | Nothing to quote, and no dependency on the agent crate's quoting |
-| Only `http` and `https` are addresses | Any scheme | Text on screen should not start any registered handler |
+| Only `http` and `https` are addresses | Any scheme | An address in a text should not start any registered handler |
 | No regular expressions | A `regex` dependency for URLs | The rule is a scan over one set of characters |
 | No save helper | `write_text(path, text)` | Locks, permissions and atomic replacement differ per app |
 
@@ -1692,5 +1700,5 @@ Editing extends what is then released and changes none of it.
 | --- | --- | --- |
 | 1 | Wrap an upstream editor, or own the buffer? | Settled by the [survey](#survey-result): own the buffer. |
 | 2 | Should raw HTML in markdown be shown? | No for now, and the docs say so. Show it in `Faint` if an app's documents lose text that matters. |
-| 3 | Can the hosted Windows runner show that Explorer selected the revealed file? | Try it first in `m9a-document-open`. If it cannot, revealing on Windows is held until this spec is changed, and does not count as done. |
+| 3 | Can the hosted Windows runner show that Explorer selected the revealed file? | It was tried in `m9a-document-open` and the hosted run failed, so revealing on Windows is held until this spec is changed, and does not count as done. See the [pending proofs](roadmap.md#pending-proofs). |
 | 4 | Should a long log lay out only what is in view? | Not until 10,000 lines are measured to be slow. |

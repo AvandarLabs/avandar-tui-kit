@@ -222,6 +222,7 @@ impl WrappedLine<'_> {
                 document_line: self.document_line,
                 is_wrapped: !(is_last && part.is_last),
                 is_border: part.is_border || says_nothing,
+                is_frame: false,
                 source: start..end,
                 next_start,
                 style: self.line.style,

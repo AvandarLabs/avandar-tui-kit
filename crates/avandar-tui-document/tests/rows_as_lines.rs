@@ -4,6 +4,7 @@ mod common;
 
 use avandar_tui_document::{
     Document, DocumentMotion, DocumentOutcome, DocumentSettings, DocumentState, LineOverflow,
+    LogSettings, LogState,
 };
 use common::{FAMILY, dark_theme, drawn_rows, lines_to_text};
 use ratatui::buffer::Buffer;
@@ -37,7 +38,11 @@ fn document_cells_follow_graphemes() {
 }
 
 fn styled_document() -> Document {
-    Document::from_lines([
+    Document::from_lines(styled_lines())
+}
+
+fn styled_lines() -> [Line<'static>; 5] {
+    [
         Line::from(vec![
             Span::raw("plain "),
             "red words".red(),
@@ -47,7 +52,7 @@ fn styled_document() -> Document {
         Line::default(),
         Line::from(format!("tab\tand {FAMILY} family")),
         Line::from("the last line of a document that is longer than a small view"),
-    ])
+    ]
 }
 
 /// What `lines` look like in an area of `size`.
@@ -117,6 +122,31 @@ fn the_widget_draws_the_lines_of_markdown_at_every_size() {
     let settings = DocumentSettings::default();
     assert_widget_draws_its_lines(&document, &settings, DocumentMotion::Down(4));
     assert_widget_draws_its_lines(&document, &settings, DocumentMotion::End);
+}
+
+#[test]
+fn a_log_draws_its_lines_at_every_size() {
+    let theme = dark_theme();
+    for (overflow, rows) in [(LineOverflow::Wrap, 0), (LineOverflow::Scroll, -2)] {
+        for width in 0..=40 {
+            for height in 0..=12 {
+                let size = Size::new(width, height);
+                let mut settings = LogSettings::default();
+                settings.overflow = overflow;
+                let mut log = LogState::new(settings);
+                log.replace_lines(styled_lines());
+                log.lay_out(size, &theme);
+                log.scroll_by(rows);
+                log.push_line("one more line");
+                let lines = log.to_lines(size, &theme);
+                let mut buffer = Buffer::empty(Rect::from((Position::ORIGIN, size)));
+                log.to_widget_mut(&theme).render(buffer.area, &mut buffer);
+                assert_eq!(buffer, draw_lines(&lines, size), "at {size}");
+                assert_eq!(log.to_lines(size, &theme), lines, "after drawing at {size}");
+                assert_eq!(log.page_rows(), height);
+            }
+        }
+    }
 }
 
 #[test]

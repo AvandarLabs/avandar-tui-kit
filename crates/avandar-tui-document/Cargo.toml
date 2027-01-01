@@ -1,10 +1,9 @@
 [package]
 name = "avandar-tui-document"
 description = "Markdown, scrollable documents, logs and opening files for ratatui apps."
+readme = "README.md"
 keywords = ["ratatui", "tui", "markdown", "viewer", "pager"]
 categories = ["command-line-interface"]
-# Reading documents is not complete yet: `m9a-document-open` removes this line.
-publish = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -30,6 +29,7 @@ mouse = ["dep:ratatui-mouse"]
 [dependencies]
 avandar-tui-widgets.workspace = true
 crossterm.workspace = true
+open.workspace = true
 pulldown-cmark = { workspace = true, optional = true }
 ratatui.workspace = true
 ratatui-mouse = { workspace = true, optional = true }

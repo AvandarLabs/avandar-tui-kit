@@ -18,6 +18,8 @@ use super::settings::DocumentSettings;
 use super::source::DocumentPosition;
 use crate::row_window::{RowWindow, rows_moved};
 
+mod selection;
+
 #[cfg(test)]
 mod tests;
 
@@ -219,7 +221,18 @@ impl DocumentState {
         first: DocumentCell,
         last: DocumentCell,
     ) -> Range<DocumentPosition> {
-        self.window.positions_between(first, last)
+        let positions = self.window.positions_between(first, last);
+        #[cfg(feature = "markdown")]
+        if positions.start.offset > 0
+            && self.covers_record(first.min(last), first.max(last), positions.start.line)
+        {
+            let start = DocumentPosition {
+                line: positions.start.line,
+                offset: 0,
+            };
+            return start..positions.end;
+        }
+        positions
     }
 
     /// Where the cursor is. `None` without a cursor.

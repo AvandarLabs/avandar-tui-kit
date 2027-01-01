@@ -28,6 +28,9 @@ pub struct DocumentRow {
     /// Whether the row says nothing and a cursor passes over it, as over the
     /// border of a table.
     is_border: bool,
+    /// Whether the row only frames or spaces a table: a border or the blank
+    /// row between stacked records.
+    is_frame: bool,
     runs: Vec<CellRun>,
     num_cells: u32,
     /// The column after the prefix.
@@ -122,6 +125,12 @@ impl DocumentRow {
             .map_or(self.num_cells, |drawn| drawn.column)
     }
 
+    /// Says which line the row belongs to after earlier lines went.
+    /// `RowWindow::drop_lines` calls this.
+    pub(crate) const fn move_to_line(&mut self, document_line: usize) {
+        self.document_line = document_line;
+    }
+
     /// The number of cells, prefix included.
     pub(crate) const fn num_cells(&self) -> u32 {
         self.num_cells
@@ -130,6 +139,20 @@ impl DocumentRow {
     /// Whether the row says nothing and a cursor passes over it.
     pub(crate) const fn is_border(&self) -> bool {
         self.is_border
+    }
+
+    /// Whether the row only frames or spaces a table.
+    /// `DocumentState::covers_record` skips such rows.
+    #[cfg(feature = "markdown")]
+    pub(crate) const fn is_frame(&self) -> bool {
+        self.is_frame
+    }
+
+    /// The column after the prefix: where a table's left border stands.
+    /// `DocumentState::covers_record` starts a record there.
+    #[cfg(feature = "markdown")]
+    pub(crate) const fn text_column(&self) -> u32 {
+        self.text_column
     }
 
     /// Where the text goes on after this row.
@@ -337,6 +360,7 @@ impl RowBuilder {
             document_line: place.document_line,
             is_wrapped: place.is_wrapped,
             is_border: place.is_border,
+            is_frame: place.is_frame,
             runs: self.runs,
             num_cells: self.num_cells,
             text_column: self.text_column,
@@ -355,6 +379,8 @@ pub struct RowPlace {
     pub is_wrapped: bool,
     /// Whether the row says nothing and a cursor passes over it.
     pub is_border: bool,
+    /// Whether the row only frames or spaces a table.
+    pub is_frame: bool,
     /// The part of the line's text the row draws.
     pub source: Range<usize>,
     /// Where the text goes on after the row.

@@ -27,6 +27,7 @@ ratatui-mouse = { path = "crates/ratatui-mouse", version = "0.1.0" }
 avandar-tui-tasks = { path = "crates/avandar-tui-tasks", version = "0.1.0" }
 # Its style module is usable alone, with no features turned on.
 avandar-tui-widgets = { path = "crates/avandar-tui-widgets", version = "0.1.0" }
+avandar-tui-document = { path = "crates/avandar-tui-document", version = "0.1.0" }
 avandar-tui-charts = { path = "crates/avandar-tui-charts", version = "0.1.0" }
 # The rendering library every crate here builds on.
 ratatui = { version = "0.30", default-features = false }
@@ -44,6 +45,10 @@ crossterm_winapi = "0.9"
 unicode-segmentation = "1"
 # The markdown parser of the document crate, behind its `markdown` feature.
 pulldown-cmark = { version = "0.13", default-features = false }
+# The system handler for a file or an address, behind the document crate's opener.
+# What the docs of `SystemOpener` promise needs 5.4.5: each launcher gets the target
+# as one value, and is watched briefly for a failure.
+open = "5.4.5"
 # Optional emulator-backed mouse surfaces; apps without terminal panes do not compile it.
 vt100 = "0.16"
 
