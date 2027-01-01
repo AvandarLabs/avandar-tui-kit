@@ -35,3 +35,4 @@ Found while reviewing slice `m5-charts-tables`. The dash mask in the spec can hi
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 lands after `m5-huckleberry-plots`, preferably with ATK-56 or ATK-63, because it can change piped output the app compares byte for byte. Name the change in the plan of the app slice that next moves its pin and in the roadmap's intentional behavior changes. A gap there reads as missing data, so this is the most useful to repair; the `PlotPattern::Dashed` comment is also untrue on a one-row-per-column diagonal.

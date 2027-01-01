@@ -35,3 +35,4 @@ Found while reviewing slice `m5-charts-tables`. The sparkline recipe shows the o
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 correction: the version modal recipe also clips at 80 columns. Worth doing before `m2-first-release`, without holding it.
