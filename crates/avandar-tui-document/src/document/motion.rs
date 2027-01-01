@@ -282,7 +282,7 @@ impl CursorSpace<'_> {
         let Some(index) = usize::from(count).checked_sub(1) else {
             return cursor;
         };
-        let from = cursor.position;
+        let from = self.shown_place(cursor.position);
         let word = (from.line..self.document.num_lines())
             .flat_map(|line| self.words_of(line))
             .filter(|word| *word > from)
@@ -299,17 +299,40 @@ impl CursorSpace<'_> {
             return cursor;
         };
         let from = cursor.position;
+        let first_line = self.rows.first().map_or(0, DocumentRow::document_line);
+        let start = DocumentPosition {
+            line: first_line,
+            offset: 0,
+        };
         let word = (0..=from.line)
             .rev()
             .flat_map(|line| self.words_of(line).rev())
             .filter(|word| *word < from)
             .nth(index);
-        move_to(cursor, word.unwrap_or_default())
+        move_to(cursor, word.unwrap_or_else(|| start.min(from)))
     }
 
-    /// Where the words of one line start. The line is read once.
+    /// `position`, or where it is shown when its line draws no row.
+    fn shown_place(self, position: DocumentPosition) -> DocumentPosition {
+        let line_rows = rows_of_line(self.rows, position.line);
+        if !line_rows.is_empty() {
+            return position;
+        }
+        let shown = find_text_row(self.rows, line_rows.start, Direction::Down);
+        shown.map_or(position, |row| DocumentPosition {
+            line: self.rows[row].document_line(),
+            offset: 0,
+        })
+    }
+
+    /// Where the words of one line start. The line is read once. A line that
+    /// draws no row, such as a stacked table's header, has none.
     fn words_of(self, line: usize) -> impl DoubleEndedIterator<Item = DocumentPosition> {
-        let text = self.document.line_text(line).unwrap_or_default();
+        let text = if rows_of_line(self.rows, line).is_empty() {
+            ""
+        } else {
+            self.document.line_text(line).unwrap_or_default()
+        };
         word_starts(text)
             .into_iter()
             .map(move |offset| DocumentPosition { line, offset })
@@ -326,7 +349,8 @@ impl CursorSpace<'_> {
 }
 
 /// The cell a cursor at `position` is drawn on. A place on whitespace that a
-/// wrap dropped is shown on the row after it. Where a row fills the view of
+/// wrap dropped is shown on the row after it. A place on a line without rows
+/// is shown at the start of a line that has some. Where a row fills the view of
 /// `width` cells, the place after its text is shown on its last character.
 pub fn cursor_cell(
     rows: &[DocumentRow],
@@ -344,12 +368,13 @@ pub fn cursor_cell(
             break;
         }
     }
-    let row = match found {
-        Some(row) => row,
-        None => find_text_row(rows, line_rows.start, Direction::Down)?,
+    // Another line's row stands in, where an offset of this line says nothing.
+    let (row, offset) = match found {
+        Some(row) => (row, position.offset),
+        None => (find_text_row(rows, line_rows.start, Direction::Down)?, 0),
     };
     let drawn_row = &rows[row];
-    let mut column = drawn_row.cursor_column(position.offset);
+    let mut column = drawn_row.cursor_column(offset);
     if column == drawn_row.num_cells() && column == u32::from(width) {
         column = drawn_row
             .drawn_text()

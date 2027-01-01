@@ -62,9 +62,12 @@ A line with no text, such as an empty line, a blank quoted row or a `---` rule,
 is a stop too, although a rule draws only what the layout added. Within a line
 that has text it never stands on an added cell. It passes over the borders of a
 table and over a line's rows that hold only added signs, such as a wrapped cell
-label or a lone backtick, so a scroll by one row cannot stick on them. A motion moves it at
-once, and the scroll position follows at the next layout by the smallest
-distance that shows it. A view without a cursor scrolls instead.
+label or a lone backtick, so a scroll by one row cannot stick on them. A line
+with no rows at all, such as the header of a stacked table, is passed by word
+motions, and a cursor left on it by a resize is shown at the start of the next
+line. A motion moves the cursor at once, and the scroll position follows at the
+next layout by the smallest distance that shows it. A view without a cursor
+scrolls instead.
 
 The default keys are the arrows, Page Up, Page Down, Home and End, the last two
 also with Ctrl. Letters are the app's, and so are the keys for its own Back and

@@ -2,6 +2,8 @@
 
 mod common;
 
+#[cfg(feature = "markdown")]
+use avandar_tui_document::MarkdownSettings;
 use avandar_tui_document::{Document, DocumentMotion, DocumentOutcome, DocumentState};
 use common::{create_view, dark_theme, position};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -234,4 +236,35 @@ fn a_motion_with_nowhere_to_go_keeps_the_place_after_the_text() {
             assert_eq!(state.cursor(), Some(position(0, 3)), "{motion:?} at {width}");
         }
     }
+}
+
+#[cfg(feature = "markdown")]
+/// At 12 cells this table is stacked, and its header line draws no row.
+const STACKED: &str = "| Name | Status flag | Owner of it | Due |\n|-|-|-|-|\n| a | b | c | d |";
+
+#[cfg(feature = "markdown")]
+#[test]
+fn a_word_motion_passes_a_line_that_draws_no_row() {
+    use DocumentMotion::{WordBack, WordForward};
+    let mut state = create_view(Document::from_markdown(STACKED, MarkdownSettings::default()), 12, 9);
+    let _ = state.apply(WordForward(1));
+    assert_eq!(state.cursor(), Some(position(1, 2)));
+    let _ = state.apply(WordBack(1));
+    assert_eq!(state.cursor(), Some(position(1, 0)));
+    let first = state.cursor_cell();
+    let _ = state.apply(WordBack(99));
+    assert_eq!(state.cursor(), Some(position(1, 0)));
+    assert_eq!(state.cursor_cell(), first);
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn a_cursor_on_a_line_without_rows_is_shown_at_the_start_of_the_next() {
+    let mut state = create_view(Document::from_markdown(STACKED, MarkdownSettings::default()), 12, 9);
+    let start = state.cursor_cell();
+    state.lay_out(Size::new(60, 9), &dark_theme());
+    let _ = state.apply(DocumentMotion::Right(8));
+    assert_eq!(state.cursor().map(|cursor| cursor.line), Some(0));
+    state.lay_out(Size::new(12, 9), &dark_theme());
+    assert_eq!(state.cursor_cell(), start);
 }

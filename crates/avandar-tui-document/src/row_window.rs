@@ -260,9 +260,19 @@ impl RowWindow {
             return rows.start.min(self.rows.len().saturating_sub(1));
         }
         let offset = anchor.position.offset;
-        let num_before =
-            self.rows[rows.clone()].partition_point(|row| row.source_range().start <= offset);
-        rows.start + num_before.saturating_sub(1)
+        let line_rows = &self.rows[rows.clone()];
+        let first_at = line_rows.partition_point(|row| row.source_range().start < offset);
+        // Rows that start alike, as a stacked label and its value do, show
+        // from the first. Without one, the last row that starts earlier.
+        let is_start_of_row = line_rows
+            .get(first_at)
+            .is_some_and(|row| row.source_range().start == offset);
+        let num_in = if is_start_of_row {
+            first_at
+        } else {
+            first_at.saturating_sub(1)
+        };
+        rows.start + num_in
     }
 }
 

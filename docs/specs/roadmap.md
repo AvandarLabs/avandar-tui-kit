@@ -1158,9 +1158,8 @@ no sooner.
 | --- | --- | --- | --- |
 | `m9b-document-editing` | Opt-in nano and vim editing, undo, dirty state, save and cancel reported to the app, with key fixtures of its own in layers 3 to 7 | Nothing in M10 to M13 waits for it. Saving is the caller's. | `m9a-document-open`, `m12-form` |
 
-Its plan assumes a small private text buffer. If the survey in
-`m9a-document-view` picks an upstream crate, this plan is rewritten before the
-slice starts. It comes after `m12-form` because both edit the umbrella's `full`
+Its plan assumes a small private text buffer: the survey in
+`m9a-document-view` found no upstream crate that fits. It comes after `m12-form` because both edit the umbrella's `full`
 feature and the terminal docs.
 
 ### M10: widgets, layout and command

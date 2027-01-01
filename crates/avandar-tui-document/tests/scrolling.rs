@@ -2,10 +2,13 @@
 
 mod common;
 
+#[cfg(feature = "markdown")]
+use avandar_tui_document::MarkdownSettings;
 use avandar_tui_document::{
     Document, DocumentMotion, DocumentOutcome, DocumentSettings, DocumentState, LineOverflow,
 };
-use common::{cell, create_view, dark_theme, lines_to_text, position};
+use avandar_tui_widgets::style::{Palette, Theme};
+use common::{cell, create_view, dark_theme, drawn_rows, lines_to_text, position};
 use ratatui::layout::{Position, Rect, Size};
 
 const DIGITS: &str = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
@@ -149,4 +152,21 @@ fn it_shows_the_whole_of_a_wide_character_sideways() {
         state.cursor_screen_position(Rect::new(0, 0, 1, 1)),
         Some(Position::new(0, 0))
     );
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn a_stacked_label_at_the_top_stays_there_in_another_theme() {
+    let markdown = "| Name | Status flag | Owner of it | Due |\n|-|-|-|-|\n| a | b | c | d |";
+    let mut state = DocumentState::new(Document::from_markdown(markdown, MarkdownSettings::default()), DocumentSettings::default());
+    let size = Size::new(12, 3);
+    state.lay_out(size, &dark_theme());
+    let label = drawn_rows(&state)
+        .iter()
+        .position(|row| row == "Status flag:")
+        .unwrap_or_else(|| panic!("{:?}", drawn_rows(&state)));
+    let _ = state.scroll_by(i32::try_from(label).unwrap());
+    assert_eq!(state.scroll_offset().row, label);
+    state.lay_out(size, &Theme::from_palette(Palette::Light));
+    assert_eq!(state.scroll_offset().row, label);
 }

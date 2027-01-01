@@ -631,7 +631,9 @@ With a cursor:
 
 - The cursor stands on a character of the text, or after the last one of a row
   that does not wrap when the view has a cell for it. It never stands on a cell the layout added, or inside a
-  wide character. It steps over the tab between two table cells.
+  wide character, except on a `---` rule: a line with no text that it stops on,
+  though the layout added all it draws. It steps over the tab between two table
+  cells.
 - A cursor on a space the wrap dropped is shown on the first character of the
   next row and keeps its place in the text.
 - Rows without text of their own (the borders of a table, and a row that holds
@@ -1618,14 +1620,14 @@ Editing extends what is then released and changes none of it.
 | --- | --- |
 | [PX5](roadmap.md#made-for-the-user-not-by-them) | `Document`, `DocumentState` and `LogState` return their rows as lines at a width or a size, `Natural` serves output that is not a screen, and a test compares each view with its lines cell by cell. |
 | [PX6](roadmap.md#made-for-the-user-not-by-them) | A host whose frames are lines uses this crate without a widget: `lay_out` and `to_lines` are the whole interface, and no ANSI code is made here. |
-| [PX11](roadmap.md#made-for-the-user-not-by-them) | A buffer of our own is only the planning assumption for editing: the survey decides, and source text is never altered whatever it picks. |
-| [PX14](roadmap.md#made-for-the-user-not-by-them) | The dependency on `avandar-tui-widgets` and the Rust floor of 1.88 stand as the basis for drafting, with the survey still to be done. |
+| [PX11](roadmap.md#made-for-the-user-not-by-them) | Editing uses this crate's own buffer, since the [survey](#survey-result) found no crate that fits. Source text is never altered. |
+| [PX14](roadmap.md#made-for-the-user-not-by-them) | The dependency on `avandar-tui-widgets` and the Rust floor of 1.88 stand. The [survey](#survey-result) took no upstream crate. |
 | [PX16](roadmap.md#made-for-the-user-not-by-them) | A joined emoji family is drawn as its first person, while the source, a copy and an edit keep the whole cluster, across soft wraps and span boundaries. |
 | [PX17](roadmap.md#made-for-the-user-not-by-them) | In dif, blank code lines stay, a wrapped paragraph copies as one line, quotes get a bar, wide tables share the width, the cursor keeps its column, `file.rs:12:5` opens line 12 in a line-aware editor, and openers for three platforms widen no app's supported systems. |
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate stays `publish = false` and out of the umbrella until `m9a-document-open` completes reading and opening, and editing later leaves those APIs usable as they are. |
 | [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
 | [PX21](roadmap.md#made-for-the-user-not-by-them) | In dif a copied table is its cells with tabs between them and one line per row, whole where the view cuts them. Copied code has its own indentation and blank lines without the added indent. A border alone copies nothing, and the cursor passes over borders. |
-| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. The editor survey stays the first task of `m9a-document-view` and may change this spec openly. |
+| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. The [editor survey](#survey-result) found no crate that fits, so the buffer is this crate's own. |
 
 ### Made in this spec
 
