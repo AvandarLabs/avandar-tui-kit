@@ -1,7 +1,7 @@
 ---
 id: ATK-62
 title: "avandar-tui-charts: smooth_curve returns NaN for extreme finite inputs"
-status: backlog
+status: cancelled
 priority: low
 assignee: jpsyx
 labels: [bug]
@@ -35,3 +35,4 @@ Found while reviewing slice `m5-charts-tables`. `smooth_curve` returns NaN, losi
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 cancelled: it needs slopes no measured quantity reaches; the plot draws a gap and does not panic.

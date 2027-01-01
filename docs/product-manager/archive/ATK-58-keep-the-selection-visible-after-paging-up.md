@@ -1,7 +1,7 @@
 ---
 id: ATK-58
 title: "avandar-tui-charts: next row can scroll while the selection stays off screen"
-status: backlog
+status: cancelled
 priority: low
 assignee: jpsyx
 labels: [bug]
@@ -35,3 +35,4 @@ Found while reviewing slice `m5-charts-tables`. On the last row after paging up,
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 cancelled: the spec asks for this and the app does the same.
