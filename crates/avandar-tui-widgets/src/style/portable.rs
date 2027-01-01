@@ -27,7 +27,8 @@ pub(super) use rules::cluster_to_portable;
 pub(super) struct PortableCluster<'a> {
     /// What is drawn.
     pub text: Cow<'a, str>,
-    /// The cells it takes, never 0.
+    /// The cells ratatui counts for it. Never 0 up to 65,535 cells; a longer
+    /// cluster, drawn only without such a limit on the width, can count as 0.
     pub width: usize,
     /// Bytes of the source. Clusters that draw nothing are part of the one
     /// before them, or of the first one.

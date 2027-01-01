@@ -9,10 +9,9 @@
 //! skin tone leaving an emoji, which lets two regional indicators pair. Pairs
 //! of those are stable.
 //!
-//! Past 65,536 cells the number of passes can grow with the text. ratatui's
-//! width is a `u16`, so a cluster of exactly 65,536 cells measures 0 and is
-//! left out, which can form another such cluster. That is at most about one
-//! more pass for each 65,536 cells.
+//! ratatui's width is a `u16`, so it can wrap to 0 for a cluster of more
+//! cells. A cluster whose characters take more than 65,535 cells is not left
+//! out for measuring 0.
 
 use unicode_segmentation::UnicodeSegmentation;
 

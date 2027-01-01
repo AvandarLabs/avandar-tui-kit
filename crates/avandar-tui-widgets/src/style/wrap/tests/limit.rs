@@ -106,3 +106,33 @@ fn a_cluster_past_what_can_be_counted_is_too_wide_for_any_row() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Leaving out the zero width space brings together a cluster of exactly
+/// 65,536 cells, which ratatui's count gives no cells.
+#[test]
+fn a_cluster_ratatui_counts_as_empty_is_kept() {
+    let consonant = "\u{915}\u{94D}";
+    for num_repeats in [1, 4] {
+        let left = format!("{}{consonant}", JAMO.repeat(32_767)).repeat(num_repeats);
+        let right = format!("{}\u{915}{JAMO}", consonant.repeat(65_534)).repeat(num_repeats);
+        let text = format!("{left}\u{200B}{right}");
+        // Not `assert_eq!`, which would print every character of both.
+        assert!(
+            text_to_portable(&text) == format!("{left}{right}"),
+            "{num_repeats} repeats"
+        );
+        assert_eq!(truncate_to_width(&text, 80), "\u{2026}");
+        let line = truncate_line(&Line::from(text.as_str()), 80);
+        assert_eq!(line.to_string(), "\u{2026}");
+    }
+}
+
+#[test]
+fn what_takes_no_cells_is_left_out_however_long() {
+    let accents = format!("{}x", ACCENT.repeat(40_000));
+    assert_eq!(text_to_portable(&accents), "x");
+    assert_eq!(
+        text_to_portable("\u{1F1FA}\u{200B}\u{1F3FD}\u{1F1F8}"),
+        "\u{1F1FA}\u{1F1F8}"
+    );
+}

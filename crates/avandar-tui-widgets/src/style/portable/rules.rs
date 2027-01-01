@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::super::precompose::compose;
-use super::super::width::cluster_width;
+use super::super::width::{cluster_width, is_past_limit};
 
 const JOINER: char = '\u{200D}';
 
@@ -36,7 +36,7 @@ pub fn cluster_to_portable(cluster: &str) -> Cow<'_, str> {
     } else {
         Cow::Borrowed(cluster)
     };
-    if cluster_width(&text) == 0 {
+    if cluster_width(&text) == 0 && !is_past_limit(&text) {
         return Cow::Borrowed("");
     }
     join_marks(&text).map_or(text, Cow::Owned)
