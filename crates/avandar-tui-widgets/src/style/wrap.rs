@@ -124,7 +124,7 @@ pub fn wrap_line_to_rows(line: &Line<'_>, width: u16) -> Vec<WrappedRow> {
     let clusters = joined.clusters(usize::from(width));
     split_into_rows(&clusters, width)
         .into_iter()
-        .map(|row| create_row(line, &joined, &clusters, row))
+        .map(|row| create_row(line, &joined, &clusters, &row))
         .collect()
 }
 
@@ -283,7 +283,7 @@ fn create_row(
     source: &Line<'_>,
     joined: &JoinedLine<'_>,
     clusters: &[PortableCluster<'_>],
-    row: RowSplit,
+    row: &RowSplit,
 ) -> WrappedRow {
     let drawn = &clusters[row.drawn.clone()];
     let mut width = 0;

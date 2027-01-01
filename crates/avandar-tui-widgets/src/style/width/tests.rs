@@ -51,7 +51,10 @@ fn each_kind_of_cluster_becomes_its_portable_form() {
         ("1\u{FE0F}\u{20E3}", "1\u{20E3}"),
         ("\u{1F1FA}\u{1F1F8}\u{200D}", "\u{1F1FA}\u{1F1F8}"),
         ("\u{1F1FA}\u{1F1F8}\u{200D}\u{FE0F}", "\u{1F1FA}\u{1F1F8}"),
-        ("\u{1F1FA}\u{1F1F8}\u{200D}\u{1F308}", "\u{1F1FA}\u{1F1F8}\u{1F308}"),
+        (
+            "\u{1F1FA}\u{1F1F8}\u{200D}\u{1F308}",
+            "\u{1F1FA}\u{1F1F8}\u{1F308}",
+        ),
         ("\u{1F468}\u{200D}", "\u{1F468}"),
         ("\u{1F468}\u{200D}\u{1F469}\u{200D}", "\u{1F468}"),
         ("\u{1F468}\u{200D}\u{2122}", "\u{1F468}"),

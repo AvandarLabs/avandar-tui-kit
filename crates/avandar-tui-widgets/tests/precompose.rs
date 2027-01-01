@@ -65,7 +65,11 @@ fn every_pair_of_the_blocks_is_joined_and_no_other() {
 
 #[test]
 fn a_row_selects_the_source_bytes_of_a_composed_letter() {
-    for source in ["Vie\u{302}\u{323}t", "Vi\u{ea}\u{323}t", "Vie\u{323}\u{302}t"] {
+    for source in [
+        "Vie\u{302}\u{323}t",
+        "Vi\u{ea}\u{323}t",
+        "Vie\u{323}\u{302}t",
+    ] {
         let rows = wrap_line_to_rows(&Line::from(source), 10);
         assert_eq!(rows[0].line().to_string(), "Vi\u{1ec7}t");
         assert_eq!(rows[0].source_at(2), 2..source.len() - 1, "{source:?}");
