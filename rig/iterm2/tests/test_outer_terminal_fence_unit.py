@@ -33,6 +33,9 @@ PALETTE_QUERY = re.compile(rb"\x1b\]4;(\d+);\?\x1b\\")
 # Text the fake pane program prints, so the terminal sees when it ran.
 PROGRAM_OUTPUT = b"PROGRAM-OUTPUT"
 
+# The fence's own read of the terminal, which tests shrink or break.
+FENCE_READ = "received = os.read(tty_fd, 1024)"
+
 # Bound that only a broken runner reaches.
 FAILURE_TIMEOUT_SECONDS = 20.0
 
@@ -40,10 +43,17 @@ FAILURE_TIMEOUT_SECONDS = 20.0
 class ScriptedTerminal:
     """Runs the guest PTY runner on a real PTY and answers it only when the test says so."""
 
-    def __init__(self, base_dir: Path, fence_seconds: float | None, retry_seconds: float = 60.0) -> None:
+    def __init__(
+        self, base_dir: Path, fence_seconds: float | None, retry_seconds: float = 60.0,
+        runner_edit: tuple[str, str] | None = None,
+    ) -> None:
         self.exit_path = base_dir / "exit.json"
         runner_path, spec_path = base_dir / "runner.py", base_dir / "spec.json"
-        runner_path.write_text(PTY_RUNNER_SCRIPT, encoding="utf-8")
+        runner_source = PTY_RUNNER_SCRIPT
+        if runner_edit is not None:
+            assert runner_source.count(runner_edit[0]) == 1, runner_edit[0]
+            runner_source = runner_source.replace(*runner_edit)
+        runner_path.write_text(runner_source, encoding="utf-8")
         runner_spec = {
             "program_path": "/bin/sh",
             "program_args": ["-c", f"printf {PROGRAM_OUTPUT.decode()}"],
@@ -185,16 +195,46 @@ class OuterTerminalFenceTests(unittest.TestCase):
                 self.assertEqual(received, reply)
 
     def test_a_reply_split_across_two_writes_counts_once(self) -> None:
-        terminal = ScriptedTerminal(self.base_dir, FAILURE_TIMEOUT_SECONDS)
-        _output, palette_index = terminal.read_through_palette_query()
-        reply = build_reply(palette_index).encode()
-        os.write(terminal.terminal_fd, reply[:9])
-        os.write(terminal.terminal_fd, reply[9:])
-        for _round_trip in range(2):
+        # Reads of nine bytes split every reply, however the terminal delivers it.
+        terminal = ScriptedTerminal(
+            self.base_dir, 2.0, runner_edit=(FENCE_READ, "received = os.read(tty_fd, 9)")
+        )
+        for _round_trip in range(3):
             _output, palette_index = terminal.read_through_palette_query()
             terminal.answer(palette_index)
         _output, exit_record = terminal.read_to_exit()
+        self.assertEqual(exit_record["exitCode"], 0)
+        self.assertGreater(len(list_events(exit_record, "reply")), 3)
         check_fence_round_trips(exit_record["fences"])
+
+    def test_the_trace_and_the_trips_share_both_clocks(self) -> None:
+        terminal = ScriptedTerminal(self.base_dir, FAILURE_TIMEOUT_SECONDS)
+        for _round_trip in range(3):
+            _output, palette_index = terminal.read_through_palette_query()
+            terminal.answer(palette_index)
+        _output, exit_record = terminal.read_to_exit()
+        queries = list_events(exit_record, "query")
+        self.assertEqual(
+            [(trip["askedAt"], trip["askedMonotonic"]) for trip in exit_record["fences"]],
+            [(query["at"], query["monotonic"]) for query in queries],
+        )
+        replies = [(event["at"], event["monotonic"]) for event in list_events(exit_record, "reply")]
+        for trip in exit_record["fences"]:
+            self.assertIn((trip["repliedAt"], trip["repliedMonotonic"]), replies)
+
+    def test_a_terminal_error_inside_the_fence_leaves_a_record_with_the_trace(self) -> None:
+        for error_name in ("OSError", "termios.error"):
+            with self.subTest(error_name):
+                terminal = ScriptedTerminal(
+                    self.base_dir, FAILURE_TIMEOUT_SECONDS,
+                    runner_edit=(FENCE_READ, f"raise {error_name}('injected failure')"),
+                )
+                _output, palette_index = terminal.read_through_palette_query()
+                terminal.answer(palette_index)
+                _output, exit_record = terminal.read_to_exit()
+                self.assertEqual(exit_record["exitCode"], 1)
+                self.assertIn("injected failure", str(exit_record["error"]))
+                self.assertEqual([event["index"] for event in list_events(exit_record, "query")], [16])
 
     def test_a_flood_of_queries_leaves_a_bounded_trace(self) -> None:
         terminal = ScriptedTerminal(self.base_dir, 1.0, retry_seconds=0.0)
@@ -335,7 +375,29 @@ class FenceEvidenceDriverTests(unittest.TestCase):
                 self.assertEqual(len(self.list_lines("ATK30_TRIP")), 9)
                 self.assertEqual(self.list_lines("ATK30_TRACE"), [])
                 self.assertFalse(any("fences" in probe for probe in report["probes"]))
-                self.assertTrue((self.artifact_dir / "osc52_both_01.exit.json").is_file())
+                self.assertTrue((self.artifact_dir / f"osc52_both_01.{tmux_mode}.exit.json").is_file())
+
+    def test_saved_records_of_two_tmux_modes_do_not_overwrite_each_other(self) -> None:
+        for tmux_mode in ("stock", "full"):
+            self.run_probes(tmux_mode, {"exitCode": 0, "fences": build_good_fences()})
+        saved = sorted(path.name for path in self.artifact_dir.glob("osc52_plain_01*.exit.json"))
+        self.assertEqual(saved, ["osc52_plain_01.full.exit.json", "osc52_plain_01.stock.exit.json"])
+
+    def test_a_missing_exit_record_is_reported_in_one_line(self) -> None:
+        session = GuestItermSession("s_01", self.base_dir, self.base_dir, self.base_dir / "none", "full", None)
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            scenarios._keep_fence_trace(session, "plain", None, False)
+        [line] = stderr.getvalue().splitlines()
+        self.assertIn("no exit record", line)
+        self.assertIn("s_01", line)
+
+    def test_only_a_fenced_session_reports_fences(self) -> None:
+        exit_path = self.base_dir / "s.exit.json"
+        session = GuestItermSession("s", exit_path, exit_path, exit_path, "full", None)
+        for fences, is_reported in (([], False), (build_good_fences(), True)):
+            exit_path.write_text(json.dumps({"exitCode": 0, "fences": fences}), encoding="utf-8")
+            outcome = wait_for_session_exit_and_teardown(session, 0.5)
+            self.assertIs("fences" in outcome, is_reported)
 
     def test_unfenced_modes_log_nothing(self) -> None:
         for tmux_mode in (None, "cc-stock", "cc-full"):
@@ -358,7 +420,7 @@ class FenceEvidenceDriverTests(unittest.TestCase):
                 self.assertEqual(self.list_lines("ATK30_FENCES"), [])
                 [trace_line] = self.list_lines("ATK30_TRACE plain osc52_plain_01 ")
                 self.assertEqual(json.loads(trace_line.split(" ", 3)[3])["fenceTrace"], trace)
-                saved = json.loads((self.artifact_dir / "osc52_plain_01.exit.json").read_text(encoding="utf-8"))
+                saved = json.loads((self.artifact_dir / "osc52_plain_01.full.exit.json").read_text(encoding="utf-8"))
                 self.assertEqual(saved["fenceTrace"], trace)
 
 

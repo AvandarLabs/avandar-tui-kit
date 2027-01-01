@@ -318,12 +318,14 @@ def wait_for_session_exit_and_teardown(
                 f"Terminal modes leaked after session exit: {teardown}.",
                 "Verify TerminalSessionGuard Drop/teardown resets mouse, SGR mouse, paste, and focus modes.",
             )
+    # Only a fenced session has round trips; other reports carry no `fences` key.
+    fence_fields = {"fences": exit_data["fences"]} if exit_data.get("fences") else {}
     return {
         "exitCode": int(exit_data.get("exitCode", -1)),
         "signal": int(exit_data.get("signal", 0)),
         "tmuxBuffer": exit_data.get("tmuxBuffer"),
         "terminalStateAfterExit": teardown,
-        "fences": exit_data.get("fences", []),
+        **fence_fields,
     }
 
 

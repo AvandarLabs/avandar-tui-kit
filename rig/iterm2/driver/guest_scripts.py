@@ -54,12 +54,13 @@ fence_round_trips, fence_events, dropped_event_count = [], [], 0
 
 def trace_fence(phase, event, **details):
     global dropped_event_count
-    happened_at = time.time()
+    # Wall time lines up with other logs; order is only safe on the monotonic clock.
+    happened_at, monotonic_at = time.time(), time.monotonic()
     if len(fence_events) < 200:
-        fence_events.append({"phase": phase, "event": event, "at": happened_at, **details})
+        fence_events.append({"phase": phase, "event": event, "at": happened_at, "monotonic": monotonic_at, **details})
     else:
         dropped_event_count += 1
-    return happened_at
+    return happened_at, monotonic_at
 
 def write_exit_record(exit_code, signal_number=0, decrqm="", tmux_buffer=None, error=None):
     with open(launch_spec["exit_path"], "w", encoding="utf-8") as exit_file:
@@ -73,14 +74,14 @@ def has_outer_round_trip(tty_fd, deadline, phase):
     global next_palette_index
     asked_at, reply_buffer = {}, b""
     while time.monotonic() < deadline:
-        asked_at[next_palette_index] = (trace_fence(phase, "query", index=next_palette_index), time.monotonic())
+        asked_at[next_palette_index] = trace_fence(phase, "query", index=next_palette_index)
         os.write(tty_fd, b"\\x1b]4;%d;?\\x1b\\\\" % next_palette_index)
         next_palette_index += 1
         retry_at = min(deadline, time.monotonic() + launch_spec["outer_fence_retry_seconds"])
         while time.monotonic() < retry_at:
             if select.select([tty_fd], [], [], 0.05)[0]:
                 received = os.read(tty_fd, 1024)
-                replied_at, replied_monotonic = trace_fence(phase, "reply", bytes=received.decode("latin1")), time.monotonic()
+                replied_at, replied_monotonic = trace_fence(phase, "reply", bytes=received.decode("latin1"))
                 reply_buffer += received
                 for reply in re.finditer(rb"\\x1b\\]4;(\\d+);rgb:[0-9a-fA-F/]+(?:\\x07|\\x1b\\\\)", reply_buffer):
                     reply_index = int(reply.group(1))
@@ -89,20 +90,27 @@ def has_outer_round_trip(tty_fd, deadline, phase):
                         return True
     return False
 
-def fence_outer_terminal(phase, round_trip_count):
-    if not launch_spec.get("outer_fence_seconds"):
-        return
+def run_fence_round_trips(phase, round_trip_count):
     deadline = time.monotonic() + launch_spec["outer_fence_seconds"]
     tty_fd = os.open("/dev/tty", os.O_RDWR)
     saved_attributes = termios.tcgetattr(tty_fd)
     try:
         tty.setraw(tty_fd)
-        is_fenced = all(has_outer_round_trip(tty_fd, deadline, phase) for _ in range(round_trip_count))
+        return all(has_outer_round_trip(tty_fd, deadline, phase) for _ in range(round_trip_count))
     finally:
         termios.tcsetattr(tty_fd, termios.TCSAFLUSH, saved_attributes)
         os.close(tty_fd)
+
+def fence_outer_terminal(phase, round_trip_count):
+    if not launch_spec.get("outer_fence_seconds"):
+        return
+    failure = "the outer terminal never answered a palette query sent through tmux"
+    try:
+        is_fenced = run_fence_round_trips(phase, round_trip_count)
+    except (OSError, termios.error) as error:
+        is_fenced, failure = False, "the %s fence could not use the terminal: %r" % (phase, error)
     if not is_fenced:
-        write_exit_record(1, error="the outer terminal never answered a palette query sent through tmux")
+        write_exit_record(1, error=failure)
         sys.exit(1)
 
 if launch_spec.get("wait_cc_attach", False):

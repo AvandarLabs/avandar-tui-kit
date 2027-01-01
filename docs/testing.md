@@ -504,7 +504,7 @@ The runner's exit record carries `fences`, one entry per answered round trip
 prints one `ATK30_TRIP` line per round trip and an `ATK30_FENCES` marker only
 once the replies check out; otherwise it prints the whole record as
 `ATK30_TRACE`. When `RIG_ITERM2_LOG_DIR` is set, each fenced session's record
-is also saved there as `<session>.exit.json`.
+is also saved there as `<session>.<tmux mode>.exit.json`.
 
 A lab with two processes that write one log, as a supervised lab and its child do,
 needs `should_relay_log=True` in its `SessionLaunchSpec`. It is off by default.

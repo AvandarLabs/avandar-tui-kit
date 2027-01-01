@@ -56,13 +56,17 @@ def _keep_fence_trace(
     """Saves the exit record before the shared folder goes, and prints it when unproven."""
     try:
         if not session.host_exit_path.is_file():
+            if not is_proven:
+                sys.stderr.write(f"ATK30_TRACE {form} {session.session_id} no exit record\n")
             return
         if not is_proven:
             record = session.host_exit_path.read_text(encoding="utf-8")
             sys.stderr.write(f"ATK30_TRACE {form} {session.session_id} {record}\n")
         if artifact_dir is not None:
             artifact_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(session.host_exit_path, artifact_dir / f"{session.session_id}.exit.json")
+            # Session names repeat between the tmux modes of one matrix run.
+            saved_name = f"{session.session_id}.{session.tmux_mode}.exit.json"
+            shutil.copy2(session.host_exit_path, artifact_dir / saved_name)
     except OSError as error:
         # Never replaces the failure that is being reported.
         sys.stderr.write(f"Could not keep the fence trace of {session.session_id}: {error}\n")
@@ -126,7 +130,7 @@ def _run_single_osc52_probe(
         if exit_outcome["exitCode"] != 0:
             raise DriverRuntimeError(f"osc52 ({form}) exited with {exit_outcome['exitCode']}.", "Check logs.")
         if spec.should_fence_outer_terminal:
-            _log_fence_evidence(form, exit_outcome["fences"])
+            _log_fence_evidence(form, exit_outcome.get("fences"))
             is_proven = True
         guest_clipboard = context.vm.read_guest_clipboard()
         return {
