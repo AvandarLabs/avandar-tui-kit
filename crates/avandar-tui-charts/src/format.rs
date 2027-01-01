@@ -43,9 +43,10 @@ pub fn quantity_to_text(value: f64) -> String {
     }
 }
 
-/// `text` padded with spaces to `width` cells. Text at least that wide is
-/// returned as it is, and none is rewritten. Centering puts an odd spare cell
-/// on the right. A width whose result cannot be represented or reserved in
+/// `text` padded with spaces to `width` cells.
+///
+/// Text at least that wide is returned as it is, and none is rewritten.
+/// Centering puts an odd spare cell on the right. A width whose result cannot be represented or reserved in
 /// memory also returns the text as it is.
 #[must_use]
 pub fn pad_to_width(text: &str, width: usize, alignment: HorizontalAlignment) -> String {

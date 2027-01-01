@@ -9,7 +9,7 @@ use ratatui::{
     text::Line,
 };
 
-use crate::support::{assert_edge_untouched, TRICKY_TEXTS, check_part, create_themes, to_texts};
+use crate::support::{TRICKY_TEXTS, assert_edge_untouched, check_part, create_themes, to_texts};
 
 const fn theme() -> Theme {
     Theme::from_palette(Palette::Dark)

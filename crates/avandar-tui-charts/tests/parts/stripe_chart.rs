@@ -10,7 +10,7 @@ use ratatui::{
     style::{Color, Style},
 };
 
-use crate::support::{assert_edge_untouched, TRICKY_TEXTS, check_part, to_text, to_texts};
+use crate::support::{TRICKY_TEXTS, assert_edge_untouched, check_part, to_text, to_texts};
 
 const fn theme() -> Theme {
     Theme::from_palette(Palette::Dark)
