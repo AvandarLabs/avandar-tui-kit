@@ -4,10 +4,14 @@
 //! Nothing here reads a key. The app decides which key focuses a pane or
 //! closes a tab, and calls the method.
 
+pub mod frame;
+pub mod modal;
 pub mod rect;
 pub mod scroll;
 pub mod split;
 
+pub use frame::{DrawerAreas, FrameAreas, Panel, split_columns, split_drawer, split_frame};
+pub use modal::ModalHost;
 pub use rect::{centered_rect, inset_rect};
 pub use scroll::{first_row_to_show, scroll_offset_by};
 pub use split::{SplitAreas, SplitPane, SplitSettings, SplitSide, SplitState};
