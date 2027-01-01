@@ -231,7 +231,7 @@ Modules are private. The crate root re-exports every public item, as
 | `surface.rs` | `DocumentSurface`, behind `mouse` |
 | `target/mod.rs` | `Target`, `PathTarget`, `PathStyle` |
 | `target/token.rs` | The token under a column |
-| `target/line_reference.rs` | `:12`, `:L12`, `:L1-L6`, `:12:5`. Private. |
+| `target/line_reference.rs` | `:12`, `:L12`, `:L1-L6`, `:12:5`, `:12:5-9`. Private. |
 | `target/urls.rs` | URLs in text |
 | `open/mod.rs` | `Opener`, `SystemOpener`, `CommandOpener` |
 | `open/command_line.rs` | `CommandLine` and running one |
@@ -1077,8 +1077,9 @@ pub fn find_urls(text: &str) -> Vec<&str>;
   the handler of another scheme. A path can still name a program, and
   `SystemOpener` runs one: a macOS `.app` or a Windows `.exe`, for example.
 - A path holds a `.` or a `/`, or a `\` in the Windows style.
-- Line references: `:12`, `:L12`, `:L1-L6` (the first), `:12:5` and `:12-20`.
-  A column is read and dropped, so `file.rs:12:5` is line 12 of `file.rs`.
+- Line references: `:12`, `:L12`, `:L1-L6` (the first), `:12:5`, `:12-20`,
+  `:12:5-9` and `:12:5-13:1`.
+  A column, or a range of columns, is read and dropped, so `file.rs:12:5` is line 12 of `file.rs`.
   Line 0 becomes 1. In the Windows style the
   colon of `C:\` is never a reference.
 - A path with spaces is not recognized, and the docs say so.

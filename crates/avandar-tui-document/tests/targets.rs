@@ -44,6 +44,22 @@ fn a_line_reference_gives_its_first_line() {
 }
 
 #[test]
+fn a_range_of_columns_leaves_the_line() {
+    for token in ["a.rs:12:5", "a.rs:12:5-9", "a.rs:12:5-13:1"] {
+        for style in [PathStyle::Posix, PathStyle::Windows] {
+            let target = Target::from_token(token, style);
+            assert_eq!(target, Some(path_target("a.rs", Some(12))), "{token}");
+        }
+    }
+    for token in ["a.rs:12:5-", "a.rs:12:-9", "a.rs:12:5-x", "a.rs:12:five"] {
+        for style in [PathStyle::Posix, PathStyle::Windows] {
+            let target = Target::from_token(token, style);
+            assert_eq!(target, Some(path_target(token, None)), "{token}");
+        }
+    }
+}
+
+#[test]
 fn a_windows_path_keeps_its_drive_and_its_share() {
     for (token, path, line) in [
         (r"C:\a.rs", r"C:\a.rs", None),

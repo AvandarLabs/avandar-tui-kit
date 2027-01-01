@@ -1,4 +1,5 @@
-//! The line that follows a path: `:12`, `:L12`, `:L1-L6`, `:12:5`, `:12-20`.
+//! The line that follows a path: `:12`, `:L12`, `:L1-L6`, `:12:5`, `:12-20`,
+//! `:12:5-9`, `:12:5-13:1`.
 
 use super::PathStyle;
 
@@ -31,7 +32,11 @@ fn read_line(reference: &str) -> Option<u32> {
         .split_once(':')
         .map_or((reference, None), |(lines, column)| (lines, Some(column)));
     if let Some(column) = column {
-        read_number(column)?;
+        // A range of columns: `5-9`, or `5-13:1` into a later line.
+        let mut numbers = column.split(['-', ':']);
+        if !numbers.all(|number| read_number(number).is_some()) {
+            return None;
+        }
     }
     let (first, last) = lines
         .split_once('-')
