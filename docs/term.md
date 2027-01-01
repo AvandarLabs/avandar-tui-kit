@@ -76,8 +76,10 @@ the pop is retried only on the screen the flags were pushed on. The public
 **What a platform lacks is skipped and listed.** `report()` says what is in
 force and what was skipped, with the reason. On Windows those are keyboard flags
 and whole pastes, which its console does not have, and focus events, which it
-always sends. A terminal that refuses the keyboard flags does not stop an app
-either: they improve keys, and no binding may depend on them.
+always sends. A failure to write the keyboard flags does not stop an app either:
+they are listed as refused. The guard asks nothing back, so a terminal that
+ignores them goes unnoticed and they are listed as in force. They improve keys,
+and no binding may depend on them.
 
 **A restore tries everything.** Each step that cannot be undone is in the error,
 and the next `restore`, or the drop, tries only those again, with two exceptions:
@@ -104,8 +106,9 @@ asks, so an app that uses one draws its prompt again from scratch.
 ### A step of the app's own
 
 `with_app_step` adds a mode this crate does not have, as two plain functions. The
-first runs after every other step and the second before any is undone, so both
-can rely on everything else. The second one:
+first runs after every other step and can rely on them. The second runs before
+any is undone, but when it fails the other steps are still undone, and a later
+try runs without them. It must not need them. The second one:
 
 - may run twice, and after a first one that did not finish,
 - may run in the panic hook, where it must not panic and must not wait for a
@@ -222,9 +225,9 @@ does one thing per key:
 | `F2` | Writes a numbered fence to the log |
 
 `--help` lists the options, which choose the screen, the steps and what fails.
-With `--supervise` the lab runs itself as a child, and records the line settings
-and the terminal's own mode reports from before and after, so a test compares
-the terminal with itself. Every scenario then types a line, clicks and changes
+With `--supervise` the lab runs itself as a child. It records the line settings
+from before and after, so a test compares the terminal with itself, and the
+terminal's own mode reports from after. Every scenario then types a line, clicks and changes
 the focus after the lab has ended, and reads what a shell would have read: only
 the line may be there.
 

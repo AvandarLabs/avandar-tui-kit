@@ -245,7 +245,8 @@ on. It has no default features. `mouse` adds the guard's mouse step.
 | `ratatui-mouse` | Behind `mouse`: the sequences that turn mouse reporting on and off |
 
 Its laboratory uses `ratatui` and `serde_json`, and on Unix `rustix`, to compare
-the line settings and the terminal's mode reports from before and after a run.
+the line settings from before and after a run, and read the terminal's mode
+reports after it.
 
 It is not published and not in the umbrella until its laboratory has passed in
 every configuration of [`terminals.md`](terminals.md).
