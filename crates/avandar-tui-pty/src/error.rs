@@ -71,9 +71,8 @@ impl fmt::Display for PtyError {
             Self::OpenTerminal { .. } => {
                 formatter.write_str("the system could not open a pseudo-terminal")
             }
-            Self::MissingDirectory => {
-                formatter.write_str("the directory to start in does not exist")
-            }
+            Self::MissingDirectory => formatter
+                .write_str("the directory to start in does not exist or is not a directory"),
             Self::ProgramNotFound => formatter.write_str("the program to start was not found"),
             Self::Spawn { .. } => formatter.write_str("the program could not be started"),
             Self::Contain { .. } => formatter
@@ -103,7 +102,7 @@ impl fmt::Display for PtyError {
                 formatter.write_str("the program could not be told the pane's new size")
             }
             Self::Unsupported { what } => {
-                write!(formatter, "this platform cannot start {what}")
+                write!(formatter, "this platform does not support {what}")
             }
         }
     }
@@ -117,7 +116,14 @@ impl std::error::Error for PtyError {
             | Self::Contain { source }
             | Self::Resize { source } => source.as_ref().map(|error| error as _),
             Self::Read { source } | Self::Write { source } => Some(source),
-            _ => None,
+            Self::MissingDirectory
+            | Self::ProgramNotFound
+            | Self::StillRunning { .. }
+            | Self::CleanupUncertain
+            | Self::ChildLost
+            | Self::NotRunning
+            | Self::WritesDropped { .. }
+            | Self::Unsupported { .. } => None,
         }
     }
 }
@@ -136,8 +142,12 @@ mod tests {
             },
             PtyError::MissingDirectory,
             PtyError::ProgramNotFound,
-            PtyError::Spawn { source: None },
-            PtyError::Contain { source: None },
+            PtyError::Spawn {
+                source: Some(refused()),
+            },
+            PtyError::Contain {
+                source: Some(refused()),
+            },
             PtyError::StillRunning { live_count: 2 },
             PtyError::CleanupUncertain,
             PtyError::ChildLost,
@@ -145,7 +155,9 @@ mod tests {
             PtyError::WritesDropped { count: 3 },
             PtyError::Read { source: refused() },
             PtyError::Write { source: refused() },
-            PtyError::Resize { source: None },
+            PtyError::Resize {
+                source: Some(refused()),
+            },
             PtyError::Unsupported {
                 what: "a program that is not for a console",
             },
@@ -167,6 +179,22 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_directory_and_an_unsupported_wish_say_so_in_full() {
+        let unsupported = PtyError::Unsupported {
+            what: "a program that is not for a console",
+        };
+
+        assert_eq!(
+            PtyError::MissingDirectory.to_string(),
+            "the directory to start in does not exist or is not a directory"
+        );
+        assert_eq!(
+            unsupported.to_string(),
+            "this platform does not support a program that is not for a console"
+        );
+    }
+
+    #[test]
     fn counts_are_in_the_message() {
         let still_running = PtyError::StillRunning { live_count: 2 }.to_string();
         let dropped = PtyError::WritesDropped { count: 3 }.to_string();
@@ -177,11 +205,19 @@ mod tests {
 
     #[test]
     fn the_system_error_is_the_source_when_there_is_one() {
-        let num_sources = every_error()
-            .iter()
-            .filter(|error| error.source().is_some())
-            .count();
+        for error in every_error() {
+            let has_cause = matches!(
+                error,
+                PtyError::OpenTerminal { .. }
+                    | PtyError::Spawn { .. }
+                    | PtyError::Contain { .. }
+                    | PtyError::Read { .. }
+                    | PtyError::Write { .. }
+                    | PtyError::Resize { .. }
+            );
 
-        assert_eq!(num_sources, 3);
+            assert_eq!(error.source().is_some(), has_cause, "{error:?}");
+        }
+        assert!(PtyError::Spawn { source: None }.source().is_none());
     }
 }
