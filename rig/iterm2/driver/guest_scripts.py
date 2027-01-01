@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from driver.tart_vm import GUEST_SHARED_ROOT
-
 # macOS framework helper that applies updated user defaults immediately without logout.
 ACTIVATE_SETTINGS_BINARY = (
     "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings"
@@ -258,8 +256,9 @@ write_exit_record(exit_code, signal_number, raw_decrqm_reply, tmux_buffer)
 """
 
 # Guest Python script updating iTerm2 user preferences before opening a session.
-ITERM_PREFERENCES_UPDATER_SCRIPT = f"""import json, os, plistlib
-config = json.load(open("{GUEST_SHARED_ROOT}/_iterm_prefs_cfg.json", encoding="utf-8"))
+ITERM_PREFERENCES_UPDATER_SCRIPT = f"""import json, os, plistlib, sys
+with open(sys.argv[1], encoding="utf-8") as config_file:
+    config = json.load(config_file)
 plist_path = os.path.expanduser("~/Library/Preferences/com.googlecode.iterm2.plist")
 with open(plist_path, "rb") as plist_file:
     data = plistlib.load(plist_file)

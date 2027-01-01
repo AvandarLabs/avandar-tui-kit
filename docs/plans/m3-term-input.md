@@ -7994,7 +7994,7 @@ git commit -m "test(term): type, ask and copy in Orca"
 **Files:** `rig/iterm2/driver/iterm_window/__init__.py`,
 `rig/iterm2/driver/guest_scripts.py`, `rig/iterm2/tests/test_guest_defaults_unit.py`.
 
-- [ ] **Step 1. Reproduce a second launch reading the first settings.**
+- [x] **Step 1. Reproduce a second launch reading the first settings.**
 
 Add this test to `GuestDefaultsRestoreTests`. Keep the two launch
 commands until both writes are complete. Run only their preference
@@ -8032,7 +8032,7 @@ command on the host.
 Run `python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_guest_defaults_unit.py'`.
 Expect the assertion on identical commands to fail.
 
-- [ ] **Step 2. Pass the unique configuration to the guest.**
+- [x] **Step 2. Pass the unique configuration to the guest.**
 
 In `driver/iterm_window/__init__.py` import `uuid4` from `uuid` at
 module scope. In `configure_iterm_preferences` replace the fixed
@@ -8056,7 +8056,7 @@ with open(sys.argv[1], encoding="utf-8") as config_file:
     config = json.load(config_file)
 ```
 
-- [ ] **Step 3. Verify and commit before Task 13.**
+- [x] **Step 3. Verify and commit before Task 13.**
 
 ```sh
 python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_guest_defaults_unit.py' || exit 1

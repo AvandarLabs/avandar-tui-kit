@@ -97,6 +97,32 @@ class GuestDefaultsRestoreTests(unittest.TestCase):
             self.assertIn('/tmp/tuikit_iterm2_plist_backup.plist',error.exception.message)
             self.assertIn('defaults import com.googlecode.iterm2',error.exception.recovery_hint)
 
+    def test_each_launch_keeps_its_own_preferences(self):
+        import os
+        import plistlib
+        import shlex
+        import subprocess
+        from driver.iterm_window import SessionLaunchSpec, configure_iterm_preferences
+        from driver.tart_vm import GUEST_SHARED_ROOT
+
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            preferences = home / "Library/Preferences/com.googlecode.iterm2.plist"
+            preferences.parent.mkdir(parents=True)
+            preferences.write_bytes(plistlib.dumps({"New Bookmarks": [{}]}))
+            vm = mock.Mock(shared_dir=home)
+            commands = []
+            for identifier, allowed in [("first", False), ("second", True)]:
+                spec = SessionLaunchSpec(identifier, "/bin/true", [], should_allow_clipboard_access=allowed)
+                configure_iterm_preferences(vm, spec)
+                lines = vm.exec_guest.call_args.args[0].splitlines()
+                invocation = next(line for line in lines if "_iterm_prefs_updater.py" in line)
+                commands.append([arg.replace(GUEST_SHARED_ROOT, directory) for arg in shlex.split(invocation)[1:]])
+            self.assertNotEqual(commands[0], commands[1])
+            for command, allowed in zip(commands, [False, True], strict=True):
+                subprocess.run([sys.executable, "-B", *command], check=True, env={**os.environ, "HOME": directory})
+                self.assertIs(plistlib.loads(preferences.read_bytes())["AllowClipboardAccess"], allowed)
+
 
 if __name__ == '__main__':
     unittest.main()

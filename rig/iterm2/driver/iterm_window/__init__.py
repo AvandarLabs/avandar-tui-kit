@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import shlex
+from uuid import uuid4
 
 from driver import DEFAULT_CELL_HEIGHT_PT, DEFAULT_CELL_WIDTH_PT, DEFAULT_COLUMNS, DEFAULT_ROWS
 from driver.cli_args import DriverRuntimeError
@@ -91,7 +92,9 @@ def configure_iterm_preferences(vm: TartVmSession, spec: SessionLaunchSpec) -> N
         "allow_clipboard": spec.should_allow_clipboard_access,
         "copy_selection": spec.should_copy_selection,
     }
-    (vm.shared_dir / "_iterm_prefs_cfg.json").write_text(json.dumps(preferences_config), encoding="utf-8")
+    config_name = f"_iterm_prefs_{uuid4().hex}.json"
+    (vm.shared_dir / config_name).write_text(json.dumps(preferences_config), encoding="utf-8")
+    guest_config = shlex.quote(f"{GUEST_SHARED_ROOT}/{config_name}")
     vm.exec_guest(
         "\n".join(
             [
@@ -99,7 +102,7 @@ def configure_iterm_preferences(vm: TartVmSession, spec: SessionLaunchSpec) -> N
                 "killall -9 iTermServer 2>/dev/null || true",
                 "rm -rf ~/Library/Saved\\ Application\\ State/com.googlecode.iterm2.savedState",
                 "rm -rf ~/Library/Application\\ Support/iTerm2/SavedState",
-                f'python3 "{GUEST_SHARED_ROOT}/_iterm_prefs_updater.py"',
+                f'python3 "{GUEST_SHARED_ROOT}/_iterm_prefs_updater.py" {guest_config}',
                 "killall cfprefsd 2>/dev/null || true",
             ]
         )
