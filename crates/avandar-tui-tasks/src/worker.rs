@@ -261,10 +261,12 @@ mod tests {
     #[test]
     fn a_thread_has_a_name_and_says_when_it_ended() {
         let (send, receive) = mpsc::channel();
+        // Asserted here and not in the work, where a panic would be caught.
+        let (say_cancelled, was_cancelled) = mpsc::channel();
         let worker = Worker::start("tasks-test", move |token| {
             send.send(thread::current().name().map(str::to_owned))
                 .unwrap();
-            assert!(token.wait_timeout(LONG));
+            say_cancelled.send(token.wait_timeout(LONG)).unwrap();
         })
         .unwrap();
 
@@ -273,6 +275,7 @@ mod tests {
         worker.cancel();
         assert!(worker.wait(LONG));
         assert!(worker.has_ended());
+        assert_eq!(was_cancelled.recv_timeout(LONG), Ok(true));
     }
 
     #[test]

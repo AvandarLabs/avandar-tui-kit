@@ -352,9 +352,11 @@ mod tests {
     #[test]
     fn a_run_is_told_to_stop() {
         let (send, receive) = mpsc::channel();
+        // Asserted here and not in the work, where a panic would be caught.
+        let (say_cancelled, was_cancelled) = mpsc::channel();
         let watch = Watch::start(eager(), None::<()>, move |token| {
             let _ = send.send(());
-            assert!(token.wait_timeout(LONG));
+            let _ = say_cancelled.send(token.wait_timeout(LONG));
             None
         })
         .unwrap();
@@ -362,6 +364,7 @@ mod tests {
 
         drop(watch);
 
+        assert_eq!(was_cancelled.recv_timeout(LONG), Ok(true));
         assert!(receive.recv().is_err(), "the closure is gone after a drop");
     }
 
