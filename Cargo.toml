@@ -24,6 +24,7 @@ authors = ["Avandar Labs, Inc."]
 [workspace.dependencies]
 # Optional umbrella integration keeps the standalone crate independently usable.
 ratatui-mouse = { path = "crates/ratatui-mouse", version = "0.1.0" }
+avandar-tui-tasks = { path = "crates/avandar-tui-tasks", version = "0.1.0" }
 # The rendering library every crate here builds on.
 ratatui = { version = "0.30", default-features = false }
 # What a library that draws no widget needs from ratatui: buffers, layout and

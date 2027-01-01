@@ -23,6 +23,7 @@ never compiles the terminal-emulation or agent crates. See
 | Crate | Feature of `avandar-tui-kit` | What it has |
 | --- | --- | --- |
 | [`ratatui-mouse`](crates/ratatui-mouse/README.md) | `mouse` | Mouse reporting, hit areas, text selection, and mouse input for embedded panes |
+| [`avandar-tui-tasks`](crates/avandar-tui-tasks/README.md) | `tasks`, with `process` and `tokio` for more | Background work: tasks, watchers, debouncers, job lanes, child processes, and forms of them for tokio |
 
 The [`ratatui-mouse`](crates/ratatui-mouse/README.md) crate supplies
 hit areas, text selection over app-held rows and optional vt100 history, timed

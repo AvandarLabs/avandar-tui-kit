@@ -1,6 +1,6 @@
 [package]
 name = "avandar-tui-tasks"
-description = "Background work for terminal apps: cancellable tasks, watchers, debouncers and job lanes."
+description = "Background work for terminal apps: cancellable tasks, watchers, debouncers, job lanes and child processes."
 readme = "README.md"
 keywords = ["tui", "terminal", "background", "task", "thread"]
 categories = ["command-line-interface", "concurrency"]
@@ -11,9 +11,6 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
-# Not a complete capability yet: child processes and the async forms are
-# missing. Nothing takes this crate from a registry until they are here.
-publish = false
 
 [package.metadata.docs.rs]
 all-features = true
