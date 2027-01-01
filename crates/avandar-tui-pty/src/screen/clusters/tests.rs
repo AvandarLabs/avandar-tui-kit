@@ -11,6 +11,21 @@ const FAMILY: &str = "👨\u{200d}👩\u{200d}👧";
 /// The clusters on a screen of `columns` by 6 after `output`, each with its
 /// text and the row and column of its cells.
 fn clusters_after(columns: u16, output: &str) -> Vec<(String, Places)> {
+    find_after(columns, output)
+        .into_iter()
+        .map(|cluster| {
+            let places = cluster
+                .places
+                .iter()
+                .map(|place| (place.row, place.column))
+                .collect();
+            (cluster.text, places)
+        })
+        .collect()
+}
+
+/// The same clusters, as they are found.
+fn find_after(columns: u16, output: &str) -> Vec<Cluster> {
     let mut emulator = Emulator::new(Size::new(columns, 6), 0);
     emulator.feed(output.as_bytes());
     let view = emulator.view();
@@ -23,16 +38,6 @@ fn clusters_after(columns: u16, output: &str) -> Vec<(String, Places)> {
         })
         .collect();
     find_clusters(&rows)
-        .into_iter()
-        .map(|cluster| {
-            let places = cluster
-                .places
-                .iter()
-                .map(|place| (place.row, place.column))
-                .collect();
-            (cluster.text, places)
-        })
-        .collect()
 }
 
 #[test]
@@ -52,6 +57,18 @@ fn each_kind_of_long_character_is_found_with_its_cells() {
             [(character.to_owned(), places)]
         );
     }
+}
+
+#[test]
+fn a_character_on_a_later_row_has_its_row_and_each_cell_its_columns() {
+    assert_eq!(
+        clusters_after(12, "x\r\na🇺🇸b"),
+        [("🇺🇸".to_owned(), vec![(1, 1), (1, 2)])]
+    );
+
+    let family = find_after(12, FAMILY);
+    let columns: Vec<u16> = family[0].places.iter().map(|place| place.columns).collect();
+    assert_eq!(columns, [2, 2, 2]);
 }
 
 #[test]
@@ -104,4 +121,19 @@ fn a_gap_before_the_wrap_is_not_part_of_the_character() {
     assert_eq!(clusters.len(), 1);
     assert_eq!(clusters[0].0, FAMILY);
     assert_eq!(clusters[0].1, [(0, 2), (1, 0), (1, 2)]);
+}
+
+#[test]
+fn a_printed_space_in_the_last_column_ends_the_row() {
+    let mut emulator = Emulator::new(Size::new(4, 6), 0);
+    emulator.feed("a👨\u{200d} \r\n👩".as_bytes());
+    let view = emulator.view();
+    let [first_row, second_row] = [0, 1].map(|row| CellRow {
+        cells: (0..4).filter_map(|column| view.cell(column, row)).collect(),
+        is_wrapped: view.is_row_wrapped(row),
+    });
+
+    assert_eq!(first_row.cells[3].text, " ");
+    assert!(!first_row.is_wrapped);
+    assert!(!does_row_continue(&first_row, &second_row));
 }

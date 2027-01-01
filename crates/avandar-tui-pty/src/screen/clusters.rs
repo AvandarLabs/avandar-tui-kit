@@ -62,7 +62,7 @@ pub fn does_row_continue(row: &CellRow<'_>, next_row: &CellRow<'_>) -> bool {
     let is_joined = from_the_end
         .by_ref()
         .take(2)
-        .find(|cell| !cell.text.trim().is_empty())
+        .find(|cell| !cell.text.is_empty())
         .is_some_and(|cell| cell.text.ends_with(JOINER));
     is_joined
         && next_row
