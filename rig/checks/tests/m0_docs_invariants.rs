@@ -33,7 +33,7 @@ const TOUCHED_FILES_WITHOUT_EM_DASH: &[&str] = &[
 ];
 
 const RIG_SLEEP_SCAN_TARGETS: &str = "rig/iterm2 rig/linux rig/orca rig/probe/examples \
-    rig/probe/src rig/tmux rig/windows rig/xterm/src rig/xterm/web rig/xterm/run.sh \
+    rig/probe/src rig/checks/src rig/tmux rig/windows rig/xterm/src rig/xterm/web rig/xterm/run.sh \
     rig/xterm/run-tmux.sh";
 
 const SKIPPED_FILE_EXTENSIONS: &[&str] = &["pyc", "pyo", "png", "swp"];
