@@ -86,7 +86,7 @@ fn hold(address: &str, name: &str) -> Outcome {
 ///
 /// | Kind | The grandchild |
 /// | --- | --- |
-/// | `quiet` | Has no streams |
+/// | `quiet` | Has none of its own. On Windows it still inherits the handles of its parent's output streams, so they stay open |
 /// | `loud` | Shares its parent's streams |
 /// | `apart` | Shares them too, and makes a process group of its own (Unix) |
 /// | `other-user` | Has no streams and belongs to another user (Unix) |

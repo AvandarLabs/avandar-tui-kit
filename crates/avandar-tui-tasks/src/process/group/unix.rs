@@ -131,8 +131,11 @@ fn list_processes() -> Option<Vec<table::Entry>> {
 fn list_processes() -> Option<Vec<table::Entry>> {
     use std::fs;
 
-    // The first process belongs to root. When its entry is hidden, those of
-    // other users are too, and a survivor could be one of them.
+    // This assumes that the first process belongs to another user, root on a
+    // normal system. When its entry is hidden, those of other users are too,
+    // and a survivor could be one of them. In a container run as one other
+    // user the first process may be that user's own, and reading it shows
+    // nothing about the rest.
     fs::read_to_string("/proc/1/stat").ok()?;
     let mut entries = Vec::new();
     for directory in fs::read_dir("/proc").ok()? {
