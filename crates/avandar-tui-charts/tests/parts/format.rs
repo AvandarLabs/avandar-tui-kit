@@ -68,3 +68,11 @@ fn padding_counts_cells_and_rewrites_nothing() {
         assert_eq!(pad_to_width(text, width, alignment), expected, "{text:?}");
     }
 }
+
+#[test]
+fn a_width_too_large_to_pad_to_keeps_the_text() {
+    use HorizontalAlignment::{Center, Left, Right};
+    for alignment in [Left, Center, Right] {
+        assert_eq!(pad_to_width("ab", usize::MAX, alignment), "ab");
+    }
+}

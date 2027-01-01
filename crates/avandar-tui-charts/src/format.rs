@@ -45,7 +45,8 @@ pub fn quantity_to_text(value: f64) -> String {
 
 /// `text` padded with spaces to `width` cells. Text at least that wide is
 /// returned as it is, and none is rewritten. Centering puts an odd spare cell
-/// on the right.
+/// on the right. A width whose result cannot be represented or reserved in
+/// memory also returns the text as it is.
 #[must_use]
 pub fn pad_to_width(text: &str, width: usize, alignment: HorizontalAlignment) -> String {
     let num_spare = width.saturating_sub(cell_width(text));
@@ -54,6 +55,13 @@ pub fn pad_to_width(text: &str, width: usize, alignment: HorizontalAlignment) ->
         HorizontalAlignment::Center => num_spare / 2,
         HorizontalAlignment::Right => num_spare,
     };
-    let (before, after) = (" ".repeat(num_before), " ".repeat(num_spare - num_before));
-    format!("{before}{text}{after}")
+    let mut padded = String::new();
+    let num_bytes = text.len().checked_add(num_spare);
+    if num_bytes.is_none_or(|num_bytes| padded.try_reserve_exact(num_bytes).is_err()) {
+        return text.to_owned();
+    }
+    padded.extend(std::iter::repeat_n(' ', num_before));
+    padded.push_str(text);
+    padded.extend(std::iter::repeat_n(' ', num_spare - num_before));
+    padded
 }
