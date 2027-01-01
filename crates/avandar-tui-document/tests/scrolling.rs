@@ -11,6 +11,7 @@ use avandar_tui_document::{
 use avandar_tui_widgets::style::{Palette, Theme};
 use common::{cell, create_view, dark_theme, lines_to_text, position};
 use ratatui::layout::{Position, Rect, Size};
+use ratatui::text::Line;
 
 const DIGITS: &str = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
 
@@ -200,4 +201,22 @@ fn every_top_row_of_a_table_stays_there_in_a_new_layout() {
         }
     }
     assert_eq!(moved, [], "{moved:?}");
+}
+
+#[test]
+fn a_right_aligned_line_without_text_leaves_its_neighbors_in_place() {
+    for blank in ["", "\u{200B}"] {
+        let document = Document::from_lines([
+            Line::from("abcdef"),
+            Line::raw(blank).right_aligned(),
+            Line::from("uvwxyz"),
+        ]);
+        let mut state = create_view(document, 6, 3);
+        let _ = state.apply(DocumentMotion::Down(1));
+        state.lay_out(Size::new(6, 3), &dark_theme());
+        assert_eq!(state.scroll_offset(), cell(0, 0), "{blank:?}");
+        assert_eq!(state.cursor_cell(), Some(cell(1, 0)), "{blank:?}");
+        let lines = lines_to_text(&state.to_lines(Size::new(6, 3), &dark_theme()));
+        assert_eq!((&lines[0], &lines[2]), (&"abcdef".into(), &"uvwxyz".into()));
+    }
 }

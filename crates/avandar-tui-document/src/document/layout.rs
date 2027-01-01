@@ -256,6 +256,10 @@ impl WrappedLine<'_> {
 
     /// The blanks before a centered or right-aligned row of `text_cells`.
     fn push_alignment(&self, builder: &mut RowBuilder, text_cells: u32) {
+        // Blanks with no text would fill the view and scroll it to its end.
+        if text_cells == 0 {
+            return;
+        }
         let room = u32::from(self.view_width).saturating_sub(text_cells);
         let num_blanks = match self.line.alignment {
             Some(Alignment::Center) => room / 2,
