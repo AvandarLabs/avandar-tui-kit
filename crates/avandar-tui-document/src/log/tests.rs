@@ -2,6 +2,7 @@
 
 use avandar_tui_widgets::style::{Palette, Theme};
 use ratatui::layout::Size;
+use ratatui::text::Line;
 
 use super::{LogSettings, LogState};
 
@@ -34,7 +35,7 @@ fn a_view_without_cells_copies_no_line() {
     log.replace_lines(["one two three"; 50]);
     log.lay_out(Size::new(8, 4), &DARK);
     for size in [Size::ZERO, Size::new(0, 4), Size::new(8, 0)] {
-        assert!(log.to_lines(size, &DARK).is_empty());
+        assert_eq!(log.to_lines(size, &DARK), Vec::<Line>::new());
     }
     assert_eq!(log.num_copies.get(), 0);
     assert_eq!(log.to_lines(Size::new(9, 4), &DARK).len(), 4);
