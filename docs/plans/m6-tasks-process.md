@@ -5522,6 +5522,10 @@ When one fails, do what Task 1 says.
 
 ### Task 6a. Prove that drop waits for a cancelled run (ATK-29)
 
+Note: the snippets below let the earlier run end only after the pending one,
+so a drop that skipped the pending run still passed. The committed test ends
+each run only after a wait for its own worker has begun.
+
 **Files.** Only test code in `src/task.rs`, `src/task/drop_tests.rs` and
 `src/worker.rs`. Leave the non-test build and the public API unchanged.
 Replace the existing test

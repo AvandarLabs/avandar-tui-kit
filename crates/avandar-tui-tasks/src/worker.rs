@@ -202,9 +202,9 @@ impl<T> Run<T> {
 
 #[cfg(test)]
 impl<T> Run<T> {
-    /// Set once this run has let go of everything its work held.
-    pub(crate) fn end_flag(&self) -> Arc<Flag> {
-        Arc::clone(&self.worker.as_ref().expect("worker started").ended)
+    /// Has `started` told when a wait for this run's worker begins.
+    pub(crate) fn report_wait(&mut self, started: std::sync::mpsc::Sender<()>) {
+        self.worker.as_mut().expect("worker started").wait_started = Some(started);
     }
 
     /// Waits for the thread to end, if there is one.
