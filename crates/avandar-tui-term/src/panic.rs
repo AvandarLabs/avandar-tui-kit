@@ -59,10 +59,11 @@ pub fn claim_terminal_for_current_thread() -> bool {
     active::claim_ownership(thread::current().id())
 }
 
-/// Takes the background panics so far, in the order they were queued. Each is
-/// queued once the previous hook has returned for it, so concurrent panics may
-/// be queued in another order than they happened in. A slow hook delays its own
-/// panic, and one that never returns leaves none.
+/// Takes the background panics so far, in the order they were queued.
+///
+/// Each is queued once the previous hook has returned for it, so concurrent
+/// panics may be queued in another order than they happened in. A slow hook
+/// delays its own panic, and one that never returns leaves none.
 ///
 /// When the result is not empty the frame has foreign text in it: repaint with
 /// ratatui's `Terminal::resize`. Works after the guard is gone too.

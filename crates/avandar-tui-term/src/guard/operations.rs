@@ -3,10 +3,10 @@
 use std::io::{self, Write};
 
 use crossterm::cursor::{Hide, Show};
+use crossterm::event::{PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use crossterm::event::{PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
 use crossterm::{Command, ExecutableCommand, QueueableCommand};
 #[cfg(feature = "mouse")]
 use ratatui_mouse::MouseError;
@@ -44,9 +44,10 @@ impl<W: Write + Send> TerminalOperations for CrosstermOperations<W> {
             TerminalStep::HiddenCursor => execute(writer, Hide),
             TerminalStep::Paste => enable_paste_reporting(writer).map_err(into_cause),
             TerminalStep::Focus => enable_focus_reporting(writer).map_err(into_cause),
-            TerminalStep::KeyboardFlags => {
-                write_flags(writer, PushKeyboardEnhancementFlags(settings.keyboard_flags))
-            }
+            TerminalStep::KeyboardFlags => write_flags(
+                writer,
+                PushKeyboardEnhancementFlags(settings.keyboard_flags),
+            ),
             #[cfg(feature = "mouse")]
             TerminalStep::Mouse => {
                 ratatui_mouse::enable_mouse_reporting(writer).map_err(into_mouse_cause)

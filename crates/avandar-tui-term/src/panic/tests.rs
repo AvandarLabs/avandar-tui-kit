@@ -135,7 +135,11 @@ fn a_background_panic_is_recorded_and_undoes_nothing() {
 /// Holds the previous hook of the thread called `slow` until it is released.
 /// Returns the work for the hook, a receiver that hears it has begun, and the
 /// sender that lets it return.
-fn hold_the_previous_hook() -> (impl Fn() + Send + Sync, mpsc::Receiver<()>, mpsc::Sender<()>) {
+fn hold_the_previous_hook() -> (
+    impl Fn() + Send + Sync,
+    mpsc::Receiver<()>,
+    mpsc::Sender<()>,
+) {
     let (began, has_begun) = mpsc::channel();
     let (release, is_released) = mpsc::channel::<()>();
     let is_released = Mutex::new(is_released);

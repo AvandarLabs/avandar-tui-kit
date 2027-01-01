@@ -26,23 +26,32 @@ impl Write for Buffering {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let mut state = self.0.lock().unwrap();
         let text = std::str::from_utf8(bytes).unwrap();
-        if let Some(index) = state.refused_writes.iter().position(|&refused| text.starts_with(refused)) {
+        if let Some(index) = state
+            .refused_writes
+            .iter()
+            .position(|&refused| text.starts_with(refused))
+        {
             state.refused_writes.remove(index);
             return Err(io::ErrorKind::WouldBlock.into());
         }
         state.buffer.push_str(text);
+        drop(state);
         Ok(bytes.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
         let mut state = self.0.lock().unwrap();
-        let failing = state.failing_flushes.iter().position(|&held| state.buffer.contains(held));
+        let failing = state
+            .failing_flushes
+            .iter()
+            .position(|&held| state.buffer.contains(held));
         if let Some(index) = failing {
             state.failing_flushes.remove(index);
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let buffered = std::mem::take(&mut state.buffer);
         state.sent.push_str(&buffered);
+        drop(state);
         Ok(())
     }
 }
@@ -66,9 +75,18 @@ fn a_flush_that_fails_leaves_one_pop_for_one_push() {
     let _terminal = lock_terminal();
     for failing in [vec![PUSH], vec![POP], vec![PUSH, POP]] {
         let writer = Buffering::default();
-        writer.0.lock().unwrap().failing_flushes.clone_from(&failing);
+        writer
+            .0
+            .lock()
+            .unwrap()
+            .failing_flushes
+            .clone_from(&failing);
         let mut guard = enter_with_flags(&writer);
-        assert_eq!(guard.report().active_steps, [TerminalStep::KeyboardFlags], "{failing:?}");
+        assert_eq!(
+            guard.report().active_steps,
+            [TerminalStep::KeyboardFlags],
+            "{failing:?}"
+        );
         guard.restore().unwrap();
         drop(guard);
         assert_eq!(count_sent(&writer), (1, 1), "{failing:?}");
