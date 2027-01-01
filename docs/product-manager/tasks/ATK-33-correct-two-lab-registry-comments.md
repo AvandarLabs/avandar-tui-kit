@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [docs]
 estimate: 1
 project: PROJ-1
-milestone:
+milestone: MS-3
 cycle:
 parent:
 github:
@@ -35,3 +35,4 @@ Two comments added by slice `m3-lab-files` overstate what the code does. No beha
 ### Log
 
 - 2026-12-31 created.
+- 2026-12-31 taken into slice `m3-term-guard`.

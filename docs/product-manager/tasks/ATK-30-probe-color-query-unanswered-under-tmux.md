@@ -36,3 +36,4 @@ Found while building slice `m3-lab-files`. In live Orca under tmux, a background
 
 - 2026-12-31 created.
 - 2026-12-31 must be fixed before slice `m3-term-input` starts.
+- 2026-12-31 fixed in slice `m3-term-guard`, before input work.

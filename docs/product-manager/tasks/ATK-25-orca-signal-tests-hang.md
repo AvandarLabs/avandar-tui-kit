@@ -37,3 +37,4 @@ Found while building slice `m3-lab-files`. When `run.sh` stops before calling Or
 - 2026-12-31 created.
 - 2026-12-31 raised to medium: an invalid lab file in `rig/xterm/src/labs` also hangs the tests. Best fixed before slice `m3-term-guard`.
 - 2026-12-31 recommended before slice `m3-term-guard`.
+- 2026-12-31 taken into slice `m3-term-guard`.
