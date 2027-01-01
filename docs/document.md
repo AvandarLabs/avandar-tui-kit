@@ -103,8 +103,9 @@ underlined, and inline code keeps its backticks when there are no colors.
 A `LogState` holds lines the app pushes, up to a limit, and draws rows from the
 same layout as a document. Whether it follows its end is a fact of its own and
 no scroll offset, so one row up from the end moves at once. Only a scroll or
-`clear` changes it: following stops when the last row is out of view and starts
-again when it is back.
+`clear` changes it. A scroll that leaves the last row out of view stops
+following, and one that reaches the last row starts it again. A resize that
+brings the last row into view leaves a paused log paused.
 
 Lines may come and go many times between two draws. The next layout catches up:
 
