@@ -35,11 +35,12 @@ enum Exemption {
     Unread,
 }
 
-/// Reads `/proc/self/mounts`, where the last entry for a place counts. `groups`
-/// are the app's own, or `None` when they could not be read, and `group_map` is
-/// `/proc/self/gid_map`.
+/// Reads `/proc/self/mounts`, where the last entry for a place counts. The app
+/// is in `effective_group` and in `groups`, which are `None` when they could not
+/// be read. `group_map` is `/proc/self/gid_map`.
 pub fn read_mount(
     mounts: Result<&[u8], &io::Error>,
+    effective_group: u32,
     groups: Option<&[u32]>,
     group_map: Result<&str, &io::Error>,
 ) -> Mount {
@@ -58,7 +59,10 @@ pub fn read_mount(
         let mut options = mount.split([' ', ',']);
         options.find_map(|option| option.strip_prefix(name))
     };
-    let find_exemption = || find_exemption(find("gid=").unwrap_or("0"), groups, group_map);
+    let find_exemption = || {
+        let exempt = find("gid=").unwrap_or("0");
+        find_exemption(exempt, effective_group, groups, group_map)
+    };
     // Linux before 5.8 writes the numbers.
     match find("hidepid=") {
         None | Some("0" | "off") => Mount::Open,
@@ -81,8 +85,8 @@ pub fn read_mount(
     }
 }
 
-/// Whether one of `groups` is `exempt`, the group that a mount hides nothing
-/// from.
+/// Whether `effective_group` or one of `groups` is `exempt`, the group that a
+/// mount hides nothing from.
 ///
 /// The mount names the group by its number outside of every user namespace. In
 /// one that renumbers groups the app's own numbers say nothing, and that never
@@ -91,23 +95,26 @@ pub fn read_mount(
 /// answer is no there.
 fn find_exemption(
     exempt: &str,
+    effective_group: u32,
     groups: Option<&[u32]>,
     group_map: Result<&str, &io::Error>,
 ) -> Exemption {
-    let Some(groups) = groups else {
-        return Exemption::Untold;
-    };
     let is_renumbered = match group_map {
         Ok(group_map) => !group_map.split_whitespace().eq(["0", "0", "4294967295"]),
         // A kernel without user namespaces has no map, and renumbers nothing.
         Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-        Err(error) if may_pass(error) => return Exemption::Unread,
+        Err(error) if groups.is_some() && may_pass(error) => return Exemption::Unread,
         Err(_) => return Exemption::Untold,
     };
-    if !is_renumbered && groups.iter().any(|group| group.to_string() == exempt) {
+    let other_groups = groups.unwrap_or_default();
+    let mut known_groups = other_groups.iter().chain([&effective_group]);
+    if !is_renumbered && known_groups.any(|group| group.to_string() == exempt) {
         Exemption::Exempt
-    } else {
+    } else if groups.is_some() {
         Exemption::Restricted
+    } else {
+        // It may be one of those that could not be read.
+        Exemption::Untold
     }
 }
 

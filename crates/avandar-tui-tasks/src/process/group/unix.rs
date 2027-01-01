@@ -224,11 +224,14 @@ fn read_mount() -> mount::Mount {
 
     let mounts = fs::read("/proc/self/mounts");
     let group_map = fs::read_to_string("/proc/self/gid_map");
-    let groups = getgroups().ok().map(|groups| {
-        let groups = groups.into_iter().chain([getegid()]);
-        groups.map(Gid::as_raw).collect::<Vec<_>>()
-    });
-    mount::read_mount(mounts.as_deref(), groups.as_deref(), group_map.as_deref())
+    let groups = getgroups().ok();
+    let groups = groups.map(|groups| groups.into_iter().map(Gid::as_raw).collect::<Vec<_>>());
+    mount::read_mount(
+        mounts.as_deref(),
+        getegid().as_raw(),
+        groups.as_deref(),
+        group_map.as_deref(),
+    )
 }
 
 #[cfg(all(test, target_os = "macos"))]

@@ -279,3 +279,34 @@ fn an_exempt_app_sees_everybody() {
 
     assert_eq!(find_left(proc), Left::Nobody);
 }
+
+#[test]
+fn the_effective_group_of_an_app_is_known_when_its_other_groups_are_not() {
+    let visible = [create_first(), create_child()];
+    for (options, groups, expected) in [
+        (
+            ",hidepid=invisible,gid=1500",
+            Err(Errno::PERM),
+            Left::Nobody,
+        ),
+        (",gid=1500,hidepid=2", Err(Errno::PERM), Left::Nobody),
+        (",gid=1500,hidepid=2", Ok(Vec::new()), Left::Nobody),
+        (",gid=1700,hidepid=2", Ok(Vec::new()), UNAVAILABLE),
+        // One of the others may be the exempt one.
+        (",gid=1700,hidepid=2", Err(Errno::PERM), INCONSISTENT),
+        // It exempts nobody.
+        (
+            ",gid=1500,hidepid=ptraceable",
+            Err(Errno::PERM),
+            UNAVAILABLE,
+        ),
+        ("", Err(Errno::PERM), Left::Nobody),
+    ] {
+        let context = format!("{options} {groups:?}");
+        let proc = FakeProc {
+            groups,
+            ..create_proc(options, &visible)
+        };
+        assert_eq!(find_left(proc), expected, "{context}");
+    }
+}
