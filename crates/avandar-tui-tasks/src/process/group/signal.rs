@@ -15,6 +15,17 @@ pub enum SignalOutcome {
     Ineligible,
 }
 
+impl SignalOutcome {
+    /// Whether the group was signaled while the child was known to be ours.
+    pub const fn is_eligible(self) -> bool {
+        match self {
+            #[cfg(any(unix, test))]
+            Self::Sent | Self::MacPermissionDenied => true,
+            Self::Ineligible => false,
+        }
+    }
+}
+
 /// What a signal to the group counts for. `result` is the system's answer, with
 /// its number for an error, and `not_permitted` is the number that says so.
 /// `is_ours` tells whether the look right before the signal found the child.

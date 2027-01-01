@@ -143,6 +143,7 @@ fn a_signal_counts_once_after_a_look_that_found_the_child() {
 
     assert!(matches!(group.look(), Look::Alive));
     assert_eq!(group.end(), SignalOutcome::Sent);
+    assert_eq!(group.has_reached_somebody(), cfg!(target_os = "macos"));
     family.wait_until_gone();
     wait_for_end(group);
 
@@ -153,6 +154,7 @@ fn a_signal_counts_once_after_a_look_that_found_the_child() {
         SignalOutcome::Sent
     };
     assert_eq!(group.end(), expected);
+    assert!(!group.has_reached_somebody());
     assert_eq!(group.end(), SignalOutcome::Ineligible);
     // A later look makes the next signal count, and not that one.
     wait_for_end(group);

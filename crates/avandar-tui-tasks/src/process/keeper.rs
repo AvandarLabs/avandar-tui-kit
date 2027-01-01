@@ -11,7 +11,8 @@ use super::{
     board::Board,
     decision::{ChildState, Order},
     error::ProcessesLeft,
-    group::{Group, Left, Look},
+    evidence::{CleanupEvidence, Finding},
+    group::{Group, Look},
 };
 
 /// Between two looks at a child that is left alone.
@@ -24,33 +25,43 @@ const SHORT_PAUSE: Duration = Duration::from_millis(15);
 /// Between two attempts in the long run, when nobody waits for them.
 const LONG_PAUSE: Duration = Duration::from_secs(1);
 
-/// Follows the orders on `board` until nothing is left or the child is lost.
+/// Follows the orders on `board` until nothing is left, the child is lost, or
+/// nobody waits for a proof that the system never gives.
 pub fn keep(mut group: Box<dyn Group>, board: &Board) {
+    let mut evidence = CleanupEvidence::new();
     let mut num_clean_looks = 0;
     let mut pause = SHORT_PAUSE;
     loop {
         let child = board.record_look(group.look());
-        let order = board.order();
+        let request = board.request();
         if child == ChildState::Lost {
             return;
         }
-        if order == Order::Watch {
-            board.wait_for_new_order(order, WATCH_PAUSE);
+        if request.order == Order::Watch {
+            board.wait_for_new_request(request, WATCH_PAUSE);
             continue;
         }
         if num_clean_looks == 0 {
-            group.end();
+            let signal = group.end();
+            evidence.record_signal(signal, group.has_reached_somebody());
         }
-        if let Some(left) = find_left(child, &mut *group) {
+        let finding = find_left(child, &mut *group);
+        evidence.record_finding(finding);
+        if let Some(left) = finding.to_processes_left() {
             num_clean_looks = 0;
             board.record_left(left);
-            pause = next_pause(pause, order);
-            board.wait_for_new_order(order, pause);
+            if evidence.may_release_after_abandonment(request, finding)
+                && release(&mut *group, board)
+            {
+                return;
+            }
+            pause = next_pause(pause, request.order);
+            board.wait_for_new_request(request, pause);
             continue;
         }
         num_clean_looks += 1;
         if num_clean_looks >= group.num_looks_needed() {
-            return collect(&mut *group, board);
+            return collect(&mut *group, board, Board::record_gone);
         }
         // What the pass before found is no longer so.
         board.record_left(ProcessesLeft::Unknown);
@@ -60,21 +71,33 @@ pub fn keep(mut group: Box<dyn Group>, board: &Board) {
 
 /// Who is left after a signal, by the last look at the child and a new one at
 /// its group.
-fn find_left(child: ChildState, group: &mut dyn Group) -> Option<ProcessesLeft> {
+fn find_left(child: ChildState, group: &mut dyn Group) -> Finding {
     match child {
-        ChildState::Alive => Some(ProcessesLeft::Child),
-        ChildState::Unknown | ChildState::Lost => Some(ProcessesLeft::Unknown),
-        ChildState::Ended(_) => match group.who_is_left() {
-            Left::Nobody => None,
-            Left::Somebody => Some(ProcessesLeft::Descendants),
-            Left::Unclear(_) => Some(ProcessesLeft::Unknown),
-        },
+        ChildState::Alive => Finding::Alive,
+        ChildState::Unknown | ChildState::Lost => Finding::Unknown,
+        ChildState::Ended(_) => Finding::Ended(group.who_is_left()),
     }
 }
 
-fn collect(group: &mut dyn Group, board: &Board) {
+/// Collects an ended child without proof about its group. Asking for the list
+/// can take long, so this looks again whether the child is still ours. Returns
+/// whether the keeper is done.
+fn release(group: &mut dyn Group, board: &Board) -> bool {
+    match board.record_look(group.look()) {
+        ChildState::Ended(_) => {
+            collect(group, board, Board::record_released);
+            true
+        }
+        ChildState::Lost => true,
+        ChildState::Alive | ChildState::Unknown => false,
+    }
+}
+
+/// Collects the child, once, and has that recorded with `record`. Nothing may
+/// be asked of the group after this.
+fn collect(group: &mut dyn Group, board: &Board, record: fn(&Board)) {
     if group.collect().is_some() {
-        board.record_gone();
+        record(board);
     } else {
         board.record_look(Look::Lost);
     }
@@ -89,5 +112,7 @@ fn next_pause(pause: Duration, order: Order) -> Duration {
     }
 }
 
+#[cfg(test)]
+mod release_tests;
 #[cfg(test)]
 mod tests;

@@ -99,6 +99,10 @@ impl Group for UnixGroup {
         )
     }
 
+    fn has_reached_somebody(&self) -> bool {
+        cfg!(target_os = "macos") && self.has_reached_somebody
+    }
+
     fn who_is_left(&mut self) -> Left {
         let leader = self.leader.as_raw_nonzero().get();
         let left = table::who_is_left(&list_processes(), leader);

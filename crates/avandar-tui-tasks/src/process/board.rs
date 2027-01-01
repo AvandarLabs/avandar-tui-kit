@@ -30,8 +30,18 @@ pub struct Board {
     num_lines_kept: usize,
 }
 
+/// What the keeper goes by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Request {
+    pub order: Order,
+    /// Whether a cleanup budget ended without evidence and no new try began.
+    pub is_budget_spent: bool,
+    /// Whether the owner has let go, so nobody can ask for another try.
+    pub is_abandoned: bool,
+}
+
 struct State {
-    order: Order,
+    request: Request,
     child: ChildState,
     /// Until the child is collected or lost.
     child_id: Option<u32>,
@@ -87,7 +97,11 @@ impl Board {
         };
         Self {
             state: Mutex::new(State {
-                order: Order::Watch,
+                request: Request {
+                    order: Order::Watch,
+                    is_budget_spent: false,
+                    is_abandoned: false,
+                },
                 child: ChildState::Alive,
                 child_id: Some(child_id),
                 no_answer: None,
@@ -132,14 +146,30 @@ impl Board {
         self.lock().child_id
     }
 
-    /// Tells the keeper what to do, and wakes it when that is new.
+    /// Tells the keeper what to do. A new try has a budget of its own.
     pub fn give_order(&self, order: Order) {
-        let mut state = self.lock();
-        if state.order != order {
-            state.order = order;
-            drop(state);
-            self.has_new_order.notify_all();
-        }
+        self.change_request(|request| {
+            request.order = order;
+            request.is_budget_spent &= order == Order::EndSlowly;
+        });
+    }
+
+    /// A cleanup budget ended without evidence. The keeper goes on slowly.
+    pub fn record_spent_budget(&self) {
+        self.change_request(|request| {
+            request.order = Order::EndSlowly;
+            request.is_budget_spent = true;
+        });
+    }
+
+    /// The owner lets go for good. What it did not end yet is ended now.
+    pub fn abandon(&self) {
+        self.change_request(|request| {
+            request.is_abandoned = true;
+            if request.order == Order::Watch {
+                request.order = Order::End;
+            }
+        });
     }
 
     /// The lines that wait, and how many were dropped.
@@ -220,16 +250,16 @@ impl Board {
 
 /// The keeper's side.
 impl Board {
-    /// What the keeper has to do now.
-    pub fn order(&self) -> Order {
-        self.lock().order
+    /// What the keeper has to go by now.
+    pub fn request(&self) -> Request {
+        self.lock().request
     }
 
-    /// Waits until the order is another one, for at most `limit`.
-    pub fn wait_for_new_order(&self, order: Order, limit: Duration) {
+    /// Waits until something about `known` has changed, for at most `limit`.
+    pub fn wait_for_new_request(&self, known: Request, limit: Duration) {
         drop(
             self.has_new_order
-                .wait_timeout_while(self.lock(), limit, |state| state.order == order),
+                .wait_timeout_while(self.lock(), limit, |state| state.request == known),
         );
     }
 
@@ -265,6 +295,11 @@ impl Board {
     /// Records what is still left of the run.
     pub fn record_left(&self, left: ProcessesLeft) {
         self.change(|state| state.cleanup = Cleanup::Left(left));
+    }
+
+    /// The child is collected, and what is left of its group stays unknown.
+    pub fn record_released(&self) {
+        self.change(|state| state.child_id = None);
     }
 
     /// Nothing is left, and the child is collected.
@@ -308,6 +343,18 @@ impl Board {
 }
 
 impl Board {
+    /// Wakes the keeper when `change` makes the request another one.
+    fn change_request(&self, change: impl FnOnce(&mut Request)) {
+        let mut state = self.lock();
+        let known = state.request;
+        change(&mut state.request);
+        let is_new = state.request != known;
+        drop(state);
+        if is_new {
+            self.has_new_order.notify_all();
+        }
+    }
+
     fn change(&self, change: impl FnOnce(&mut State)) {
         let mut state = self.lock();
         change(&mut state);

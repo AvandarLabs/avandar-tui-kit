@@ -119,8 +119,9 @@ pub(crate) mod board;
 mod capture;
 mod decision;
 mod error;
+mod evidence;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 mod group;
 mod keeper;
 mod output;
@@ -294,7 +295,11 @@ impl Process {
     /// Decides what comes next and tells the keeper.
     fn advance(&mut self, now: Instant) -> ProcessStatus {
         let step = self.decision.advance(self.board.known(), now);
-        self.board.give_order(self.decision.order());
+        if matches!(step, Step::Incomplete(..)) {
+            self.board.record_spent_budget();
+        } else {
+            self.board.give_order(self.decision.order());
+        }
         if matches!(step, Step::Finished(_) | Step::Lost | Step::Settled) {
             self.board.close();
         }
@@ -336,17 +341,17 @@ impl Process {
 }
 
 impl Drop for Process {
-    /// Asks for the end and waits at most the cleanup budget, unless an
+    /// Lets go, and waits at most the cleanup budget for the end, unless an
     /// earlier wait already took one. The keeper goes on with what is left.
     fn drop(&mut self) {
         self.board.close();
         // Nobody takes the output any more, so nothing more is kept of it.
         drop(self.board.take_output(std::process::ExitStatus::default()));
+        self.board.abandon();
         if self.decision.order() != Order::EndSlowly {
-            self.board.give_order(Order::End);
             self.board.wait_for_cleanup(self.cleanup_budget);
+            self.board.record_spent_budget();
         }
-        self.board.give_order(Order::EndSlowly);
     }
 }
 

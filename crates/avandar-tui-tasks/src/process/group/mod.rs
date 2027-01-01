@@ -63,6 +63,18 @@ pub enum ListEvidence {
     Inconsistent,
 }
 
+impl ListEvidence {
+    /// Whether the list is out of the app's reach, and nothing is known to be
+    /// wrong with what it did see.
+    pub const fn is_unavailable(self) -> bool {
+        match self {
+            #[cfg(any(unix, test))]
+            Self::Unavailable => true,
+            Self::Inconsistent => false,
+        }
+    }
+}
+
 /// The child and everything attached to it. One thread owns this, so looking,
 /// ending, asking and collecting never overlap.
 pub trait Group: Send {
@@ -73,6 +85,10 @@ pub trait Group: Send {
     /// not say [`Look::Lost`]. Only a look that found the child makes the
     /// signal count, and only the next one.
     fn end(&mut self) -> SignalOutcome;
+
+    /// Whether the last signal is known to have reached a living process, also
+    /// when it counts for nothing. Only macOS says.
+    fn has_reached_somebody(&self) -> bool;
 
     /// Asks who is left once the child has ended.
     fn who_is_left(&mut self) -> Left;

@@ -70,7 +70,7 @@ impl AsyncProcess {
         };
         // Asked for before the child is started, so a child is never left
         // without its supervisor, and a refusal leaves no child.
-        let (supervisor, hand_over) = match start_supervision(&runtime) {
+        let supervision = match start_supervision(&runtime) {
             Ok(supervision) => supervision,
             Err(error) => {
                 discard(command);
@@ -78,6 +78,11 @@ impl AsyncProcess {
             }
         };
         let process = Process::spawn(command, settings, Instant::now())?;
+        Ok(Self::supervise(process, supervision))
+    }
+
+    /// Hands `process` to the thread that drives it from now on.
+    fn supervise(process: Process, (supervisor, hand_over): Supervision) -> Self {
         let board = Arc::clone(process.board());
         let cancel = CancelToken::new();
         let has_news = Arc::new(Notify::new());
@@ -100,12 +105,12 @@ impl AsyncProcess {
             run_ended,
         };
         release_tied(&hand_over, tie, || supervisor.give(drive_run));
-        Ok(Self {
+        Self {
             board,
             cancel,
             has_news,
             result,
-        })
+        }
     }
 
     /// As [`Process::child_pid`].
@@ -199,11 +204,13 @@ impl Drop for RuntimeTie {
     }
 }
 
+/// The thread that will drive a run, and where its runtime's task waits for
+/// the tie.
+type Supervision = (IdleThread, mpsc::Sender<RuntimeTie>);
+
 /// Starts the thread that drives a run, and submits the blocking task that
 /// ties it to `runtime`. Each ends when it is given nothing.
-fn start_supervision(
-    runtime: &Handle,
-) -> Result<(IdleThread, mpsc::Sender<RuntimeTie>), ProcessError> {
+fn start_supervision(runtime: &Handle) -> Result<Supervision, ProcessError> {
     let supervisor =
         IdleThread::start("tasks-driver").map_err(|source| ProcessError::Start { source })?;
     let (hand_over, handed_over) = mpsc::channel::<RuntimeTie>();
@@ -241,6 +248,8 @@ impl Drop for NotifyOnDrop {
     }
 }
 
+#[cfg(test)]
+mod release_tests;
 #[cfg(test)]
 mod tests {
     use std::{

@@ -64,6 +64,10 @@ impl Group for JobGroup {
         SignalOutcome::Ineligible
     }
 
+    fn has_reached_somebody(&self) -> bool {
+        false
+    }
+
     /// The wrapper around the job gives a status once the child has ended and
     /// the job is empty.
     fn who_is_left(&mut self) -> Left {

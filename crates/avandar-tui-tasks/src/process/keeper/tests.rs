@@ -12,27 +12,27 @@ use crate::process::{
     common::LONG,
     decision::Cleanup,
     fake::FakeGroup,
-    group::{ListEvidence, Look, SignalOutcome},
+    group::{Left, ListEvidence, SignalOutcome},
     settings::{ProcessSettings, StreamMode},
 };
 
 const ALIVE: ChildState = ChildState::Alive;
-const UNKNOWN: ChildState = ChildState::Unknown;
-const LOST: ChildState = ChildState::Lost;
-const UNAVAILABLE: Left = Left::Unclear(ListEvidence::Unavailable);
-const INCONSISTENT: Left = Left::Unclear(ListEvidence::Inconsistent);
+pub const UNKNOWN: ChildState = ChildState::Unknown;
+pub const LOST: ChildState = ChildState::Lost;
+pub const UNAVAILABLE: Left = Left::Unclear(ListEvidence::Unavailable);
+pub const INCONSISTENT: Left = Left::Unclear(ListEvidence::Inconsistent);
 
 /// What the keeper does for a pass that has to signal, for the second
 /// clean look, and at the end.
-const SIGNAL: [&str; 3] = ["look", "end", "ask"];
-const LOOK_AGAIN: [&str; 2] = ["look", "ask"];
-const COLLECT: [&str; 1] = ["collect"];
+pub const SIGNAL: [&str; 3] = ["look", "end", "ask"];
+pub const LOOK_AGAIN: [&str; 2] = ["look", "ask"];
+pub const COLLECT: [&str; 1] = ["collect"];
 
-fn create_ended_child() -> ChildState {
+pub fn create_ended_child() -> ChildState {
     ChildState::Ended(ExitStatus::default())
 }
 
-fn create_board(order: Order) -> Board {
+pub fn create_board(order: Order) -> Board {
     let settings = ProcessSettings {
         stdout: StreamMode::Discard,
         stderr: StreamMode::Discard,
@@ -131,6 +131,10 @@ impl Group for SlowSecondAnswer {
 
     fn end(&mut self) -> SignalOutcome {
         self.fake.end()
+    }
+
+    fn has_reached_somebody(&self) -> bool {
+        self.fake.has_reached_somebody()
     }
 
     fn who_is_left(&mut self) -> Left {
@@ -253,7 +257,9 @@ fn what_is_left_is_told_by_the_last_look() {
     ] {
         let mut fake = FakeGroup::new(&[child], &[group]);
 
-        assert_eq!(find_left(child, &mut fake), expected);
+        let finding = find_left(child, &mut fake);
+
+        assert_eq!(finding.to_processes_left(), expected);
     }
 }
 
