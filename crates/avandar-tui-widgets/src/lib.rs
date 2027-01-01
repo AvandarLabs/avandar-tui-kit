@@ -13,6 +13,7 @@
 #[doc = include_str!("../README.md")]
 struct ReadmeExamples;
 
+mod draw;
 mod error;
 pub mod layout;
 pub mod style;

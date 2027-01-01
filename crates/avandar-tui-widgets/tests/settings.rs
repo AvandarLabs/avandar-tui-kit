@@ -3,7 +3,7 @@
 //!
 //! A slice that adds such a type adds a test.
 
-use avandar_tui_widgets::layout::{SplitSettings, SplitSide};
+use avandar_tui_widgets::layout::{SplitSettings, SplitSide, TabStripSettings};
 use ratatui::layout::Direction;
 
 #[test]
@@ -23,4 +23,20 @@ fn split_settings() {
     assert_eq!(settings.primary_percent, 30);
     assert_eq!(settings.gutter, 1);
     assert_eq!(settings.primary_side, SplitSide::End);
+}
+
+#[test]
+fn tab_strip_settings() {
+    let defaults = TabStripSettings::default();
+    assert!(defaults.is_numbered);
+    assert_eq!(defaults.separator, "  ");
+    assert_eq!(defaults.prefix, None);
+
+    let settings = defaults
+        .with_numbers(false)
+        .with_separator(" · ")
+        .with_prefix("view");
+    assert!(!settings.is_numbered);
+    assert_eq!(settings.separator, " · ");
+    assert_eq!(settings.prefix.as_deref(), Some("view"));
 }
