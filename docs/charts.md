@@ -39,8 +39,8 @@ The width is a `WidthLimit` of the shared styles:
   to the nearest eighth, so a value under a sixteenth of a row draws nothing.
 - An average does not change the scale. Its row carries its number even at the
   top or bottom of the scale.
-- An average equal to a bar sits on that bar's top filled row, also where the
-  division rounds just below a row boundary.
+- At an exact row boundary, an average sits on the top row filled by a bar of
+  the same value, also where the division rounds just off the boundary.
 
 ## Stripes
 
