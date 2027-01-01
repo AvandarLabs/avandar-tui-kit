@@ -31,7 +31,7 @@ settings.bar_width = 8;
 let chart = BarChart::new([
     BarRow::new("Mon", Some(6.0), "6 pages"),
     BarRow::new("Tue", Some(12.0), "12 pages"),
-    BarRow::new("Wed", None, "not recorded"),
+    BarRow::new("Wed", None, "not recorded").with_note("\nsee log"),
 ])
 .with_settings(settings);
 
@@ -40,10 +40,11 @@ let theme = Theme::from_palette(Palette::NoColor);
 let rows: Vec<String> = chart
     .to_lines(WidthLimit::Natural, &theme)
     .iter()
-    .map(ToString::to_string)
+    .map(|line| line.spans.iter().map(|span| &*span.content).collect())
     .collect();
 assert_eq!(rows[0], "Mon      6 pages ████");
 assert_eq!(rows[1], "Tue     12 pages ████████");
+assert!(rows[2].ends_with("\nsee log"));
 ```
 
 ## What every part promises
