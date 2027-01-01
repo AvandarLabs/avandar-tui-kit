@@ -35,4 +35,4 @@ Found while reviewing slice `m3-term-guard`. `rig/orca/labs/support/color_gate.m
 ### Log
 
 - 2027-01-01 created.
-- 2027-01-01 fixed on the feature branch in `19c3371`, not yet landed. The gate requires a complete three-channel OSC 11 value ended by BEL or ST, plus the device reply. The tests "a valid color reply split at any byte passes the gate", "the gate asks again after <case>" and "a bad color value is queried again until a complete one arrives" in `rig/orca/test/terminal_session.test.mjs` failed before the fix and pass after it.
+- 2027-01-01 Fixed in `19c3371`. The gate requires a complete three-channel OSC 11 value ended by BEL or ST, plus the device reply. In `rig/orca/test/terminal_session.test.mjs`, seven tests failed before the fix and pass after it: "a bad color value is queried again until a complete one arrives" and six of the seven "the gate asks again after <case>" tests. "a valid color reply split at any byte passes the gate" and "the gate asks again after a device reply alone" already passed and are guards on existing behavior.

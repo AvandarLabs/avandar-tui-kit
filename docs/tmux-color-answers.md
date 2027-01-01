@@ -23,8 +23,7 @@ iTerm2 VM probes with both palette fences around every clipboard write.
 Keep the first failure for diagnosis. Land the fixes and proof and
 verify them on the input base before beginning input work.
 
-Note (2027-01-01): ATK-68 is fixed on the feature branch and not yet
-landed. The cause of ATK-72 is not found, so this bar cannot be met yet.
+Note (2027-01-01): ATK-68 is fixed in `19c3371`. The cause of ATK-72 is not found, so this bar cannot be met yet.
 A group of four Orca probes can also fail it on overlap alone (below).
 
 ## What is known
@@ -73,8 +72,10 @@ joined to an earlier runner's command. The program never ran, `exit` ran, and
 the wait for the exit was correctly satisfied.
 
 **Why the input was damaged is not shown.** The 1024-byte terminal line limit is
-ruled out: the damaged commands were 434 to 512 bytes, and a check on a local
-pseudoterminal showed that the observed damage does not match an overflow.
+ruled out: the commands as typed were 434 to 512
+bytes long, and the damaged lines that ran were longer, about 800 to 880
+bytes. Both are under 1024, and a check on a local pseudoterminal showed
+that the observed damage does not match an overflow.
 
 The runner now records the command, the session times, a start marker and, on a
 failure, the terminal screen, and reports "the pane command never started"
@@ -105,11 +106,14 @@ prints `ATK30_TRIP`, `ATK30_FENCES` and `ATK30_TRACE` lines (`043a361`,
 sessions and 396 round trips, with no second question. The median latency was
 about 130 ms and the maximum 310 ms, and no fence failed. One run failed later,
 in its interactive scenario on the left drag: the pointer was recorded at other
-cells than those dragged. That is not the fence.
+cells than those dragged. That is not the fence. In 17 of the 44 runs, including
+that one, the guest tmux ran through a verbose wrapper with a cleared
+environment.
 
 A headless check with tmux 3.8a and a fake outer terminal showed reply orders
-that are sufficient to exhaust the fence: each reply held until the next query,
-while no client ever attached. This does not show what happened in the recorded
+in two independent
+scenarios. Either is sufficient to exhaust the fence: every reply held until
+the next query, or no client ever attached. This does not show what happened in the recorded
 failure.
 
 To settle it: a VM trace of a run in which a whole fence deadline runs out.

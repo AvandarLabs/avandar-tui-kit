@@ -236,7 +236,7 @@ test('a wait for the exit that fails still saves what the terminal shows', async
  */
 async function buildRealisticCommand(context) {
   useTemporaryRoot(context);
-  const repository = '/Users/someone/src/worktrees/avandar-tui-kit/feat/m3-term-input';
+  const repository = '/home/dev/checkouts/avandar-tui-kit/long-named-directory-for-test';
   const run = createEndedDriver(() => {});
   const runtime = createRuntime(run.driver, {
     tmuxMode: 'full', tmuxBinary: '/opt/homebrew/bin/tmux', isTimedBatch: true, timeoutMs: 60_000,

@@ -64,8 +64,8 @@ export async function saveTerminalText(driver, handle, directory) {
  * Appends `<mark> <ns>` from the host's monotonic clock, which all share.
  *
  * The end mark is taken by a process that starts only after the program has
- * ended, a median of about 27 ms late, which lengthens the interval. An overlap
- * with a margin that small is therefore inconclusive.
+ * ended, so it is taken slightly late, which lengthens the interval. An overlap
+ * with a very small margin is therefore inconclusive.
  */
 export function appendIntervalMark(intervalPath, mark) {
   fs.appendFileSync(intervalPath, `${mark} ${process.hrtime.bigint()}\n`);
