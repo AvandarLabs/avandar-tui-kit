@@ -167,9 +167,9 @@ cursor-position queries (`DSR 6n`) across all thirteen configurations:
 | ASCII (`A`), precomposed acute (`é`) | 1 | 1 | 1 | 1 | 1 | 1 |
 | Decomposed combining acute (`e` + `U+0301`) | 1 | 1 | 1 | 2 | 1 | 1 |
 | CJK, Hangul, fullwidth forms | 2 | 2 | 2 | 2 | 2 | 2 |
-| All 17 toolkit glyphs (ellipsis, middle dot, chevron, pointer triangle, box drawing, block eighths, braille, private-use icon) | 1 | 1 | 1 | 1 | 1 | 1 |
+| Every toolkit glyph (ellipsis, middle dot, chevron, triangles, bullet, dash, light and heavy box drawing, block eighths both ways, braille, private-use icon) | 1 | 1 | 1 | 1 | 1 | 1 |
 | Plain emoji (`😀`) | 2 | 2 | 2 | 2 | 2 | 2 |
-| Family joined with ZWJ (`👨‍👩‍👧`) | 2 | 2 | 6 | 8 | 2 | 2 |
+| Family joined with ZWJ (`👨‍👩‍👧`) / its first person (`👨`) | 2 / 2 | 2 / 2 | 6 / 2 | 8 / 2 | 2 / 2 | 2 / 2 |
 | Regional flag (`🇺🇸`) | 2 | 2 | 2 | 4 | 2 | 2 |
 | Emoji with VS16 (`❤️`) / plain heart (`❤`) | 2 / 1 | 1 / 1 | 1 / 1 | 2 / 1 | 2 / 1 | 1 / 1 |
 | Emoji with skin tone (`👍🏽`) / plain (`👍`) | 2 / 2 | 4 / 2 | 4 / 2 | 4 / 2 | 2 / 2 | 4 / 2 |
@@ -178,15 +178,18 @@ cursor-position queries (`DSR 6n`) across all thirteen configurations:
 
 Three findings from `rig/expected/*.json` anchor the toolkit's width policy:
 
-1. **Every one of the 17 toolkit-drawn glyphs measured `1` cell across all 13
-   configurations**: ellipsis (`…`), middle dot (`·`), chevron (`›`), pointer
-   triangle (`▸`), box drawing (`─`, `│`, `┌`, `├`, `└`), block eighths (`▏`,
-   `▍`, `▌`, `▊`, `█`), braille (`⠁`, `⣿`), and private-use icon (`\uE0B0`).
+1. **Every toolkit-drawn glyph measured `1` cell across all 13
+   configurations**: markers (`…`, `·`, `›`, `▸`, `▾`, `•`, and the dash
+   `U+2014`), light box drawing (`─`, `│`, `┌`, `┐`, `└`, `┘`, `├`, `┤`, `┬`,
+   `┴`, `┼`), heavy box drawing (`━`, `┃`, `┏`, `┓`, `┗`, `┛`), horizontal
+   eighths (`▏` to `▉`), vertical eighths (`▁` to `▇`), the full block (`█`),
+   braille (`⠁`, `⣿`), and a private-use icon (`\uE0B0`). The list is the
+   `toolkit_glyph` samples of `rig/width-samples.json`.
 2. **Precomposed vs. decomposed accents split on Windows ConPTY.** Precomposed
    `é` (`U+00E9`) measures `1` cell everywhere, while decomposed `e` + `U+0301`
    measures `1` cell on Unix terminals and in `tmux` (`3.8` and `3.3a`) and `2`
-   cells through Windows ConPTY (`conhost.exe`). M4's portable-text
-   normalization accounts for combining marks alongside emoji sequences.
+   cells through Windows ConPTY (`conhost.exe`). Portable text joins a letter
+   and its marks where one character for them exists.
 3. **Emoji and zero-width sequences split across terminals and `tmux`
    versions.** `iTerm2 3.7.7` measures `heart_vs16`, `thumbs_up_skin_tone`, and
    `rainbow_flag` as `2` cells and `zwsp` as `1` cell; `tmux 3.8` and `tmux
@@ -199,9 +202,9 @@ Because of that split, the toolkit never uses emoji sequences in its own
 drawing, measures text with one width function for the whole workspace, and
 rewrites app-supplied text into portable forms before drawing: variation
 selectors and skin tones are dropped (`heart_plain=1`, `thumbs_up_plain=2`), a
-ZWJ sequence starting with a one-cell character is cut to that character
-(`white_flag_base=1`), and zero-width clusters are removed. The text width
-section of [`specs/architecture.md`](specs/architecture.md) has the policy.
+ZWJ sequence is cut to its first character (`white_flag_base=1`, and a family to
+its first person, `family_first_person=2`), and zero-width clusters are removed.
+The rules are in the [width chapter of the widgets guide](widgets.md#width).
 
 Orca's terminal counts a plain emoji as two cells, which xterm.js does only
 with its Unicode 11 add-on loaded, so the test harness loads
@@ -236,6 +239,6 @@ configuration does: identity, the mouse modes it accepts and how setup and
 teardown leave them, mouse buttons and modifiers, Option/Alt and modified
 `Enter`, the kitty keyboard protocol, bracketed paste, focus events,
 synchronized output, background color replies, `OSC 52` plain and `tmux`
-forms, cell size, and all 33 character-width samples. Its normalized answers
-live in `rig/expected/*.json`, and it stays as a diagnostic anyone can run
-when an app misbehaves in their terminal.
+forms, cell size, and the width of every sample in `rig/width-samples.json`. Its
+normalized answers live in `rig/expected/*.json`, and it stays as a diagnostic
+anyone can run when an app misbehaves in their terminal.

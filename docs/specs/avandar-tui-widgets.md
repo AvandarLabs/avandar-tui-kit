@@ -777,7 +777,8 @@ pub fn wrapped_height(lines: &[Line<'_>], width: u16) -> usize;
 pub fn truncate_to_width(text: &str, width: usize) -> Cow<'_, str>;
 
 /// `line` cut the same way. Every span keeps its style, and the `…` takes the
-/// style of the text it follows.
+/// style of the text it follows. With no text before it, it takes the style of
+/// the first cluster that is drawn.
 pub fn truncate_line(line: &Line<'_>, width: usize) -> Line<'static>;
 
 /// `left` and `right` on one row, `right` against the edge. `left` is cut

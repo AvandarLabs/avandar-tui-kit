@@ -39,7 +39,8 @@ pub fn truncate_to_width(text: &str, width: usize) -> Cow<'_, str> {
 }
 
 /// `line` cut the same way. Every span keeps its style, and the `…` takes the
-/// style of the text it follows.
+/// style of the text it follows. With no text before it, it takes the style of
+/// the first cluster that is drawn.
 #[must_use]
 pub fn truncate_line(line: &Line<'_>, width: usize) -> Line<'static> {
     let joined = JoinedLine::from_line(line);
@@ -90,7 +91,8 @@ pub fn join_to_width(left: &Line<'_>, right: &Line<'_>, width: u16) -> Line<'sta
 /// The narrowest column is served first. Each gets the smaller of what it
 /// needs and an equal share of what is left, and at least 1, so what a narrow
 /// column does not use goes to the wider ones. Subtract the gaps between the
-/// columns from `available_width` first.
+/// columns from `available_width` first. With more columns than cells, each
+/// column still gets one cell, so the sum passes `available_width`.
 ///
 /// ```
 /// use avandar_tui_widgets::style::fit::allocate_column_widths;

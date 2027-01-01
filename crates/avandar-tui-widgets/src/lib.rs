@@ -8,6 +8,11 @@
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+/// Compiles the README's examples.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;
+
 mod error;
 pub mod style;
 
