@@ -844,6 +844,14 @@ M3 (dif's paste step) and M4 (`style`). M1 for the `mouse` feature.
   ConPTY, the child's session signalled and then killed, the Windows job seen
   empty, the default environment allowlists, and a program found through
   `PATH` and `PATHEXT` with a `.cmd` run through `cmd.exe`.
+- Before starting real children, exercise all six error sources and a
+  rejected script with a marker (ATK-50). A failed size notification can be
+  retried. On a shrink the cursor row remains visible and displaced main
+  rows reach history. A Linux process list must cover every user.
+- Before drawing and copying, preserve soft wraps across height changes
+  and keep hard breaks between unrelated characters (ATK-45, ATK-47).
+  Before making the crate publishable, draw line graphics and repeat the
+  previous character with a bounded count (ATK-44).
 - A replacement occupies a single cell in the pane, a snapshot and a copy.
   On either screen a narrowing across a wide character preserves a partial
   command and later output, including after a return to the hidden screen.
@@ -1354,6 +1362,10 @@ brain's move to ratatui 0.30 (see
 - brain's local copies and the tests the toolkit now owns are deleted. Its
   own tests pass, and its source-parsing architecture guards are updated to
   the new boundaries and pass.
+- In `m13-brain-pane` a child that prints and exits immediately on macOS
+  lets startup return while the exit observer is held (BR-63). Test the
+  two-by-two minimum through the app, including U+17D8 in two columns
+  and input after a resize (BR-64).
 - The panel and the reply snapshot agree on replacement cells and their
   neighbors. A reply still arrives after a resize across a hidden wide cell.
 - The bugs brain's inventory page lists are gone: the missing panic hook, the
@@ -1381,7 +1393,8 @@ tag until the first building block has a real user, and that publishing to
 crates.io starts then. dif using `ratatui-mouse` at the end of M1 is that
 user, so **M2 makes the workspace ready to publish**. Whether and when the
 first release happens is a person's decision, and apps pin landed commits
-until then. Even an early first release waits for `m6-tasks-reaping` (ATK-34).
+until then. Even an early first release waits for `m6-tasks-reaping` (ATK-34)
+and `m7-pty-render` (ATK-44).
 
 | Milestone | Release | Done by |
 | --- | --- | --- |

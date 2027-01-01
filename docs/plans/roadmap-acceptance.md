@@ -277,6 +277,16 @@ app. With 10, 8, 6, 8 in five plot rows, expect 10.0 on the first row,
 exact boundaries and their neighbors, unchanged piped bytes for the
 correction, and measured screen marks and legend in the stripe panel.
 
+Check the pane evidence by task. For ATK-50 require marker-free error
+formatting with retrievable sources. Check Linux visibility, the failed
+size notification followed by one successful retry and P6 cursor and
+history output in X, T, I and W. For ATK-45 and ATK-47 compare copies and
+rendered cells after height changes on both grids and at real line ends.
+For ATK-44 require the line drawing and bounded repeat test at every byte
+split and the three limits in `docs/pty.md`. Require the Brain adoption's
+delayed-observer and tiny-screen results (BR-63 and BR-64), including
+continued input and the panel and reply text at two columns.
+
 Check the MS-3 evidence first. ATK-30 must have the cause and 20 passes
 per tmux path. ATK-32 must have the cause and 20 consecutive direct VM
 passes. A recurrence reopens the affected check. Save fresh evidence for

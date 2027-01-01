@@ -617,7 +617,8 @@
       "path": "m2-first-release.md",
       "needs": [
         "roadmap-acceptance",
-        "m6-tasks-reaping"
+        "m6-tasks-reaping",
+        "m7-pty-render"
       ]
     },
     {
