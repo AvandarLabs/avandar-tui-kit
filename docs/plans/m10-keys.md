@@ -36,6 +36,8 @@ spec: [list settings](../specs/avandar-tui-widgets.md#settings-and-words),
 
 ## Before you start
 
+Follow the [toolkit checks](README.md#toolkit-checks), including the lab setup and Python check.
+
 This slice needs `m10-layout` and `m7-pty-render`. These show that they have
 landed:
 

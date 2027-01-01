@@ -1,7 +1,7 @@
 ---
 id: ATK-26
 title: Reject lab file names that cannot name a log directory
-status: backlog
+status: cancelled
 priority: low
 assignee: jpsyx
 labels: [bug]
@@ -35,3 +35,4 @@ Found while building slice `m3-lab-files`. A lab file's name becomes a log direc
 ### Log
 
 - 2026-12-31 created.
+- 2026-12-31 closed as not planned: it needs an unusual file name committed to a trusted checkout, which is already code the runner imports.

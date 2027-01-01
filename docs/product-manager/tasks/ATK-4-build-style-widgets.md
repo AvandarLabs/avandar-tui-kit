@@ -1,7 +1,7 @@
 ---
 id: ATK-4
 title: Build and adopt style widgets
-status: todo
+status: in-progress
 priority: medium
 assignee: jpsyx
 labels: [feature, release, adoption]
@@ -11,7 +11,7 @@ milestone: MS-4
 cycle:
 parent:
 github:
-blocked_by: [ATK-3]
+blocked_by: []
 created: 2026-11-21
 updated: 2026-11-21
 ---
@@ -44,3 +44,4 @@ modules, then adopt them in huckleberry-cli and dif.
 ### Log
 
 - 2026-11-21 created from roadmap Milestone 4.
+- 2026-12-31 slice `m4-style` started: the style widgets need only the lab files. Adopting them in the apps still follows the MS-3 work.

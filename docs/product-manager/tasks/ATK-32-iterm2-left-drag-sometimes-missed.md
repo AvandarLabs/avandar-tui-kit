@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [bug, testing]
 estimate: 3
 project: PROJ-1
-milestone:
+milestone: MS-3
 cycle:
 parent:
 github:
@@ -35,3 +35,5 @@ Found while building slice `m3-lab-files`. In one of four plain (no tmux) iTerm2
 ### Log
 
 - 2026-12-31 created.
+- 2026-12-31 must be fixed before slice `m3-term-labs` starts.
+- 2026-12-31 fixed in slice `m3-term-input`, before the terminal labs.

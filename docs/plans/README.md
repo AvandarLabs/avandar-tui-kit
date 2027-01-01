@@ -49,22 +49,29 @@ test -z "$(git status --porcelain)" || exit 1
 
 In each test shell use the worktree's own build directory. The Orca runner
 test links to it even when a shell inherited a shared target directory.
+Clear any xterm.js binary override so the harness builds this revision.
 
 ```sh
-unset CARGO_TARGET_DIR
+unset CARGO_TARGET_DIR RIG_XTERM_PROGRAM_BIN
 mkdir -p target
 ```
 
-For lab work, run the following before any descriptor lookup or harness
-test. Use a dedicated shell with a clean environment for tmux. Reserve
-the shared VM for one run at a time and use only background Orca terminals.
-Run labs one at a time per target directory. Before running the Orca signal
-tests, check that the registry loads and the descriptor for each changed lab
-prints successfully. Check the exit status of the command itself.
+Run the workspace tests on macOS or Linux with Node 22 or newer and the
+Python interpreter checked below. For labs, also install the locked packages
+and Chromium. Use a dedicated shell with a clean environment for tmux.
+Reserve the shared VM for one run at a time and use only background Orca
+terminals. Serialize builds and lab runs in a target directory (ATK-31).
+The Linux runner shares its build volume across worktrees of the same
+architecture. Reserve that volume separately from the Mac's build directory.
+
+Before the Orca signal tests, check that the registry loads. Repeat the
+descriptor command for each changed lab. Stop on any failure, including
+a missing `-p` or example name in the build arguments.
 
 ```sh
 npm --prefix rig/xterm ci
 npx --prefix rig/xterm playwright install chromium
+node rig/xterm/src/describe_lab.mjs capability_probe --cargo-args || exit 1
 ```
 
 For the current iTerm2 driver, use a Python that supports `zip(strict=True)`
@@ -80,11 +87,35 @@ every new path dependency. When making another crate publishable, include
 a copy of the root `LICENSE` and run
 `node --test scripts/ci/test/package_licenses.test.mjs` before committing.
 
-`m3-lab-files` moves the checks and updates the xterm report normalizer
-and terminal guide. `m4-style` measures widths with that rig after the move.
-Both `m6-tasks-core` and `m6-tasks-process` are independent of the move.
-When the move lands, run `cargo test --locked -p rig-checks -p rig-probe`
-on the combined branch. The process tests still use their own fixture.
+The runner, baseline, documentation and Windows shim tests now live in
+`rig/checks`. On integration run `cargo test --locked -p rig-checks -p rig-probe`
+until `m3-term-labs` moves the probe. Then run `cargo test --locked -p rig-checks`
+and `cargo test --locked -p avandar-tui-term --features mouse --example capability_probe`.
+The process tests use their own fixture.
+
+### Terminal checks before the next slice
+
+| Slice | Work that must be on its base |
+| --- | --- |
+| `m4-style` | The file-based labs and `rig/checks`. Capture any recurrence of ATK-30 or ATK-32 during measurement. |
+| `m3-term-guard` | The measured style module. Begin with ATK-25 and ATK-33 before adding a lab. |
+| `m3-term-input` | The guard slice's ATK-30 repair and evidence for both tmux paths. |
+| `m3-term-labs` | The input slice's ATK-32 repair and plain iTerm2 evidence, with the ATK-30 checks still passing. |
+
+The last two rows are hard gates. Check the recorded cause, the landed fix
+and the full run counts in the corresponding task before starting. A passing
+rerun alone cannot clear a gate.
+
+### Other tracked work
+
+| Milestone | Placement |
+| --- | --- |
+| MS-2 | `m2-first-release` owns ATK-18, ATK-19 and ATK-21. ATK-20 and ATK-22 remain separate release workflow follow-ups. |
+| MS-3 | ATK-25, ATK-30, ATK-32 and ATK-33 follow the order above. ATK-23, ATK-27, ATK-28 and ATK-31 remain separate rig and prerequisite follow-ups. The setup above works around the target and interpreter constraints. |
+| MS-6 | `m6-tasks-process` owns ATK-29. ATK-24 is a separate file length and documentation follow-up. |
+
+Only the named slice assignments add requirements to those plans.
+The other entries identify the relevant milestone for triage.
 
 ## Brain checks
 

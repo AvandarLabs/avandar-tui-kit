@@ -34,6 +34,8 @@ spec [selecting text](../specs/avandar-tui-document.md#selecting-text).
 
 ## Before you start
 
+Follow the [toolkit checks](README.md#toolkit-checks), including the lab setup and Python check.
+
 This slice needs `m10-command`, `m8-agent-control` and `m9a-document-open`.
 These show that they have landed:
 

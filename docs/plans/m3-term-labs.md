@@ -16,6 +16,14 @@
 
 ## Before you start
 
+**Hard gate (MS-3).** Before any edits, require the ATK-32 repair from
+`m3-term-input` and the cause, regression test and 20 consecutive
+complete direct iTerm2 VM passes recorded with the task. Set `ATK32_FIX`
+to the landed fix revision and check `git merge-base --is-ancestor "$ATK32_FIX" HEAD`.
+Confirm the ATK-30 color checks still pass. Stop on missing evidence or
+a recurrence. Carry any probe-side fixes and regression tests into the
+example or their replacement modules before deleting the old files.
+
 Follow the [toolkit checks](README.md#toolkit-checks) first, including the lab setup and the Python check for iTerm2.
 
 `m3-term-input` has landed, and with it every scenario of `term_lab`:
@@ -48,7 +56,7 @@ Expected: no failing test.
 
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
-| `rig/probe` is as `m3-lab-files` left it, and only `rig/checks` depends on it | `grep -rln 'rig-probe\|rig_probe' --include='*.toml' --include='*.rs' --include='*.mjs' --include='*.yml' .` prints files in `rig/probe` and `rig/checks`, `Cargo.toml`, `rig/xterm/src/labs/capability_probe.mjs` and `rig/xterm/test/mouse.test.mjs` | Point the other file at the new place too |
+| Only `rig/checks` depends on the probe crate | `git grep -l -e 'rig-probe' -e 'rig_probe' -e 'rig/probe' -- '*.toml' '*.rs' '*.mjs' '*.yml'` finds the two rig crates, root manifest, xterm descriptor and build test, and Orca's `run_lab.test.mjs` | Update any further consumer before removal |
 | `InputReader` has `request_background`, `take_late_background` and `discard_pending`, and `InputSettings::paste_burst` can be `None` | `grep -n 'pub .*fn ' crates/avandar-tui-term/src/input/reader.rs` | Use the names it has now, in `background.rs` and `interactive.rs` of the probe |
 | The umbrella's `mouse` feature is only `["dep:ratatui-mouse"]` | `grep -n '^mouse = ' crates/avandar-tui-kit/Cargo.toml` | Keep what is there and add `"avandar-tui-term?/mouse"` |
 | `Theme::from_background` and `Theme::palette` exist in `avandar-tui-widgets` | `grep -rn 'pub .*fn from_background\|pub .*fn palette' crates/avandar-tui-widgets/src` | Use the names it has now, in `palette_agreement.rs` only |
@@ -99,7 +107,7 @@ What other slices build on:
 | `rig/probe/` | Delete | |
 | `rig/checks/tests/width_samples.rs` | Create | The samples are a valid catalog, the same one as in `rig/width-samples.json` |
 | `rig/checks/Cargo.toml`, `rig/checks/src/cmd_shim.rs`, `rig/checks/tests/{expected_baselines,m0_docs_invariants,windows_runner_cli}.rs` | Change | The probe's new place |
-| `rig/xterm/src/labs/capability_probe.mjs`, `rig/xterm/test/mouse.test.mjs` | Change | The package the probe is built from |
+| `rig/xterm/src/labs/capability_probe.mjs`, `rig/xterm/test/mouse.test.mjs`, `rig/orca/test/run_lab.test.mjs` | Change | The package the probe is built from |
 | `README.md`, `crates/avandar-tui-term/README.md`, `docs/architecture.md`, `docs/terminals.md`, `docs/testing.md`, `docs/widgets.md` | Change | The crate in the umbrella, and where the probe is |
 
 `examples/` is inside `crates/avandar-tui-term/`.
@@ -467,7 +475,10 @@ Expected: FAIL to compile, with `couldn't find file` for `capability_probe/width
 
 - [ ] **Step 3: The samples**
 
-Create `crates/avandar-tui-term/examples/capability_probe/widths.rs`:
+Create `crates/avandar-tui-term/examples/capability_probe/widths.rs`.
+Take the actual sample entries from the landed `rig/probe/src/widths.rs`.
+The listing assumes every candidate passed `m4-style`. Preserve any
+substitutions or omissions and the order in `rig/width-samples.json`.
 
 ```rust
 //! Unicode, portable-text, and toolkit-glyph width sample catalog for terminal probing.
@@ -594,7 +605,7 @@ git commit -m "test(rig): check the width samples in their new place"
 - Modify: `Cargo.toml`, `crates/avandar-tui-term/Cargo.toml`, `rig/xterm/src/labs/capability_probe.mjs`
 - Move from `rig/probe/src/`: `parsers.rs`, `event_json.rs`, `json_log.rs`, `probe_args.rs`, `section_json/mod.rs`, `section_json/tests.rs`, `probe_sections/mod.rs`, `probe_sections/tests.rs`, `terminal_io/demand_reader.rs`
 - Delete: the rest of `rig/probe/`
-- Test: `rig/xterm/test/mouse.test.mjs`, and in `crates/avandar-tui-term/examples/capability_probe/`: `section_json/tests.rs`, `probe_sections/tests.rs`
+- Test: `rig/xterm/test/mouse.test.mjs`, `rig/orca/test/run_lab.test.mjs`, and in `crates/avandar-tui-term/examples/capability_probe/`: `section_json/tests.rs`, `probe_sections/tests.rs`
 
 - [ ] **Step 1: The failing test of what the harness builds**
 
@@ -611,11 +622,26 @@ with:
     '--example', 'capability_probe', '--features', 'mouse',
 ```
 
-- [ ] **Step 2: See it fail**
+In `rig/orca/test/run_lab.test.mjs`, replace:
 
-Run: `node --test rig/xterm/test/mouse.test.mjs`
+```js
+  assert.equal(JSON.parse(runCopy(describeScript, 'capability_probe')).package, 'rig-probe');
+```
 
-Expected: FAIL, one test: `each lab builds its own package and features, and any other program the workspace`.
+with:
+
+```js
+  const probe = JSON.parse(runCopy(describeScript, 'capability_probe'));
+  assert.equal(probe.package, 'avandar-tui-term');
+  assert.deepEqual(probe.features, ['mouse']);
+```
+
+- [ ] **Step 2: See both fail**
+
+Run `node --test rig/xterm/test/mouse.test.mjs rig/orca/test/run_lab.test.mjs`.
+
+Expect two failures. The build arguments and the description from a copy
+without installed packages still name `rig-probe`.
 
 - [ ] **Step 3: The lab file names the new package**
 
@@ -633,9 +659,9 @@ with:
   features: ['mouse'],
 ```
 
-Run: `node --test rig/xterm/test/mouse.test.mjs`
+Run `node --test rig/xterm/test/mouse.test.mjs rig/orca/test/run_lab.test.mjs`.
 
-Expected: PASS, 26 tests.
+Require both suites to pass, including the build arguments and package-free lookup.
 
 Run: `just xterm capability_probe`
 
@@ -2417,15 +2443,16 @@ mod tests {
 
 Run: `cargo test -p avandar-tui-term --all-features --example capability_probe`
 
-Expected: PASS, 38 tests.
+Expected: PASS, including the 38 listed tests and any migrated regressions.
 
 - [ ] **Step 12: See it get the recorded answers**
 
 ```sh
-compare() { node rig/xterm/src/expected_compare.mjs - "rig/expected/$1.json"; }
-just xterm capability_probe | compare xterm-macos
-just xterm-tmux stock capability_probe | compare xterm-tmux-stock-macos
-just xterm-tmux full capability_probe | compare xterm-tmux-full-macos
+set -eo pipefail
+compare_probe_report() { node rig/xterm/src/expected_compare.mjs - "rig/expected/$1.json"; }
+just xterm capability_probe | compare_probe_report xterm-macos
+just xterm-tmux stock capability_probe | compare_probe_report xterm-tmux-stock-macos
+just xterm-tmux full capability_probe | compare_probe_report xterm-tmux-full-macos
 ```
 
 Expected: PASS, three times, with no difference. On Linux the files end in `-linux`.
@@ -2437,7 +2464,7 @@ Expected: PASS. How the console answers is proved on CI, in Task 5.
 - [ ] **Step 13: Commit**
 
 ```sh
-git add -A Cargo.toml Cargo.lock crates/avandar-tui-term rig/probe rig/xterm
+git add -A Cargo.toml Cargo.lock crates/avandar-tui-term rig/probe rig/xterm rig/orca/test/run_lab.test.mjs
 git commit -m "refactor(rig): make the capability probe of the toolkit's own parts"
 ```
 
@@ -2460,14 +2487,14 @@ In `rig/checks/tests/m0_docs_invariants.rs`, replace:
 
 ```rust
 const RIG_SLEEP_SCAN_TARGETS: &str = "rig/iterm2 rig/linux rig/orca rig/probe/examples \
-    rig/probe/src rig/tmux rig/windows rig/xterm/src rig/xterm/web rig/xterm/run.sh \
+    rig/probe/src rig/checks/src rig/tmux rig/windows rig/xterm/src rig/xterm/web rig/xterm/run.sh \
     rig/xterm/run-tmux.sh";
 ```
 
 with:
 
 ```rust
-const RIG_SLEEP_SCAN_TARGETS: &str = "rig/iterm2 rig/linux rig/orca rig/tmux rig/windows \
+const RIG_SLEEP_SCAN_TARGETS: &str = "rig/iterm2 rig/linux rig/orca rig/checks/src rig/tmux rig/windows \
     rig/xterm/src rig/xterm/web rig/xterm/run.sh rig/xterm/run-tmux.sh \
     crates/avandar-tui-term/examples/capability_probe";
 ```
@@ -2512,7 +2539,7 @@ with:
 
 Run: `cargo test -p rig-checks --no-fail-fast`
 
-Expected: PASS, 59 tests.
+Expected: PASS, including all four new sample tests, the source scan and the nested Orca suite.
 
 - [ ] **Step 4: Commit**
 
@@ -2676,7 +2703,7 @@ Expected: exit 0, with `avandar-tui-term` among the packages it verified. Nothin
 
 - [ ] **Step 3: Terminal layers: every lab in all thirteen configurations**
 
-This is the proof the crate waited for. `capability_probe` compares its answers with the file named, and `term_lab` and `mouse_lab` run all their scenarios.
+This is the proof the crate waited for. `capability_probe` compares its answers with the file named, and `term_lab` and `mouse_lab` run their applicable scenarios in each driver.
 
 | Files in `rig/expected` | Commands |
 | --- | --- |
@@ -2700,15 +2727,16 @@ node rig/xterm/src/run_labs.mjs --tmux full --log-dir target/labs-tmux-full
 ./rig/linux/run.sh node rig/xterm/src/run_labs.mjs --tmux full --log-dir target/linux-labs-tmux-full
 ```
 
-Each passes when it exits 0 and its last lines are a check mark for every lab. The answers of the probe were compared by then.
+Require all six commands to exit 0, with a check mark for each applicable lab and a successful baseline comparison for the probe. Check each `skipped` line against the descriptor.
 
 Block C, layer 5, on a Mac where Orca is open:
 
 ```sh
-compare() { node rig/xterm/src/expected_compare.mjs - "rig/expected/$1.json"; }
-just orca capability_probe | compare orca
-just orca --tmux stock capability_probe | compare orca-tmux
-just orca --tmux full capability_probe | compare orca-tmux
+set -eo pipefail
+compare_probe_report() { node rig/xterm/src/expected_compare.mjs - "rig/expected/$1.json"; }
+just orca capability_probe | compare_probe_report orca
+just orca --tmux stock capability_probe | compare_probe_report orca-tmux
+just orca --tmux full capability_probe | compare_probe_report orca-tmux
 just orca term_lab
 just orca --tmux stock term_lab
 just orca --tmux full term_lab
@@ -2720,11 +2748,12 @@ Passes when the three comparisons report no difference and the other commands ex
 Block D, layer 6, on the machine with the `tuikit-macos` virtual machine:
 
 ```sh
-compare() { node rig/xterm/src/expected_compare.mjs - "rig/expected/$1.json"; }
-just iterm2 capability_probe | compare iterm2
-just iterm2 --tmux stock capability_probe | compare iterm2-tmux-stock
-just iterm2 --tmux full capability_probe | compare iterm2-tmux-full
-just iterm2 --tmux cc-full capability_probe | compare iterm2-tmux-cc
+set -eo pipefail
+compare_probe_report() { node rig/xterm/src/expected_compare.mjs - "rig/expected/$1.json"; }
+just iterm2 capability_probe | compare_probe_report iterm2
+just iterm2 --tmux stock capability_probe | compare_probe_report iterm2-tmux-stock
+just iterm2 --tmux full capability_probe | compare_probe_report iterm2-tmux-full
+just iterm2 --tmux cc-full capability_probe | compare_probe_report iterm2-tmux-cc
 for mode in none stock full cc-stock cc-full; do
   arguments=(); [ "$mode" = none ] || arguments=(--tmux "$mode")
   just iterm2 "${arguments[@]}" term_lab

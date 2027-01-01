@@ -17,7 +17,7 @@ signals on macOS and Linux, two jobs and the console on Windows.
 
 **Tech Stack:** Rust 1.88, edition 2024, portable-pty 0.9, rustix 1 with
 `process`, win32job 2.1, ratatui 0.30, crossterm 0.29. The labs: Node 22 and
-Python 3.
+Python 3.10 or later.
 
 **Repository:** `AvandarLabs/avandar-tui-kit`, from `main`.
 
@@ -35,6 +35,8 @@ spec: [the pane](../specs/avandar-tui-pty.md#the-pane),
 ---
 
 ## Before you start
+
+Follow the [toolkit checks](README.md#toolkit-checks), including the lab setup and Python check.
 
 This slice needs `m7-pty-encoding` and `m3-term-labs`. These commands show that
 both have landed:

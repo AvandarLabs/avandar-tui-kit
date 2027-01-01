@@ -40,15 +40,23 @@ on a reviewed base with `m3-lab-files`. Its tests and drivers must agree on the
 probe that will measure the new samples.
 
 ```sh
+set -eo pipefail
 test ! -e docs/plans/m3-lab-files.md
+test ! -e rig/width-samples.json
 ls release-plz.toml scripts/ci/test rig/xterm/src/labs/capability_probe.mjs
+node rig/xterm/src/describe_lab.mjs capability_probe --cargo-args
+test "$(grep -c run_labs.mjs .github/workflows/ci.yml)" -eq 7
 grep -n '^ratatui-core' Cargo.toml
 cargo test -p rig-probe --lib widths
 cargo test -p rig-checks --test expected_baselines
+node --test rig/xterm/test/expected.test.mjs
 ```
 
 Expected: the release configuration, script tests, probe descriptor and
-`ratatui-core` row are present. Five width tests and four baseline tests pass.
+`ratatui-core` row are present. The descriptor builds `rig-probe`'s
+`capability_probe` example. CI has seven invocations. Five width tests,
+four baseline tests and ten normalization and comparison tests pass.
+Use a fresh shell for tasks that expect a failing command.
 
 ### Assumptions about earlier slices
 
@@ -212,9 +220,15 @@ Files other slices read or copy:
 - Several slices wait for the `style` module and share its signatures. If one
   has to change, stop and report it.
 - No number of glyphs is written in code or in a test. The list is the count.
-- `m3-lab-files` owns the normalizer's hints and the shim citation in
-  `docs/terminals.md`. Keep both when changing the normalizer and width
-  evidence. Reserve the shared terminal fixtures before measuring.
+- Preserve the normalizer's `isPlainObject` import, recovery hints and the
+  `rig/checks` shim citation in `docs/terminals.md`. Reserve the terminal
+  fixtures before measuring. Keep both sets of registration rows if the
+  process slice lands during this work. Check the combined feature matrix.
+- Run each probe to completion before starting the next. Keep the commit,
+  exact command, terminal versions, report and diagnostics for every failure.
+  On a missing color reply under tmux (ATK-30) or a missed plain iTerm2
+  drag (ATK-32), report the evidence against that task. Neither task gates
+  starting this slice. A rerun cannot replace a failed comparison.
 - `crossterm` is declared here and used from `m10-keys` on. `Cargo.toml` and
   the check of the dependencies are then right from the first version, and
   recent versions of Cargo print a warning about it that fails nothing.
@@ -474,7 +488,7 @@ Expected: PASS, 6 tests.
 
 - [ ] **Step 5: See that the recorded answers are incomplete**
 
-Run: `cargo test --workspace --test expected_baselines`
+Run: `cargo test -p rig-checks --test expected_baselines`
 
 Expected: FAIL with `left: 33` and `right: 59`, 3 passed and 1 failed.
 
@@ -507,7 +521,7 @@ Expected: 13 files changed, 338 insertions, no deletion.
 - [ ] **Step 7: Run the tests of the recorded answers**
 
 ```sh
-cargo test --workspace --test expected_baselines
+cargo test -p rig-checks --test expected_baselines
 node --test rig/xterm/test/expected.test.mjs
 ```
 
@@ -523,18 +537,25 @@ git commit -m "test(rig): measure every glyph the toolkit will draw"
 
 - [ ] **Step 9: Measure in xterm.js and tmux on macOS**
 
-Run:
+Run Steps 9 to 13 in one dedicated Bash shell. Keep its stderr with the reports.
+Stop on a failed command so a later match cannot mask it. Archive any
+previous `target/width-run` directory before starting another series.
 
 ```sh
-mkdir -p target/width-run
-compare() { node rig/xterm/src/expected_compare.mjs "target/width-run/$1" "rig/expected/$1"; }
+set -eo pipefail
+mkdir -p target
+mkdir target/width-run
+test -z "$(git status --porcelain)"
+exec 2> >(tee target/width-run/diagnostics.log >&2)
+git rev-parse HEAD > target/width-run/revision
+compare_width_report() { node rig/xterm/src/expected_compare.mjs "target/width-run/$1" "rig/expected/$1"; }
 
 ./rig/xterm/run.sh capability_probe > target/width-run/xterm-macos.json
-compare xterm-macos.json
+compare_width_report xterm-macos.json
 for tmux_mode in stock full; do
   report="xterm-tmux-$tmux_mode-macos.json"
   ./rig/xterm/run-tmux.sh "$tmux_mode" capability_probe > "target/width-run/$report"
-  compare "$report"
+  compare_width_report "$report"
 done
 ```
 
@@ -545,9 +566,9 @@ and in the next steps:
 
 | What differs | What to do |
 | --- | --- |
-| `widths.samples` of a glyph | That glyph is not drawn. Remove its line from `WIDTH_SAMPLES` in `rig/probe/src/widths.rs` and from `rig/width-samples.json`, run Step 6 again, leave it out of the list of Task 7 and of the finding in `docs/terminals.md`, and change the table in the [widgets spec](../specs/avandar-tui-widgets.md#pending-proof-one-measuring-run) and the glyph table of the crate that draws it to the glyph in the last column. Commit, and go on. |
+| `widths.samples` of a glyph | That glyph is not drawn. Remove its line from `WIDTH_SAMPLES` in `rig/probe/src/widths.rs` and from `rig/width-samples.json`, run Step 6 again, leave it out of the list of Task 7 and of the finding in `docs/terminals.md`, and change the table in the [widgets spec](../specs/avandar-tui-widgets.md#pending-proof-one-measuring-run) and the glyph table of the crate that draws it to the glyph in the last column. Commit the correction and repeat all thirteen comparisons on the revised corpus. |
 | `family_first_person` | Stop and report. Rule P2 of portable text rests on it, and this slice does not land without a change to the spec. |
-| Anything else | Run the same command on `main`. If it differs there too, the machine is not the one the file was recorded on: go on, and report the versions. If it does not, stop and report. |
+| Missing color or drag evidence, a runner error or another difference | Preserve the first failure. Compare with the unmodified base to isolate the cause, record ATK-30 or ATK-32 evidence when applicable and report anything unresolved. Do not infer a version difference from a second failure, relax a baseline or count an incomplete run. Continue independent work only. |
 
 - [ ] **Step 10: Measure in the Linux container**
 
@@ -555,11 +576,11 @@ Run, in the same shell:
 
 ```sh
 ./rig/linux/run.sh ./rig/xterm/run.sh capability_probe > target/width-run/xterm-linux.json
-compare xterm-linux.json
+compare_width_report xterm-linux.json
 for tmux_mode in stock full; do
   report="xterm-tmux-$tmux_mode-linux.json"
   ./rig/linux/run.sh ./rig/xterm/run-tmux.sh "$tmux_mode" capability_probe > "target/width-run/$report"
-  compare "$report"
+  compare_width_report "$report"
 done
 ```
 
@@ -567,13 +588,13 @@ Expected: three lines that start with `✅ Baseline matched`.
 
 - [ ] **Step 11: Measure in Orca**
 
-Run, where Orca is installed:
+Run in background Orca terminals. The runner writes JSON lines for its default `batch` scenario.
 
 ```sh
 ./rig/orca/run.sh capability_probe > target/width-run/orca.json
-compare orca.json
+compare_width_report orca.json
 ./rig/orca/run.sh --tmux full capability_probe > target/width-run/orca-tmux.json
-compare orca-tmux.json
+compare_width_report orca-tmux.json
 ```
 
 Expected: two lines that start with `✅ Baseline matched`.
@@ -584,13 +605,13 @@ Run, where the virtual machine of [layer 6](../testing.md) is set up:
 
 ```sh
 ./rig/iterm2/run.sh capability_probe > target/width-run/iterm2.json
-compare iterm2.json
+compare_width_report iterm2.json
 ./rig/iterm2/run.sh capability_probe --tmux stock > target/width-run/iterm2-tmux-stock.json
-compare iterm2-tmux-stock.json
+compare_width_report iterm2-tmux-stock.json
 ./rig/iterm2/run.sh capability_probe --tmux full > target/width-run/iterm2-tmux-full.json
-compare iterm2-tmux-full.json
+compare_width_report iterm2-tmux-full.json
 ./rig/iterm2/run.sh capability_probe --tmux cc-full > target/width-run/iterm2-tmux-cc.json
-compare iterm2-tmux-cc.json
+compare_width_report iterm2-tmux-cc.json
 ```
 
 Expected: four lines that start with `✅ Baseline matched`.
@@ -602,8 +623,9 @@ descriptor and compares its output with `rig/expected/xterm-windows.json`.
 Wait for CI on the measurement commit before reading the Windows job.
 
 ```sh
+width_commit="$(cat target/width-run/revision)"
+test "$(git rev-parse HEAD)" = "$width_commit" || exit 1
 git push -u origin HEAD || exit 1
-width_commit="$(git rev-parse HEAD)"
 while true; do
   width_run="$(gh run list --workflow ci.yml --event push \
     --branch "$(git branch --show-current)" --commit "$width_commit" \
@@ -611,12 +633,27 @@ while true; do
   test -n "$width_run" && break
   sleep 2
 done
-./rig/windows/run.sh --run-id "$width_run" --wait
+./rig/windows/run.sh --run-id "$width_run" --wait > target/width-run/windows.json
+python3 - "$width_commit" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+summary = json.loads(Path("target/width-run/windows.json").read_text())
+if summary["head_sha"] != sys.argv[1]:
+    sys.exit("Windows measured another revision")
+for job in summary["windows_jobs"]:
+    log = Path(job["log_path"]).read_text()
+    if "==> capability_probe all (windows, tmux none)" not in log or "✅ capability_probe" not in log:
+        sys.exit("Missing Windows probe evidence")
+PY
 ```
 
-Expected: the Windows job succeeds and `head_sha` equals `width_commit`.
-The measurement is then complete in all thirteen configurations. The
-other tasks do not wait for it.
+Require the Windows job and probe to pass on `width_commit`. If the log
+is missing, retrieve the same job log before crediting the run.
+The measurement is complete only when all thirteen comparisons pass.
+Other tasks can proceed while CI runs. Keep the measurement commit
+reachable until the Windows evidence is recorded.
 
 ### Task 2: The crate and its error type
 
