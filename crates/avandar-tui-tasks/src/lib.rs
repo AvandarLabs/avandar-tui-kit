@@ -71,5 +71,10 @@ pub use jobs::{
     JobId, JobLanes, JobMode, JobRequest, JobSettings, JobSettlement, JobStart, PendingChanges,
 };
 pub use last_good::LastGood;
+#[cfg(feature = "process")]
+pub use process::{
+    OutputOverflow, ProcessError, ProcessInput, ProcessLine, ProcessOutput, ProcessReport,
+    ProcessSettings, ProcessStatus, ProcessStream, ProcessesLeft, StreamMode,
+};
 pub use task::{Task, TaskStart, TaskStatus};
 pub use watch::{LatestValue, TakeOnce, Watch, WatchSettings, WatchStatus};

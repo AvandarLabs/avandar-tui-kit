@@ -86,3 +86,26 @@ fn lanes_and_settlements_do_not_show_requests_or_panics() {
     ));
     assert_silent(&settlement);
 }
+
+#[cfg(feature = "process")]
+mod process {
+    use avandar_tui_tasks::{ProcessInput, ProcessLine, ProcessSettings, ProcessStream};
+
+    use super::{MARKER, assert_silent};
+
+    /// Settings that hold the marker as the child's input.
+    fn create_settings() -> ProcessSettings {
+        let mut settings = ProcessSettings::default();
+        settings.stdin = ProcessInput::Bytes(MARKER.as_bytes().to_vec());
+        settings
+    }
+
+    #[test]
+    fn input_and_lines_do_not_show_their_text() {
+        assert_silent(&create_settings());
+        assert_silent(&ProcessLine {
+            stream: ProcessStream::Stderr,
+            text: MARKER.to_owned(),
+        });
+    }
+}
