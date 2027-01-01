@@ -160,8 +160,82 @@ fn replaced_lines_keep_the_place_and_the_following() {
     }
     log.replace_lines(number_lines(0..5));
     assert_eq!(shown(&log), number_lines(2..5));
+    // The place of the longer log is gone with it.
+    log.replace_lines(number_lines(0..20));
+    assert_eq!(shown(&log), number_lines(2..5));
     log.clear();
     assert!(log.is_empty() && log.is_following() && log.rows().is_empty());
+}
+
+#[test]
+fn lines_replaced_while_there_are_no_cells_forget_the_old_place() {
+    let mut log = create_log(100, 9);
+    log.scroll_by(-2);
+    log.lay_out(Size::ZERO, &dark_theme());
+    log.replace_lines(number_lines(0..1));
+    log.lay_out(SIZE, &dark_theme());
+    log.replace_lines(number_lines(0..12));
+    assert_eq!(shown(&log), number_lines(0..3));
+}
+
+#[test]
+fn scrolling_a_log_without_cells_does_not_follow_again() {
+    let mut log = create_log(100, 20);
+    log.scroll_by(-3);
+    log.lay_out(Size::ZERO, &dark_theme());
+    assert_eq!(log.scroll_by(-1), 0);
+    assert!(!log.is_following());
+    push_lines(&mut log, 20..25);
+    log.lay_out(SIZE, &dark_theme());
+    assert_eq!(shown(&log), number_lines(14..17));
+
+    let mut log = LogState::new(LogSettings::default());
+    push_lines(&mut log, 0..9);
+    log.scroll_to_start();
+    assert_eq!(log.scroll_by(-1), 0);
+    assert!(!log.is_following());
+}
+
+#[test]
+fn going_to_the_start_without_cells_is_kept() {
+    let mut log = create_log(100, 20);
+    log.scroll_by(-3);
+    log.lay_out(Size::ZERO, &dark_theme());
+    log.scroll_to_start();
+    log.lay_out(SIZE, &dark_theme());
+    assert!(!log.is_following());
+    assert_eq!(shown(&log), number_lines(0..3));
+}
+
+#[test]
+fn a_paused_log_in_a_taller_view_does_not_move_as_lines_come() {
+    let tall = Size::new(20, 10);
+    let mut log = create_log(100, 20);
+    log.scroll_by(-5);
+    log.lay_out(tall, &dark_theme());
+    assert_eq!(log.scroll_offset(), cell(10, 0));
+    // Without new lines a smaller view goes back to where it was.
+    log.lay_out(SIZE, &dark_theme());
+    assert_eq!(log.scroll_offset(), cell(12, 0));
+
+    log.lay_out(tall, &dark_theme());
+    push_lines(&mut log, 20..25);
+    log.lay_out(tall, &dark_theme());
+    assert_eq!(log.scroll_offset(), cell(10, 0));
+    assert!(!log.is_following());
+
+    // The same with another width and with lines that were read again.
+    let mut log = create_log(100, 20);
+    log.scroll_by(-5);
+    log.lay_out(tall, &dark_theme());
+    push_lines(&mut log, 20..25);
+    log.lay_out(Size::new(30, 10), &dark_theme());
+    assert_eq!(log.scroll_offset(), cell(10, 0));
+    let mut log = create_log(100, 20);
+    log.scroll_by(-5);
+    log.lay_out(tall, &dark_theme());
+    log.replace_lines(number_lines(0..25));
+    assert_eq!(log.scroll_offset(), cell(10, 0));
 }
 
 #[test]
@@ -198,7 +272,7 @@ fn wide_lines_wrap_or_scroll_sideways() {
     assert_eq!(shown(&log), ["a long line of a log", "short"]);
     log.scroll_sideways(100);
     assert_eq!(log.scroll_offset(), cell(0, 9));
-    assert_eq!(shown(&log), ["ine of a log, in rows".get(1..).unwrap(), ""]);
+    assert_eq!(shown(&log), ["ne of a log, in rows", ""]);
 }
 
 #[test]

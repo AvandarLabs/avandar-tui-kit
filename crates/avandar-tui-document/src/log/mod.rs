@@ -92,6 +92,9 @@ pub struct LogState {
     num_rows_gone: i64,
     #[cfg(test)]
     num_lines_wrapped: usize,
+    /// Copies made to lay out without keeping the result.
+    #[cfg(test)]
+    num_copies: std::cell::Cell<usize>,
 }
 
 impl LogState {
@@ -109,6 +112,8 @@ impl LogState {
             num_rows_gone: 0,
             #[cfg(test)]
             num_lines_wrapped: 0,
+            #[cfg(test)]
+            num_copies: std::cell::Cell::new(0),
         }
     }
 
@@ -122,6 +127,8 @@ impl LogState {
     /// follows, and otherwise the first line in view, stay as they were.
     pub fn replace_lines<L: Into<Line<'static>>>(&mut self, lines: impl IntoIterator<Item = L>) {
         self.forget_dropped_lines();
+        self.hold_shown_row();
+        self.window.replace_content();
         self.lines = lines
             .into_iter()
             .map(|line| LogicalLine::from_styled_line(&line.into()))
@@ -167,6 +174,9 @@ impl LogState {
         let width = if has_cells { size.width } else { 0 };
         let is_new = key.is_none() || self.layout_key != key;
         let first = if is_new { 0 } else { self.num_laid_out };
+        if self.num_laid_out < self.lines.len() {
+            self.hold_shown_row();
+        }
         let rows = self.wrap_lines_from(first, width, theme);
         #[cfg(test)]
         {
@@ -183,6 +193,15 @@ impl LogState {
         self.window.resize(size);
         if self.is_following && has_cells {
             self.window.scroll_to_row(self.window.last_first_row());
+        }
+    }
+
+    /// Keeps a paused log on the row it shows now. A taller view shows an
+    /// earlier row than the one a smaller view goes back to, and would move
+    /// toward that one as rows come.
+    fn hold_shown_row(&mut self) {
+        if !self.is_following && self.layout_key.is_some() {
+            self.window.scroll_to_row(self.window.first().row);
         }
     }
 
@@ -216,6 +235,9 @@ impl LogState {
     /// [`LogView`](crate::LogView) draws.
     #[must_use]
     pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>> {
+        if size.width == 0 || size.height == 0 {
+            return Vec::new();
+        }
         let is_current = self.layout_key == Some((size.width, *theme))
             && self.window.size() == size
             && self.num_dropped == 0
@@ -223,6 +245,8 @@ impl LogState {
         if is_current {
             return self.window.visible_lines();
         }
+        #[cfg(test)]
+        self.num_copies.set(self.num_copies.get() + 1);
         let mut state = self.clone();
         state.lay_out(size, theme);
         state.window.visible_lines()
@@ -300,7 +324,9 @@ impl LogState {
     /// following. Reaching the last row starts it again.
     pub fn scroll_by(&mut self, rows: i32) -> i32 {
         let moved = self.window.scroll_by(rows);
-        self.is_following = self.window.first().row == self.window.last_first_row();
+        if self.layout_key.is_some() {
+            self.is_following = self.window.first().row == self.window.last_first_row();
+        }
         moved
     }
 
@@ -315,7 +341,7 @@ impl LogState {
         if let Some((_, theme)) = self.layout_key {
             self.lay_out(self.window.size(), &theme);
         }
-        self.window.scroll_to_row(0);
+        self.window.scroll_to_start();
         self.is_following = self.layout_key.is_some() && self.window.last_first_row() == 0;
     }
 

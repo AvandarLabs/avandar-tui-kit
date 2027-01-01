@@ -164,6 +164,14 @@ impl RowWindow {
         self.anchor = self.anchor_of(row);
     }
 
+    /// Puts the first row at the top. Unlike [`RowWindow::scroll_to_row`],
+    /// this also works without rows: the next layout shows the start.
+    pub fn scroll_to_start(&mut self) {
+        self.first.row = 0;
+        self.wanted_row = 0;
+        self.anchor = RowAnchor::default();
+    }
+
     /// Puts the first column at the left edge.
     pub const fn scroll_to_first_column(&mut self) {
         if !self.rows.is_empty() {

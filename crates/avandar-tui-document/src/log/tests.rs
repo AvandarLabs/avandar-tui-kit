@@ -27,3 +27,16 @@ fn a_new_line_wraps_that_line_only() {
     log.lay_out(Size::new(9, 4), &Theme::from_palette(Palette::Light));
     assert_eq!(log.num_lines_wrapped, 151);
 }
+
+#[test]
+fn a_view_without_cells_copies_no_line() {
+    let mut log = LogState::new(LogSettings::default());
+    log.replace_lines(["one two three"; 50]);
+    log.lay_out(Size::new(8, 4), &DARK);
+    for size in [Size::ZERO, Size::new(0, 4), Size::new(8, 0)] {
+        assert!(log.to_lines(size, &DARK).is_empty());
+    }
+    assert_eq!(log.num_copies.get(), 0);
+    assert_eq!(log.to_lines(Size::new(9, 4), &DARK).len(), 4);
+    assert_eq!(log.num_copies.get(), 1);
+}
