@@ -685,7 +685,8 @@ spans it lies in. A string of printable ASCII is returned at once.
 - **P2 applies to emoji only**: the cluster's first character is U+00A9,
   U+00AE, in U+2190 to U+2BFF, U+3030, U+303D, U+3297, U+3299, or in U+1F000
   to U+1FAFF. Indic scripts use the same joiner to shape letters, and cutting
-  there would lose text.
+  there would lose text. A joiner that joins nothing is dropped: a cluster that
+  is still one cluster without its joiners is not cut to its first character.
 - **P6's table** (`precompose.rs`) holds the pairs for Latin, Greek, Cyrillic
   and kana, whose decomposed forms turn up in file names that came from a Mac.
   A test derives the same pairs from `unicode-normalization` and compares. A

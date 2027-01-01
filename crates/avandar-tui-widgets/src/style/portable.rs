@@ -197,6 +197,11 @@ pub(super) fn cluster_to_portable(cluster: &str) -> Cow<'_, str> {
         return Cow::Borrowed(" ");
     }
     if is_emoji(first) && cluster.contains(JOINER) {
+        let unjoined = cluster.replace(JOINER, "");
+        // Still one cluster, so its joiners joined nothing.
+        if unjoined.graphemes(true).nth(1).is_none() {
+            return Cow::Owned(cluster_to_portable(&unjoined).into_owned());
+        }
         return Cow::Borrowed(&cluster[..first.len_utf8()]);
     }
     let is_dropped = |character: char| {

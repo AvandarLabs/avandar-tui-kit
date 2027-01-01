@@ -99,6 +99,7 @@ What each terminal answered is in
 | --- | --- |
 | A control character: a tab, a line break, an escape | One space |
 | Joined emoji: a family, a rainbow flag | The first one |
+| A joiner in an emoji that joins nothing | Without the joiner |
 | A character with a variation selector | The character |
 | An emoji with a skin tone | The emoji without it |
 | A cluster without cells: a zero-width space | Nothing |
