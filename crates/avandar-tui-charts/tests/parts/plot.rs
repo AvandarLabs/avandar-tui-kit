@@ -347,6 +347,9 @@ fn a_marker_above_the_line_raises_the_axis() {
     assert!(drawn[0].starts_with("   10|"), "{drawn:?}");
     let marked = drawn.iter().position(|row| row.contains('x'));
     let lined = drawn.iter().position(|row| row.contains("|---"));
+    let (Some(marked), Some(lined)) = (marked, lined) else {
+        panic!("{drawn:?}");
+    };
     assert!(marked < lined, "{drawn:?}");
 
     // One past the cutoff is not drawn, so it does not count.
