@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use avandar_tui_widgets::style::{
-    fit::{truncate_line, truncate_to_width},
+    fit::truncate_to_width,
     theme::{Role, Theme},
     width::{WidthLimit, cell_width},
 };
@@ -17,7 +17,7 @@ use super::{
 use crate::{
     format::{pad_to_width, text_or_missing},
     glyph::{GROUP_EDGE, SUBGROUP_EDGE},
-    row::{RowBuilder, to_drawn_text},
+    row::{RowBuilder, fit_line, to_drawn_text},
 };
 
 #[cfg(test)]
@@ -39,6 +39,7 @@ pub struct Sheet<'a> {
 }
 
 impl Sheet<'_> {
+    /// The heading row of `level`, for the columns in the window.
     pub fn draw_header(&self, level: Level, theme: &Theme) -> Line<'static> {
         let heading = theme.style(Role::Heading);
         let mut line = RowBuilder::default();
@@ -64,9 +65,10 @@ impl Sheet<'_> {
                 line.push(&self.center_over(&run, level), heading);
             }
         }
-        self.cut(line)
+        fit_line(line.into_line(), self.limit)
     }
 
+    /// The row at `row_index` of the table, for the columns in the window.
     pub fn draw_row(&self, row_index: usize, theme: &Theme) -> Line<'static> {
         #[cfg(test)]
         DRAWN_ROWS.with_borrow_mut(|rows| rows.push(row_index));
@@ -86,7 +88,7 @@ impl Sheet<'_> {
             let text = text_or_missing(row.cell(index));
             line.push(&self.fit_cell(text, index, is_selected), cell_style);
         }
-        self.cut(line)
+        fit_line(line.into_line(), self.limit)
     }
 
     fn pad_label(&self, label: &str) -> String {
@@ -140,12 +142,5 @@ impl Sheet<'_> {
             WidthLimit::Natural | WidthLimit::Cells(_) => text,
         };
         pad_to_width(&fitted, width, HorizontalAlignment::Right)
-    }
-
-    fn cut(&self, line: RowBuilder) -> Line<'static> {
-        match self.limit {
-            WidthLimit::Natural => line.into_line(),
-            WidthLimit::Cells(width) => truncate_line(&line.into_line(), usize::from(width)),
-        }
     }
 }

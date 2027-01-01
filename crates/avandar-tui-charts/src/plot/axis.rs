@@ -27,10 +27,10 @@ pub fn build_tick_rows(ticks: &[PlotTick], scale: &Scale, max_rows: usize) -> Op
         .iter()
         .filter(|tick| tick.x.is_finite())
         .filter_map(|tick| place_label(tick, scale));
-    let first = labels.next();
-    let last = labels.next_back();
+    let first_label = labels.next();
+    let last_label = labels.next_back();
     let mut rows: Vec<Vec<PlacedLabel>> = Vec::new();
-    for label in first.into_iter().chain(last).chain(labels) {
+    for label in first_label.into_iter().chain(last_label).chain(labels) {
         match rows.iter().position(|row| has_room(row, &label)) {
             Some(index) => rows[index].push(label),
             None if rows.len() < max_rows => rows.push(vec![label]),
@@ -38,7 +38,11 @@ pub fn build_tick_rows(ticks: &[PlotTick], scale: &Scale, max_rows: usize) -> Op
         }
     }
     let width = usize::from(scale.num_columns);
-    Some(rows.into_iter().map(|row| write_row(row, width)).collect())
+    Some(
+        rows.into_iter()
+            .map(|row| build_tick_row(row, width))
+            .collect(),
+    )
 }
 
 /// The label centered on its position and moved inside the plot. `None` when
@@ -64,7 +68,7 @@ fn has_room(row: &[PlacedLabel], label: &PlacedLabel) -> bool {
         .all(|other| other.end < label.start || other.start > label.end)
 }
 
-fn write_row(mut row: Vec<PlacedLabel>, width: usize) -> String {
+fn build_tick_row(mut row: Vec<PlacedLabel>, width: usize) -> String {
     row.sort_by_key(|label| label.start);
     let mut text = String::new();
     let mut column = 0;

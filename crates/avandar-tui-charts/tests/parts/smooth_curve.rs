@@ -1,8 +1,6 @@
 use avandar_tui_charts::{PlotPoint, smooth_curve};
 
-fn points(points: &[(f64, f64)]) -> Vec<PlotPoint> {
-    points.iter().map(|&(x, y)| PlotPoint { x, y }).collect()
-}
+use crate::support::create_points;
 
 fn to_pairs(points: &[PlotPoint]) -> Vec<(f64, f64)> {
     points.iter().map(|point| (point.x, point.y)).collect()
@@ -11,7 +9,7 @@ fn to_pairs(points: &[PlotPoint]) -> Vec<(f64, f64)> {
 #[test]
 fn a_curve_passes_through_its_samples() {
     let samples = [(0.0, 0.0), (2.0, 4.0), (3.0, 4.0), (6.0, 10.0)];
-    let curve = to_pairs(&smooth_curve(&points(&samples), 3));
+    let curve = to_pairs(&smooth_curve(&create_points(&samples), 3));
     let expected = [
         (0.0, 0.0),
         (0.666_666_666_666_666_6, 1.629_629_629_629_629_5),
@@ -44,7 +42,7 @@ fn a_curve_stays_between_neighbors() {
         (8.1, 20.0),
         (30.0, 21.0),
     ];
-    let samples = points(&samples);
+    let samples = create_points(&samples);
     let curve = smooth_curve(&samples, 40);
     assert_eq!(curve.len(), 6 * 40 + 1);
     for (index, point) in curve.iter().enumerate() {
@@ -68,11 +66,11 @@ fn samples_that_do_not_move_on_are_skipped() {
         (1.0, 9.0),
     ];
     assert_eq!(
-        to_pairs(&smooth_curve(&points(&samples), 0)),
+        to_pairs(&smooth_curve(&create_points(&samples), 0)),
         [(0.0, 1.0), (2.0, 3.0)]
     );
     assert_eq!(
-        to_pairs(&smooth_curve(&points(&[(4.0, 1.0)]), 9)),
+        to_pairs(&smooth_curve(&create_points(&[(4.0, 1.0)]), 9)),
         [(4.0, 1.0)]
     );
     assert_eq!(smooth_curve(&[], 9), []);
@@ -80,7 +78,7 @@ fn samples_that_do_not_move_on_are_skipped() {
 
 #[test]
 fn a_tangent_weighs_the_slopes_by_their_widths() {
-    let curve = smooth_curve(&points(&[(0.0, 0.0), (1.0, 1.0), (3.0, 2.0)]), 2);
+    let curve = smooth_curve(&create_points(&[(0.0, 0.0), (1.0, 1.0), (3.0, 2.0)]), 2);
     // The tangent at x = 1 is 9 / 13, between the slopes 1 and 1 / 2.
     let tangent = 9.0 / 13.0;
     assert!(
@@ -95,7 +93,7 @@ fn a_tangent_weighs_the_slopes_by_their_widths() {
 
 #[test]
 fn a_curve_is_level_where_it_turns() {
-    let curve = smooth_curve(&points(&[(0.0, 0.0), (1.0, 4.0), (2.0, 1.0)]), 2);
+    let curve = smooth_curve(&create_points(&[(0.0, 0.0), (1.0, 4.0), (2.0, 1.0)]), 2);
     assert!(
         (curve[1].y - 2.5).abs() < 1e-12 && (curve[3].y - 2.875).abs() < 1e-12,
         "{curve:?}"

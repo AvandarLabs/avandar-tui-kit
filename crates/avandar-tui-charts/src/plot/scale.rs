@@ -15,6 +15,9 @@ const WIDE_MIDDLE_FROM: f64 = 5_000.0;
 
 /// The next 1, 2, 5 or 10 times a power of ten at or above `largest`, which
 /// counts as at least 0.1 and at most 1e300.
+///
+/// Use it to scale something beside a plot to the same rounded end, for
+/// example a legend or a second chart.
 #[must_use]
 pub fn axis_maximum_for(largest: f64) -> f64 {
     let is_missing = !largest.is_finite();
@@ -42,9 +45,9 @@ pub fn measure_value_column(maximum: f64) -> usize {
 /// The number beside grid row `row`, when it has one: the first, the middle
 /// and the last row do.
 pub fn find_row_value(maximum: f64, num_rows: u16, row: u16) -> Option<f64> {
-    let last = num_rows - 1;
-    (row == 0 || row == num_rows / 2 || row == last)
-        .then(|| maximum * f64::from(last - row) / f64::from(last))
+    let last_row = num_rows - 1;
+    (row == 0 || row == num_rows / 2 || row == last_row)
+        .then(|| maximum * f64::from(last_row - row) / f64::from(last_row))
 }
 
 /// What a plot's grid spans.
@@ -59,15 +62,18 @@ pub struct Scale {
 impl Scale {
     /// The column that holds `x`.
     pub fn find_column(&self, x: f64) -> u16 {
-        let last = self.num_columns.saturating_sub(1);
-        let column = (x / self.x_end).clamp(0.0, 1.0) * f64::from(last);
-        to_whole_cells(column.round(), last)
+        let last_column = self.num_columns.saturating_sub(1);
+        let column = (x / self.x_end).clamp(0.0, 1.0) * f64::from(last_column);
+        to_whole_cells(column.round(), last_column)
     }
 
     /// The column and the row that hold `point`.
     pub fn find_cell(&self, point: PlotPoint) -> (u16, u16) {
-        let last = self.num_rows.saturating_sub(1);
-        let row = (1.0 - point.y / self.maximum).clamp(0.0, 1.0) * f64::from(last);
-        (self.find_column(point.x), to_whole_cells(row.round(), last))
+        let last_row = self.num_rows.saturating_sub(1);
+        let row = (1.0 - point.y / self.maximum).clamp(0.0, 1.0) * f64::from(last_row);
+        (
+            self.find_column(point.x),
+            to_whole_cells(row.round(), last_row),
+        )
     }
 }

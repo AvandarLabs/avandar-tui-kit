@@ -29,27 +29,28 @@ pub fn smooth_curve(samples: &[PlotPoint], num_steps: u16) -> Vec<PlotPoint> {
 
 /// The finite samples whose `x` is above the one before.
 fn keep_rising(samples: &[PlotPoint]) -> Vec<PlotPoint> {
-    let mut kept: Vec<PlotPoint> = Vec::new();
+    let mut kept_samples: Vec<PlotPoint> = Vec::new();
     for sample in samples.iter().filter(|sample| sample.is_finite()) {
-        if kept.last().is_none_or(|last| sample.x > last.x) {
-            kept.push(*sample);
+        if kept_samples.last().is_none_or(|last| sample.x > last.x) {
+            kept_samples.push(*sample);
         }
     }
-    kept
+    kept_samples
 }
 
 /// The slope at a sample: the weighted harmonic mean of the slopes beside it,
 /// which is zero on a plateau and cannot pass a sample.
 fn find_tangent(samples: &[PlotPoint], slopes: &[f64], index: usize) -> f64 {
-    let after = slopes.get(index).copied();
-    let before = index
+    let slope_after = slopes.get(index).copied();
+    let slope_before = index
         .checked_sub(1)
         .and_then(|index| slopes.get(index))
         .copied();
-    let (Some(before), Some(after)) = (before, after) else {
-        return before.or(after).unwrap_or_default();
+    let (Some(slope_before), Some(slope_after)) = (slope_before, slope_after) else {
+        return slope_before.or(slope_after).unwrap_or_default();
     };
-    let is_turning = before == 0.0 || after == 0.0 || (before > 0.0) != (after > 0.0);
+    let is_turning =
+        slope_before == 0.0 || slope_after == 0.0 || (slope_before > 0.0) != (slope_after > 0.0);
     if is_turning {
         return 0.0;
     }
@@ -58,12 +59,12 @@ fn find_tangent(samples: &[PlotPoint], slopes: &[f64], index: usize) -> f64 {
     let (twice_before, twice_after) = (2.0 * width_before, 2.0 * width_after);
     let weight_before = twice_after + width_before;
     let weight_after = width_after + twice_before;
-    (weight_before + weight_after) / (weight_before / before + weight_after / after)
+    (weight_before + weight_after) / (weight_before / slope_before + weight_after / slope_after)
 }
 
-/// The cubic Hermite curve between two samples, kept between them. Products
-/// have names of their own because fused ones round another way.
+/// The cubic Hermite curve between two samples, kept between them.
 fn interpolate(start: PlotPoint, end: PlotPoint, tangents: [f64; 2], fraction: f64) -> PlotPoint {
+    // Products have names of their own because fused ones round another way.
     let squared = fraction * fraction;
     let cubed = squared * fraction;
     let width = end.x - start.x;

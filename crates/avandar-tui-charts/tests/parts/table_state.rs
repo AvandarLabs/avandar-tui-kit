@@ -299,6 +299,7 @@ fn two_motions_between_draws_both_count() {
     go(&mut state, DataTableMotion::NextRow, 1);
     go(&mut state, DataTableMotion::PageUp, 1);
     let scroll = state.scroll_position().0;
+    assert_eq!((state.selected_row(&table), scroll), (Some(21), 12));
     state.record_size(&table, size);
     assert_eq!(state.scroll_position().0, scroll);
 }

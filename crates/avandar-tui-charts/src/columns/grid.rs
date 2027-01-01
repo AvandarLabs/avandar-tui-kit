@@ -22,15 +22,15 @@ pub fn count_filled_eighths(value: f64, maximum: f64, height: u16, row: u16) -> 
 /// The row an average falls on.
 pub fn find_average_row(average: f64, maximum: f64, height: u16) -> u16 {
     let rows = f64::from(height);
-    let filled = (average / maximum).clamp(0.0, 1.0) * rows;
-    let nearest = filled.round();
+    let filled_rows = (average / maximum).clamp(0.0, 1.0) * rows;
+    let nearest_row = filled_rows.round();
     // Only the rounding error of the division may move a value onto a
     // boundary, so that the average shares the top row of an equal bar.
-    let tolerance = 4.0 * f64::EPSILON * filled;
-    let top = if (filled - nearest).abs() <= tolerance {
-        nearest
+    let tolerance = 4.0 * f64::EPSILON * filled_rows;
+    let top = if (filled_rows - nearest_row).abs() <= tolerance {
+        nearest_row
     } else {
-        filled.ceil()
+        filled_rows.ceil()
     };
     to_whole_cells(rows - top, height.saturating_sub(1))
 }

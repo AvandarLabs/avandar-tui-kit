@@ -83,7 +83,8 @@ fn the_plot_is_as_wide_as_it_says() {
             }
         }
     }
-    // Every size at 5,000, whose middle numbers are the widest for their column.
+    // Every size at 5,000, whose middle numbers are the widest for their
+    // column.
     let widest = create_plot(5_000.0, 5).with_end_label(0, "7.5 h");
     for size in list_sizes(1, 1) {
         check_plot_width(&widest, 6, size);

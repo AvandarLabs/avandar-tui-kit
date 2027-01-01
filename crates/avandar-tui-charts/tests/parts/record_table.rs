@@ -10,14 +10,14 @@ const fn theme() -> Theme {
     Theme::from_palette(Palette::Dark)
 }
 
-fn to_owned(texts: &[&str]) -> Vec<String> {
+fn to_owned_texts(texts: &[&str]) -> Vec<String> {
     texts.iter().map(|&text| text.to_owned()).collect()
 }
 
 fn create_table(headers: &[&str], rows: &[&[&str]]) -> RecordTable {
     RecordTable::new(
-        to_owned(headers),
-        rows.iter().map(|row| to_owned(row)).collect(),
+        to_owned_texts(headers),
+        rows.iter().map(|row| to_owned_texts(row)).collect(),
     )
 }
 
@@ -135,6 +135,8 @@ fn each_line_of_a_box_has_one_paint() {
         (3, Role::Accent),
         (4, Role::Muted),
         (5, Role::Value),
+        (6, Role::Value),
+        (7, Role::Value),
         (8, Role::Muted),
     ];
     for (row, role) in roles {

@@ -1,4 +1,5 @@
-//! Text charts and tables for ratatui apps, laid out as rows of ratatui `Line`s.
+//! Text charts and tables for ratatui apps, laid out as rows of ratatui
+//! `Line`s.
 //!
 //! Each part takes numbers and finished text. A chart returns its rows, which
 //! its widget draws exactly, so it looks the same in a panel, in an inline

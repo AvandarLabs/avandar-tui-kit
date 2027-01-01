@@ -192,7 +192,7 @@ impl RecordTable {
         for row in &self.rows {
             lines.push(Line::default());
             lines.extend(
-                self.label_values(row)
+                self.build_labelled_values(row)
                     .iter()
                     .flat_map(|text| wrap(text, Role::Value)),
             );
@@ -205,7 +205,7 @@ impl RecordTable {
         lines
     }
 
-    fn label_values(&self, row: &[String]) -> Vec<String> {
+    fn build_labelled_values(&self, row: &[String]) -> Vec<String> {
         match (self.stacked_labels, row) {
             (StackedLabels::FirstColumn, [name, value]) if self.headers.len() >= 2 => {
                 vec![format!("{name}: {value}")]
@@ -230,7 +230,8 @@ fn create_line(text: &str, role: Role, theme: &Theme) -> Line<'static> {
     row.into_line()
 }
 
-/// `corners` are the left end, the crossing and the right end.
+/// One horizontal rule of the box. `corners` are its left end, crossing and
+/// right end.
 fn build_border(widths: &[usize], corners: [char; 3]) -> String {
     let [left, crossing, right] = corners;
     let line = HORIZONTAL_LINE.to_string();

@@ -14,7 +14,7 @@ fn print(table: &DataTable, width: WidthLimit) -> Vec<String> {
 }
 
 #[test]
-fn a_printed_table_shows_every_column() {
+fn a_printed_table_shows_every_column_that_fits() {
     let garden = create_garden();
     assert_eq!(
         print(&garden, WidthLimit::Natural),

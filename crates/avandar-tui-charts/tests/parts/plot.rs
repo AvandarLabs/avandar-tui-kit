@@ -1,3 +1,5 @@
+mod ticks;
+
 use avandar_tui_charts::{
     ChartFit, LinePlot, PlotMarker, PlotPattern, PlotPoint, PlotSeries, PlotTick,
 };
@@ -8,31 +10,26 @@ use avandar_tui_widgets::style::{
 use ratatui::{
     layout::Size,
     style::{Color, Style},
-    text::Line,
 };
 
-use crate::support::{TRICKY_TEXTS, check_part, to_texts};
+use crate::support::{TRICKY_TEXTS, check_part, create_points, to_cells, to_texts};
 
 const fn theme() -> Theme {
     Theme::from_palette(Palette::Dark)
 }
 
-fn points(points: &[(f64, f64)]) -> Vec<PlotPoint> {
-    points.iter().map(|&(x, y)| PlotPoint { x, y }).collect()
+fn create_series(coordinates: &[(f64, f64)], pattern: PlotPattern) -> PlotSeries {
+    PlotSeries::new(create_points(coordinates), pattern, Role::Accent)
 }
 
-fn line(at: &[(f64, f64)], pattern: PlotPattern) -> PlotSeries {
-    PlotSeries::new(points(at), pattern, Role::Accent)
-}
-
-const fn marker(x: f64, y: f64, symbol: char) -> PlotMarker {
+const fn create_marker(x: f64, y: f64, symbol: char) -> PlotMarker {
     PlotMarker {
         point: PlotPoint { x, y },
         symbol,
     }
 }
 
-fn ticks(labels: &[(f64, &str)]) -> Vec<PlotTick> {
+fn create_ticks(labels: &[(f64, &str)]) -> Vec<PlotTick> {
     labels
         .iter()
         .map(|&(x, label)| PlotTick {
@@ -47,7 +44,7 @@ fn draw(plot: &LinePlot, width: u16, height: u16) -> Vec<String> {
 }
 
 /// Pages read over a day: usually, on another day, and today until 14:00.
-fn pages_read() -> LinePlot {
+fn create_pages_read_plot() -> LinePlot {
     let usual = [
         (0.0, 0.0),
         (6.0, 1.5),
@@ -72,14 +69,14 @@ fn pages_read() -> LinePlot {
         (14.0, 6.0),
     ];
     let marks = vec![
-        marker(3.0, 2.0, 'o'),
-        marker(8.0, 2.0, 'o'),
-        marker(10.0, 6.0, 'x'),
+        create_marker(3.0, 2.0, 'o'),
+        create_marker(8.0, 2.0, 'o'),
+        create_marker(10.0, 6.0, 'x'),
     ];
     let series = vec![
-        line(&usual, PlotPattern::Dotted),
-        line(&other, PlotPattern::Dashed).with_markers(vec![marker(5.0, 4.0, 'o')]),
-        line(&today, PlotPattern::Solid)
+        create_series(&usual, PlotPattern::Dotted),
+        create_series(&other, PlotPattern::Dashed).with_markers(vec![create_marker(5.0, 4.0, 'o')]),
+        create_series(&today, PlotPattern::Solid)
             .with_cutoff(14.0)
             .with_markers(marks),
     ];
@@ -88,7 +85,11 @@ fn pages_read() -> LinePlot {
 
 #[test]
 fn every_series_keeps_its_own_pattern() {
-    let plot = pages_read().with_ticks(ticks(&[(0.0, "06:00"), (12.0, "18:00"), (24.0, "06:00")]));
+    let plot = create_pages_read_plot().with_ticks(create_ticks(&[
+        (0.0, "06:00"),
+        (12.0, "18:00"),
+        (24.0, "06:00"),
+    ]));
     assert_eq!(
         draw(&plot, 40, 9),
         [
@@ -108,8 +109,11 @@ fn every_series_keeps_its_own_pattern() {
 #[test]
 fn a_line_stops_exactly_at_its_cutoff() {
     let rising = [(0.0, 0.0), (20.0, 20.0)];
-    let marks = vec![marker(10.0, 10.0, 'o'), marker(11.0, 11.0, 'x')];
-    let cut = line(&rising, PlotPattern::Solid)
+    let marks = vec![
+        create_marker(10.0, 10.0, 'o'),
+        create_marker(11.0, 11.0, 'x'),
+    ];
+    let cut = create_series(&rising, PlotPattern::Solid)
         .with_cutoff(10.0)
         .with_markers(marks);
     let plot = LinePlot::new(vec![cut], 20.0);
@@ -125,19 +129,19 @@ fn a_line_stops_exactly_at_its_cutoff() {
             "     +-----------"
         ]
     );
-    let starts_later = line(&rising, PlotPattern::Solid).with_cutoff(-1.0);
+    let starts_later = create_series(&rising, PlotPattern::Solid).with_cutoff(-1.0);
     assert_eq!(
         LinePlot::new(vec![starts_later], 20.0).fit(Size::new(80, 24)),
         ChartFit::NoData
     );
-    let missing = line(&rising, PlotPattern::Solid).with_cutoff(f64::NAN);
-    assert_eq!(missing, line(&rising, PlotPattern::Solid));
+    let missing = create_series(&rising, PlotPattern::Solid).with_cutoff(f64::NAN);
+    assert_eq!(missing, create_series(&rising, PlotPattern::Solid));
 }
 
 #[test]
 fn strokes_follow_the_direction_of_the_line() {
     let steps = [(0.0, 0.0), (2.0, 0.0), (2.0, 4.0), (6.0, 4.0), (10.0, 0.0)];
-    let plot = LinePlot::new(vec![line(&steps, PlotPattern::Solid)], 10.0);
+    let plot = LinePlot::new(vec![create_series(&steps, PlotPattern::Solid)], 10.0);
     assert_eq!(
         draw(&plot, 17, 6),
         [
@@ -161,16 +165,18 @@ fn a_missing_point_breaks_the_line_and_a_single_one_shows() {
         (8.0, f64::INFINITY),
         (10.0, 1.0),
     ];
-    let plot = LinePlot::new(vec![line(&broken, PlotPattern::Solid)], 10.0);
+    let plot = LinePlot::new(vec![create_series(&broken, PlotPattern::Solid)], 10.0);
     assert_eq!(draw(&plot, 17, 4)[0], "    1|----  -   -");
 }
 
 #[test]
 fn a_marker_is_never_under_a_line() {
     let flat = [(0.0, 1.0), (10.0, 1.0)];
-    let marked = line(&flat, PlotPattern::Dotted)
-        .with_markers(vec![marker(5.0, 1.0, 'o'), marker(7.0, 1.0, '\u{6F22}')]);
-    let plot = LinePlot::new(vec![marked, line(&flat, PlotPattern::Solid)], 10.0);
+    let marked = create_series(&flat, PlotPattern::Dotted).with_markers(vec![
+        create_marker(5.0, 1.0, 'o'),
+        create_marker(7.0, 1.0, '\u{6F22}'),
+    ]);
+    let plot = LinePlot::new(vec![marked, create_series(&flat, PlotPattern::Solid)], 10.0);
     assert_eq!(draw(&plot, 17, 4)[0], "    1|-----o-?---");
 }
 
@@ -179,8 +185,8 @@ fn the_end_label_stays_readable_where_lines_meet() {
     let flat = [(0.0, 2.0), (10.0, 2.0)];
     let green = Style::new().fg(Color::Green);
     let series = vec![
-        PlotSeries::new(points(&flat), PlotPattern::Dotted, green),
-        line(&flat, PlotPattern::Solid),
+        PlotSeries::new(create_points(&flat), PlotPattern::Dotted, green),
+        create_series(&flat, PlotPattern::Solid),
     ];
     let lines = LinePlot::new(series, 10.0)
         .with_end_label(0, "2 usual")
@@ -190,28 +196,28 @@ fn the_end_label_stays_readable_where_lines_meet() {
         ["    2|----------- 2 usual", "    1|                   "]
     );
     assert_eq!(lines[0].spans.last().map(|span| span.style), Some(green));
-    let nowhere =
-        LinePlot::new(vec![line(&flat, PlotPattern::Solid)], 10.0).with_end_label(9, "2 usual");
+    let nowhere = LinePlot::new(vec![create_series(&flat, PlotPattern::Solid)], 10.0)
+        .with_end_label(9, "2 usual");
     assert_eq!(draw(&nowhere, 25, 4)[0], "    2|-----------        ");
-}
-
-/// Each character of a line with the style it is drawn in.
-fn to_cells(line: &Line<'_>) -> Vec<(char, Style)> {
-    line.spans
-        .iter()
-        .flat_map(|span| span.content.chars().map(|symbol| (symbol, span.style)))
-        .collect()
 }
 
 #[test]
 fn every_piece_of_a_plot_has_its_paint() {
     let red = Style::new().fg(Color::Red);
     let green = Style::new().fg(Color::Green);
-    let flat = PlotSeries::new(points(&[(0.0, 1.0), (10.0, 1.0)]), PlotPattern::Solid, red)
-        .with_markers(vec![marker(5.0, 2.0, 'o')]);
-    let upright = PlotSeries::new(points(&[(5.0, 0.0), (5.0, 2.0)]), PlotPattern::Solid, green);
+    let flat = PlotSeries::new(
+        create_points(&[(0.0, 1.0), (10.0, 1.0)]),
+        PlotPattern::Solid,
+        red,
+    )
+    .with_markers(vec![create_marker(5.0, 2.0, 'o')]);
+    let upright = PlotSeries::new(
+        create_points(&[(5.0, 0.0), (5.0, 2.0)]),
+        PlotPattern::Solid,
+        green,
+    );
     let lines = LinePlot::new(vec![flat, upright], 10.0)
-        .with_ticks(ticks(&[(0.0, "a"), (10.0, "b")]))
+        .with_ticks(create_ticks(&[(0.0, "a"), (10.0, "b")]))
         .to_lines(Size::new(17, 5), &theme());
     let cells: Vec<_> = lines.iter().map(to_cells).collect();
     // The plot starts in column 6, so x = 5 is in column 11.
@@ -236,54 +242,8 @@ fn create_hourly_ticks() -> Vec<PlotTick> {
 }
 
 #[test]
-fn labels_stagger_and_both_ends_stay_on_the_first_row() {
-    let plot = LinePlot::new(
-        vec![line(&[(0.0, 1.0), (12.0, 1.0)], PlotPattern::Solid)],
-        12.0,
-    )
-    .with_ticks(create_hourly_ticks());
-    assert_eq!(
-        draw(&plot, 31, 7)[4..],
-        [
-            "     +-------------------------",
-            "      00 02  04  06  08  10  12",
-            "       01  03  05  07  09  11  ",
-        ]
-    );
-    assert_eq!(
-        draw(&plot, 20, 9)[4..],
-        [
-            "     +--------------",
-            "      00 04 06 09 12",
-            "      01  05 07 10  ",
-            "       02     08 11 ",
-            "        03          ",
-        ]
-    );
-    // Four rows of labels leave two for the lines, which is too few.
-    assert_eq!(plot.fit(Size::new(20, 7)), ChartFit::TooSmall);
-    assert_eq!(draw(&plot, 20, 7), [""; 7]);
-}
-
-#[test]
-fn a_label_wider_than_the_plot_is_left_out() {
-    let flat = vec![line(&[(0.0, 1.0), (10.0, 1.0)], PlotPattern::Solid)];
-    let labels = [
-        (0.0, ""),
-        (5.0, "in the afternoon"),
-        (f64::NAN, "never"),
-        (90.0, "end"),
-    ];
-    let plot = LinePlot::new(flat, 10.0).with_ticks(ticks(&labels));
-    assert_eq!(
-        draw(&plot, 17, 5)[3..],
-        ["     +-----------", "              end"]
-    );
-}
-
-#[test]
 fn a_plot_says_why_it_cannot_draw() {
-    let plot = pages_read();
+    let plot = create_pages_read_plot();
     assert_eq!(plot.fit(Size::new(18, 4)), ChartFit::Fits);
     assert_eq!(plot.fit(Size::new(17, 4)), ChartFit::TooSmall);
     assert_eq!(plot.fit(Size::new(18, 3)), ChartFit::TooSmall);
@@ -292,8 +252,8 @@ fn a_plot_says_why_it_cannot_draw() {
     let empty = [(f64::NAN, 1.0), (1.0, f64::INFINITY)];
     for series in [
         vec![],
-        vec![line(&[], PlotPattern::Solid)],
-        vec![line(&empty, PlotPattern::Solid)],
+        vec![create_series(&[], PlotPattern::Solid)],
+        vec![create_series(&empty, PlotPattern::Solid)],
     ] {
         assert_eq!(
             LinePlot::new(series, 24.0).fit(Size::new(0, 0)),
@@ -301,9 +261,17 @@ fn a_plot_says_why_it_cannot_draw() {
         );
     }
     // An end below 1 counts as 1.
-    let short = |x_end| LinePlot::new(vec![line(&[(0.5, 0.0)], PlotPattern::Solid)], x_end);
+    let short = |x_end| {
+        LinePlot::new(
+            vec![create_series(&[(0.5, 0.0)], PlotPattern::Solid)],
+            x_end,
+        )
+    };
     assert_eq!(short(0.25), short(1.0));
-    let point = LinePlot::new(vec![line(&[(0.5, 0.0)], PlotPattern::Solid)], f64::NAN);
+    let point = LinePlot::new(
+        vec![create_series(&[(0.5, 0.0)], PlotPattern::Solid)],
+        f64::NAN,
+    );
     assert_eq!(
         draw(&point, 14, 4)[..3],
         ["  0.1|        ", "  0.1|        ", "    0|    -   "]
@@ -312,15 +280,15 @@ fn a_plot_says_why_it_cannot_draw() {
 
 #[test]
 fn the_plot_keeps_every_promise() {
-    let hourly = pages_read().with_ticks(create_hourly_ticks());
+    let hourly = create_pages_read_plot().with_ticks(create_hourly_ticks());
     check_part(
         |size, theme| hourly.to_lines(size, theme),
         |theme| hourly.to_widget(theme),
     );
     for text in TRICKY_TEXTS {
-        let plot = pages_read()
+        let plot = create_pages_read_plot()
             .with_end_label(2, text)
-            .with_ticks(ticks(&[(12.0, text)]));
+            .with_ticks(create_ticks(&[(12.0, text)]));
         check_part(
             |size, theme| plot.to_lines(size, theme),
             |theme| plot.to_widget(theme),
@@ -337,13 +305,13 @@ fn the_plot_keeps_every_promise() {
 
 #[test]
 fn a_marker_above_the_line_raises_the_axis() {
-    let series = |at: PlotMarker| {
-        line(&[(0.0, 1.0), (10.0, 1.0)], PlotPattern::Solid)
+    let series = |marker: PlotMarker| {
+        create_series(&[(0.0, 1.0), (10.0, 1.0)], PlotPattern::Solid)
             .with_cutoff(10.0)
-            .with_markers(vec![at])
+            .with_markers(vec![marker])
     };
-    let plot = |at| LinePlot::new(vec![series(at)], 10.0);
-    let drawn = draw(&plot(marker(5.0, 8.0, 'x')), 17, 7);
+    let plot = |marker| LinePlot::new(vec![series(marker)], 10.0);
+    let drawn = draw(&plot(create_marker(5.0, 8.0, 'x')), 17, 7);
     assert!(drawn[0].starts_with("   10|"), "{drawn:?}");
     let marked = drawn.iter().position(|row| row.contains('x'));
     let lined = drawn.iter().position(|row| row.contains("|---"));
@@ -353,25 +321,31 @@ fn a_marker_above_the_line_raises_the_axis() {
     assert!(marked < lined, "{drawn:?}");
 
     // One past the cutoff is not drawn, so it does not count.
-    let drawn = draw(&plot(marker(11.0, 8.0, 'x')), 17, 7);
+    let drawn = draw(&plot(create_marker(11.0, 8.0, 'x')), 17, 7);
     assert!(drawn[0].starts_with("    1|"), "{drawn:?}");
 
     // The value column widens for it.
-    assert_eq!(plot(marker(5.0, 1.0, 'x')).plot_width(30), 24);
-    assert_eq!(plot(marker(5.0, 5_000.0, 'x')).plot_width(30), 23);
+    assert_eq!(plot(create_marker(5.0, 1.0, 'x')).plot_width(30), 24);
+    assert_eq!(plot(create_marker(5.0, 5_000.0, 'x')).plot_width(30), 23);
 }
 
 #[test]
 fn a_dashed_point_that_stands_alone_is_drawn_at_every_size() {
     let alone = [(0.0, 5.0), (12.0, 5.0), (24.0, 10.0)];
-    for at in alone {
-        let plot = LinePlot::new(vec![line(&[at], PlotPattern::Dashed)], 24.0);
+    for coordinates in alone {
+        let plot = LinePlot::new(
+            vec![create_series(&[coordinates], PlotPattern::Dashed)],
+            24.0,
+        );
         for width in 14..=60 {
             for height in 4..=20 {
                 let drawn = draw(&plot, width, height);
                 let cells = drawn.iter().filter_map(|row| row.split_once('|'));
                 let num_strokes = cells.filter(|(_, cells)| cells.contains('-')).count();
-                assert_eq!(num_strokes, 1, "{at:?} at {width} by {height}: {drawn:?}");
+                assert_eq!(
+                    num_strokes, 1,
+                    "{coordinates:?} at {width} by {height}: {drawn:?}"
+                );
             }
         }
     }
@@ -388,45 +362,11 @@ fn a_point_after_the_cutoff_changes_nothing() {
         (&[(0.0, 0.0), (5.0, 0.0), (5.0, 5.0)], (10.0, 5.0)),
     ];
     for (until_cutoff, later) in cases {
-        let drawn = |at: &[(f64, f64)]| {
-            let series = line(at, PlotPattern::Solid).with_cutoff(5.0);
+        let drawn = |coordinates: &[(f64, f64)]| {
+            let series = create_series(coordinates, PlotPattern::Solid).with_cutoff(5.0);
             draw(&LinePlot::new(vec![series], 10.0), 17, 7)
         };
         let longer = [until_cutoff, &[later]].concat();
         assert_eq!(drawn(&longer), drawn(until_cutoff), "{longer:?}");
     }
-}
-
-#[test]
-fn a_skipped_tick_never_displaces_the_last_label() {
-    let series = line(&[(0.0, 1.0)], PlotPattern::Solid);
-    let drawn = |labels: &[(f64, &str)]| {
-        let plot = LinePlot::new(vec![series.clone()], 10.0).with_ticks(ticks(labels));
-        draw(&plot, 17, 6)
-    };
-    let kept = [(0.0, "a"), (8.0, "mid"), (10.0, "end")];
-    let skipped = [
-        (10.0, ""),
-        (10.0, "much too long"),
-        (10.0, "\u{200B}"),
-        (10.01, ""),
-        (f64::NAN, "no"),
-    ];
-    for tick in skipped {
-        let longer = [&kept[..], &[tick]].concat();
-        assert_eq!(drawn(&longer), drawn(&kept), "{tick:?}");
-        let earlier = [&[tick], &kept[..]].concat();
-        assert_eq!(drawn(&earlier), drawn(&kept), "{tick:?} first");
-    }
-}
-
-#[test]
-fn the_last_label_wins_over_the_one_before_it() {
-    let series = line(&[(0.0, 1.0)], PlotPattern::Solid);
-    let labels = ticks(&[(0.0, "start"), (9.0, "late"), (10.0, "end")]);
-    let plot = LinePlot::new(vec![series], 10.0).with_ticks(labels);
-    assert_eq!(
-        draw(&plot, 17, 6)[4..],
-        ["      start   end", "             late"]
-    );
 }

@@ -126,8 +126,8 @@ impl PlotSeries {
     }
 
     /// Nothing is drawn past this `x`: the line stops exactly there, between
-    /// points if it has to, and later markers are left out. A cutoff that is not
-    /// finite means no cutoff.
+    /// points if it has to, and later markers are left out. A cutoff that is
+    /// not finite means no cutoff.
     #[must_use]
     pub const fn with_cutoff(mut self, x: f64) -> Self {
         self.cutoff = if x.is_finite() { x } else { f64::INFINITY };
@@ -283,9 +283,10 @@ impl LinePlot {
         label.map_or(0, |label| cell_width(&label.text) + 1)
     }
 
-    /// Settles the layout in one direction: the maximum gives the width, the
-    /// width and the ticks give the tick rows, and those give the grid's rows.
+    /// Where everything goes at `size`, or why the plot cannot draw there.
     fn lay_out(&self, size: Size) -> Result<Layout, ChartFit> {
+        // Settles in one direction: the maximum gives the width, the width and
+        // the ticks give the tick rows, and those give the grid's rows.
         if self
             .series
             .iter()
@@ -327,7 +328,7 @@ impl LinePlot {
             .zip(grid.rows())
             .map(|(row, cells)| {
                 let mut line = RowBuilder::default();
-                line.push(&layout.write_value(row), muted);
+                line.push(&layout.build_value_cell(row), muted);
                 for cell in cells {
                     let (symbol, style) = cell.map_or((' ', Style::new()), |stroke| {
                         let paint = self.series[stroke.series_index].paint;
@@ -368,7 +369,7 @@ impl LinePlot {
 
 impl Layout {
     /// The value beside a row, aligned right, and the axis.
-    fn write_value(&self, row: u16) -> String {
+    fn build_value_cell(&self, row: u16) -> String {
         let value = scale::find_row_value(self.scale.maximum, self.scale.num_rows, row);
         // A number that does not fit is left out, never pushed into the plot.
         let text = value

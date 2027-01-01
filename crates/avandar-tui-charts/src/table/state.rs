@@ -164,15 +164,15 @@ impl DataTableState {
     /// The row `table` draws as selected, or `None` when it has no rows.
     #[must_use]
     pub fn selected_row(&self, table: &DataTable) -> Option<usize> {
-        let last = table.rows.len().checked_sub(1)?;
-        Some(self.selected_row.min(last))
+        let last_row = table.rows.len().checked_sub(1)?;
+        Some(self.selected_row.min(last_row))
     }
 
     /// The column `table` draws as selected, or `None` when it has none.
     #[must_use]
     pub fn selected_column(&self, table: &DataTable) -> Option<usize> {
-        let last = table.columns.len().checked_sub(1)?;
-        Some(self.selected_column.min(last))
+        let last_column = table.columns.len().checked_sub(1)?;
+        Some(self.selected_column.min(last_column))
     }
 
     /// The columns of the last record.
@@ -191,15 +191,15 @@ impl DataTableState {
     /// moved, with the sign of `rows`. It stops at the first line and at the
     /// limit of the last record. The selection stays.
     pub fn scroll_by(&mut self, rows: i32) -> i32 {
-        let before = self.scroll;
+        let scroll_before = self.scroll;
         let distance = usize::try_from(rows.unsigned_abs()).unwrap_or(usize::MAX);
         self.scroll = if rows < 0 {
-            before.saturating_sub(distance)
+            scroll_before.saturating_sub(distance)
         } else {
-            before.saturating_add(distance).min(self.max_scroll)
+            scroll_before.saturating_add(distance).min(self.max_scroll)
         };
-        let moved = i32::try_from(self.scroll.abs_diff(before)).unwrap_or(i32::MAX);
-        moved * rows.signum()
+        let num_moved_rows = i32::try_from(self.scroll.abs_diff(scroll_before)).unwrap_or(i32::MAX);
+        num_moved_rows * rows.signum()
     }
 
     /// Shows the first body line. The selection stays.

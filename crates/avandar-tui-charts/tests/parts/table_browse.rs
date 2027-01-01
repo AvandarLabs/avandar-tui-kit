@@ -13,7 +13,7 @@ use crate::{
         WidgetWithState, browse, create_garden, create_garden_columns, create_grid, create_row,
         theme,
     },
-    support::{TRICKY_TEXTS, check_part},
+    support::{TRICKY_TEXTS, check_part, to_texts},
 };
 
 /// A state that was drawn once at `width` by 9 and then moved.
@@ -85,7 +85,7 @@ fn headings_give_way_to_a_row_of_data() {
 }
 
 #[test]
-fn a_column_too_wide_for_the_screen_keeps_its_bracket() {
+fn a_column_too_wide_for_the_screen_keeps_its_bracket_while_there_is_room() {
     let garden = create_garden();
     let mut state = DataTableState::new();
     assert_eq!(
@@ -247,18 +247,18 @@ fn check_table(table: &DataTable, state: &DataTableState) {
 fn a_table_keeps_every_promise() {
     let garden = create_garden();
     check_table(&garden, &DataTableState::new());
-    let end = [
+    let end_motions = [
         DataTableMotion::LastRow,
         DataTableMotion::LastColumn,
         DataTableMotion::NextRow,
     ];
-    check_table(&garden, &create_state(&garden, 30, &end));
+    check_table(&garden, &create_state(&garden, 30, &end_motions));
     check_table(&DataTable::new(vec![], vec![]), &DataTableState::new());
     let columns = TRICKY_TEXTS.map(|text| TableColumn::new(text, 2).with_group(text));
     let rows = TRICKY_TEXTS.map(|text| create_row(text, &TRICKY_TEXTS));
     let tricky =
         DataTable::new(columns.into(), rows.into()).with_notes(TRICKY_TEXTS.map(Line::raw).into());
-    check_table(&tricky, &create_state(&tricky, 30, &end[..2]));
+    check_table(&tricky, &create_state(&tricky, 30, &end_motions[..2]));
 }
 
 #[test]
@@ -289,5 +289,6 @@ fn notes_are_drawn_at_the_left() {
     let state = DataTableState::new();
     let lines = table.browse(&state).to_lines(Size::new(40, 8), &theme());
     assert_eq!([lines[6].alignment, lines[7].alignment], [None, None]);
+    assert_eq!(to_texts(&lines[6..]), ["mid", "end"]);
     check_table(&table, &state);
 }

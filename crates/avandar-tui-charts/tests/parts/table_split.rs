@@ -13,7 +13,7 @@ const fn create_split(
 }
 
 #[test]
-fn a_small_panel_still_shows_a_row_and_a_chart() {
+fn each_panel_height_splits_into_its_rows_gap_and_chart() {
     // Panel height, fixed rows, body lines.
     let cases = [
         ((9, 4, 30), create_split(1, 0, 4)),

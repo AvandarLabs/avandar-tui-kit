@@ -1,5 +1,6 @@
 //! What the tests of every part share.
 
+use avandar_tui_charts::PlotPoint;
 use avandar_tui_widgets::style::{
     theme::{Palette, Role, Theme},
     width::{cell_width, text_to_portable},
@@ -34,6 +35,22 @@ pub fn to_text(line: &Line<'_>) -> String {
 /// The text of every line.
 pub fn to_texts(lines: &[Line<'_>]) -> Vec<String> {
     lines.iter().map(to_text).collect()
+}
+
+/// Points at these `x` and `y` values.
+pub fn create_points(coordinates: &[(f64, f64)]) -> Vec<PlotPoint> {
+    coordinates
+        .iter()
+        .map(|&(x, y)| PlotPoint { x, y })
+        .collect()
+}
+
+/// Each character of a line with the style it is drawn in.
+pub fn to_cells(line: &Line<'_>) -> Vec<(char, Style)> {
+    line.spans
+        .iter()
+        .flat_map(|span| span.content.chars().map(|symbol| (symbol, span.style)))
+        .collect()
 }
 
 /// Every palette, plain and with an app's own look for some roles.

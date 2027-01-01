@@ -93,7 +93,8 @@ impl TableRow {
         }
     }
 
-    /// Default `Role::Value`.
+    /// The paint of the row's label and of its cells outside the selected
+    /// column. Default `Role::Value`.
     #[must_use]
     pub fn with_paint(mut self, paint: impl Into<Paint>) -> Self {
         self.paint = paint.into();
