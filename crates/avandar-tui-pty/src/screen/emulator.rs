@@ -1,0 +1,281 @@
+//! The only code that feeds the emulator.
+//!
+//! It is fed whole characters and sequences only, so app text and a new size
+//! never land inside one.
+
+use ratatui::{
+    layout::{Position, Size},
+    text::Text,
+};
+
+use super::{
+    PaneModes, PaneScreen as _,
+    app_text::text_to_output,
+    scanner::{FILLER, OutputScanner, Piece},
+    view::ScreenView,
+};
+use crate::queries::Question;
+
+/// A wide character needs two columns, and the emulator cannot scroll a single
+/// row.
+const SMALLEST_SIZE: Size = Size::new(2, 2);
+
+/// Switches between the two screens and leaves what is on both.
+const ENTER_ALTERNATE: &[u8] = b"\x1b[?47h";
+const LEAVE_ALTERNATE: &[u8] = b"\x1b[?47l";
+
+/// Turns off what a child may have asked for, without touching what it drew:
+/// cursor keys, origin mode, a hidden cursor, the mouse, marked pastes, the
+/// keypad, styles and the scroll region.
+const RESET_MODES: &[u8] = b"\x1b[?1l\x1b[?6l\x1b[?25h\x1b[?9l\x1b[?1000l\x1b[?1002l\
+\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?2004l\x1b>\x1b[0m\x1b[r";
+
+/// A question, and where the cursor was when it came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AskedQuestion {
+    pub question: Question,
+    pub cursor: Position,
+}
+
+/// A child's screen with its history, and the user's place in it.
+pub struct Emulator {
+    parser: vt100::Parser,
+    scanner: OutputScanner,
+}
+
+impl Emulator {
+    pub fn new(size: Size, scrollback_rows: usize) -> Self {
+        let size = limit_size(size);
+        Self {
+            parser: vt100::Parser::new(size.height, size.width, scrollback_rows),
+            scanner: OutputScanner::default(),
+        }
+    }
+
+    /// Applies a child's output and returns what it asked on the way.
+    pub fn feed(&mut self, output: &[u8]) -> Vec<AskedQuestion> {
+        let pieces = self.scanner.scan(output);
+        self.apply(pieces)
+    }
+
+    /// Writes `text` below everything on the live screen, on rows of its own.
+    pub fn write_app_text(&mut self, text: &Text<'_>) {
+        let child_style = self.parser.screen().attributes_formatted();
+        self.start_fresh_row();
+        let pieces = OutputScanner::default().scan(text_to_output(text).as_bytes());
+        self.apply(pieces);
+        self.parser.process(&child_style);
+    }
+
+    /// Makes room for a new child: below the rows of the one before, with
+    /// nothing left of its modes or of a sequence it did not finish.
+    pub fn start_child(&mut self) {
+        self.scanner = OutputScanner::default();
+        self.parser.process(LEAVE_ALTERNATE);
+        // Resetting the scroll region moves the cursor.
+        let cursor = self.cursor();
+        self.parser.process(RESET_MODES);
+        self.move_cursor(cursor);
+        self.start_fresh_row();
+        self.parser.process(b"\x1b7");
+        self.scroll_to_end();
+    }
+
+    /// `false` when the size was already this one.
+    pub fn resize(&mut self, size: Size) -> bool {
+        let size = limit_size(size);
+        let current = self.size();
+        if size == current {
+            return false;
+        }
+        if size.width < current.width {
+            // Only the screen travels. Neither decoder state nor the scanner's
+            // partial command may consume a byte of the repair.
+            let mut scratch = Self::new(SMALLEST_SIZE, 0);
+            std::mem::swap(self.parser.screen_mut(), scratch.parser.screen_mut());
+            scratch.erase_cut_characters(size.width);
+            std::mem::swap(self.parser.screen_mut(), scratch.parser.screen_mut());
+        }
+        self.parser.screen_mut().set_size(size.height, size.width);
+        true
+    }
+
+    pub fn size(&self) -> Size {
+        self.view().size()
+    }
+
+    pub fn modes(&self) -> PaneModes {
+        self.view().modes()
+    }
+
+    /// The screen as the user sees it.
+    pub fn view(&self) -> ScreenView<'_> {
+        ScreenView::new(self.parser.screen())
+    }
+
+    /// The live screen as text, wherever the user has scrolled.
+    pub fn live_text(&mut self) -> String {
+        self.on_live_screen(|emulator| emulator.view().text())
+    }
+
+    /// Negative is toward the oldest row. Returns the rows moved.
+    pub fn scroll_by(&mut self, rows: i32) -> i32 {
+        let before = self.parser.screen().scrollback();
+        let distance = usize::try_from(rows.unsigned_abs()).unwrap_or(usize::MAX);
+        let wanted = if rows < 0 {
+            before.saturating_add(distance)
+        } else {
+            before.saturating_sub(distance)
+        };
+        self.parser.screen_mut().set_scrollback(wanted);
+        let after = self.parser.screen().scrollback();
+        let moved = i32::try_from(before.abs_diff(after)).unwrap_or(i32::MAX);
+        if after > before { -moved } else { moved }
+    }
+
+    pub fn scroll_to_start(&mut self) {
+        self.parser.screen_mut().set_scrollback(usize::MAX);
+    }
+
+    pub fn scroll_to_end(&mut self) {
+        self.parser.screen_mut().set_scrollback(0);
+    }
+
+    fn apply(&mut self, pieces: Vec<Piece>) -> Vec<AskedQuestion> {
+        let mut asked = Vec::new();
+        for piece in pieces {
+            match piece {
+                Piece::Output(bytes) => self.parser.process(&bytes),
+                Piece::WideCharacter(character) => self.write_wide(character),
+                Piece::Question(question) => asked.push(AskedQuestion {
+                    question,
+                    cursor: self.cursor(),
+                }),
+            }
+        }
+        asked
+    }
+
+    /// The emulator marks a row as wrapped only when its last column is
+    /// filled. A wide character that does not fit leaves it empty, and a copy
+    /// would then break the line there.
+    fn write_wide(&mut self, character: char) {
+        if self.is_last_column_left_empty() {
+            self.write_character(FILLER);
+        }
+        self.write_character(character);
+    }
+
+    fn write_character(&mut self, character: char) {
+        self.parser
+            .process(character.encode_utf8(&mut [0; 4]).as_bytes());
+    }
+
+    fn is_last_column_left_empty(&mut self) -> bool {
+        let last_column = self.size().width - 1;
+        let (row, column) = self.parser.screen().cursor_position();
+        column == last_column
+            && self.on_live_screen(|emulator| {
+                emulator
+                    .parser
+                    .screen()
+                    .cell(row, column)
+                    .is_some_and(|cell| !cell.has_contents() && !cell.is_wide_continuation())
+            })
+    }
+
+    /// The cursor on the live screen, never beyond the last column.
+    fn cursor(&self) -> Position {
+        let (row, column) = self.parser.screen().cursor_position();
+        Position::new(column.min(self.size().width - 1), row)
+    }
+
+    /// Moves the cursor to the first row below everything drawn. Scrolls when
+    /// there is none.
+    fn start_fresh_row(&mut self) {
+        let cursor = self.cursor();
+        let last_row = self.last_row_with_text();
+        let Some(last_row) = last_row.filter(|last_row| *last_row >= cursor.y) else {
+            self.move_cursor(Position::new(0, cursor.y));
+            return;
+        };
+        self.move_cursor(Position::new(0, last_row));
+        self.parser.process(b"\r\n");
+    }
+
+    fn last_row_with_text(&mut self) -> Option<u16> {
+        self.on_live_screen(|emulator| {
+            let (rows, columns) = emulator.parser.screen().size();
+            (0..rows).rev().find(|row| {
+                (0..columns).any(|column| {
+                    emulator
+                        .parser
+                        .screen()
+                        .cell(*row, column)
+                        .is_some_and(vt100::Cell::has_contents)
+                })
+            })
+        })
+    }
+
+    /// Row and column by themselves, because the usual sequence for both
+    /// depends on a mode of the child.
+    fn move_cursor(&mut self, cursor: Position) {
+        let row = u32::from(cursor.y) + 1;
+        let column = u32::from(cursor.x) + 1;
+        self.parser
+            .process(format!("\x1b[{row}d\x1b[{column}G").as_bytes());
+    }
+
+    /// On the temporary decoder, clear only a wide lead at the new edge of
+    /// either live grid. Mode 47 retains both grids and both saved cursors.
+    fn erase_cut_characters(&mut self, new_width: u16) {
+        let offset = self.parser.screen().scrollback();
+        let there_and_back = if self.view().is_alternate() {
+            [LEAVE_ALTERNATE, ENTER_ALTERNATE]
+        } else {
+            [ENTER_ALTERNATE, LEAVE_ALTERNATE]
+        };
+        for switch in there_and_back {
+            self.parser.process(switch);
+            self.erase_wide_characters_at(new_width - 1);
+        }
+        self.parser.screen_mut().set_scrollback(offset);
+    }
+
+    fn erase_wide_characters_at(&mut self, column: u16) {
+        self.scroll_to_end();
+        let cursor = self.cursor();
+        for row in 0..self.size().height {
+            let is_wide = self
+                .parser
+                .screen()
+                .cell(row, column)
+                .is_some_and(vt100::Cell::is_wide);
+            if is_wide {
+                self.move_cursor(Position::new(column, row));
+                self.parser.process(b"\x1b[X");
+            }
+        }
+        self.move_cursor(cursor);
+    }
+
+    /// Runs `read` with the view at the live screen, then puts it back.
+    fn on_live_screen<R>(&mut self, read: impl FnOnce(&Self) -> R) -> R {
+        let offset = self.parser.screen().scrollback();
+        self.parser.screen_mut().set_scrollback(0);
+        let result = read(self);
+        self.parser.screen_mut().set_scrollback(offset);
+        result
+    }
+}
+
+fn limit_size(size: Size) -> Size {
+    Size::new(
+        size.width.max(SMALLEST_SIZE.width),
+        size.height.max(SMALLEST_SIZE.height),
+    )
+}
+
+#[cfg(test)]
+mod tests;

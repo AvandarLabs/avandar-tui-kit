@@ -1,6 +1,9 @@
 //! What a child has drawn.
 
+mod app_text;
+pub mod emulator;
 mod scanner;
+mod view;
 
 use std::fmt;
 

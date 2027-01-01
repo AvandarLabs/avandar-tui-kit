@@ -2624,7 +2624,7 @@ git commit -m "feat(pty): cut a child's output into whole pieces and find its qu
 - Create: `crates/avandar-tui-pty/src/screen/emulator.rs`, `crates/avandar-tui-pty/src/screen/emulator/tests.rs`, `crates/avandar-tui-pty/src/screen/emulator/tests/edges.rs`, `crates/avandar-tui-pty/src/screen/view.rs`, `crates/avandar-tui-pty/src/screen/app_text.rs`
 - Change: `crates/avandar-tui-pty/src/screen.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 The last test feeds random output, sizes, app text and new children with fixed
 seeds. `vt100` 0.16.2 alone panics on several of them: when it scrolls a single
@@ -3209,13 +3209,13 @@ fn a_resize_keeps_the_users_place_in_the_history() {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-pty screen::`
 
 Expected: FAIL to compile, with ``cannot find type `Emulator` in this scope``.
 
-- [ ] **Step 3: Write the emulator, its view and the app's text**
+- [x] **Step 3: Write the emulator, its view and the app's text**
 
 In `crates/avandar-tui-pty/src/screen/app_text.rs`, replace:
 
@@ -3742,14 +3742,14 @@ fn limit_size(size: Size) -> Size {
 #[cfg(test)]
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-pty screen::`
 
 Expected: PASS, 43 tests: 26 of `screen::emulator` and 4 of `screen::app_text`
 are new.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-pty/src
