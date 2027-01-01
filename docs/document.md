@@ -63,9 +63,9 @@ is a stop too, although a rule draws only what the layout added. Within a line
 that has text it never stands on an added cell. It passes over the borders of a
 table and over a line's rows that hold only added signs, such as a wrapped cell
 label or a lone backtick, so a scroll by one row cannot stick on them. A line
-with no rows at all, such as the header of a stacked table, is passed by word
-motions, and a cursor left on it by a resize is shown on the first text of the
-next line that has rows. A motion moves the cursor at once, and the scroll
+with no row that holds text, such as the header of a stacked table, is passed by
+word motions, and a cursor left on it by a resize is shown on the first text of
+the next line that has some. A motion moves the cursor at once, and the scroll
 position follows at the next layout by the smallest distance that shows it. A
 view without a cursor scrolls instead.
 

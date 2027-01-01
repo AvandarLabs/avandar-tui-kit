@@ -5,6 +5,8 @@ mod common;
 #[cfg(feature = "markdown")]
 use avandar_tui_document::MarkdownSettings;
 use avandar_tui_document::{Document, DocumentMotion, DocumentOutcome, DocumentState};
+#[cfg(feature = "markdown")]
+use common::cell;
 use common::{create_view, dark_theme, position};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
@@ -297,4 +299,61 @@ fn a_first_word_motion_moves_past_an_empty_first_cell() {
     let _ = state.apply(DocumentMotion::WordForward(1));
     assert_eq!(state.cursor(), Some(position(1, 3)));
     assert_ne!(state.cursor_cell(), start);
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn a_word_motion_ends_on_the_last_text_before_a_blank_table_row() {
+    for width in [30, 8] {
+        let table = "| a b c | x |\n|-|-|\n| d e f | y |\n|  |  |";
+        let document = Document::from_markdown(table, MarkdownSettings::default());
+        let mut state = create_view(document, width, 20);
+        for _ in 0..20 {
+            let before = state.cursor_cell();
+            let _ = state.apply(DocumentMotion::WordForward(1));
+            assert!(state.cursor_cell() >= before, "at {width}");
+        }
+        assert_eq!(state.cursor(), Some(position(1, 6)), "at {width}");
+    }
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn with_no_further_word_the_cursor_stays_on_text() {
+    use DocumentMotion::{Down, WordBack, WordForward};
+    let table = "| first | last | \n|-|-|\n| foo | bar |\n| | |";
+    let document = Document::from_markdown(table, MarkdownSettings::default());
+    let mut state = create_view(document, 16, 8);
+    cursor_after(&mut state, &[Down(1)]);
+    for (motion, offset, drawn) in [
+        (WordForward(1), 4, cell(3, 10)),
+        (WordForward(1), 6, cell(3, 12)),
+        (WordBack(1), 4, cell(3, 10)),
+    ] {
+        let _ = state.apply(motion);
+        assert_eq!(state.cursor(), Some(position(1, offset)), "{motion:?}");
+        assert_eq!(state.cursor_cell(), Some(drawn), "{motion:?}");
+    }
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn going_back_past_the_first_word_keeps_to_text() {
+    use DocumentMotion::{WordBack, WordForward};
+    let table = "| Name | Status flag | Owner of it | Due |\n|-|-|-|-|\n|  | b | c |  |";
+    let document = Document::from_markdown(table, MarkdownSettings::default());
+    let mut state = create_view(document, 8, 3);
+    let mut places = Vec::new();
+    for motion in [WordForward(1), WordBack(1), WordBack(1), WordForward(1)] {
+        let _ = state.apply(motion);
+        let drawn = state.cursor_cell().unwrap();
+        let source = state.rows()[drawn.row].source_at(drawn.column);
+        places.push((state.cursor().unwrap(), drawn, source));
+    }
+    let b = places[1].1;
+    let c = places[0].1;
+    assert!(b.row < c.row);
+    let on_b = (position(1, 1), b, Some(1..2));
+    let on_c = (position(1, 3), c, Some(3..4));
+    assert_eq!(places, [on_c.clone(), on_b.clone(), on_b, on_c]);
 }

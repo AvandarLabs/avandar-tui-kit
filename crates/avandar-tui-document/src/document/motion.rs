@@ -287,10 +287,8 @@ impl CursorSpace<'_> {
             .filter(|word| *word > from)
             .nth(index);
         // The cursor may already stand after the last character.
-        move_to(
-            cursor,
-            word.unwrap_or_else(|| self.last_character().max(from)),
-        )
+        let end = || self.last_character().map_or(from, |last| last.max(from));
+        move_to(cursor, word.unwrap_or_else(end))
     }
 
     fn land_on_earlier_word(self, cursor: Cursor, count: u16) -> Cursor {
@@ -298,56 +296,67 @@ impl CursorSpace<'_> {
             return cursor;
         };
         let from = cursor.position;
-        let first_line = self.rows.first().map_or(0, DocumentRow::document_line);
-        let start = DocumentPosition {
-            line: first_line,
-            offset: 0,
-        };
         let word = (0..=from.line)
             .rev()
             .flat_map(|line| self.words_of(line).rev())
             .filter(|word| *word < from)
             .nth(index);
-        move_to(cursor, word.unwrap_or_else(|| start.min(from)))
+        let start = || self.first_place_from(0).map_or(from, |first| first.min(from));
+        move_to(cursor, word.unwrap_or_else(start))
     }
 
     /// `position`, or where it is shown when its line draws no row.
     fn shown_place(self, position: DocumentPosition) -> DocumentPosition {
-        let line_rows = rows_of_line(self.rows, position.line);
-        if !line_rows.is_empty() {
+        if self.has_text_row(position.line) {
             return position;
         }
-        let shown = find_text_row(self.rows, line_rows.start, Direction::Down);
-        shown.map_or(position, |row| {
-            let row = &self.rows[row];
-            let first = row.text_from(0);
-            DocumentPosition {
-                line: row.document_line(),
-                offset: first.map_or_else(|| row.source_range().start, |drawn| drawn.source.start),
-            }
-        })
+        let line_start = rows_of_line(self.rows, position.line).start;
+        self.first_place_from(line_start).unwrap_or(position)
     }
 
-    /// Where the words of one line start. The line is read once. A line that
-    /// draws no row, such as a stacked table's header, has none.
+    /// Whether a cursor can stand on a row of `line`.
+    fn has_text_row(self, line: usize) -> bool {
+        rows_of_line(self.rows, line).any(|row| !self.rows[row].is_border())
+    }
+
+    /// Where the words of one line start. The line is read once. A line with
+    /// no row that holds text, such as a stacked table's header, has none.
     fn words_of(self, line: usize) -> impl DoubleEndedIterator<Item = DocumentPosition> {
-        let text = if rows_of_line(self.rows, line).is_empty() {
-            ""
-        } else {
+        let text = if self.has_text_row(line) {
             self.document.line_text(line).unwrap_or_default()
+        } else {
+            ""
         };
         word_starts(text)
             .into_iter()
             .map(move |offset| DocumentPosition { line, offset })
     }
 
-    fn last_character(self) -> DocumentPosition {
-        let line = self.document.num_lines().saturating_sub(1);
-        let text = self.document.line_text(line).unwrap_or_default();
-        DocumentPosition {
-            line,
-            offset: last_character_start(text),
-        }
+    /// The first place drawn on the first row with text from `row` on, or
+    /// else before it.
+    fn first_place_from(self, row: usize) -> Option<DocumentPosition> {
+        let row = &self.rows[find_text_row(self.rows, row, Direction::Down)?];
+        let start = row.source_range().start;
+        let offset = row.text_from(0).map_or(start, |drawn| drawn.source.start);
+        Some(create_cursor(row, offset).position)
+    }
+
+    /// The last character of the last row with text: of its line where the
+    /// line ends in that row, or else the last one drawn. For a cut cell that
+    /// is the last one the `…` stands for.
+    fn last_character(self) -> Option<DocumentPosition> {
+        let last_row = self.rows.len().saturating_sub(1);
+        let row = &self.rows[find_text_row(self.rows, last_row, Direction::Up)?];
+        let text = self.document.line_text(row.document_line())?;
+        // A wrap may drop blanks at a line's end. They are still its text.
+        let end = if row.ends_with_text() && !row.is_wrapped() {
+            Some(text.len())
+        } else {
+            row.drawn_text().last().map(|drawn| drawn.source.end)
+        };
+        let start = row.source_range().start;
+        let offset = end.map_or(start, |end| last_character_start(&text[..end]));
+        Some(create_cursor(row, offset).position)
     }
 }
 
