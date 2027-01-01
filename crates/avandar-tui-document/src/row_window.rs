@@ -145,6 +145,41 @@ impl RowWindow {
             .saturating_sub(usize::from(self.size.height))
     }
 
+    /// Brings `row` into view by the smallest distance, with the borders next
+    /// to it when there is room.
+    pub fn reveal_row_with_borders(&mut self, row: usize) {
+        let height = usize::from(self.size.height);
+        let line = self.rows[row].document_line();
+        let is_border = |row: &DocumentRow| row.is_border() && row.document_line() == line;
+        let num_above = self.rows[..row]
+            .iter()
+            .rev()
+            .take_while(|row| is_border(row));
+        let mut start = row - num_above.count();
+        let num_below = self.rows[row + 1..].iter().take_while(|row| is_border(row));
+        let mut end = row + 1 + num_below.count();
+        if end - start > height {
+            start = row;
+            end = row + 1;
+        }
+        if start < self.first.row {
+            self.scroll_to_row(start);
+        } else if end > self.first.row + height {
+            self.scroll_to_row(end - height);
+        }
+    }
+
+    /// Brings `num_cells` cells from `column` into view.
+    pub fn reveal_columns(&mut self, column: u32, num_cells: u32) {
+        let width = u32::from(self.size.width);
+        let end = column.saturating_add(num_cells);
+        if column < self.first.column || num_cells > width {
+            self.first.column = column;
+        } else if end > self.first.column + width {
+            self.first.column = end - width;
+        }
+    }
+
     /// The rows in view, cut to it.
     pub fn visible_lines(&self) -> Vec<Line<'static>> {
         self.rows

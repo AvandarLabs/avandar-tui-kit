@@ -100,9 +100,10 @@ fn the_widget_draws_its_lines_at_every_size() {
 
     let document = styled_document();
     let mut settings = DocumentSettings::default();
-    settings.has_cursor = false;
     assert_widget_draws_its_lines(&document, &settings, DocumentMotion::Down(3));
     settings.text_overflow = LineOverflow::Scroll;
+    assert_widget_draws_its_lines(&document, &settings, DocumentMotion::RowEnd);
+    settings.has_cursor = false;
     assert_widget_draws_its_lines(&document, &settings, DocumentMotion::Right(7));
 }
 
@@ -117,6 +118,7 @@ fn a_size_without_cells_gives_no_rows_and_forgets_nothing() {
         assert_eq!(state.to_lines(size, &theme), []);
         state.lay_out(size, &theme);
         assert_eq!(state.rows().len(), 0);
+        assert_eq!(state.cursor_cell(), None);
     }
     assert_eq!(state.to_lines(Size::new(12, 3), &theme), before);
 }

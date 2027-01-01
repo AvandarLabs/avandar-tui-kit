@@ -5,12 +5,14 @@ use std::ops::Range;
 
 use avandar_tui_widgets::style::Theme;
 use crossterm::event::KeyEvent;
-use ratatui::layout::Size;
+use ratatui::layout::{Position, Rect, Size};
 use ratatui::text::Line;
 
 use super::Document;
 use super::layout::LayoutRules;
-use super::motion::{DocumentMotion, DocumentOutcome, half_page, motion_from_key};
+use super::motion::{
+    Cursor, CursorSpace, DocumentMotion, DocumentOutcome, cursor_cell, half_page, motion_from_key,
+};
 use super::row::{DocumentCell, DocumentRow};
 use super::settings::DocumentSettings;
 use super::source::DocumentPosition;
@@ -19,15 +21,20 @@ use crate::row_window::RowWindow;
 #[cfg(test)]
 mod tests;
 
-/// A document being read: its content and scroll position. `Debug` shows
-/// counts and positions and no text.
+/// A document being read: its content, cursor and scroll position. `Debug`
+/// shows counts and positions and no text.
 #[derive(Clone)]
 pub struct DocumentState {
     document: Document,
     settings: DocumentSettings,
     window: RowWindow,
+    cursor: Cursor,
+    /// The column sideways scrolling follows instead of the cursor's.
+    followed_column: Option<u32>,
     /// The width and theme the rows were laid out for.
     layout_key: Option<(u16, Theme)>,
+    /// Whether the scroll position has yet to follow a motion.
+    is_reveal_due: bool,
     #[cfg(test)]
     num_layouts: usize,
     /// Copies made to lay out without keeping the result.
@@ -43,7 +50,10 @@ impl DocumentState {
             document,
             settings,
             window: RowWindow::default(),
+            cursor: Cursor::default(),
+            followed_column: None,
             layout_key: None,
+            is_reveal_due: false,
             #[cfg(test)]
             num_layouts: 0,
             #[cfg(test)]
@@ -63,10 +73,11 @@ impl DocumentState {
         &self.settings
     }
 
-    /// Shows other content. The scroll position stays where it is, moved back
-    /// only as far as the new content requires.
+    /// Shows other content. The cursor and scroll position stay where they
+    /// are, moved back only as far as the new content requires.
     pub fn replace_document(&mut self, document: Document) {
         self.document = document;
+        self.cursor.position = self.document.clamp_position(self.cursor.position);
         self.window.replace_content();
         if let Some((_, theme)) = self.layout_key.take() {
             self.lay_out(self.window.size(), &theme);
@@ -74,9 +85,9 @@ impl DocumentState {
     }
 
     /// Lays the document out for a view of `size`, records its height as the
-    /// page size, and keeps the last page full. Drawing does this. A host that
-    /// uses only lines calls it before it handles keys. The same arguments
-    /// again cost nothing.
+    /// page size, and brings the cursor into view. Drawing does this. A host
+    /// that uses only lines calls it before it handles keys. The same
+    /// arguments again cost nothing.
     pub fn lay_out(&mut self, size: Size, theme: &Theme) {
         let has_cells = size.width > 0 && size.height > 0;
         let key = has_cells.then_some((size.width, *theme));
@@ -94,6 +105,28 @@ impl DocumentState {
             }
         }
         self.window.resize(size);
+        if has_cells {
+            self.reveal();
+        }
+        self.is_reveal_due = false;
+    }
+
+    /// Scrolls by the smallest distance that shows the cursor, and the
+    /// borders next to its row when there is room.
+    fn reveal(&mut self) {
+        let cell = self.cursor_cell();
+        if let Some(cell) = cell {
+            self.window.reveal_row_with_borders(cell.row);
+        }
+        if let Some(column) = self.followed_column {
+            self.window.reveal_columns(column, 1);
+        } else if let Some(cell) = cell {
+            let drawn = self.window.rows()[cell.row].text_from(cell.column);
+            let num_cells = drawn
+                .filter(|drawn| drawn.column == cell.column)
+                .map_or(1, |drawn| drawn.num_cells);
+            self.window.reveal_columns(cell.column, num_cells);
+        }
     }
 
     /// The rows inside a view of `size`, cut to it on both sides. Fewer rows
@@ -104,8 +137,9 @@ impl DocumentState {
         if size.width == 0 || size.height == 0 {
             return Vec::new();
         }
-        let is_current =
-            self.layout_key == Some((size.width, *theme)) && self.window.size() == size;
+        let is_current = self.layout_key == Some((size.width, *theme))
+            && self.window.size() == size
+            && !self.is_reveal_due;
         if is_current {
             return self.window.visible_lines();
         }
@@ -139,9 +173,50 @@ impl DocumentState {
         self.window.positions_between(first, last)
     }
 
-    /// Scrolls. `Start` and `End` go by rows and keep the sideways offset.
+    /// Where the cursor is. `None` without a cursor.
+    #[must_use]
+    pub const fn cursor(&self) -> Option<DocumentPosition> {
+        if self.settings.has_cursor {
+            Some(self.cursor.position)
+        } else {
+            None
+        }
+    }
+
+    /// The cell the cursor is on in the last layout.
+    #[must_use]
+    pub fn cursor_cell(&self) -> Option<DocumentCell> {
+        cursor_cell(self.window.rows(), self.cursor()?)
+    }
+
+    /// Where to put the terminal's cursor when the view is drawn in `area`.
+    /// `None` without a cursor, or when its cell is not visible.
+    #[must_use]
+    pub fn cursor_screen_position(&self, area: Rect) -> Option<Position> {
+        let cell = self.cursor_cell()?;
+        let first = self.window.first();
+        let row = u16::try_from(cell.row.checked_sub(first.row)?).ok()?;
+        let column = u16::try_from(cell.column.checked_sub(first.column)?).ok()?;
+        let position = Position::new(area.x.checked_add(column)?, area.y.checked_add(row)?);
+        area.contains(position).then_some(position)
+    }
+
+    /// Lets sideways scrolling follow `column` instead of the cursor, for as
+    /// long as it is `Some`. For a selection whose moving end is elsewhere.
+    pub const fn follow_column(&mut self, column: Option<u32>) {
+        self.followed_column = column;
+        self.is_reveal_due = true;
+    }
+
+    /// Moves the cursor, or scrolls when there is none. Without a cursor,
+    /// `Start` and `End` go by rows and keep the sideways offset.
     pub fn apply(&mut self, motion: DocumentMotion) -> DocumentOutcome {
-        self.scroll_with(motion)
+        if !self.settings.has_cursor {
+            return self.scroll_with(motion);
+        }
+        self.cursor = self.cursor_space().land(self.cursor, motion);
+        self.is_reveal_due = true;
+        DocumentOutcome::Consumed
     }
 
     /// Handles the arrows, Page Up, Page Down, Home and End, the last two with
@@ -182,32 +257,50 @@ impl DocumentState {
     }
 
     /// Scrolls by `rows`, negative toward the start, and returns the rows
-    /// moved.
+    /// moved. A cursor that would leave the view moves to its nearest row.
     pub fn scroll_by(&mut self, rows: i32) -> i32 {
-        self.window.scroll_by(rows)
+        let moved = self.window.scroll_by(rows);
+        if moved != 0 && self.settings.has_cursor {
+            let first = self.window.first().row;
+            let end = first + usize::from(self.window.size().height);
+            self.cursor = self.cursor_space().carry_into(self.cursor, first, end);
+        }
+        moved
     }
 
-    /// Shows the first row, from its first column. Does nothing while the
-    /// view has no cells.
+    /// Shows the first row, from its first column, with the cursor on it.
+    /// Does nothing while the view has no cells.
     pub fn scroll_to_start(&mut self) {
-        self.scroll_to_edge(0);
+        self.scroll_to_edge(DocumentMotion::Start, 0);
     }
 
-    /// Shows the last row, from its first column. Does nothing while the
-    /// view has no cells.
+    /// Shows the last row, from its first column, with the cursor on it.
+    /// Does nothing while the view has no cells.
     pub fn scroll_to_end(&mut self) {
-        self.scroll_to_edge(self.window.last_first_row());
+        self.scroll_to_edge(DocumentMotion::End, self.window.last_first_row());
     }
 
-    fn scroll_to_edge(&mut self, row: usize) {
+    fn scroll_to_edge(&mut self, motion: DocumentMotion, row: usize) {
         self.window.scroll_to_row(row);
         self.window.scroll_to_first_column();
+        if self.settings.has_cursor {
+            self.cursor = self.cursor_space().land(self.cursor, motion);
+            self.is_reveal_due = true;
+        }
     }
 
     /// The height given to the last layout. 0 before the first.
     #[must_use]
     pub const fn page_rows(&self) -> u16 {
         self.window.size().height
+    }
+
+    fn cursor_space(&self) -> CursorSpace<'_> {
+        CursorSpace {
+            document: &self.document,
+            rows: self.window.rows(),
+            size: self.window.size(),
+        }
     }
 }
 
@@ -218,6 +311,7 @@ impl fmt::Debug for DocumentState {
             .field("document", &self.document)
             .field("settings", &self.settings)
             .field("num_rows", &self.rows().len())
+            .field("cursor", &self.cursor())
             .field("scroll_offset", &self.scroll_offset())
             .finish_non_exhaustive()
     }

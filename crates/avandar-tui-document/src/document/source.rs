@@ -3,7 +3,8 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use unicode_segmentation::GraphemeCursor;
+use avandar_tui_widgets::style::text_to_portable;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 use super::Document;
 use super::logical_line::LogicalLine;
@@ -54,6 +55,12 @@ impl Document {
             return Cow::Borrowed(&source[start..end]);
         }
         join_lines(lines, range)
+    }
+
+    /// The nearest place that exists: not past the end, and at the start of a
+    /// cluster.
+    pub(crate) fn clamp_position(&self, position: DocumentPosition) -> DocumentPosition {
+        clamp_position(&self.lines, position, false)
     }
 }
 
@@ -133,4 +140,32 @@ pub fn snap_offset(text: &str, offset: usize, is_end: bool) -> usize {
     }
     let following = cursor_at(start).next_boundary(text, 0);
     following.ok().flatten().unwrap_or(text.len())
+}
+
+/// Where each word of `text` starts: at a character that follows whitespace
+/// or starts the line.
+pub fn word_starts(text: &str) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut is_after_blank = true;
+    for (offset, cluster) in text.grapheme_indices(true) {
+        let drawn = text_to_portable(cluster);
+        if drawn.is_empty() {
+            continue;
+        }
+        let is_blank = drawn.trim().is_empty();
+        if is_after_blank && !is_blank {
+            starts.push(offset);
+        }
+        is_after_blank = is_blank;
+    }
+    starts
+}
+
+/// Where the last character of `text` starts, with what draws nothing after
+/// it. 0 for an empty text.
+pub fn last_character_start(text: &str) -> usize {
+    text.grapheme_indices(true)
+        .rev()
+        .find(|(_, cluster)| !text_to_portable(cluster).is_empty())
+        .map_or(0, |(start, _)| start)
 }

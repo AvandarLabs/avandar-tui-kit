@@ -1,0 +1,185 @@
+//! Every motion of a cursor.
+
+mod common;
+
+use avandar_tui_document::{Document, DocumentMotion, DocumentOutcome, DocumentState};
+use common::{create_view, dark_theme, position};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::layout::Size;
+
+/// `one two` wraps at width 7: rows `one two`, `three`, ``, `four`.
+const TEXT: &str = "one two three\n\nfour";
+
+fn cursor_after(state: &mut DocumentState, motions: &[DocumentMotion]) -> (usize, u32) {
+    for motion in motions {
+        assert_eq!(state.apply(*motion), DocumentOutcome::Consumed);
+    }
+    let cell = state.cursor_cell().unwrap();
+    (cell.row, cell.column)
+}
+
+fn land(motions: &[DocumentMotion]) -> (usize, u32) {
+    cursor_after(&mut create_view(Document::from_text(TEXT), 7, 2), motions)
+}
+
+#[test]
+fn rows_and_characters() {
+    use DocumentMotion::{Down, Left, Right, Up};
+    assert_eq!(land(&[Down(1)]), (1, 0));
+    assert_eq!(land(&[Down(3)]), (3, 0));
+    assert_eq!(land(&[Down(99), Up(2)]), (1, 0));
+    assert_eq!(land(&[Down(99), Up(99)]), (0, 0));
+    assert_eq!(land(&[Right(4)]), (0, 4));
+    assert_eq!(land(&[Right(99)]), (0, 6));
+    assert_eq!(land(&[Right(4), Left(3)]), (0, 1));
+    assert_eq!(land(&[Right(4), Left(99)]), (0, 0));
+    assert_eq!(land(&[Down(1), Left(1)]), (1, 0));
+}
+
+#[test]
+fn a_count_of_zero_moves_nothing() {
+    use DocumentMotion::{Down, Left, Right, Up, WordBack, WordForward};
+    for motion in [
+        Down(0),
+        Up(0),
+        Left(0),
+        Right(0),
+        WordForward(0),
+        WordBack(0),
+    ] {
+        assert_eq!(land(&[Down(1), Right(2), motion]), (1, 2));
+    }
+}
+
+#[test]
+fn a_column_is_kept_past_shorter_rows() {
+    use DocumentMotion::{Down, Left, Right, RowEnd, Up};
+    let text = "abcdefgh\nab\n\nabcdefgh";
+    let mut state = create_view(Document::from_text(text), 20, 9);
+    assert_eq!(cursor_after(&mut state, &[Right(6), Down(1)]), (1, 1));
+    assert_eq!(cursor_after(&mut state, &[Down(1)]), (2, 0));
+    assert_eq!(cursor_after(&mut state, &[Down(1)]), (3, 6));
+    assert_eq!(cursor_after(&mut state, &[Up(2), Left(1), Up(1)]), (0, 0));
+    assert_eq!(cursor_after(&mut state, &[RowEnd, Down(3)]), (3, 7));
+}
+
+#[test]
+fn words_cross_rows_and_lines() {
+    use DocumentMotion::{WordBack, WordForward};
+    assert_eq!(land(&[WordForward(1)]), (0, 4));
+    assert_eq!(land(&[WordForward(2)]), (1, 0));
+    assert_eq!(land(&[WordForward(3)]), (3, 0));
+    assert_eq!(land(&[WordForward(4)]), (3, 3));
+    assert_eq!(land(&[WordForward(4), WordBack(1)]), (3, 0));
+    assert_eq!(land(&[WordForward(4), WordBack(2)]), (1, 0));
+    assert_eq!(land(&[WordForward(4), WordBack(99)]), (0, 0));
+}
+
+#[test]
+fn a_word_starts_after_whitespace_only() {
+    use DocumentMotion::WordForward;
+    let text = "  a-b, c\t\u{200B}d";
+    let mut state = create_view(Document::from_text(text), 40, 2);
+    let mut offsets = Vec::new();
+    for _ in 0..3 {
+        cursor_after(&mut state, &[WordForward(1)]);
+        offsets.push(state.cursor().unwrap().offset);
+    }
+    let last = text.find('d').unwrap();
+    assert_eq!(offsets, [2, 7, last]);
+}
+
+#[test]
+fn pages_and_ends() {
+    use DocumentMotion::{
+        Down, End, HalfPageDown, HalfPageUp, PageDown, PageUp, Right, RowEnd, RowStart, Start,
+    };
+    assert_eq!(land(&[PageDown]), (2, 0));
+    assert_eq!(land(&[PageDown, PageDown]), (3, 0));
+    assert_eq!(land(&[End, PageUp]), (1, 0));
+    assert_eq!(land(&[HalfPageDown]), (1, 0));
+    assert_eq!(land(&[End, HalfPageUp]), (2, 0));
+    assert_eq!(land(&[Right(3), End]), (3, 0));
+    assert_eq!(land(&[End, Start]), (0, 0));
+    assert_eq!(land(&[Down(1), RowEnd]), (1, 4));
+    assert_eq!(land(&[Down(1), RowEnd, RowStart]), (1, 0));
+    assert_eq!(land(&[Down(2), RowEnd]), (2, 0));
+}
+
+#[test]
+fn half_a_page_is_at_least_one_row() {
+    let mut state = create_view(Document::from_text("a\nb\nc"), 5, 1);
+    assert_eq!(
+        cursor_after(&mut state, &[DocumentMotion::HalfPageDown]),
+        (1, 0)
+    );
+}
+
+#[test]
+fn a_page_is_the_hosts_own_height_without_drawing() {
+    let text = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
+    let mut state = create_view(Document::from_text(text), 5, 4);
+    assert_eq!(state.page_rows(), 4);
+    assert_eq!(
+        cursor_after(&mut state, &[DocumentMotion::PageDown]),
+        (4, 0)
+    );
+    state.lay_out(Size::new(5, 3), &dark_theme());
+    assert_eq!(state.page_rows(), 3);
+    assert_eq!(
+        cursor_after(&mut state, &[DocumentMotion::PageDown]),
+        (7, 0)
+    );
+}
+
+fn press(state: &mut DocumentState, code: KeyCode, modifiers: KeyModifiers) -> DocumentOutcome {
+    state.handle_key(&KeyEvent::new(code, modifiers))
+}
+
+#[test]
+fn the_default_keys_move_a_cursor() {
+    let text = "one two\nthree\nfour\nfive";
+    let keys = [
+        (KeyCode::Down, KeyModifiers::NONE, position(1, 0)),
+        (KeyCode::Right, KeyModifiers::NONE, position(1, 1)),
+        (KeyCode::Left, KeyModifiers::NONE, position(1, 0)),
+        (KeyCode::End, KeyModifiers::NONE, position(1, 4)),
+        (KeyCode::Home, KeyModifiers::NONE, position(1, 0)),
+        (KeyCode::PageDown, KeyModifiers::NONE, position(3, 0)),
+        (KeyCode::PageUp, KeyModifiers::NONE, position(1, 0)),
+        (KeyCode::Up, KeyModifiers::NONE, position(0, 0)),
+        (KeyCode::End, KeyModifiers::CONTROL, position(3, 0)),
+        (KeyCode::Home, KeyModifiers::CONTROL, position(0, 0)),
+    ];
+    let mut state = create_view(Document::from_text(text), 10, 2);
+    for (code, modifiers, place) in keys {
+        assert_eq!(
+            press(&mut state, code, modifiers),
+            DocumentOutcome::Consumed
+        );
+        assert_eq!(state.cursor(), Some(place), "after {code} {modifiers}");
+    }
+}
+
+#[test]
+fn every_other_key_is_left_to_the_app() {
+    let mut state = create_view(Document::from_text(TEXT), 10, 2);
+    let keys = [
+        (KeyCode::Char('j'), KeyModifiers::NONE),
+        (KeyCode::Char(' '), KeyModifiers::NONE),
+        (KeyCode::Enter, KeyModifiers::NONE),
+        (KeyCode::Esc, KeyModifiers::NONE),
+        (KeyCode::Down, KeyModifiers::ALT),
+        (KeyCode::Right, KeyModifiers::CONTROL),
+        (KeyCode::Down, KeyModifiers::SHIFT),
+        (KeyCode::PageDown, KeyModifiers::CONTROL),
+    ];
+    for (code, modifiers) in keys {
+        assert_eq!(press(&mut state, code, modifiers), DocumentOutcome::Ignored);
+    }
+    let release = KeyEvent::new_with_kind(KeyCode::Down, KeyModifiers::NONE, KeyEventKind::Release);
+    assert_eq!(state.handle_key(&release), DocumentOutcome::Ignored);
+    assert_eq!(state.cursor(), Some(position(0, 0)));
+    let repeat = KeyEvent::new_with_kind(KeyCode::Down, KeyModifiers::NONE, KeyEventKind::Repeat);
+    assert_eq!(state.handle_key(&repeat), DocumentOutcome::Consumed);
+}
