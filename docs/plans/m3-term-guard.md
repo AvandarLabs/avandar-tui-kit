@@ -16,7 +16,7 @@
 
 ## Before you start
 
-This slice starts with ATK-25 and ATK-33 in Task 0, before registering
+This slice starts with ATK-25, ATK-33 and ATK-38 in Tasks 0 and 0a, before registering
 `term_lab`. It owns ATK-30 in Task 11a. The color proof must pass before
 `m3-term-input` starts.
 
@@ -36,9 +36,13 @@ Expected: the first command prints JSON for `mouse_lab`, and the three directori
 ```sh
 grep -n '^## avandar-tui-widgets' docs/architecture.md
 grep -c 'widgets.md#width' docs/terminals.md
+grep -nE 'members|^ratatui-mouse|^rustix|^serde_json' Cargo.toml
+git grep -nE 'pub fn enable_mouse_reporting|pub const ENABLE_MOUSE|EnableReporting\(' -- crates/ratatui-mouse/src
+git grep -nE 'export.*function (withManagedSession|readScreenRows|readMeasured|withOrcaSession)' -- rig
 ```
 
-Expected: one line, then `1` or more.
+Require the section heading, at least one width link, all four workspace
+entries, the reporting API and four harness exports.
 
 The harness can run here:
 
@@ -53,9 +57,9 @@ Expected: no failing test.
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
 | No crate named `avandar-tui-term` exists | `ls crates` | Someone started this slice. Compare each task with what is there first. |
-| The workspace takes every directory under `crates/` as a member, and has rows for `ratatui-mouse`, `rustix` and `serde_json` | `grep -n 'members\|^ratatui-mouse\|^rustix\|^serde_json' Cargo.toml` | Add the missing row as the other crates write theirs, with a line in `docs/architecture.md` |
-| `ratatui-mouse` has `enable_mouse_reporting`, `disable_mouse_reporting`, both sequences as constants, and `MouseError::{EnableReporting, DisableReporting}` | `grep -rn 'pub fn enable_mouse_reporting\|pub const ENABLE_MOUSE\|EnableReporting(' crates/ratatui-mouse/src` | Use the names it has now, in `guard/operations.rs` and its tests only |
-| The harness gives a lab `withManagedSession`, `readScreenRows` and `readMeasured`, and the Orca runner `withOrcaSession` | `grep -rn 'export.*function \(withManagedSession\|readScreenRows\|readMeasured\|withOrcaSession\)' rig` prints four lines | Change `xterm_driver.mjs` or `orca_driver.mjs`. No scenario and no check calls them. |
+| The workspace takes every directory under `crates/` as a member, and has rows for `ratatui-mouse`, `rustix` and `serde_json` | The workspace check above | Add the missing row as the other crates write theirs, with a line in `docs/architecture.md` |
+| `ratatui-mouse` has `enable_mouse_reporting`, `disable_mouse_reporting`, both sequences as constants, and `MouseError::{EnableReporting, DisableReporting}` | The reporting API check above | Use the names it has now, in `guard/operations.rs` and its tests only |
+| The harness gives a lab `withManagedSession`, `readScreenRows` and `readMeasured`, and the Orca runner `withOrcaSession` | The harness export check above prints four lines | Change `xterm_driver.mjs` or `orca_driver.mjs`. No scenario and no check calls them. |
 
 ## Interfaces
 
@@ -326,6 +330,7 @@ What the next slices build on in the laboratory:
 | `examples/term_lab/*.rs`, `examples/term_lab/terminal_state/*.rs` | Create | The laboratory |
 | `rig/xterm/src/labs/term_lab.mjs`, `rig/xterm/src/labs/term_lab/*.mjs` | Create | The scenarios, the checks and the browser's driver |
 | `rig/xterm/test/fixtures/term_lab_evidence.mjs`, `rig/xterm/test/unit/term_lab/*.test.mjs` | Create | Tests of the checks |
+| `rig/orca/run.sh` and `rig/checks/tests/orca_runner_tmux.rs` | Change | Preserve usage status on interrupted writes (ATK-38) |
 | `rig/orca/test/{signals,early_exit}.test.mjs` | Change and create | Fail promptly on early exit (ATK-25) |
 | `rig/xterm/src/{lab_registry,describe_lab}.mjs` | Change comments | Describe validation and build arguments (ATK-33) |
 | Color query path and regression tests in `rig/{orca,probe,iterm2}` | Change where demonstrated | Reliable replies under tmux (ATK-30) |
@@ -452,6 +457,87 @@ new tests. Commit before adding a descriptor.
 ```sh
 git add rig/orca/test/{early_exit,signals}.test.mjs rig/xterm/src/{lab_registry,describe_lab}.mjs
 git commit -m "test(rig): report early exits during signal checks"
+```
+
+### Task 0a. Preserve usage errors during diagnostic writes (ATK-38)
+
+- [ ] In `rig/checks/tests/orca_runner_tmux.rs`, under `unix_tests`,
+  add a deterministic failure of a diagnostic write. Simulate one failing
+  Bash builtin in the child shell only. Keep the real invalid arguments,
+  stream, recovery hint and exit assertions alongside it.
+
+```rust
+#[test]
+fn interrupted_usage_write_preserves_status() {
+    let output = Command::new("bash")
+        .args(["-c", r#"
+            printf() {
+                if [[ $1 == *"run.sh:"* ]]; then
+                    builtin printf '%s\n' interrupted >&2
+                    return 1
+                fi
+                builtin printf "$@"
+            }
+            source "$1" --tmux invalid capability_probe
+        "#, "bash"])
+        .arg(repository_root().join("rig/orca/run.sh"))
+        .env("NO_COLOR", "1")
+        .output()
+        .expect("run the usage path");
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("interrupted"));
+    assert_eq!(output.status.code(), Some(2));
+}
+```
+
+- [ ] Run `cargo test --locked -p rig-checks --test orca_runner_tmux interrupted_usage_write_preserves_status`.
+  Require the injected failure to be observed and status 1 instead of 2.
+  Cover a failed usage block and recovery hint separately. Verify ordinary
+  errors still exit 1 and successful help exits 0.
+- [ ] In `rig/orca/run.sh` make only the diagnostic writes on the failure
+  path best effort. Capture the intended status first. Preserve arguments,
+  text, stream routing and successful help. For example, in `fail_error`:
+
+```sh
+local exit_status="${3:-1}"
+printf '%s❌ run.sh: %s%s\n' "$COLOR_ERROR" "$1" "$COLOR_RESET" >&2 || :
+printf '  %s⚠️ %s%s\n' "$COLOR_WARN" "$2" "$COLOR_RESET" >&2 || :
+exit "$exit_status"
+```
+
+  Protect `print_usage_block >&2` and the separator in `fail_usage` too.
+  Leave strict errors enabled for builds, the lab and its data stream.
+- [ ] Run both runner suites and the direct stress check on macOS using
+  system Bash 3.2. Use a pipe for stderr like the integration test. All
+  6,000 invocations must exit 2. Keep the first unexpected result, including
+  stderr, and fix the cause before repeating the whole series.
+
+```sh
+cargo test --locked -p rig-checks --test orca_runner_cli --test orca_runner_tmux
+/bin/bash --version
+python3 -B - <<'PY'
+from concurrent.futures import ThreadPoolExecutor
+from subprocess import run
+
+def invalid_call(index):
+    result = run(["/bin/bash", "rig/orca/run.sh", "--tmux", "invalid",
+                  "capability_probe"], capture_output=True, timeout=30)
+    if result.returncode != 2 or result.stdout:
+        raise RuntimeError((index, result.returncode, result.stdout, result.stderr))
+    return result.returncode
+
+with ThreadPoolExecutor(max_workers=8) as workers:
+    print(sum(code == 2 for code in workers.map(invalid_call, range(6000))))
+PY
+```
+
+- [ ] Require the count `6000`, the injected test and the original checks
+  green. Record the Bash version, counts and revision with ATK-38. Commit
+  before registering `term_lab`.
+
+```sh
+git add rig/orca/run.sh rig/checks/tests/orca_runner_tmux.rs
+git commit -m "fix(rig): preserve usage status after a diagnostic write fails"
 ```
 
 ### Task 1: The crate, and what the environment says

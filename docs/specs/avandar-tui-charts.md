@@ -119,7 +119,7 @@ and from the crate root.
 | C7 | Neighboring pieces of a line with equal styles are one `Span`, so an app that turns lines into ANSI writes one code per run. |
 | C8 | Nothing panics on any input: empty data, zero sizes, unequal row lengths, out-of-range indexes. |
 | C9 | No fallible function, so no error type. |
-| C10 | Widths are `cell_width`, of the text as it will be drawn. |
+| C10 | Widths are `cell_width`, of the text as it will be drawn. Assert the buffer directly for red U+0644 U+0627 then blue X, in three cells, with and without a span break between the red letters. |
 
 For C5, lines are built from `Span`s holding the app's text. ratatui's
 `Line::raw` and `Line::from` drop line breaks, so they are not used on it.
@@ -967,20 +967,18 @@ No text is lost in either form: a value wraps, and is never cut.
 | Glyphs | Used for | Measured |
 | --- | --- | --- |
 | U+2588, U+258F, U+258D, U+258C, U+258A | Bars | Yes, one cell in all 13 configurations |
-| U+258E, U+258B, U+2589 | The other three horizontal eighths | **No** |
-| U+2581 to U+2587 | Sparklines and columns | **No** |
+| U+258E, U+258B, U+2589 | The other three horizontal eighths | Yes |
+| U+2581 to U+2587 | Sparklines and columns | Yes |
 | U+2500, U+2502, U+250C, U+251C, U+2514 | Borders and separators | Yes |
-| U+252C, U+2510, U+253C, U+2524, U+2534, U+2518 | The rest of the box | **No** |
+| U+252C, U+2510, U+253C, U+2524, U+2534, U+2518 | The rest of the box | Yes |
 | U+00B7, U+2026 | The average, truncation | Yes |
-| U+2014 | A missing value | **No** |
+| U+2014 | A missing value | Yes |
 | ASCII | The plot | Yes |
 
-Seventeen code points have no width sample yet. This crate cannot prove them,
-since it never touches a terminal. `m4-style` does: it adds them to the
-capability probe, runs it in all 13 configurations and records the answers in
-`rig/expected`. A test here runs `find_unmeasured_glyph` over every constant in
-`glyph.rs`, so `m5-charts-series` and `m5-charts-tables` cannot land with a
-glyph that has no one-cell sample everywhere.
+`m4-style` measured the seventeen additional code points in all 13
+configurations and recorded the answers in `rig/expected`. Both chart
+slices run `find_unmeasured_glyph` over every constant in `glyph.rs`.
+Require a one-cell sample everywhere for each glyph.
 
 A glyph that fails is not drawn. This spec changes first, to a glyph that was
 measured: the nearest measured eighth for a horizontal one, U+2588 at whole

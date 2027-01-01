@@ -11,9 +11,9 @@ milestone: MS-12
 cycle:
 parent:
 github:
-blocked_by: [ATK-11]
+blocked_by: [ATK-11, ATK-35, ATK-37]
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2027-01-01
 ---
 
 # ATK-12: Build pick and tree widgets
@@ -45,3 +45,4 @@ dependencies and the huckleberry-cli adoption.
 ### Log
 
 - 2026-11-21 created from roadmap Milestone 11.
+- 2027-01-01 the picker waits for the style corrections.

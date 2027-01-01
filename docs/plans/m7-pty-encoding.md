@@ -37,11 +37,17 @@ spec: [modules](../specs/avandar-tui-pty.md#modules),
 
 ## Before you start
 
-This slice needs `m4-style`. Both commands show that it has landed:
+Follow the [toolkit checks](README.md#toolkit-checks). The scanner needs
+`m4-style` for the width of one decoded character. It does no portable
+rewriting or document source mapping. No style correction is needed to
+start. Verify the crate and its width contract on the prepared base.
 
 ```sh
-ls docs/plans/m4-style.md                                       # No such file or directory
-grep -rn 'pub fn cell_width' crates/avandar-tui-widgets/src     # one line
+test ! -e docs/plans/m4-style.md || exit 1
+cargo test --locked -p avandar-tui-widgets --lib style::width::tests || exit 1
+git grep -n 'pub fn cell_width' -- crates/avandar-tui-widgets/src     # one line
+grep -nE '^vt100|^unicode-segmentation' Cargo.toml                    # two lines
+grep -nE 'the umbrella crate: re-exports|plans/  |^## Public READMEs' docs/architecture.md   # three lines
 ```
 
 ### Assumptions about earlier slices
@@ -50,9 +56,9 @@ grep -rn 'pub fn cell_width' crates/avandar-tui-widgets/src     # one line
 | --- | --- | --- |
 | `avandar_tui_widgets::style::cell_width(text: &str) -> usize` counts the columns ratatui gives a text | `grep -rn -A1 'pub fn cell_width' crates/avandar-tui-widgets/src` | It is called in one place, `count_columns` in `screen/scanner.rs`. Adapt it there. |
 | The widgets crate is a row of `[workspace.dependencies]` and pulls in nothing heavy without features | `grep -n 'avandar-tui-widgets' Cargo.toml` | Add the row: `avandar-tui-widgets = { path = "crates/avandar-tui-widgets", version = "0.1.0" }`, with the version the other rows of the toolkit's crates have |
-| `vt100` and `unicode-segmentation` are rows of `[workspace.dependencies]` | `grep -n '^vt100\|^unicode-segmentation' Cargo.toml` prints two lines | Add `vt100 = "0.16"` or `unicode-segmentation = "1"` |
+| `vt100` and `unicode-segmentation` are rows of `[workspace.dependencies]` | The manifest check above prints two lines | Add `vt100 = "0.16"` or `unicode-segmentation = "1"` |
 | Every crate has `[package.metadata.docs.rs]`, and its `lib.rs` has `#![cfg_attr(docsrs, feature(doc_cfg))]` | `grep -A2 docs.rs crates/ratatui-mouse/Cargo.toml; grep docsrs crates/ratatui-mouse/src/lib.rs` | Copy what `ratatui-mouse` has now into the manifest and `lib.rs` of Task 1 |
-| `docs/architecture.md` lists the crates and the docs pages in one tree, and has the heading "Public READMEs and crate docs" | `grep -n 'the umbrella crate: re-exports\|plans/  \|^## Public READMEs' docs/architecture.md` prints three lines | Put the rows and the section of Finish in the same places by hand |
+| `docs/architecture.md` lists the crates and the docs pages in one tree, and has the heading "Public READMEs and crate docs" | The architecture check above prints three lines | Put the rows and the section of Finish in the same places by hand |
 
 ## Interfaces
 

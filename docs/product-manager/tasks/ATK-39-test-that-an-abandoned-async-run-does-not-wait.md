@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [tech-debt, tests]
 estimate: 2
 project: PROJ-1
-milestone:
+milestone: MS-6
 cycle:
 parent:
 github:
@@ -35,3 +35,4 @@ Found while building slice `m6-tasks-process`. Behavior is right today: if it br
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 taken into slice `m6-tasks-reaping`.

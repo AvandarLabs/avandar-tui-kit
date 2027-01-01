@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [bug, tests]
 estimate: 2
 project: PROJ-1
-milestone:
+milestone: MS-3
 cycle:
 parent:
 github:
@@ -37,3 +37,4 @@ updated: 2027-01-01
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 taken into slice `m3-term-guard`.

@@ -136,6 +136,7 @@ while read -r where test; do
   case "$where" in
     every) jobs='Linux macOS Windows' ;;
     unix) jobs='Linux macOS' ;;
+    linux) jobs='Linux' ;;
     windows) jobs='Windows' ;;
   esac
   for job in $(echo "$jobs"); do
@@ -154,6 +155,18 @@ every ending_the_group_ends_the_child_and_the_grandchild
 every a_survivor_is_an_error_until_another_kill_ends_it
 every a_cleanup_that_came_back_incomplete_succeeds_when_asked_again
 every what_a_drop_could_not_prove_the_reaper_does
+linux lister_rejects_hidden_users_with_same_owner_init
+every abandoned_async_run_skips_extra_stream_wait
+unix abandoned_runs_collect_once_when_listing_is_unavailable
+unix a_live_owner_or_conflicting_evidence_keeps_retries
+every near_black_bands_meet_contrast
+every drawn_flag_owns_one_range
+every portable_rows_match_the_seeded_reference
+every the_document_widens_only_the_final_copy
+every chart_cells_follow_graphemes
+every layout_cells_follow_graphemes
+every document_cells_follow_graphemes
+unix interrupted_usage_write_preserves_status
 every a_kill_ends_the_child_and_what_it_started
 every a_drop_ends_the_child_and_what_it_started
 every a_dropped_runtime_ends_the_processes_its_futures_hold
@@ -235,6 +248,15 @@ that step proved nothing.
 ### Task 3: The layers CI cannot run (items 4 and 5)
 
 **Files:** none.
+
+Check the ATK-34 record for the Linux lister test before the repair,
+bounded keepers and no claim of success on abandonment. Confirm the
+async look-count test catches the changed argument (ATK-39) and only
+the first sentence of the stream flag comment changed (ATK-40).
+Review the ATK-35 ratios and ATK-37 scaling and source-range
+results. Require the independent three-cell U+0644 U+0627 X checks in
+charts, layout and document viewing. For ATK-38 require status 2 throughout
+the macOS stress run as well as the interrupted-write regression.
 
 Check the MS-3 evidence first. ATK-30 must have the cause and 20 passes
 per tmux path. ATK-32 must have the cause and 20 consecutive direct VM

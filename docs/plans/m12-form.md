@@ -42,13 +42,15 @@ This slice needs `m12-fields`, `m5-charts-tables`, `m6-tasks-process` and
 `m9a-document-open`. These show that they have landed:
 
 ```sh
-ls docs/plans | grep -E 'm12-fields|m5-charts-tables|m6-tasks-process|m9a-document-open'
-grep -n '^jiff\|^charts\|^process\|^tokio\|^markdown' crates/avandar-tui-kit/Cargo.toml
+for slice in m12-fields m5-charts-tables m6-tasks-process m9a-document-open; do
+  test ! -e "docs/plans/$slice.md" || exit 1
+done
+grep -nE '^(jiff|charts|process|tokio|markdown) = ' crates/avandar-tui-kit/Cargo.toml
 cargo test -p avandar-tui-widgets --all-features --lib
 ```
 
 Expected: the first prints nothing, because a finished slice deletes its plan.
-The second prints five features. The third passes with 418 tests.
+The second prints five features. The third passes with at least 432 tests.
 
 ### Assumptions about earlier slices
 
@@ -1933,7 +1935,7 @@ mod tests;
 
 Run: `cargo test -p avandar-tui-widgets --all-features --lib`
 
-Expected: PASS, 437 tests.
+Expected: PASS, at least 451 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -3145,7 +3147,7 @@ impl<C, V> Debug for TimeControl<C, V> {
 
 Run: `cargo test -p avandar-tui-widgets --all-features --lib`
 
-Expected: PASS, 448 tests.
+Expected: PASS, at least 462 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -3983,7 +3985,7 @@ impl<K, C, W> Debug for FormSession<K, C, W> {
 
 Run: `cargo test -p avandar-tui-widgets --all-features --lib`
 
-Expected: PASS, 455 tests.
+Expected: PASS, at least 469 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -4370,7 +4372,7 @@ impl Debug for ResultHold {
 
 Run: `cargo test -p avandar-tui-widgets --all-features --lib`
 
-Expected: PASS, 460 tests.
+Expected: PASS, at least 474 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -6388,14 +6390,16 @@ a step that works in the background.
 In `README.md`, replace:
 
 ```markdown
-| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap`, `fuzzy`, `tree`, `tree-walk` and `jiff` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal, split panes, tabs, modals, a status line, menus and lists to choose from, a fuzzy picker, a tree of files, fields, confirmations and dials |
+| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap`, `fuzzy`, `tree`, `tree-walk` and `jiff` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal (except flags and letters with marks that have no one-character form, such as q with an acute accent, pointed Hebrew, and Thai and Devanagari vowel signs, which the Windows console may draw wider; separate-letter Hangul and keycaps were not measured), split panes, tabs, modals, a status line, menus and lists to choose from, a fuzzy picker, a tree of files, fields, confirmations and dials |
 ```
 
 with:
 
 ```markdown
-| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap`, `fuzzy`, `tree`, `tree-walk` and `jiff` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal, split panes, tabs, modals, a status line, menus and lists to choose from, a fuzzy picker, a tree of files, fields, confirmations, dials and forms |
+| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap`, `fuzzy`, `tree`, `tree-walk` and `jiff` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal (except flags and letters with marks that have no one-character form, such as q with an acute accent, pointed Hebrew, and Thai and Devanagari vowel signs, which the Windows console may draw wider; separate-letter Hangul and keycaps were not measured), split panes, tabs, modals, a status line, menus and lists to choose from, a fuzzy picker, a tree of files, fields, confirmations, dials and forms |
 ```
+
+Run `grep -c 'except flags' README.md` and require exactly `1`.
 
 In `crates/avandar-tui-kit/README.md`, replace:
 
@@ -6560,7 +6564,7 @@ python3 -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
 ```
 
 Expected: no warning about the toolkit's code and no failure. CI's Linux job
-lints with Rust 1.88, the other two with stable. The widgets crate has 460 unit
+lints with Rust 1.88, the other two with stable. The widgets crate has at least 474 unit
 tests and 46 doc tests. Fix what they report, then run all of them again.
 
 - [ ] **Step 3: Run the terminal layers for the whole crate**

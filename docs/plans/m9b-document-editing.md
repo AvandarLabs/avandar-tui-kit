@@ -47,6 +47,11 @@ The section "The document crate shows and edits text with its own buffer" in
 the section names an upstream crate instead, stop: this plan is then the wrong
 one.
 
+Keep edit and cursor boundaries on the original text. ATK-37 permits a
+drawn cluster to map to part of an original grapheme. Run the document
+copy regression and check left, right, delete and undo around the original
+pair at bytes 7..15. No edit may split that pair at byte 11.
+
 ### Assumptions about earlier slices
 
 | Assumption | How to check | If it differs |
@@ -1772,6 +1777,7 @@ impl CursorSpace<'_> {
             position.offset = position.offset.max(self.document.text_start());
         }
         let text = self.document.line_text(position.line).unwrap_or_default();
+        position.offset = crate::document::source::boundary_at_or_after(text, position.offset);
         let is_after_last = position.offset > 0 && position.offset == text.len();
         if self.stance == CursorStance::Commanding && is_after_last {
             position.offset = boundary_before(text, text.len());
@@ -2405,7 +2411,7 @@ impl DocumentState {
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 233 tests, doc tests included. New are 13 in `editing`, 12 in
+Expected: PASS, at least 235 tests, doc tests included. New are 13 in `editing`, 12 in
 `editing_motions`, 8 in the crate and 1 in `settings`.
 
 - [ ] **Step 7: Commit**
@@ -3263,7 +3269,7 @@ with:
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 248 tests. New are 9 in `editing_steps`, 5 in the crate and 1 in
+Expected: PASS, at least 250 tests. New are 9 in `editing_steps`, 5 in the crate and 1 in
 `redaction`.
 
 - [ ] **Step 5: Commit**
@@ -3727,7 +3733,7 @@ with:
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 254 tests. New are 5 in `editing_nano` and 1 in the crate.
+Expected: PASS, at least 256 tests. New are 5 in `editing_nano` and 1 in the crate.
 
 - [ ] **Step 5: Commit**
 
@@ -4606,7 +4612,7 @@ with:
             .find(|drawn| !is_blank(&text[drawn.source.clone()]));
         first.map_or_else(
             || self.land(cursor, DocumentMotion::RowEnd),
-            |drawn| super::create_cursor(row, drawn.source.start),
+            |drawn| self.settle(super::create_cursor(row, drawn.source.start)),
         )
     }
 
@@ -4898,7 +4904,7 @@ with:
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 266 tests. New are 11 in `editing_vim` and 1 in `editor_hints`.
+Expected: PASS, at least 268 tests. New are 11 in `editing_vim` and 1 in `editor_hints`.
 
 - [ ] **Step 6: Commit**
 
@@ -6713,7 +6719,7 @@ node --test "rig/orca/test/*.test.mjs"
 python3 -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
 ```
 
-Expected: no warning and no failure. `avandar-tui-document` has 254 tests and 14
+Expected: no warning and no failure. `avandar-tui-document` has at least 256 tests and 14
 doc tests on macOS and Linux. Fix what they report, then run all of them again.
 
 - [ ] **Step 3: Run the terminal layers**

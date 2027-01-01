@@ -1,7 +1,7 @@
 # Plans
 
 One implementation plan for each slice of the
-[roadmap](../specs/roadmap.md#slices): 74 slices in four repositories, in
+[roadmap](../specs/roadmap.md#slices): 76 slices in four repositories, in
 28 waves. The plan of a slice is the file with its name in this directory.
 
 A slice whose plan is not here any more has landed. The change that finishes a
@@ -98,7 +98,7 @@ The process tests use their own fixture.
 | Slice | Work that must be on its base |
 | --- | --- |
 | `m4-style` | The file-based labs and `rig/checks`. Capture any recurrence of ATK-30 or ATK-32 during measurement. |
-| `m3-term-guard` | The measured style module. Begin with ATK-25 and ATK-33 before adding a lab. |
+| `m3-term-guard` | The measured style module. Begin with ATK-25, ATK-33 and ATK-38 before adding a lab. |
 | `m3-term-input` | The guard slice's ATK-30 repair and evidence for both tmux paths. |
 | `m3-term-labs` | The input slice's ATK-32 repair and plain iTerm2 evidence, with the ATK-30 checks still passing. |
 
@@ -108,14 +108,29 @@ rerun alone cannot clear a gate.
 
 ### Other tracked work
 
+The outcome tasks ATK-2 through ATK-14 belong to MS-2 through MS-14,
+respectively. MS-9 and MS-10 cover the two document milestones, MS-11
+through MS-13 the layout, picker and input milestones, and MS-14 the
+brain adoption. The gates below apply to the named slices within each
+outcome. A prerequisite for a later adoption does not block independent
+work on its milestone.
+
 | Milestone | Placement |
 | --- | --- |
-| MS-2 | `m2-first-release` owns ATK-18, ATK-19 and ATK-21. ATK-20 and ATK-22 remain separate release workflow follow-ups. |
-| MS-3 | ATK-25, ATK-30, ATK-32 and ATK-33 follow the order above. ATK-23, ATK-27, ATK-28 and ATK-31 remain separate rig and prerequisite follow-ups. The setup above works around the target and interpreter constraints. |
-| MS-6 | `m6-tasks-process` owns ATK-29. ATK-24 is a separate file length and documentation follow-up. |
+| MS-2 | `m2-first-release` owns ATK-18, ATK-19 and ATK-21. ATK-20 and ATK-22 remain separate release workflow follow-ups. ATK-41 is a separate packaging follow-up in MS-2, with no new gate. |
+| MS-3 | `m3-term-guard` owns ATK-25, ATK-33, ATK-38 and then ATK-30. `m3-term-input` owns ATK-32. ATK-23, ATK-27, ATK-28 and ATK-31 remain separate rig and prerequisite follow-ups. The setup above works around the target and interpreter constraints. |
+| MS-4 | `m4-style-corrections` owns ATK-35 and ATK-37. Both land before `m9a-document-view`, `m4-dif-theme`, `m4-huckleberry-width` and `m11-pick`. ATK-36 stays in the backlog without a milestone or a gate. |
+| MS-6 | `m6-tasks-process` owns ATK-29. `m6-tasks-reaping` owns ATK-34 before `m13-brain-background` and `m2-first-release` (including early publication). That slice also owns the Linux lister regression before repair, ATK-39 (count async looks) and ATK-40 (stream flag comment). ATK-24 is a separate file length and documentation follow-up. |
 
 Only the named slice assignments add requirements to those plans.
 The other entries identify the relevant milestone for triage.
+
+For ATK-41 include unpublished rig members in the manifest check.
+Remove duplicate homepage metadata consistently across the workspace,
+preserve the repository URL and check every crate for warnings and the
+workspace packaging dry run for success. If this lands before a crate
+is added, omit `homepage.workspace = true` in that crate's template.
+Keep the first release's approved checks and order unchanged.
 
 ## Brain checks
 
@@ -176,7 +191,7 @@ their own child processes. Leave the login shell and its settings alone.
 
 ## Order
 
-toolkit: 29 slices. dif: 10. huckleberry-cli: 19.
+toolkit: 31 slices. dif: 10. huckleberry-cli: 19.
 brain: 16.
 
 | Wave | Slice | Repository | Needs |
@@ -188,19 +203,21 @@ brain: 16.
 | 3 | `m4-style` | toolkit | `m3-lab-files` |
 | 3 | `m6-tasks-process` | toolkit | `m6-tasks-core` |
 | 4 | `m3-term-guard` | toolkit | `m3-lab-files`, `m4-style` |
+| 4 | `m4-style-corrections` | toolkit | `m4-style` |
 | 4 | `m5-charts-series` | toolkit | `m4-style` |
+| 4 | `m6-tasks-reaping` | toolkit | `m6-tasks-process` |
 | 4 | `m7-pty-encoding` | toolkit | `m4-style` |
-| 4 | `m9a-document-view` | toolkit | `m4-style` |
 | 4 | `m10-layout` | toolkit | `m4-style` |
 | 5 | `m3-term-input` | toolkit | `m3-term-guard` |
 | 5 | `m5-charts-tables` | toolkit | `m5-charts-series` |
-| 5 | `m9a-document-open` | toolkit | `m9a-document-view` |
+| 5 | `m9a-document-view` | toolkit | `m4-style`, `m4-style-corrections` |
 | 6 | `m3-term-labs` | toolkit | `m3-term-input` |
+| 6 | `m9a-document-open` | toolkit | `m9a-document-view` |
 | 7 | `m3-dif-term` | dif | `m3-term-labs` |
 | 7 | `m3-huckleberry-term` | huckleberry-cli | `m3-term-labs` |
 | 7 | `m7-pty-pane` | toolkit | `m7-pty-encoding`, `m3-term-labs` |
-| 8 | `m4-dif-theme` | dif | `m4-style`, `m3-dif-term` |
-| 8 | `m4-huckleberry-width` | huckleberry-cli | `m4-style`, `m3-huckleberry-term` |
+| 8 | `m4-dif-theme` | dif | `m4-style`, `m3-dif-term`, `m4-style-corrections` |
+| 8 | `m4-huckleberry-width` | huckleberry-cli | `m4-style`, `m3-huckleberry-term`, `m4-style-corrections` |
 | 8 | `m7-pty-render` | toolkit | `m7-pty-pane` |
 | 9 | `m4-huckleberry-theme` | huckleberry-cli | `m4-huckleberry-width` |
 | 9 | `m6-dif-watchers` | dif | `m6-tasks-process`, `m4-dif-theme` |
@@ -218,7 +235,7 @@ brain: 16.
 | 11 | `m13-brain-agent-input` | brain | `m13-brain-pane`, `m8-agent-control` |
 | 12 | `m5-huckleberry-data-table` | huckleberry-cli | `m5-huckleberry-plots` |
 | 12 | `m9a-dif-documents` | dif | `m9a-document-open`, `m10-widget-lab`, `m8-dif-agent` |
-| 12 | `m11-pick` | toolkit | `m10-widget-lab` |
+| 12 | `m11-pick` | toolkit | `m10-widget-lab`, `m4-style-corrections` |
 | 12 | `m13-brain-agent-control` | brain | `m13-brain-agent-input` |
 | 13 | `m6-huckleberry-tasks` | huckleberry-cli | `m6-tasks-process`, `m5-huckleberry-data-table` |
 | 13 | `m10-dif-commands` | dif | `m9a-dif-documents` |
@@ -242,7 +259,7 @@ brain: 16.
 | 19 | `m11-huckleberry-listing` | huckleberry-cli | `m11-huckleberry-select` |
 | 19 | `m13-brain-documents` | brain | `m13-brain-inputs`, `m9a-document-open` |
 | 20 | `m12-huckleberry-fields` | huckleberry-cli | `m12-fields`, `m11-huckleberry-listing` |
-| 20 | `m13-brain-background` | brain | `m13-brain-documents`, `m6-tasks-process` |
+| 20 | `m13-brain-background` | brain | `m13-brain-documents`, `m6-tasks-process`, `m6-tasks-reaping` |
 | 21 | `m12-huckleberry-dials` | huckleberry-cli | `m12-huckleberry-fields` |
 | 21 | `m13-brain-cleanup` | brain | `m13-brain-background` |
 | 22 | `m12-huckleberry-forms` | huckleberry-cli | `m12-form`, `m12-huckleberry-dials` |
@@ -250,7 +267,7 @@ brain: 16.
 | 23 | `m12-huckleberry-prepared` | huckleberry-cli | `m12-huckleberry-forms` |
 | 24 | `m4-huckleberry-background` | huckleberry-cli | `m12-huckleberry-prepared` |
 | 25 | `roadmap-acceptance` | toolkit | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
-| 26 | `m2-first-release` | toolkit | `roadmap-acceptance` |
+| 26 | `m2-first-release` | toolkit | `roadmap-acceptance`, `m6-tasks-reaping` |
 | 27 | `dif-published-crates` | dif | `m2-first-release`, `m12-dif-confirm` |
 | 27 | `huckleberry-published-crates` | huckleberry-cli | `m2-first-release`, `m4-huckleberry-background` |
 | 27 | `brain-published-crates` | brain | `m2-first-release`, `m13-brain-cleanup` |
@@ -260,7 +277,7 @@ brain: 16.
 the path and the needs of its plan, and the waves.
 
 The waves show the earliest time each slice can start. `m2-first-release` may run
-sooner, between two waves, if publishing is authorized sooner. The three
+sooner, between two waves, only after `m6-tasks-reaping` lands and publishing is authorized. The three
 `*-published-crates` slices then wait for a release that has everything their app
 uses.
 

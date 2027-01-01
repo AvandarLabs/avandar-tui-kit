@@ -38,9 +38,10 @@ This slice needs `m7-pty-pane` and `m4-style`. These commands show that both hav
 landed:
 
 ```sh
-ls docs/plans/m7-pty-pane.md docs/plans/m4-style.md             # No such file or directory, twice
+test ! -e docs/plans/m7-pty-pane.md || exit 1
+test ! -e docs/plans/m4-style.md || exit 1
 ls crates/avandar-tui-pty/examples/pane_lab.rs                  # the file
-grep -rn 'pub fn text_to_portable(\|pub fn wrap_line(' crates/avandar-tui-widgets/src/style    # two lines
+git grep -nE 'pub fn (text_to_portable|wrap_line)\(' -- crates/avandar-tui-widgets/src/style    # two lines
 ```
 
 ### Assumptions about earlier slices
@@ -4627,13 +4628,13 @@ pty = ["dep:avandar-tui-pty"]
 In `crates/avandar-tui-kit/Cargo.toml`, replace:
 
 ```toml
-avandar-tui-charts = { workspace = true, optional = true }
+avandar-tui-term = { workspace = true, optional = true }
 ```
 
 with:
 
 ```toml
-avandar-tui-charts = { workspace = true, optional = true }
+avandar-tui-term = { workspace = true, optional = true }
 avandar-tui-pty = { workspace = true, optional = true }
 ```
 
@@ -4659,13 +4660,13 @@ pub use avandar_tui_pty as pty;
 In `README.md`, replace:
 
 ```markdown
-| [`avandar-tui-charts`](crates/avandar-tui-charts/README.md) | `charts` | Bars, sparklines, stripes, columns, line plots and tables, as rows to draw or to print |
+| [`avandar-tui-term`](crates/avandar-tui-term/README.md) | `term` | Borrowing the terminal and giving it back after an exit, an error or a panic, whole pastes, the background color, and the clipboard |
 ```
 
 with:
 
 ```markdown
-| [`avandar-tui-charts`](crates/avandar-tui-charts/README.md) | `charts` | Bars, sparklines, stripes, columns, line plots and tables, as rows to draw or to print |
+| [`avandar-tui-term`](crates/avandar-tui-term/README.md) | `term` | Borrowing the terminal and giving it back after an exit, an error or a panic, whole pastes, the background color, and the clipboard |
 | [`avandar-tui-pty`](crates/avandar-tui-pty/README.md) | `pty` | A child program in a pane: its keys and pastes, its screen, selecting and copying in it, and an end that leaves no process behind |
 ```
 

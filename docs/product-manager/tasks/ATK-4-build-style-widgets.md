@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: []
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2027-01-01
 ---
 
 # ATK-4: Build and adopt style widgets
@@ -45,3 +45,4 @@ modules, then adopt them in huckleberry-cli and dif.
 
 - 2026-11-21 created from roadmap Milestone 4.
 - 2026-12-31 slice `m4-style` started: the style widgets need only the lab files. Adopting them in the apps still follows the MS-3 work.
+- 2027-01-01 ATK-35 and ATK-37 are fixed in slice `m4-style-corrections`.

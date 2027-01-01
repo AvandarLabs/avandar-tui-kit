@@ -32,8 +32,14 @@ brain does when one of them leaves something behind.
 
 Follow the [Brain checks](README.md#brain-checks) in the plan index first.
 
-`m13-brain-documents` is on brain's `main`, and `m6-tasks-process` is on the
-toolkit's.
+`m13-brain-documents` is on brain's `main`, and both `m6-tasks-process` and
+`m6-tasks-reaping` (ATK-34) must be on the toolkit's `main`. Before starting,
+check the toolkit revision being pinned for the passing Unix regression
+`abandoned_runs_collect_once_when_listing_is_unavailable` and its
+`docs/tasks.md` explanation. A tasks feature alone is insufficient.
+A returned `CleanupIncomplete` with `Unknown` stays an uncertain outcome
+even if the abandoned run later releases its direct child. Preserve
+the existing error reporting and never replay a mutation on that basis.
 
 ```sh
 ls src/clipboard/tests.rs src/tui/app_brain/tests/sync_log.rs

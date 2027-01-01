@@ -215,7 +215,8 @@ request.
 
 A late release delays nothing but the switches. `m2-first-release` comes after
 the last toolkit slice in the plan, and if it is authorized sooner it runs
-between two waves, while no other slice has the manifests open.
+between two waves, after `m6-tasks-reaping` and while no other slice has the
+manifests open. An early authorization cannot waive ATK-34.
 
 ## Shared interfaces and invariants
 
@@ -380,16 +381,21 @@ pub fn allocate_column_widths(natural_widths: &[u16], available_width: u16) -> V
 pub fn find_unmeasured_glyph(text: &str) -> Option<char>;
 ```
 
-- `cell_width(text)` always equals the cells ratatui uses to draw `text`.
+- `cell_width(text)` sums cells per grapheme. Advance spans by those
+  cells and check positions directly in the buffer, including a red
+  U+0644 U+0627 followed by a blue X in the third cell.
 - Text that came from the app goes through `text_to_portable` before it is
   measured or drawn on a screen. What the app stores, edits and gets back is
   never rewritten.
 - **Drawn rows are not the text.** Wrapping drops whitespace and the portable
   form drops characters, so nothing copies from drawn cells. A copy between two
   cells is one slice of the source, from `source_at` of the first to the end of
-  `source_at` of the last, and gives back whole clusters and the whitespace
-  between rows. This is the only mapping, and `document`, `compose` and every
-  other part that wraps selectable text uses it.
+  `source_at` of the last, including the whitespace between rows. Each
+  drawn grapheme has one contiguous range with UTF-8 character boundaries.
+  After a rewrite a boundary may fall inside an original grapheme. Document
+  copy widens the combined range once to whole original graphemes. Editing
+  uses the original boundaries throughout. The document, compose and
+  other parts that wrap selectable text share this mapping.
 - A width of 0 gives no rows.
 - Every drawing crate runs `find_unmeasured_glyph` over its own glyph
   constants in a test.
@@ -558,6 +564,16 @@ use the same words.
   processes is asked instead.
 - A drop returns within its bound and claims nothing. A background reaper takes
   over what is left and follows the same rules.
+- **ATK-34, Unix tasks only.** After `m6-tasks-process`, the
+  `m6-tasks-reaping` slice updates the tasks spec and keeper together.
+  Only after explicit abandonment and exhaustion of the cleanup budget may
+  the keeper collect once and exit without proving the group empty. It must
+  have signaled the group and confirmed the direct child ended and is still
+  owned. The only remaining uncertainty must be an unavailable or restricted
+  process list. Keep `CleanupIncomplete` with `Unknown`. Never report success,
+  query or signal a released id. A live owner, a known survivor or conflicting
+  evidence preserves retries. Lost ownership still stops all signaling.
+  Windows jobs and panes keep their existing rules.
 - On Windows the evidence is an empty job that held the child before it ran
   anything. A closed pseudo-console alone proves nothing.
 - A process that an app detaches on purpose goes through another call. It is
@@ -740,7 +756,7 @@ Every crate spec lists its own errors. These cross crates or repositories:
 | A child ignores the first shutdown signal | The next stage runs. If an attached descendant is still alive at the end of the budget, shutdown is an error, keeps ownership and can be called again. |
 | The system cannot say whether a child ended, or whether a group is empty | Unknown. No caller may treat it as ended, and shutdown does not succeed on it. |
 | Something else collected the child | The handle says the child was lost and never signals its id again |
-| A handle is dropped before its processes ended | The drop returns within its bound and claims nothing. A background reaper goes on under the same rules. |
+| A handle is dropped before its processes ended | The drop returns within its bound and claims nothing. The reaper keeps trying, with only the Unix task exception in ATK-34. |
 | Two producers add to the send-now list while the app takes it | Both batches arrive, whole and once |
 | No clipboard route over SSH, or text over 74,000 bytes | Refused with a message before the first byte is written. What is sent is reported as sent and unconfirmed. |
 | An agent refuses to resume | Remembered only on proof: the child ended early and its output names the refusal. Otherwise the session is kept. |
@@ -832,8 +848,9 @@ recorded run:
    Every cleanup of a pane, a task or an agent that reports success has left
    neither the child nor an attached descendant alive, each checked by itself,
    on three platforms. A survivor, an unclear answer and a spent budget are
-   reported as errors, can be retried, and after a drop the reaper finishes
-   them. Processes an app detached on purpose are not counted.
+   reported as errors and can be retried while owned. After a drop the reaper
+   continues, except that ATK-34 permits collection of the ended child without
+   claiming cleanup of its group. Processes an app detached on purpose are not counted.
 6. dif, huckleberry-cli and brain each build from one toolkit commit. No local
    copy of a replaced module is left, which the last engineering slice of each
    app checks file by file against the adoption tables in the milestones and
@@ -968,14 +985,19 @@ outcome and interfaces stay the same.
 - **Rows are not a dependency.** Two toolkit slices may run at the same time
   when the only files both touch are the root manifest, the lockfile, the
   umbrella's manifest and `lib.rs`, the README's crate table and the tables of
-  `docs/architecture.md`, and each only adds its own rows. Anything else in
-  common gives them an order.
-- **Shared content has an order.** These are edited by more than one slice, and
-  the "Needs" columns keep every two of them apart:
+  `docs/architecture.md`, and each only adds its own rows. The independent
+  guide edits below also have distinct owners. Edits to the same behavior
+  or section require an order.
+- **Shared content has an order.** The "Needs" columns order work on the
+  same content. For independent guide edits preserve each separate section
+  when integrating.
 
   | Shared content | Edited by, in this order |
   | --- | --- |
   | `.github/workflows/ci.yml` and `docs/testing.md` | `m2-publish-ready`, `m3-lab-files`, `m3-term-labs`, `m8-agent-control`. The release checklist also changes in `m2-first-release`. |
+  | Palette judgment in `docs/testing.md` | `m4-style-corrections` owns just this row. The lab slices keep it intact. |
+  | `docs/widgets.md` and the widgets section of `docs/architecture.md` | `m4-style-corrections` updates selection and portable text. `m10-layout` adds its chapter and the family list. `m3-term-labs` moves the probe link. None edits another's paragraphs. |
+  | Tasks guide and architecture | `m6-tasks-reaping` updates only the process lifetime paragraphs after `m6-tasks-process`. |
   | The harness scripts under `rig/` | `m3-lab-files` moved tests to `rig/checks`. `m4-style` extends width normalization. Guard and input verify reliable probe responses before `m3-term-labs` moves the probe. |
   | `docs/terminals.md` | `m3-lab-files` (shim citation), `m4-style`, `m3-term-guard`, `m3-term-input`, `m3-term-labs`, `m7-pty-pane`, `m7-pty-render`, `m10-keys`, `m8-agent-control`, `m10-widget-lab`, `m12-form`, `m9b-document-editing` |
   | The probe and its expected answers | `m4-style` records the measurements. Guard and input preserve those answers, as does `m3-term-labs` when it moves the probe. |
@@ -1025,7 +1047,9 @@ The release itself is under [Releases](#releases), after the engineering.
 | `m3-huckleberry-term` | The session owner, the inline prompts' raw mode, key-or-paste waits and the panic hook are the toolkit's. The declared Rust version is 1.88. | No drawing change | `m3-term-labs` |
 
 `m3-term-guard` needs `m4-style` because both record measurements in
-`docs/terminals.md`. Start the guard slice with ATK-25 and ATK-33.
+`docs/terminals.md`. Start the guard slice with ATK-25, ATK-33 and ATK-38.
+On macOS prove the runner returns the intended usage status on an interrupted
+write and under load before adding a lab.
 It must resolve ATK-30 before `m3-term-input` starts. Input must resolve
 ATK-32 before `m3-term-labs` starts. The [terminal spec](avandar-tui-term.md#preconditions-for-the-probe-move)
 defines the required evidence. A recurrence during width measurement
@@ -1036,8 +1060,9 @@ must be recorded and investigated before accepting that run.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m4-style` | `avandar-tui-widgets` with the whole `style` family, the mapping from cells to source, the isolation test, and the umbrella's `widgets`. Every glyph the later crates draw, and the first person of a family, is measured in all thirteen configurations. | No other module family. `style` alone is a complete capability. | `m3-lab-files` |
-| `m4-dif-theme` | dif draws through roles, asks for the background and honors `NO_COLOR` | Color and width only | `m4-style`, `m3-dif-term` |
-| `m4-huckleberry-width` | Column fitting, wrapping, truncation and every character count use `style` | No color change | `m4-style`, `m3-huckleberry-term` |
+| `m4-style-corrections` | A visible selection band on dark backgrounds (ATK-35) and a single source range per drawn cluster with linear processing (ATK-37) | Same public API. Must land before document viewing, either initial style adoption or the picker. | `m4-style` |
+| `m4-dif-theme` | dif draws through roles, asks for the background and honors `NO_COLOR` | Color and width only | `m4-style`, `m3-dif-term`, `m4-style-corrections` |
+| `m4-huckleberry-width` | Column fitting, wrapping, truncation and every character count use `style` | No color change | `m4-style`, `m3-huckleberry-term`, `m4-style-corrections` |
 | `m4-huckleberry-theme` | The eleven generic roles come from the toolkit, with this app's own selected and warning styles in the dark palette. Its eleven own roles have a value in all four palettes. `NO_COLOR` covers the full-screen interface. | A dark terminal looks the same. Detection stays off. | `m4-huckleberry-width` |
 | `m4-huckleberry-background` | Views and questions ask for the background, output that is only printed never does, a late answer rebuilds the theme with the app's own styles kept, and the docs drop the rule that assumes a dark terminal. Ends the app's engineering: leftovers and its inventory are checked. | A person judges the palettes before any push that publishes this | `m12-huckleberry-prepared` |
 
@@ -1060,7 +1085,8 @@ answered.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m6-tasks-core` | The crate with `task`, `last_good`, `watch` and its slots, `debounce`, `jobs` and `input_queue` on threads | No child processes, no async. Not in the umbrella yet. | `m2-publish-ready` |
-| `m6-tasks-process` | `process` and the `tokio` forms, proved with real children and grandchildren on three platforms, the umbrella's `tasks` | Completes the crate. Includes the test for previously cancelled work (ATK-29). | `m6-tasks-core` |
+| `m6-tasks-process` | `process` and the `tokio` forms, proved with real children and grandchildren on three platforms, the umbrella's `tasks` | Includes the test for previously cancelled work (ATK-29). ATK-34 follows separately. | `m6-tasks-core` |
+| `m6-tasks-reaping` | Prove the Linux lister first and bound retained keepers (ATK-34). Check abandoned async runs (ATK-39) and correct the stream flag comment (ATK-40). | Only abandoned runs meeting the Unix exception. Required before the brain background slice and any first release. | `m6-tasks-process` |
 | `m6-dif-watchers` | The git watcher, the review-server poller, the take-once slot and the settle debounce | The wording of alerts stays dif's | `m6-tasks-process`, `m4-dif-theme` |
 | `m6-huckleberry-tasks` | The version check, the facts and data holders and the input queue | The hosted output still travels as strings until M9.a | `m6-tasks-process`, `m5-huckleberry-data-table` |
 
@@ -1088,7 +1114,7 @@ answered.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m9a-document-view` | A survey of ratatui viewer and editor crates, recorded with the choice it leads to. Then the crate with `markdown` and `document`, copying from the source. | The survey is the first task and may change the buffer, cursor and settings contracts before any code. Not in the umbrella yet. | `m4-style` |
+| `m9a-document-view` | A survey of ratatui viewer and editor crates, recorded with the choice it leads to. Then the crate with `markdown` and `document`, copying from the source. | The survey is the first task and may change the buffer, cursor and settings contracts before any code. Not in the umbrella yet. | `m4-style`, `m4-style-corrections` |
 | `m9a-document-open` | `log`, `target` and `open`, the umbrella's `document` | Read-only, which is a complete capability | `m9a-document-view` |
 | `m9a-dif-documents` | dif's markdown, guide view and opener, and copying from them | dif keeps reading its files itself | `m9a-document-open`, `m10-widget-lab`, `m8-dif-agent` |
 | `m9a-huckleberry-pager` | The pager is `document` without a cursor. Hosted frames, output, notices and summaries travel as ratatui lines. | Old ANSI producers are converted at one boundary | `m9a-document-open`, `m6-huckleberry-tasks` |
@@ -1129,7 +1155,7 @@ umbrella's `mouse` glue they share.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m11-pick` | `pick::{menu, select, listing, list, filter, quick}` and the `clap` feature | No fuzzy matching | `m10-widget-lab` |
+| `m11-pick` | `pick::{menu, select, listing, list, filter, quick}` and the `clap` feature | No fuzzy matching | `m10-widget-lab`, `m4-style-corrections` |
 | `m11-fuzzy-tree` | `pick::fuzzy` behind `fuzzy`, `tree` behind `tree`, the walker behind `tree-walk` | No adopter until brain | `m11-pick` |
 | `m11-huckleberry-menus` | The menu stack and the menus built from the command definition, with the coverage walk kept as a test | Menus only | `m11-pick`, `m10-huckleberry-frame` |
 | `m11-huckleberry-select` | The numbered selection prompt, on screen, hosted and as plain text | The prompt only | `m11-huckleberry-menus` |
@@ -1163,7 +1189,7 @@ umbrella's `mouse` glue they share.
 | `m13-brain-tree` | The file tree and its walker | The tree only | `m13-brain-pickers` |
 | `m13-brain-inputs` | Inputs, compose, confirms, choice dialog and the wizard as a form | Input dialogs only | `m13-brain-tree`, `m12-form` |
 | `m13-brain-documents` | Log viewer, log tail, links, openers and clipboard | Fixes the log modal's stuck `k`. The clipboard keeps preferring tmux's own route inside tmux, as brain does today. | `m13-brain-inputs`, `m9a-document-open` |
-| `m13-brain-background` | The debouncer, job lanes and process worker | A lane whose worker died restarts by checking what was done, never by repeating it | `m13-brain-documents`, `m6-tasks-process` |
+| `m13-brain-background` | The debouncer, job lanes and process worker | A lane whose worker died restarts by checking what was done, never by repeating it | `m13-brain-documents`, `m6-tasks-process`, `m6-tasks-reaping` |
 | `m13-brain-cleanup` | Leftovers deleted, architecture guards on the new boundaries, the inventory checked, and a test for every listed bug that is fixed. Ends brain's engineering. | No release needed | `m13-brain-background` |
 | `m13-brain-mouse` | The toolkit's full mouse step replaces brain's own, so brain sees drags and the wheel works in every terminal | Starts only after the maintainer agrees to reverse the recorded choice. Dropped if they decline. | `m13-brain-cleanup` |
 
@@ -1172,7 +1198,7 @@ umbrella's `mouse` glue they share.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `roadmap-acceptance` | Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
-| `m2-first-release` | ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. An early release runs between waves. | `roadmap-acceptance` |
+| `m2-first-release` | ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-34 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping` |
 | `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
 | `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |
 | `brain-published-crates` | brain builds from one published version | The same. If `m13-brain-mouse` has started, this waits for it and builds on it. | `m2-first-release`, `m13-brain-cleanup` |
@@ -1195,9 +1221,9 @@ version of this table, and this one only shows the shape.
 | 1 | `m2-publish-ready`, `brain-ratatui-030` |
 | 2 | `m3-lab-files`, `m6-tasks-core` |
 | 3 | `m4-style`, `m6-tasks-process` |
-| 4 | `m3-term-guard`, `m5-charts-series`, `m7-pty-encoding`, `m9a-document-view`, `m10-layout` |
-| 5 | `m3-term-input`, `m5-charts-tables`, `m9a-document-open` |
-| 6 | `m3-term-labs` |
+| 4 | `m3-term-guard`, `m4-style-corrections`, `m5-charts-series`, `m6-tasks-reaping`, `m7-pty-encoding`, `m10-layout` |
+| 5 | `m3-term-input`, `m5-charts-tables`, `m9a-document-view` |
+| 6 | `m3-term-labs`, `m9a-document-open` |
 | 7 | `m3-dif-term`, `m3-huckleberry-term`, `m7-pty-pane` |
 | 8 | `m4-dif-theme`, `m4-huckleberry-width`, `m7-pty-render` |
 | 9 | `m4-huckleberry-theme`, `m6-dif-watchers`, `m8-agent-core`, `m10-keys`, `m13-brain-guard` |
@@ -1315,6 +1341,10 @@ plans rest on. It was given for the user, not by them.
 | PX55, leaving a view after a setup question in huckleberry-cli | Say nothing, or keep `Cancelled.` | Say nothing | Nothing, as after any other view | Keeping a word that is not true there | Yes | A real cancel, Home and errors stay as they are. |
 | PX56, movement, selection and refresh in brain's tree | Accept seven changes, or keep some of today's behavior | Accept all seven | All seven, in [Behavior that changes on purpose](#behavior-that-changes-on-purpose). Buckets keep their order, and names are ordered within each directory. | `H` as a second Home; keys that do nothing; bold on every selection; ten rows in every window; a search that does not know what the tree just read; the order of the disk | Yes | Follows PX47 to PX51. The help explains both steps of Right and `l`. Tests cover a file, an empty directory, a selection without color and both chords with a period. |
 | PX57, compact hints, links and log files in brain | Accept four changes, or keep some of today's look | Accept all four | All four, in [Behavior that changes on purpose](#behavior-that-changes-on-purpose). What each key does stays, and each window names its own: Ctrl+O and Ctrl+Y in the log search, `c`, `o` and `v` in the window with the current log. | Every movement in the footer; several spellings of a chord; a dimmed address; another layout for a single file | Yes | Follows PX49 and PX50. Tests cover an address cut on the screen, one log file, several and none. |
+| PX69, ATK-34 | Collect on narrow abandonment conditions or probe the released group | Collect once to bound retained resources | `m6-tasks-reaping` after the process slice, before brain background work or any first release. Only the Unix exception above applies. | Probing a group after releasing its id | Yes | Unavailable listings leave the answer unknown. An id can be reused. |
+| PX70, ATK-35 | Retain the fixed step or set a floor for dark selections | Add the floor for visibility | On dark backgrounds use the greater of 0.25 and the original Oklab lightness plus 0.125. Keep the light rule. | A fixed step alone on dark backgrounds | Yes | Require contrast of at least 1.30 on black and 1.25 through RGB(6,6,6). |
+| PX71, ATK-35 and ATK-37 | Together or separate, and which boundaries govern a copy | One style follow-up and one outward expansion when copying | `m4-style-corrections` owns both. Map drawn graphemes to source bytes and widen the final document selection once. | Separate fixes in different slices, copying a partial original grapheme | Yes | Keeps selection, width and source checks together without changing editing. |
+| PX72, ATK-40 | Correct the first sentence on `has_stream_left_open` or leave it | Describe the end of the wait accurately | Update only that sentence in `m6-tasks-reaping` after the process slice lands. | Retaining the old sentence or changing both | Yes | Reading may continue after the wait ends. The truncation sentence stays. |
 
 ### Open, with the default the plans use
 
@@ -1335,6 +1365,10 @@ records the result of the `m2-publish-ready` trial with the existing
 `v0.1.0` tag. The `m2-first-release` slice repeats
 the dry run with the crates that are ready at publication time.
 
+In `m4-style` the 25 additional glyphs each measured one cell and the first
+person of a family measured two in every one of the thirteen configurations.
+The retained samples and reports back the glyph checks in later slices.
+
 Designs that a measurement can still change. Each is the first task of its
 slice, so a surprise arrives before the code that depends on it. A proof has a
 criterion. If the first design misses it, the slice changes the design and
@@ -1344,7 +1378,6 @@ behavior works.
 
 | Proof | Slice | It has passed when |
 | --- | --- | --- |
-| Every glyph the later crates draw, and the first person of a family | `m4-style` | Each of the 25 glyphs is one cell and the person is two, in all thirteen configurations. A glyph that is not is replaced in the spec that draws it. |
 | crossterm's raw mode holds, and text outside ASCII is whole, while drawing goes to `CONOUT$` | `m3-term-guard` | The lab's scenario passes on the Windows runner |
 | Text another thread prints during a frame leaves nothing behind | `m3-term-guard` | The screen is clean after the next repaint, in every configuration |
 | Long, multi-line and non-ASCII pastes on Windows. One short line arrived as one burst in M0. | `m3-term-input` | Each arrives as one paste, whole |

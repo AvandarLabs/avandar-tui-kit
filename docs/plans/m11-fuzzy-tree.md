@@ -39,7 +39,7 @@ This slice needs `m11-pick`. It has landed when this passes:
 cargo test -p avandar-tui-widgets --all-features
 ```
 
-Expected: every test passes, 308 unit tests and 25 doc tests among them.
+Expected: every test passes, at least 322 unit tests and 25 doc tests among them.
 
 ### Assumptions about earlier slices
 
@@ -888,7 +888,7 @@ const fn is_separator(character: char) -> bool {
 
 Run: `cargo test -p avandar-tui-widgets -p avandar-tui-kit --all-features`
 
-Expected: PASS, 318 unit tests, and 3 in `widgets` of the umbrella.
+Expected: PASS, at least 332 unit tests, and 3 in `widgets` of the umbrella.
 
 - [ ] **Step 5: Commit**
 
@@ -2171,7 +2171,7 @@ fn nothing_line<T>(state: &FuzzyState<T>, theme: &Theme) -> Line<'static> {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 330 unit tests, 10 in `pick`, 9 in `settings` and 4 in
+Expected: PASS, at least 344 unit tests, 10 in `pick`, 9 in `settings` and 4 in
 `redacted_debug`.
 
 - [ ] **Step 5: Commit**
@@ -2793,7 +2793,7 @@ fn sort_key(entry: &TreeEntry) -> (Reverse<bool>, String, String) {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 340 unit tests.
+Expected: PASS, at least 354 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -4076,7 +4076,7 @@ fn entry_style(entry: &TreeEntry, theme: &Theme) -> Style {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 352 unit tests, 10 in `settings` and 3 in `tree`.
+Expected: PASS, at least 366 unit tests, 10 in `settings` and 3 in `tree`.
 
 - [ ] **Step 5: See that a draw outside the area is caught**
 
@@ -4543,7 +4543,7 @@ fn to_walk_failed(error: walkdir::Error, root: &Path) -> WidgetsError {
 
 Run: `cargo test -p avandar-tui-widgets -p avandar-tui-kit --all-features`
 
-Expected: PASS, 358 unit tests, 11 in `settings`, and 4 in `widgets` of the
+Expected: PASS, at least 372 unit tests, 11 in `settings`, and 4 in `widgets` of the
 umbrella.
 
 - [ ] **Step 5: Commit**
@@ -4795,7 +4795,7 @@ pub use state::TreeTarget;
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 358 unit tests, 11 in `pick` and 4 in `tree`.
+Expected: PASS, at least 372 unit tests, 11 in `pick` and 4 in `tree`.
 
 - [ ] **Step 5: Commit**
 
@@ -5095,14 +5095,16 @@ MIT. An app that turns `fuzzy` on also ships
 In `README.md`, replace:
 
 ```markdown
-| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal, split panes, tabs, modals, a status line, and menus and lists to choose from |
+| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal (except flags and letters with marks that have no one-character form, such as q with an acute accent, pointed Hebrew, and Thai and Devanagari vowel signs, which the Windows console may draw wider; separate-letter Hangul and keycaps were not measured), split panes, tabs, modals, a status line, and menus and lists to choose from |
 ```
 
 with:
 
 ```markdown
-| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap`, `fuzzy`, `tree` and `tree-walk` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal, split panes, tabs, modals, a status line, menus and lists to choose from, a fuzzy picker, and a tree of files |
+| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap`, `fuzzy`, `tree` and `tree-walk` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal (except flags and letters with marks that have no one-character form, such as q with an acute accent, pointed Hebrew, and Thai and Devanagari vowel signs, which the Windows console may draw wider; separate-letter Hangul and keycaps were not measured), split panes, tabs, modals, a status line, menus and lists to choose from, a fuzzy picker, and a tree of files |
 ```
+
+Run `grep -c 'except flags' README.md` and require exactly `1`.
 
 In `docs/widgets.md`, replace:
 
@@ -5324,7 +5326,7 @@ just lint-targets
 ```
 
 Expected: no warning about this crate's code and no failure. CI's Linux job
-lints with Rust 1.88, the other two with stable. The crate has 358 unit tests
+lints with Rust 1.88, the other two with stable. The crate has at least 372 unit tests
 and 28 doc tests. Fix what they report, then run all of them again.
 
 - [ ] **Step 3: Know why no terminal layer runs**
