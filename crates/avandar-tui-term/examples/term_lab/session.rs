@@ -10,7 +10,7 @@ use avandar_tui_term::screen::TerminalOutput;
 
 use super::LabResult;
 use super::app_step::add_app_step;
-use super::args::{InterfaceThread, LabOptions, Profile};
+use super::args::{AppStep, InterfaceThread, LabOptions, Profile};
 use super::hook;
 use super::interface::run_interface;
 use super::log::{self, Log};
@@ -32,9 +32,12 @@ pub fn run_session(options: &LabOptions) -> LabResult<()> {
     run_on_chosen_thread(options, &guard, log)?;
 
     let result = lock(&guard).restore();
-    if let Err(error) = &result {
-        // Dropping the guard tries once more what could not be undone.
-        log.record(create_error_record(error))?;
+    match result {
+        // The one failure that is asked for. Dropping the guard tries it again.
+        Err(error) if options.app_step == Some(AppStep::FirstLeaveFails) => {
+            log.record(create_error_record(&error))?;
+        }
+        other => other?,
     }
     record_guard(log, "restored", &guard)?;
     Ok(())

@@ -150,3 +150,11 @@ test('a redirected run has to draw a frame after the typed key', () => {
   check([key, frame, redirected]);
   assert.throws(() => check([key, redirected]), /a frame is drawn after the key/);
 });
+
+test('a clean exit fails when the lab logged an error, whatever the drop recovered', () => {
+  const evidence = createEvidence(cleanRun, [
+    { kind: 'error', message: 'Could not undo paste reporting' },
+    { kind: 'guard', phase: 'restored', is_active: true, active_steps: ['paste'], skipped_steps: [] },
+  ]);
+  assert.throws(() => checkRun('exit-clean', cleanRun, evidence), /errors of a run that ends well/);
+});

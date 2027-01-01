@@ -52,6 +52,10 @@ function checkEveryRun(run, evidence) {
   const unread = Object.keys(looks).find((name) => looks[name].rows === null);
   assert.ok(unread === undefined || (configuration.terminal === 'iterm2' && configuration.tmux === 'none'),
     `the rows of '${unread}' cannot be read`);
+  // One run fails its app step's first leave on purpose, and asserts that error itself.
+  if (run.exitCode === 0 && run.name !== 'app-step-leave-fails') {
+    assert.deepEqual(ofKind(records, 'error'), [], 'errors of a run that ends well');
+  }
   checkNothingLeft(evidence);
   assert.ok(isShown(looks.after, { text: run.finalText }), `'${run.finalText}' is on the shell's screen`);
   assert.equal(ofKind(records, 'line_after_exit')[0].text, TEXTS.afterExit, 'what the shell reads afterwards');
