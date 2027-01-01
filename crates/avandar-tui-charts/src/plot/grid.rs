@@ -26,13 +26,13 @@ impl Grid {
             scale,
             cells: vec![None; num_cells],
         };
-        for (series_index, one) in series.iter().enumerate() {
-            for run in one.find_runs() {
-                grid.draw_run(&run, one.pattern, series_index);
+        for (series_index, plot_series) in series.iter().enumerate() {
+            for run in plot_series.find_runs() {
+                grid.draw_run(&run, plot_series.pattern, series_index);
             }
         }
-        for (series_index, one) in series.iter().enumerate() {
-            for marker in one.find_markers() {
+        for (series_index, plot_series) in series.iter().enumerate() {
+            for marker in plot_series.find_markers() {
                 let cell = scale.find_cell(marker.point);
                 grid.put(cell, marker.symbol, series_index);
             }

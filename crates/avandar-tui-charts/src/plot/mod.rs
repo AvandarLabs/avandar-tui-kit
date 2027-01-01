@@ -60,7 +60,7 @@ pub enum PlotPattern {
 pub struct PlotMarker {
     /// Where it is.
     pub point: PlotPoint,
-    /// One character, one cell wide.
+    /// One character, one cell wide. Any other is drawn as `?`.
     pub symbol: char,
 }
 
@@ -112,7 +112,7 @@ impl PlotPoint {
 }
 
 impl PlotSeries {
-    /// Points in order of `x`.
+    /// Points in order of `x`. A point that is not finite breaks the line.
     pub fn new(points: Vec<PlotPoint>, pattern: PlotPattern, paint: impl Into<Paint>) -> Self {
         Self {
             points,
@@ -124,7 +124,8 @@ impl PlotSeries {
     }
 
     /// Nothing is drawn past this `x`: the line stops exactly there, between
-    /// points if it has to, and later markers are left out.
+    /// points if it has to, and later markers are left out. A cutoff that is not
+    /// finite means no cutoff.
     #[must_use]
     pub const fn with_cutoff(mut self, x: f64) -> Self {
         self.cutoff = if x.is_finite() { x } else { f64::INFINITY };
@@ -181,7 +182,7 @@ fn cut_segment(start: PlotPoint, end: PlotPoint, x: f64) -> PlotPoint {
 
 impl LinePlot {
     /// Later series are drawn over earlier ones. The horizontal axis runs
-    /// from 0 to `x_end`.
+    /// from 0 to `x_end`. An `x_end` that is missing or below 1 counts as 1.
     #[must_use]
     pub const fn new(series: Vec<PlotSeries>, x_end: f64) -> Self {
         Self {
@@ -196,7 +197,9 @@ impl LinePlot {
         }
     }
 
-    /// Labels under the axis, in order of `x`.
+    /// Labels under the axis, in order of `x`. Labels that collide take extra
+    /// rows from the grid, and an empty label or one wider than the plot is
+    /// left out.
     #[must_use]
     pub fn with_ticks(mut self, ticks: Vec<PlotTick>) -> Self {
         self.ticks = ticks;

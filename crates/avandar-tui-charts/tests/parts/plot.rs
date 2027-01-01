@@ -8,6 +8,7 @@ use avandar_tui_widgets::style::{
 use ratatui::{
     layout::Size,
     style::{Color, Style},
+    text::Line,
 };
 
 use crate::support::{TRICKY_TEXTS, check_part, to_texts};
@@ -194,6 +195,45 @@ fn the_end_label_stays_readable_where_lines_meet() {
     assert_eq!(draw(&nowhere, 25, 4)[0], "    2|-----------        ");
 }
 
+/// Each character of a line with the style it is drawn in.
+fn to_cells(line: &Line<'_>) -> Vec<(char, Style)> {
+    line.spans
+        .iter()
+        .flat_map(|span| span.content.chars().map(|symbol| (symbol, span.style)))
+        .collect()
+}
+
+#[test]
+fn every_piece_of_a_plot_has_its_paint() {
+    let red = Style::new().fg(Color::Red);
+    let green = Style::new().fg(Color::Green);
+    let flat = PlotSeries::new(
+        points(&[(0.0, 1.0), (10.0, 1.0)]),
+        PlotPattern::Solid,
+        red,
+    )
+    .with_markers(vec![marker(5.0, 2.0, 'o')]);
+    let upright = PlotSeries::new(
+        points(&[(5.0, 0.0), (5.0, 2.0)]),
+        PlotPattern::Solid,
+        green,
+    );
+    let lines = LinePlot::new(vec![flat, upright], 10.0)
+        .with_ticks(ticks(&[(0.0, "a"), (10.0, "b")]))
+        .to_lines(Size::new(17, 5), &theme());
+    let cells: Vec<_> = lines.iter().map(to_cells).collect();
+    // The plot starts in column 6, so x = 5 is in column 11.
+    assert_eq!(cells[0][11], ('o', red));
+    assert_eq!(cells[1][11], ('|', green));
+    assert_eq!(cells[1][10], ('-', red));
+    let muted = theme().style(Role::Muted);
+    let margins = cells[..3].iter().flat_map(|row| &row[..6]);
+    let below = cells[3..].iter().flatten();
+    for &(symbol, style) in margins.chain(below) {
+        assert_eq!(style, muted, "{symbol:?}");
+    }
+}
+
 fn create_hourly_ticks() -> Vec<PlotTick> {
     (0..=12)
         .map(|hour| PlotTick {
@@ -268,6 +308,9 @@ fn a_plot_says_why_it_cannot_draw() {
             ChartFit::NoData
         );
     }
+    // An end below 1 counts as 1.
+    let short = |x_end| LinePlot::new(vec![line(&[(0.5, 0.0)], PlotPattern::Solid)], x_end);
+    assert_eq!(short(0.25), short(1.0));
     let point = LinePlot::new(vec![line(&[(0.5, 0.0)], PlotPattern::Solid)], f64::NAN);
     assert_eq!(
         draw(&point, 14, 4)[..3],
