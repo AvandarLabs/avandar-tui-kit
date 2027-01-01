@@ -1,7 +1,10 @@
-# Selection columns must match ratatui buffer cells per grapheme.
+# Text is measured cluster by cluster, the way ratatui places it in a buffer.
+# `avandar_tui_widgets::style::width::cell_width` does that. A crate that does
+# not depend on the widgets crate sums `ratatui::buffer::CellWidth` per grapheme.
 disallowed-methods = [
-    { path = "unicode_width::UnicodeWidthStr::width", reason = "Use ratatui::buffer::CellWidth per grapheme." },
-    { path = "unicode_width::UnicodeWidthChar::width", reason = "Use ratatui::buffer::CellWidth per grapheme." },
-    { path = "ratatui_core::text::span::Span::width", reason = "Use ratatui::buffer::CellWidth per grapheme." },
-    { path = "ratatui_core::text::line::Line::width", reason = "Use ratatui::buffer::CellWidth per grapheme." },
+    { path = "unicode_width::UnicodeWidthStr::width", reason = "Use avandar_tui_widgets::style::width::cell_width." },
+    { path = "unicode_width::UnicodeWidthChar::width", reason = "Use avandar_tui_widgets::style::width::cell_width." },
+    { path = "ratatui_core::text::span::Span::width", reason = "Use avandar_tui_widgets::style::width::cell_width." },
+    { path = "ratatui_core::text::line::Line::width", reason = "Use avandar_tui_widgets::style::width::cell_width." },
+    { path = "ratatui_core::text::text::Text::width", reason = "Use avandar_tui_widgets::style::width::cell_width." },
 ]

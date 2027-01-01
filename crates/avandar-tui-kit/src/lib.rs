@@ -19,3 +19,7 @@ struct ReadmeExamples;
 /// Mouse reporting, selection, and pane routing.
 #[cfg(feature = "mouse")]
 pub use ratatui_mouse as mouse;
+
+/// Theme roles, text width, wrapping and fitting.
+#[cfg(feature = "widgets")]
+pub use avandar_tui_widgets as widgets;
