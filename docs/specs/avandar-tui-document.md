@@ -816,7 +816,8 @@ Tables:
 - A width too small for one cell per column turns each body row into
   `Header: value` lines, wrapped, with a blank row between them. No row is
   ever wider than the limit. The header in a label is cut to 32 cells with
-  `truncate_to_width`.
+  `truncate_to_width`, and then to 256 bytes after the last whole grapheme
+  cluster that fits, ending with `…`.
 - A cell that a row does not have is blank in the grid, has no line when the
   table is stacked and adds no tab to the line's text.
 

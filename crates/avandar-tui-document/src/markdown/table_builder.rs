@@ -5,12 +5,17 @@ use std::sync::Arc;
 
 use avandar_tui_widgets::style::{cell_width, text_to_portable, truncate_to_width};
 use ratatui::layout::Alignment;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::table::{Table, TableRow};
 use crate::document::logical_line::{LineKind, LogicalLine, PieceStyle};
 
 /// The most cells of a header in the `Header: value` label of a stacked cell.
 const MAX_LABEL_CELLS: usize = 32;
+/// The most bytes of such a header, which marks that take no cells add to.
+const MAX_LABEL_BYTES: usize = 256;
+/// What ends a header that was cut.
+const CUT: &str = "…";
 
 /// Collects the cells of a table while it is read.
 pub struct TableBuilder {
@@ -64,7 +69,7 @@ impl TableBuilder {
     pub fn build(self) -> Vec<LogicalLine> {
         let header = self.rows.first().into_iter().flatten();
         let labels = header
-            .map(|name| truncate_to_width(name, MAX_LABEL_CELLS).into_owned())
+            .map(|name| build_label(name))
             .collect();
         let table = Arc::new(Table {
             natural_widths: self.widest_cells(cell_width),
@@ -90,6 +95,23 @@ impl TableBuilder {
             })
             .collect()
     }
+}
+
+/// A header as it stands in a label: cut to its cells, and then to its bytes
+/// after the last whole grapheme cluster that fits.
+fn build_label(header: &str) -> String {
+    let label = truncate_to_width(header, MAX_LABEL_CELLS);
+    if label.len() <= MAX_LABEL_BYTES {
+        return label.into_owned();
+    }
+    let budget = MAX_LABEL_BYTES - CUT.len();
+    let end = label
+        .grapheme_indices(true)
+        .map(|(start, cluster)| start + cluster.len())
+        .take_while(|end| *end <= budget)
+        .last()
+        .unwrap_or(0);
+    format!("{}{CUT}", &label[..end])
 }
 
 const fn to_alignment(alignment: pulldown_cmark::Alignment) -> Alignment {

@@ -7,7 +7,9 @@ use avandar_tui_document::{
     Document, DocumentMotion, DocumentOutcome, DocumentRow, DocumentSettings, DocumentState,
     MarkdownSettings, markdown_to_lines,
 };
-use avandar_tui_widgets::style::{Role, WidthLimit, cell_width, truncate_to_width};
+use avandar_tui_widgets::style::{
+    Role, WidthLimit, cell_width, text_to_portable, truncate_to_width,
+};
 use common::{cell, create_view, dark_theme, drawn_rows, line_to_text, lines_to_text, position};
 use ratatui::layout::Size;
 
@@ -358,6 +360,21 @@ fn a_long_header_is_cut_in_each_label() {
     let shown = drawn_rows(&state).concat();
     let expected = format!("{}:", truncate_to_width(&name, 32));
     assert!(shown.replace(' ', "").contains(&expected), "{shown}");
+
+    // Marks that take no cells are bounded by bytes, at a whole cluster.
+    let accent = "\u{301}";
+    let one_cluster = format!("a{}", accent.repeat(5000));
+    let many_clusters = format!("a{}", accent.repeat(50)).repeat(20);
+    let kept = format!("a{}", accent.repeat(50)).repeat(2);
+    for (name, label) in [
+        (one_cluster, "…:".to_owned()),
+        (many_clusters, format!("{}…:", text_to_portable(&kept))),
+    ] {
+        let markdown = format!("| {name} | b |\n|-|-|\n| 1 | 2 |");
+        let shown = drawn_rows(&create_table(&markdown, 6)).concat();
+        assert!(shown.len() <= 300, "{}", shown.len());
+        assert!(shown.replace(' ', "").contains(&label), "{shown}");
+    }
 }
 
 #[test]
