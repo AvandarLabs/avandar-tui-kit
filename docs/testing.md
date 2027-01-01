@@ -376,21 +376,21 @@ another cause: [what is known](tmux-color-answers.md) about it is still open.
 
 Each run writes into its temporary directory, which only a failed run keeps:
 `command.txt`, `session.json` (the terminal's handle and times) and `started`,
-which the pane writes before anything else. In a run that waits for its terminal
-to end, as a batch does, a terminal that ended without an exit status and
-without `started` is reported with "the pane command never started", which under
-`tmux` also covers a `tmux` that failed to start. The interactive labs wait for
-readiness first. They report a timeout and keep no `screen.json`, so look for a
-missing `started` file. Then,
-and after a missing exit status or a failed wait for the exit, `screen.json`
-holds what `orca terminal read` returned before the terminal was closed, or the
-read's error. It may be empty. The kept files hold the typed command and
-everything the terminal showed (including the shell's prompt, startup output and
-possibly history), so read them before sharing. Why a pane's shell has sometimes run a damaged
-command line, so that the program never started, is
-[not yet known](tmux-color-answers.md). A `capability_probe` batch in full tmux also writes one
-`ATK30_INTERVAL <ready_ns> <end_ns>` line to stderr, and fails without both
-times (see the [procedure](tmux-color-answers.md)).
+which the pane writes before anything else. In a run that waits for its
+terminal to end, as a batch does, a terminal that ended without an exit status
+and without `started` is reported with "the pane command never started", which
+under `tmux` also covers a `tmux` that failed to start. Then, and after a
+missing exit status or a failed wait for the exit, `screen.json` holds what
+`orca terminal read` returned before the terminal was closed, or the read's
+error. It may be empty. The interactive labs wait for readiness first. If their
+pane never starts, they report a timeout and keep no `screen.json`, so look for
+a missing `started` file. The kept files hold the typed command and everything
+the terminal showed (including the shell's prompt, startup output and possibly
+history), so read them before sharing. Why a pane's shell has sometimes run a
+damaged command line, so that the program never started, is [not yet
+known](tmux-color-answers.md). A `capability_probe` batch in full tmux also
+writes one `ATK30_INTERVAL <ready_ns> <end_ns>` line to stderr, and fails
+without both times (see the [procedure](tmux-color-answers.md)).
 
 Proved: `capability_probe` ran in live Orca `1.4.258`, alone and inside `tmux
 3.8`, reported `xterm.js(6.0.0)`, and matched both baselines.
