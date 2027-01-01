@@ -105,6 +105,7 @@ pub fn path_to_argument(path: &Path, option_starts: &[u8]) -> OsString {
 /// `path` as an argument that the system handler reads as a path: a relative
 /// one gets `./` in front, because a name such as `mailto:a@b.com` also is an
 /// address. Joining leaves an absolute path as it is.
+/// `RevealAction::from_path` and `target_to_system_argument` call this.
 pub fn path_to_system_argument(path: &Path) -> OsString {
     Path::new(".").join(path).into_os_string()
 }

@@ -12,8 +12,9 @@ use crate::error::DocumentError;
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TailSettings {
-    /// Default: 262,144.
+    /// The most bytes kept from the end of the file. Default: 262,144.
     pub max_bytes: u64,
+    /// The most lines kept, counted from the end. With 0 the text is empty.
     /// Default: 2,000.
     pub max_lines: usize,
 }
@@ -27,8 +28,7 @@ impl Default for TailSettings {
     }
 }
 
-/// The end of a text file. `Debug` shows the number of bytes and the two
-/// flags.
+/// The end of a text file. `Debug` shows the number of bytes and the two flags.
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct LogTail {

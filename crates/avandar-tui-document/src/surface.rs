@@ -94,7 +94,7 @@ impl SurfaceSource for LogState {
 ///
 /// A content line is a row of the last layout. Drop document selections
 /// on width, theme or content changes. Log points survive eviction of
-/// older lines until a new layout renumbers the rows, as described on
+/// older lines, but not a fresh layout, which numbers the rows again: see
 /// [`LogState::to_surface_mut`].
 pub struct DocumentSurface<'a> {
     source: &'a mut dyn SurfaceSource,
@@ -113,12 +113,12 @@ impl DocumentState {
 }
 
 impl LogState {
-    /// The log as something text can be selected in. Its rows are numbered
-    /// from the first line the log held, so a selection stays on its text when
-    /// old lines go. Drop the selection after [`LogState::replace_lines`],
-    /// [`LogState::clear`] or a fresh layout that renumbers rows, including a
-    /// change of width or theme. A selection with no remaining rows copies
-    /// nothing.
+    /// The log as something text can be selected in. A row keeps its number
+    /// when old lines go, so a selection stays on its text. A fresh layout
+    /// numbers the rows again from 0: drop the selection after
+    /// [`LogState::replace_lines`], [`LogState::clear`], a change of width or
+    /// theme, or a layout with no cells. A selection with no remaining rows
+    /// copies nothing.
     pub fn to_surface_mut(&mut self) -> DocumentSurface<'_> {
         DocumentSurface { source: self }
     }
@@ -233,13 +233,9 @@ impl SelectableSurface for DocumentSurface<'_> {
         if positions.start >= positions.end {
             return String::new();
         }
-        let mut copied = String::new();
-        let mut has_line = false;
-        for line in positions.start.line..=positions.end.line {
-            // A line that went since the last layout adds nothing.
-            let Some(text) = self.source.line_text(line) else {
-                continue;
-            };
+        // A line that went since the last layout adds nothing.
+        let lines = (positions.start.line..=positions.end.line).filter_map(|line| {
+            let text = self.source.line_text(line)?;
             let start = if line == positions.start.line {
                 snap_offset(text, positions.start.offset, false)
             } else {
@@ -250,12 +246,9 @@ impl SelectableSurface for DocumentSurface<'_> {
             } else {
                 text.len()
             };
-            if has_line {
-                copied.push('\n');
-            }
-            has_line = true;
-            copied.push_str(text.get(start..end).unwrap_or_default().trim_end());
-        }
+            Some(text.get(start..end).unwrap_or_default().trim_end())
+        });
+        let mut copied = lines.collect::<Vec<_>>().join("\n");
         copied.truncate(copied.trim_end_matches('\n').len());
         copied
     }

@@ -20,18 +20,18 @@ impl DocumentState {
     /// The saved place while the character drawn under the cursor holds it,
     /// or else the start of that character.
     fn token_position(&self) -> Option<DocumentPosition> {
-        let saved = self.cursor()?;
+        let saved_position = self.cursor()?;
         if self.layout_key.is_none() {
-            return Some(saved);
+            return Some(saved_position);
         }
         let cell = self.cursor_cell()?;
         let row = self.rows().get(cell.row)?;
         let line = row.document_line();
-        let drawn = row.source_at(cell.column)?;
-        if line == saved.line && drawn.contains(&saved.offset) {
-            return Some(saved);
+        let drawn_range = row.source_at(cell.column)?;
+        if line == saved_position.line && drawn_range.contains(&saved_position.offset) {
+            return Some(saved_position);
         }
-        let offset = drawn.start;
+        let offset = drawn_range.start;
         Some(DocumentPosition { line, offset })
     }
 
@@ -47,9 +47,11 @@ use crate::document::DocumentCell;
 
 #[cfg(feature = "markdown")]
 impl DocumentState {
-    /// Whether the selected cells include this record from its left border
-    /// on its first row of cells through the last cell of its last one.
-    /// Borders and spacers around them do not count.
+    /// Whether the selected cells include this record, whose first field is
+    /// empty, from its left border on its first row of cells through the last
+    /// cell of its last one. Borders and spacers around them do not count.
+    /// `false` for any line but a table record that starts with a tab.
+    /// [`DocumentState::positions_between`] asks, to keep that tab.
     pub(super) fn covers_record(
         &self,
         start: DocumentCell,
@@ -67,15 +69,19 @@ impl DocumentState {
         }
         let is_cells = |row: &usize| !self.rows()[*row].is_frame();
         let mut rows = rows_of_line(self.rows(), line).filter(is_cells);
-        let Some(first) = rows.next() else {
+        let Some(first_row) = rows.next() else {
             return false;
         };
-        let last = rows.next_back().unwrap_or(first);
-        let column = self.rows()[last].num_cells().saturating_sub(1);
-        let first = DocumentCell {
-            row: first,
-            column: self.rows()[first].text_column(),
+        let last_row = rows.next_back().unwrap_or(first_row);
+        let last_column = self.rows()[last_row].num_cells().saturating_sub(1);
+        let first_cell = DocumentCell {
+            row: first_row,
+            column: self.rows()[first_row].text_column(),
         };
-        start <= first && end >= DocumentCell { row: last, column }
+        let last_cell = DocumentCell {
+            row: last_row,
+            column: last_column,
+        };
+        start <= first_cell && end >= last_cell
     }
 }

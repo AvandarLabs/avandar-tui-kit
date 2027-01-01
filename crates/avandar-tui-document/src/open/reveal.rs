@@ -84,27 +84,41 @@ pub struct RevealOpener;
 
 impl Opener for RevealOpener {
     fn open(&self, target: &Target) -> Result<(), DocumentError> {
-        if Platform::current() == Platform::Windows {
-            return Err(DocumentError::Unsupported {
-                what: "revealing a file on Windows",
-            });
-        }
-        let Target::Path(target) = target else {
-            return Err(DocumentError::Unsupported {
-                what: "revealing an address",
-            });
-        };
-        match RevealAction::from_path(Platform::current(), &target.path) {
+        match target_to_reveal_action(Platform::current(), target)? {
             RevealAction::OpenDirectory(path) => SystemOpener.open(&directory_to_target(path)?),
             RevealAction::Run(command) => command.run(),
         }
     }
 }
 
-/// The directory at `path` as what the system handler opens.
+/// What [`RevealOpener`] does with `target` on `platform`.
+fn target_to_reveal_action(
+    platform: Platform,
+    target: &Target,
+) -> Result<RevealAction, DocumentError> {
+    if platform == Platform::Windows {
+        return Err(DocumentError::Unsupported {
+            what: "revealing a file on Windows",
+        });
+    }
+    let Target::Path(target) = target else {
+        return Err(DocumentError::Unsupported {
+            what: "revealing an address",
+        });
+    };
+    Ok(RevealAction::from_path(platform, &target.path))
+}
+
+/// The directory at `path` as what the system handler opens. [`RevealOpener`]
+/// calls this for a [`RevealAction::OpenDirectory`].
 ///
-/// It would open a file there as well. A separator at the end does not prevent
-/// that, because `gio` drops it.
+/// The handler would open a file there as well, and a separator at the end
+/// does not prevent that, because `gio` drops it.
+///
+/// # Errors
+///
+/// [`DocumentError::Open`] with no program, when `path` is not a directory or
+/// its metadata cannot be read.
 pub fn directory_to_target(path: PathBuf) -> Result<Target, DocumentError> {
     let source = match fs::metadata(&path) {
         Ok(metadata) if metadata.is_dir() => {

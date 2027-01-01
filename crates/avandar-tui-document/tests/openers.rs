@@ -8,7 +8,7 @@ use avandar_tui_document::{
     Target, TmuxWindowOpener,
 };
 
-fn tmux(arguments: &[&str]) -> CommandLine {
+fn create_tmux_command_line(arguments: &[&str]) -> CommandLine {
     CommandLine::new("tmux", arguments.iter().copied())
 }
 
@@ -62,7 +62,7 @@ fn a_tmux_window_is_given_no_directory() {
     for path in ["/work/my notes/it's.md", "a.md"] {
         assert_eq!(
             CommandLine::from_tmux_window(&editor, Path::new(path), Some(3)),
-            tmux(&["new-window", "--", "nvim", "+3", path])
+            create_tmux_command_line(&["new-window", "--", "nvim", "+3", path])
         );
     }
 }
@@ -73,7 +73,7 @@ fn what_tmux_would_read_itself_is_escaped() {
     let command = CommandLine::from_tmux_window(&editor, Path::new("/c#/d;/e#f;"), None);
     assert_eq!(
         command,
-        tmux(&["new-window", "--", "vim", "a;b\\;", "/c#/d;/e#f\\;"])
+        create_tmux_command_line(&["new-window", "--", "vim", "a;b\\;", "/c#/d;/e#f\\;"])
     );
 }
 

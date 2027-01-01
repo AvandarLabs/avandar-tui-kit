@@ -1,8 +1,6 @@
 //! A log that shows its newest lines until the reader scrolls away.
 
-use std::borrow::Cow;
 use std::fmt;
-use std::ops::Range;
 
 use avandar_tui_widgets::style::Theme;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -10,6 +8,7 @@ use ratatui::layout::Size;
 use ratatui::text::Line;
 
 mod lines;
+mod selection;
 pub mod tail;
 pub mod view;
 
@@ -18,10 +17,7 @@ mod tests;
 
 use crate::document::layout::{LayoutRules, lay_out_line};
 use crate::document::logical_line::LogicalLine;
-use crate::document::source::{join_lines, snap_range};
-use crate::document::{
-    DocumentCell, DocumentPosition, DocumentRow, DocumentSettings, LineOverflow,
-};
+use crate::document::{DocumentCell, DocumentRow, DocumentSettings, LineOverflow};
 use crate::row_window::RowWindow;
 use lines::LineBuffer;
 
@@ -135,12 +131,14 @@ impl LogState {
         self.window.replace_content();
         // Cut as they come, so a long input is never held whole. None of
         // them counts as a line that left the old layout.
-        let mut kept = LineBuffer::default();
-        for line in lines {
-            kept.push(LogicalLine::from_styled_line(&line.into()));
-            kept.keep_last(self.settings.max_lines);
-        }
-        self.lines = kept;
+        let kept_lines = lines
+            .into_iter()
+            .fold(LineBuffer::default(), |mut kept_lines, line| {
+                kept_lines.push(LogicalLine::from_styled_line(&line.into()));
+                kept_lines.keep_last(self.settings.max_lines);
+                kept_lines
+            });
+        self.lines = kept_lines;
         if let Some((_, theme)) = self.layout_key.take() {
             self.lay_out(self.window.size(), &theme);
         }
@@ -179,17 +177,17 @@ impl LogState {
         let has_cells = size.width > 0 && size.height > 0;
         let key = has_cells.then_some((size.width, *theme));
         let width = if has_cells { size.width } else { 0 };
-        let is_new = key.is_none() || self.layout_key != key;
-        let first = if is_new { 0 } else { self.num_laid_out };
+        let is_full_layout = key.is_none() || self.layout_key != key;
+        let first_line = if is_full_layout { 0 } else { self.num_laid_out };
         if self.num_laid_out < self.lines.len() {
             self.hold_shown_row();
         }
-        let rows = self.wrap_lines_from(first, width, theme);
+        let rows = self.wrap_lines_from(first_line, width, theme);
         #[cfg(test)]
         {
-            self.num_lines_wrapped += self.num_lines() - first;
+            self.num_lines_wrapped += self.num_lines() - first_line;
         }
-        if is_new {
+        if is_full_layout {
             self.window.set_rows(rows);
             self.num_rows_gone = 0;
             self.layout_key = key;
@@ -225,7 +223,7 @@ impl LogState {
         self.num_dropped = 0;
     }
 
-    fn wrap_lines_from(&self, first: usize, width: u16, theme: &Theme) -> Vec<DocumentRow> {
+    fn wrap_lines_from(&self, first_line: usize, width: u16, theme: &Theme) -> Vec<DocumentRow> {
         let settings = DocumentSettings {
             text_overflow: self.settings.overflow,
             ..DocumentSettings::default()
@@ -237,7 +235,7 @@ impl LogState {
         };
         let lines = self.lines.as_slice().iter().enumerate();
         lines
-            .skip(first)
+            .skip(first_line)
             .flat_map(|(index, line)| lay_out_line(line, index, rules))
             .collect()
     }
@@ -273,38 +271,6 @@ impl LogState {
     #[must_use]
     pub const fn scroll_offset(&self) -> DocumentCell {
         self.window.first()
-    }
-
-    /// The text between two cells of the last layout, both included, as
-    /// positions for [`LogState::source_text`]. Lines are counted from the
-    /// oldest one kept.
-    #[must_use]
-    pub fn positions_between(
-        &self,
-        first: DocumentCell,
-        last: DocumentCell,
-    ) -> Range<DocumentPosition> {
-        let positions = self.window.positions_between(first, last);
-        self.to_kept_position(positions.start)..self.to_kept_position(positions.end)
-    }
-
-    /// A position of the last layout, counted from the oldest line kept.
-    fn to_kept_position(&self, position: DocumentPosition) -> DocumentPosition {
-        position
-            .line
-            .checked_sub(self.num_dropped)
-            .map_or_else(DocumentPosition::default, |line| DocumentPosition {
-                line,
-                offset: position.offset,
-            })
-    }
-
-    /// The text from one position to another, its lines joined with `\n`. The
-    /// same as [`Document::source_text`](crate::Document::source_text).
-    #[must_use]
-    pub fn source_text(&self, range: Range<DocumentPosition>) -> Cow<'_, str> {
-        let lines = self.lines.as_slice();
-        snap_range(lines, range).map_or(Cow::Borrowed(""), |range| join_lines(lines, range))
     }
 
     /// Up, Down, PageUp, PageDown, Home and End. Every other key is ignored.
@@ -371,32 +337,6 @@ impl LogState {
     #[must_use]
     pub const fn page_rows(&self) -> u16 {
         self.window.size().height
-    }
-
-    /// One line of the last layout. `None` when it is gone.
-    #[cfg(feature = "mouse")]
-    pub(crate) fn laid_out_line_text(&self, line: usize) -> Option<&str> {
-        let line = line.checked_sub(self.num_dropped)?;
-        self.lines
-            .as_slice()
-            .get(line)
-            .map(|line| line.text.as_str())
-    }
-
-    /// The text between two cells, with lines counted as the last layout did.
-    #[cfg(feature = "mouse")]
-    pub(crate) fn laid_out_positions_between(
-        &self,
-        first: DocumentCell,
-        last: DocumentCell,
-    ) -> Range<DocumentPosition> {
-        self.window.positions_between(first, last)
-    }
-
-    /// How many rows went from the front since every line was laid out.
-    #[cfg(feature = "mouse")]
-    pub(crate) const fn num_rows_gone(&self) -> i64 {
-        self.num_rows_gone
     }
 }
 

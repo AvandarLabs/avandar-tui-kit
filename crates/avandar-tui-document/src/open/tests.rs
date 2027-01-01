@@ -112,8 +112,9 @@ fn an_option_is_a_path_to_the_system_handler() {
     let mut arguments = commands[0].get_args().map(OsStr::to_string_lossy);
     match Platform::current() {
         Platform::MacOs => assert!(arguments.any(|argument| argument == "--")),
-        Platform::Linux => assert!(arguments.all(|argument| argument != "-a.md")),
-        Platform::Windows => {}
+        Platform::Linux | Platform::Windows => {
+            assert!(arguments.all(|argument| argument != "-a.md"));
+        }
     }
 }
 

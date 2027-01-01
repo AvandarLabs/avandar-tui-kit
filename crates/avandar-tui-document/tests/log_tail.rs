@@ -1,10 +1,13 @@
 //! The end of a log file, in whole lines.
 
+#[path = "common/directory.rs"]
+mod directory;
+
 use std::error::Error;
-use std::path::{Path, PathBuf};
-use std::{env, fs, process};
+use std::path::Path;
 
 use avandar_tui_document::{DocumentError, LogTail, TailSettings};
+use directory::TestDirectory;
 
 fn create_settings(max_bytes: u64, max_lines: usize) -> TailSettings {
     let mut settings = TailSettings::default();
@@ -27,29 +30,6 @@ fn expected(text: &str, is_truncated: bool, is_lossy: bool) -> (String, bool, bo
     (text.to_owned(), is_truncated, is_lossy)
 }
 
-/// A directory of one test, removed at its end.
-struct TestDirectory(PathBuf);
-
-impl TestDirectory {
-    fn new(name: &str) -> Self {
-        let path = env::temp_dir().join(format!("document-{name}-{}", process::id()));
-        fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-
-    fn write(&self, name: &str, bytes: &[u8]) -> PathBuf {
-        let path = self.0.join(name);
-        fs::write(&path, bytes).unwrap();
-        path
-    }
-}
-
-impl Drop for TestDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn what_fits_is_whole() {
     let settings = TailSettings::default();
@@ -60,7 +40,7 @@ fn what_fits_is_whole() {
 }
 
 #[test]
-fn a_cut_inside_a_line_drops_the_line() {
+fn a_cut_inside_a_line_drops_the_line_unless_it_is_the_only_one() {
     let settings = create_settings(6, 100);
     for (bytes, text) in [
         ("one\ntwo\n", "two\n"),

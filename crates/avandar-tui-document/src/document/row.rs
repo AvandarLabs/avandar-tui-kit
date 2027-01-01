@@ -126,6 +126,7 @@ impl DocumentRow {
     }
 
     /// Says which line the row belongs to after earlier lines went.
+    /// `RowWindow::drop_lines` calls this.
     pub(crate) const fn move_to_line(&mut self, document_line: usize) {
         self.document_line = document_line;
     }
@@ -141,12 +142,14 @@ impl DocumentRow {
     }
 
     /// Whether the row only frames or spaces a table.
+    /// `DocumentState::covers_record` skips such rows.
     #[cfg(feature = "markdown")]
     pub(crate) const fn is_frame(&self) -> bool {
         self.is_frame
     }
 
     /// The column after the prefix: where a table's left border stands.
+    /// `DocumentState::covers_record` starts a record there.
     #[cfg(feature = "markdown")]
     pub(crate) const fn text_column(&self) -> u32 {
         self.text_column

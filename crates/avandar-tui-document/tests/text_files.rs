@@ -1,8 +1,10 @@
 //! Which files an editor should open.
 
-use std::{env, fs, process};
+#[path = "common/directory.rs"]
+mod directory;
 
 use avandar_tui_document::{is_probably_text, is_text_file};
+use directory::TestDirectory;
 
 #[test]
 fn text_has_a_byte_order_mark_or_no_zero_byte() {
@@ -22,8 +24,7 @@ fn text_has_a_byte_order_mark_or_no_zero_byte() {
 
 #[test]
 fn a_file_is_judged_by_its_start() {
-    let directory = env::temp_dir().join(format!("document-text-{}", process::id()));
-    fs::create_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("text");
     let mut long_text = vec![b'a'; 8 * 1024];
     long_text.push(0);
     for (name, bytes, is_text) in [
@@ -32,11 +33,9 @@ fn a_file_is_judged_by_its_start() {
         ("a.png", b"\x89PNG\r\n\x1A\n\0\0", false),
         ("long.txt", &long_text, true),
     ] {
-        let path = directory.join(name);
-        fs::write(&path, bytes).unwrap();
+        let path = directory.write(name, bytes);
         assert_eq!(is_text_file(&path), is_text, "{name}");
     }
-    assert!(is_text_file(&directory.join("missing")));
-    assert!(!is_text_file(&directory));
-    fs::remove_dir_all(&directory).unwrap();
+    assert!(is_text_file(&directory.0.join("missing")));
+    assert!(!is_text_file(&directory.0));
 }

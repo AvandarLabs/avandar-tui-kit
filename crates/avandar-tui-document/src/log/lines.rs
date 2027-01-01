@@ -2,8 +2,8 @@
 
 use crate::document::logical_line::LogicalLine;
 
-/// Lines that go from the front as others come at the end, and stay next to
-/// each other in memory.
+/// The lines [`LogState`](super::LogState) keeps: they go from the front as
+/// others come at the end, and stay next to each other in memory.
 #[derive(Clone, Default)]
 pub struct LineBuffer {
     lines: Vec<LogicalLine>,

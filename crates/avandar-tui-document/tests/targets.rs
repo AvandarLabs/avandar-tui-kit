@@ -9,14 +9,14 @@ use avandar_tui_document::{
 };
 use common::create_view;
 
-fn path_target(path: &str, line: Option<u32>) -> Target {
+fn create_path_target(path: &str, line: Option<u32>) -> Target {
     Target::Path(PathTarget {
         path: PathBuf::from(path),
         line,
     })
 }
 
-fn url_target(url: &str) -> Target {
+fn create_url_target(url: &str) -> Target {
     Target::Url(url.to_owned())
 }
 
@@ -38,7 +38,7 @@ fn a_line_reference_gives_its_first_line() {
     ] {
         for style in [PathStyle::Posix, PathStyle::Windows] {
             let target = Target::from_token(token, style);
-            assert_eq!(target, Some(path_target(path, line)), "{token}");
+            assert_eq!(target, Some(create_path_target(path, line)), "{token}");
         }
     }
 }
@@ -48,13 +48,21 @@ fn a_range_of_columns_leaves_the_line() {
     for token in ["a.rs:12:5", "a.rs:12:5-9", "a.rs:12:5-13:1"] {
         for style in [PathStyle::Posix, PathStyle::Windows] {
             let target = Target::from_token(token, style);
-            assert_eq!(target, Some(path_target("a.rs", Some(12))), "{token}");
+            assert_eq!(
+                target,
+                Some(create_path_target("a.rs", Some(12))),
+                "{token}"
+            );
         }
     }
+}
+
+#[test]
+fn a_malformed_column_range_stays_in_the_path() {
     for token in ["a.rs:12:5-", "a.rs:12:-9", "a.rs:12:5-x", "a.rs:12:five"] {
         for style in [PathStyle::Posix, PathStyle::Windows] {
             let target = Target::from_token(token, style);
-            assert_eq!(target, Some(path_target(token, None)), "{token}");
+            assert_eq!(target, Some(create_path_target(token, None)), "{token}");
         }
     }
 }
@@ -70,7 +78,7 @@ fn a_windows_path_keeps_its_drive_and_its_share() {
         (r"src\main", r"src\main", None),
     ] {
         let target = Target::from_token(token, PathStyle::Windows);
-        assert_eq!(target, Some(path_target(path, line)), "{token}");
+        assert_eq!(target, Some(create_path_target(path, line)), "{token}");
     }
     assert_eq!(Target::from_token(r"src\main", PathStyle::Posix), None);
 }
@@ -88,7 +96,11 @@ fn punctuation_around_a_token_is_dropped() {
         "a/b.rs:12:",
     ] {
         let target = Target::from_token(token, PathStyle::Posix);
-        assert_eq!(target, Some(path_target("a/b.rs", Some(12))), "{token}");
+        assert_eq!(
+            target,
+            Some(create_path_target("a/b.rs", Some(12))),
+            "{token}"
+        );
     }
 }
 
@@ -100,7 +112,7 @@ fn an_address_is_http_or_https_and_nothing_else() {
         ("[docs](https://example.com/a)", "https://example.com/a"),
     ] {
         let target = Target::from_token(token, PathStyle::Posix);
-        assert_eq!(target, Some(url_target(url)), "{token}");
+        assert_eq!(target, Some(create_url_target(url)), "{token}");
     }
     for token in [
         "ftp://example.com/a",
@@ -129,10 +141,13 @@ fn a_relative_path_is_joined_to_a_directory() {
         line: Some(3),
     });
     assert_eq!(resolve("src/a.rs:3"), expected);
-    assert_eq!(resolve("/etc/hosts"), path_target("/etc/hosts", None));
+    assert_eq!(
+        resolve("/etc/hosts"),
+        create_path_target("/etc/hosts", None)
+    );
     assert_eq!(
         resolve("https://example.com"),
-        url_target("https://example.com")
+        create_url_target("https://example.com")
     );
 }
 
@@ -176,7 +191,7 @@ fn the_cursor_finds_a_token_that_two_rows_share() {
         let _ = state.apply(DocumentMotion::Down(1));
         assert_eq!(
             state.target_under_cursor(PathStyle::Posix),
-            Some(path_target("src/document/state.rs", Some(12))),
+            Some(create_path_target("src/document/state.rs", Some(12))),
             "{num_down}"
         );
     }
@@ -196,7 +211,7 @@ fn the_logical_cursor_names_a_target_before_layout() {
     assert_eq!(state.token_under_cursor(), Some("src/main.rs:12"));
     assert_eq!(
         state.target_under_cursor(PathStyle::Posix),
-        Some(path_target("src/main.rs", Some(12)))
+        Some(create_path_target("src/main.rs", Some(12)))
     );
 }
 
@@ -225,7 +240,7 @@ fn a_hidden_header_does_not_open_its_file() {
         assert_eq!(state.token_under_cursor(), Some(path));
         assert_eq!(
             state.target_under_cursor(PathStyle::Posix),
-            Some(path_target(path, None))
+            Some(create_path_target(path, None))
         );
     }
     let empty = "| src/hidden.rs | B |\n|-|-|\n| | |";
@@ -244,7 +259,7 @@ fn a_cut_table_cell_still_names_its_whole_path() {
     let _ = state.apply(DocumentMotion::End);
     assert_eq!(
         state.target_under_cursor(PathStyle::Posix),
-        Some(path_target("src/document/state.rs", None))
+        Some(create_path_target("src/document/state.rs", None))
     );
 }
 
@@ -277,6 +292,10 @@ fn what_only_looks_like_an_address_is_left_out() {
     ] {
         assert!(find_urls(text).is_empty(), "{text}");
     }
+}
+
+#[test]
+fn an_address_in_quoting_marks_is_found() {
     assert_eq!(find_urls("`https://a.example`"), ["https://a.example"]);
     assert_eq!(
         find_urls("\u{ab}https://é.example\u{bb}"),
@@ -336,8 +355,6 @@ fn a_token_with_whitespace_is_not_a_path() {
         "foo.rs\tbar.rs",
         "foo.rs\nbar.rs",
         "foo.rs\u{2003}bar.rs",
-        "word",
-        "file:///tmp/a.rs",
     ] {
         for style in [PathStyle::Posix, PathStyle::Windows] {
             assert_eq!(Target::from_token(token, style), None, "{token:?}");
@@ -346,11 +363,20 @@ fn a_token_with_whitespace_is_not_a_path() {
     for style in [PathStyle::Posix, PathStyle::Windows] {
         assert_eq!(
             Target::from_token("src/main.rs:12:5", style),
-            Some(path_target("src/main.rs", Some(12)))
+            Some(create_path_target("src/main.rs", Some(12)))
         );
         assert_eq!(
             Target::from_token("https://example.com", style),
-            Some(url_target("https://example.com"))
+            Some(create_url_target("https://example.com"))
         );
+    }
+}
+
+#[test]
+fn a_word_and_a_file_address_name_nothing() {
+    for token in ["word", "file:///tmp/a.rs"] {
+        for style in [PathStyle::Posix, PathStyle::Windows] {
+            assert_eq!(Target::from_token(token, style), None, "{token:?}");
+        }
     }
 }

@@ -43,7 +43,7 @@ fn a_view_without_cells_copies_no_line() {
 }
 
 #[test]
-fn lines_replaced_are_never_held_past_the_cap() {
+fn lines_replaced_are_held_at_most_twice_the_cap_and_one() {
     for max_lines in [0, 1, 10] {
         let settings = LogSettings {
             max_lines,

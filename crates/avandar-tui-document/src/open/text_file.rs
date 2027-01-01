@@ -18,7 +18,8 @@ pub fn is_probably_text(bytes: &[u8]) -> bool {
 }
 
 /// Whether an editor should open `path`. A missing, empty or unreadable file
-/// counts as text, and a directory does not. Reads at most 8 KiB.
+/// counts as text. Anything else that is not a regular file, such as a
+/// directory or a pipe, does not. Reads at most 8 KiB.
 #[must_use]
 pub fn is_text_file(path: &Path) -> bool {
     let Ok(metadata) = fs::metadata(path) else {

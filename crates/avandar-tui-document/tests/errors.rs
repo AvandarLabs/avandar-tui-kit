@@ -6,10 +6,10 @@ use std::path::PathBuf;
 
 use avandar_tui_document::DocumentError;
 
-#[test]
-fn each_error_says_what_failed() {
+/// Each error with its sentence and whether it keeps a cause.
+fn create_cases() -> [(DocumentError, &'static str, bool); 5] {
     let source = || io::Error::from(io::ErrorKind::PermissionDenied);
-    for (error, sentence, has_source) in [
+    [
         (
             DocumentError::ReadLog {
                 path: PathBuf::from("app.log"),
@@ -48,7 +48,12 @@ fn each_error_says_what_failed() {
             "revealing an address is not supported here",
             false,
         ),
-    ] {
+    ]
+}
+
+#[test]
+fn each_error_says_what_failed() {
+    for (error, sentence, has_source) in create_cases() {
         assert_eq!(error.to_string(), sentence);
         assert_eq!(error.source().is_some(), has_source, "{sentence}");
     }

@@ -72,15 +72,14 @@ impl RowWindow {
 
     /// Takes the rows of a new layout. What was at the top stays there.
     pub fn set_rows(&mut self, rows: Vec<DocumentRow>) {
-        self.widest_row = rows.iter().map(DocumentRow::num_cells).max().unwrap_or(0);
+        self.widest_row = widest_of(&rows);
         self.rows = rows;
         self.wanted_row = self.row_of(self.anchor);
     }
 
     /// Adds the rows of lines that came at the end.
     pub fn push_rows(&mut self, rows: Vec<DocumentRow>) {
-        let widest_row = rows.iter().map(DocumentRow::num_cells).max().unwrap_or(0);
-        self.widest_row = self.widest_row.max(widest_row);
+        self.widest_row = self.widest_row.max(widest_of(&rows));
         self.rows.extend(rows);
     }
 
@@ -93,11 +92,10 @@ impl RowWindow {
         }
         let num_rows = rows_of_line(&self.rows, num_lines).start;
         self.rows.drain(..num_rows);
-        self.widest_row = 0;
         for row in &mut self.rows {
             row.move_to_line(row.document_line() - num_lines);
-            self.widest_row = self.widest_row.max(row.num_cells());
         }
+        self.widest_row = widest_of(&self.rows);
         self.first.row = self.first.row.saturating_sub(num_rows);
         self.wanted_row = self.wanted_row.saturating_sub(num_rows);
         let line = self.anchor.position.line.checked_sub(num_lines);
@@ -331,6 +329,11 @@ pub fn rows_moved(first_row_before: usize, first_row_after: usize) -> i32 {
     } else {
         distance
     }
+}
+
+/// The number of cells of the widest of `rows`.
+fn widest_of(rows: &[DocumentRow]) -> u32 {
+    rows.iter().map(DocumentRow::num_cells).max().unwrap_or(0)
 }
 
 /// The rows that draw one logical line. Where they would be when none does.

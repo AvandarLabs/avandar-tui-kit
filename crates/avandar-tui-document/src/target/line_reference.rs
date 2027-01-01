@@ -11,13 +11,13 @@ pub fn split_line_reference(token: &str, path_style: PathStyle) -> (&str, Option
     } else {
         0
     };
-    for (colon, _) in token[search_start..].match_indices(':') {
-        let colon = search_start + colon;
-        if let Some(line) = read_line(&token[colon + 1..]) {
-            return (&token[..colon], Some(line));
-        }
-    }
-    (token, None)
+    token[search_start..]
+        .match_indices(':')
+        .find_map(|(colon, _)| {
+            let colon = search_start + colon;
+            read_line(&token[colon + 1..]).map(|line| (&token[..colon], Some(line)))
+        })
+        .unwrap_or((token, None))
 }
 
 /// Whether a token starts with `C:\` or `C:/`.
@@ -25,8 +25,7 @@ const fn starts_with_drive(token: &str) -> bool {
     matches!(token.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic())
 }
 
-/// The first line of a reference, or `None` when `reference` is something
-/// else.
+/// The first line of a reference, or `None` when `reference` is something else.
 fn read_line(reference: &str) -> Option<u32> {
     let (lines, column) = reference
         .split_once(':')
