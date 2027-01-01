@@ -4,7 +4,12 @@
 
 mod common;
 
-use std::{process::Command, sync::mpsc, thread, time::Duration};
+use std::{
+    process::Command,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
 
 use avandar_tui_tasks::{AsyncProcess, ProcessError, ProcessSettings, ProcessStream, StreamMode};
 use common::{Family, LONG, Listener, fixture};
@@ -13,6 +18,46 @@ use tokio::runtime::{Builder, Runtime};
 fn create_runtimes() -> [Runtime; 2] {
     [Builder::new_current_thread(), Builder::new_multi_thread()]
         .map(|mut builder| builder.enable_time().build().unwrap())
+}
+
+/// A runtime whose only blocking thread is taken until `gate` is dropped.
+///
+/// The gate stands first. A test that fails opens it before it drops the
+/// runtime, which waits for that thread.
+struct BusyPool {
+    gate: mpsc::Sender<()>,
+    runtime: Runtime,
+}
+
+fn create_busy_pools() -> [BusyPool; 2] {
+    [Builder::new_current_thread(), Builder::new_multi_thread()].map(|mut builder| {
+        let runtime = builder
+            .enable_time()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let (gate, is_open) = mpsc::channel::<()>();
+        let (say_taken, is_taken) = mpsc::channel();
+        runtime.spawn_blocking(move || {
+            say_taken.send(()).unwrap();
+            let _ = is_open.recv();
+        });
+        is_taken.recv_timeout(LONG).expect("the pool has no thread");
+        BusyPool { gate, runtime }
+    })
+}
+
+/// Starts a child with a grandchild of this `kind`.
+fn start_family(
+    runtime: &Runtime,
+    kind: &str,
+    settings: ProcessSettings,
+) -> (AsyncProcess, Family) {
+    let listener = Listener::new();
+    let command = fixture(&["parent", &listener.address(), kind]);
+    let _guard = runtime.enter();
+    let process = AsyncProcess::spawn(command, settings).unwrap();
+    (process, Family::accept(&listener))
 }
 
 /// The future's answer. A test whose answer never comes fails here.
@@ -247,4 +292,157 @@ fn an_async_process_needs_a_runtime() {
     let error = AsyncProcess::spawn(fixture(&["exit", "0"]), patient()).unwrap_err();
 
     assert!(matches!(error, ProcessError::NoRuntime));
+}
+
+#[test]
+fn a_timeout_needs_no_free_blocking_thread() {
+    for pool in create_busy_pools() {
+        let listener = Listener::new();
+        let command = fixture(&["hold", &listener.address(), "child"]);
+        let mut settings = patient();
+        settings.timeout = Some(Duration::from_millis(1));
+        let guard = pool.runtime.enter();
+        let process = AsyncProcess::spawn(command, settings).unwrap();
+        drop(guard);
+
+        // The child is collected only on evidence that nothing attached to it
+        // is left.
+        let started = Instant::now();
+        while process.child_pid().is_some() {
+            assert!(started.elapsed() < LONG, "nobody ended the child");
+            thread::yield_now();
+        }
+        drop(pool.gate);
+
+        let error = pool.runtime.block_on(within(process.finish()));
+        assert!(matches!(error, Err(ProcessError::TimedOut { .. })));
+    }
+}
+
+#[test]
+fn a_drop_needs_no_free_blocking_thread() {
+    for pool in create_busy_pools() {
+        let (process, mut family) = start_family(&pool.runtime, "loud", patient());
+
+        drop(process);
+
+        family.wait_until_gone();
+    }
+}
+
+#[test]
+fn the_cleanup_after_a_normal_end_needs_no_free_blocking_thread() {
+    for pool in create_busy_pools() {
+        let mut settings = patient();
+        // As above: on Windows the grandchild holds the child's streams.
+        if cfg!(windows) {
+            settings.stream_grace = Duration::from_millis(100);
+        }
+        let (process, mut family) = start_family(&pool.runtime, "quiet", settings);
+
+        family.child.end_normally();
+
+        family.wait_until_gone();
+        drop(pool.gate);
+        let output = pool.runtime.block_on(within(process.finish())).unwrap();
+        assert!(output.status.success());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_drop_with_a_stream_held_outside_needs_no_free_blocking_thread() {
+    for pool in create_busy_pools() {
+        let (process, mut family) = start_family(&pool.runtime, "apart", patient());
+
+        drop(process);
+
+        family.child.wait_until_closed();
+        assert!(family.grandchild.is_alive());
+    }
+}
+
+#[test]
+fn a_shutdown_ends_the_processes_its_futures_hold_while_no_blocking_thread_is_free() {
+    for pool in create_busy_pools() {
+        let listener = Listener::new();
+        let command = fixture(&["parent", &listener.address(), "loud"]);
+        let _run = pool.runtime.spawn(async {
+            AsyncProcess::spawn(command, patient())
+                .unwrap()
+                .finish()
+                .await
+        });
+        let mut family = pool.runtime.block_on(accept_family(listener));
+
+        pool.runtime.shutdown_background();
+
+        family.wait_until_gone();
+        drop(pool.gate);
+    }
+}
+
+#[test]
+fn a_runtime_dropped_after_the_process_waits_for_the_cleanup() {
+    for runtime in create_runtimes() {
+        let (process, mut family) = start_family(&runtime, "loud", patient());
+
+        let (send, receive) = mpsc::channel();
+        thread::spawn(move || {
+            drop(process);
+            drop(runtime);
+            send.send(())
+        });
+        receive.recv_timeout(LONG).expect("the runtime did not end");
+
+        assert!(!family.child.is_alive() && !family.grandchild.is_alive());
+    }
+}
+
+#[test]
+fn a_shutdown_alone_does_not_end_a_run_that_is_owned_elsewhere() {
+    for runtime in create_runtimes() {
+        let listener = Listener::new();
+        let command = fixture(&["hold", &listener.address(), "child"]);
+        let guard = runtime.enter();
+        let process = AsyncProcess::spawn(command, patient()).unwrap();
+        drop(guard);
+        let mut child = listener.accept();
+        // Blocking tasks start in the order they came. Once this one has run,
+        // the run's own has started, and no shutdown discards it.
+        let later_task = runtime.spawn_blocking(|| ());
+        runtime.block_on(within(later_task)).unwrap();
+
+        runtime.shutdown_background();
+
+        assert!(child.is_alive());
+        child.end_normally();
+        let [other, _] = create_runtimes();
+        let output = other.block_on(within(process.finish())).unwrap();
+        assert!(output.status.success());
+    }
+}
+
+#[test]
+fn a_runtime_that_discards_the_blocking_task_cancels_the_run() {
+    for runtime in create_runtimes() {
+        let listener = Listener::new();
+        let command = fixture(&["hold", &listener.address(), "child"]);
+        let handle = runtime.handle().clone();
+        // From here on the runtime discards every blocking task it is given.
+        runtime.shutdown_background();
+
+        // On a thread, because this waits for the end of the child.
+        let (send, receive) = mpsc::channel();
+        thread::spawn(move || {
+            let _guard = handle.enter();
+            send.send(AsyncProcess::spawn(command, patient()))
+        });
+        let process = receive.recv_timeout(LONG).expect("no process").unwrap();
+
+        assert_eq!(process.child_pid(), None);
+        let [other, _] = create_runtimes();
+        let error = other.block_on(within(process.finish()));
+        assert!(matches!(error, Err(ProcessError::Cancelled)));
+    }
 }

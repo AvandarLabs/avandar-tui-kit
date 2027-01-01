@@ -18,22 +18,27 @@ use crate::{
         Process, ProcessError, ProcessLine, ProcessOutput, ProcessSettings,
         board::{Board, NextLine},
         run::drive,
+        streams::IdleThread,
     },
     worker::{discard, run_caught},
 };
 
 /// [`Process`] for async code.
 ///
-/// It is a [`Process`], driven on one thread of tokio's blocking pool: limits,
-/// timeouts, cleanup and errors are the same. Dropping it, or a future that
-/// holds it, cancels the run.
+/// It is a [`Process`], driven on a thread of its own, which is started before
+/// the child: limits, timeouts, cleanup and errors are the same. Dropping it,
+/// or a future that holds it, cancels the run. That thread starts the cleanup
+/// within 25 ms and waits at most the cleanup budget, and a reaper takes over
+/// what is left. It does not wait any longer for an output stream that
+/// something outside the group holds. None of this needs a free thread of
+/// tokio's blocking pool.
 ///
-/// It holds one thread of tokio's blocking pool for the whole run. While no
-/// thread is free, nothing follows the child: no timeout, no cleanup and no
-/// wake-up for `next_line`. Once it has a thread, a cancel starts the cleanup
-/// within 25 ms. That takes at most the cleanup budget. A dropped
-/// `AsyncProcess` does not wait any longer for an output stream that something
-/// outside the group holds.
+/// Each run also submits one blocking task to its Tokio runtime. That task may
+/// queue. Once running, it occupies one thread of the blocking pool until the
+/// run ends. If the runtime discards the task, it cancels the run. Only the
+/// wake-up for [`next_line`](Self::next_line) and the result of
+/// [`finish`](Self::finish) may wait for a free thread of that pool. Do not
+/// block its last thread on them.
 ///
 /// A runtime that is dropped waits for its blocking threads, so drop this
 /// before the runtime. `shutdown_background` does not wait: an app that uses
@@ -46,14 +51,16 @@ pub struct AsyncProcess {
 }
 
 impl AsyncProcess {
-    /// Starts `command` as [`Process::spawn`] does. The timeout starts now.
+    /// Starts `command` as [`Process::spawn`] does, with one more thread, which
+    /// drives the run. The timeout starts now.
     ///
     /// # Errors
     ///
     /// [`ProcessError::NoRuntime`] outside a runtime, or
-    /// [`ProcessError::Start`], also when no thread could be started. When
-    /// the system refuses tokio a thread, the app's panic hook has run on the
-    /// calling thread.
+    /// [`ProcessError::Start`], also when a thread could not be started. No
+    /// child is running then. When the system refuses tokio a thread, the
+    /// app's panic hook has run on the calling thread. A busy blocking pool
+    /// alone is no error.
     pub fn spawn(command: Command, settings: ProcessSettings) -> Result<Self, ProcessError> {
         let Ok(runtime) = Handle::try_current() else {
             // The command may hold the app's values, and dropping them may
@@ -61,10 +68,10 @@ impl AsyncProcess {
             discard(command);
             return Err(ProcessError::NoRuntime);
         };
-        // The thread is asked for before the child is started, so a child is
-        // never left without one.
-        let hand_over = match start_driver_thread(&runtime) {
-            Ok(hand_over) => hand_over,
+        // Asked for before the child is started, so a child is never left
+        // without its supervisor, and a refusal leaves no child.
+        let (supervisor, hand_over) = match start_supervision(&runtime) {
+            Ok(supervision) => supervision,
             Err(error) => {
                 discard(command);
                 return Err(error);
@@ -75,15 +82,23 @@ impl AsyncProcess {
         let cancel = CancelToken::new();
         let has_news = Arc::new(Notify::new());
         let (sender, result) = oneshot::channel();
+        let (is_running, run_ended) = mpsc::channel();
         let driver = Driver {
             process,
             cancel: cancel.clone(),
             sender,
             has_news: NotifyOnDrop(Arc::clone(&has_news)),
         };
-        // A runtime that is shutting down takes no driver, and dropping it
-        // here ends the child.
-        drop(hand_over.send(driver));
+        supervisor.give(move || {
+            driver.run();
+            drop(is_running);
+        });
+        // A runtime that has shut down discarded the task at once. The tie is
+        // then dropped here, which ends the child.
+        drop(hand_over.send(RuntimeTie {
+            cancel: cancel.clone(),
+            run_ended,
+        }));
         Ok(Self {
             board,
             cancel,
@@ -117,8 +132,8 @@ impl AsyncProcess {
     /// # Errors
     ///
     /// As [`run_process`](crate::run_process): after `CleanupIncomplete` a
-    /// reaper goes on. [`ProcessError::Cancelled`] when the runtime went away
-    /// first.
+    /// reaper goes on. [`ProcessError::Cancelled`] when the runtime discarded
+    /// the run's blocking task.
     pub async fn finish(mut self) -> Result<ProcessOutput, ProcessError> {
         let result = (&mut self.result).await;
         result.unwrap_or(Err(ProcessError::Cancelled))
@@ -142,9 +157,8 @@ impl fmt::Debug for AsyncProcess {
     }
 }
 
-/// What the blocking thread works on. The fields are dropped in this order,
-/// so whoever waits for a line hears of every way out, also of a runtime that
-/// never ran this.
+/// What the supervisor works on. The fields are dropped in this order, so
+/// whoever waits for a line hears of every way out.
 struct Driver {
     process: Process,
     cancel: CancelToken,
@@ -161,22 +175,42 @@ impl Driver {
     }
 }
 
-/// Asks for a blocking thread that drives whatever it is sent. It ends when
-/// the sender is dropped without sending.
-fn start_driver_thread(runtime: &Handle) -> Result<mpsc::Sender<Driver>, ProcessError> {
-    let (hand_over, handed_over) = mpsc::channel::<Driver>();
+/// Ties a run to its runtime. A Tokio blocking task waits with it for the end
+/// of the run. When the runtime discards that task, dropping this cancels the
+/// run and waits for its cleanup.
+struct RuntimeTie {
+    cancel: CancelToken,
+    /// Nothing is sent: this ends with the run.
+    run_ended: mpsc::Receiver<()>,
+}
+
+impl Drop for RuntimeTie {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        let _ = self.run_ended.recv();
+    }
+}
+
+/// Starts the thread that drives a run, and submits the blocking task that
+/// ties it to `runtime`. Each ends when it is given nothing.
+fn start_supervision(
+    runtime: &Handle,
+) -> Result<(IdleThread, mpsc::Sender<RuntimeTie>), ProcessError> {
+    let supervisor =
+        IdleThread::start("tasks-driver").map_err(|source| ProcessError::Start { source })?;
+    let (hand_over, handed_over) = mpsc::channel::<RuntimeTie>();
     // Tokio panics when the system refuses a thread.
     run_caught(|| {
         runtime.spawn_blocking(move || {
-            if let Ok(driver) = handed_over.recv() {
-                driver.run();
+            if let Ok(tie) = handed_over.recv() {
+                let _ = tie.run_ended.recv();
             }
         })
     })
     .map_err(|_| ProcessError::Start {
         source: io::Error::other("no thread to follow the child"),
     })?;
-    Ok(hand_over)
+    Ok((supervisor, hand_over))
 }
 
 struct NotifyOnDrop(Arc<Notify>);
@@ -184,5 +218,33 @@ struct NotifyOnDrop(Arc<Notify>);
 impl Drop for NotifyOnDrop {
     fn drop(&mut self) {
         self.0.notify_one();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{asynchronous::testing::on_both_runtimes, worker::refusal};
+
+    #[test]
+    fn a_thread_that_would_not_start_leaves_no_child() {
+        // The one that drives the run, the one that owns the child, and one
+        // for each output.
+        for num_started in 0..4 {
+            on_both_runtimes(|| async move {
+                let mut script = vec![false; num_started];
+                script.push(true);
+                refusal::script(&script);
+                // An attempt to start this would say that it was not found.
+                let command = Command::new("avandar-tui-tasks-no-such-program");
+
+                let error = AsyncProcess::spawn(command, ProcessSettings::default()).unwrap_err();
+
+                let ProcessError::Start { source } = error else {
+                    panic!("a refused thread is a failed start, not {error:?}");
+                };
+                assert_eq!(source.to_string(), "refused by the test");
+            });
+        }
     }
 }

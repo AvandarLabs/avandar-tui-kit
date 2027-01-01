@@ -60,9 +60,9 @@ stopped from outside. Work that must not overlap goes through a lane.
   call replaces is dropped after the lock is free. So no lock is poisoned
   halfway through a change, and a poisoned one is used again.
 - **A panic is a value.** `worker.rs` is the only place where the crate starts
-  a thread of its own. The tokio forms use the runtime's. A panic in the app's
-  code there is caught, including one from a result whose destructor panics
-  when nobody takes it.
+  a thread of its own. `AsyncTask` and `AsyncWatch` use the runtime's. A panic
+  in the app's code there is caught, including one from a result whose
+  destructor panics when nobody takes it.
 - **Private text stays private.** Input in an `InputQueue` appears in `Debug`
   as a count. `Debug`, `Display` and errors show at most the lengths of failure
   notes, panic messages and a child's input, output and lines. They omit the
@@ -170,14 +170,22 @@ the current runtime and are read without waiting, like the thread forms.
 Cancelling or dropping a finished `AsyncTask` drops its uncollected result
 on the calling thread. As for `Task`, the destructor must not block. If it
 panics, the hook runs on that thread before the panic is caught.
-`AsyncProcess` is a `Process` that one thread of tokio's blocking pool polls, so
-limits, cleanup and errors are the same code.
 
-It holds that one thread for the whole run. While no thread is free, nothing
-follows the child: no timeout, no cleanup and no wake-up for `next_line`. Once
-it has a thread, a cancel starts the cleanup within 25 ms. That takes at most
-the cleanup budget. A reader more than `num_lines_kept` lines behind misses the
-oldest lines.
+`AsyncProcess` is a `Process` driven on a thread of its own, which is started
+before the child, so limits, cleanup and errors are the same code. The timeout
+runs from `spawn`. Dropping it, or a future that holds it, cancels the run: that
+thread starts the cleanup within 25 ms and waits at most the cleanup budget, and
+the reaper takes over what is left. None of this needs a free thread of tokio's
+blocking pool, and a busy pool alone never refuses a start.
+
+Each run also submits one blocking task to its Tokio runtime, which ties the two
+together. That task may queue. Once running, it occupies one thread of the
+blocking pool until the run ends. If the runtime discards the task, it cancels
+the run. While the task survives, a shutdown alone does not cancel a run that is
+owned outside the runtime. Only the wake-up for `next_line` and the result of
+`finish` may wait for a free thread of that pool. Do not block its last thread
+on them. A reader more than `num_lines_kept` lines behind misses the oldest
+lines.
 
 An app drops it before the runtime: a runtime that is dropped waits for its
 blocking threads.

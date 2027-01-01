@@ -185,8 +185,10 @@ under the lock, and a thread whose panic becomes a value.
 
 Without features the crate uses the standard library alone. `process` adds
 [child processes](tasks.md#child-processes), and `tokio` adds async forms, which
-are the same parts on the app's own runtime. The umbrella passes both on under
-the same names.
+are the same parts on the app's own runtime. Only a child process is still
+driven on a thread of the crate's, and [tied to that
+runtime](tasks.md#on-tokio). The umbrella passes both features on under the same
+names.
 
 A child belongs to one thread, the keeper. It alone looks at the child, signals
 it and collects it, and follows orders that are left on a board for it. Two

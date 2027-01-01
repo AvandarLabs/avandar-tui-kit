@@ -1,8 +1,10 @@
 //! [`Task`](crate::Task), [`Watch`](crate::Watch) and, with the `process`
 //! feature, `Process` for apps that run on tokio.
 //!
-//! They run on the runtime the app already has, and are types of their own, so
-//! the forms on threads know nothing of a runtime.
+//! `AsyncTask` and `AsyncWatch` run on the runtime the app already has.
+//! `AsyncProcess` is driven on a thread of its own and tied to that runtime.
+//! All are types of their own, so the forms on threads know nothing of a
+//! runtime.
 //!
 //! An aborted future is dropped at its next pause. One that never pauses
 //! cannot be aborted.

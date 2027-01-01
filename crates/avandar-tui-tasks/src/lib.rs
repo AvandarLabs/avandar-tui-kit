@@ -39,7 +39,8 @@
 //! - Threads are named, and each part's docs say how many it starts: [`Task`]
 //!   one per start, [`Watch`] one, [`JobLanes`] one per running job, and
 //!   `Process` one that owns the child, one for each output it reads and one
-//!   while it writes input.
+//!   while it writes input. `AsyncProcess` starts the same ones and one that
+//!   drives the run, and submits one blocking task to its runtime.
 //! - Work and results are `Send + 'static`. The app's state stays on its own
 //!   thread.
 //! - Nothing of the app's runs under a lock.

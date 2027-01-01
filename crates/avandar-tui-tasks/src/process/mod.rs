@@ -123,7 +123,7 @@ mod keeper;
 mod output;
 pub(crate) mod run;
 mod settings;
-mod streams;
+pub(crate) mod streams;
 
 #[cfg(test)]
 #[path = "../../tests/common/mod.rs"]

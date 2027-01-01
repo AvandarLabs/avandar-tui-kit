@@ -1149,11 +1149,17 @@ impl Debug for AsyncProcess; // the id and the state
   thread before the panic is caught. During a race the last owner drops it.
 - `AsyncWatch` needs the runtime's timer. Without it the computation panics,
   and `status()` says so.
-- **`AsyncProcess` is `Process`**, driven on one thread of tokio's blocking
-  pool. Limits, process life, order and errors are the same code. Dropping it,
-  or a future that holds it, cancels the run. That thread starts the cleanup
-  within 25 ms and waits at most the cleanup budget, and the reaper takes over
-  what is left.
+- **`AsyncProcess` is `Process`**, driven on a thread of its own, which is
+  started before the child. Limits, process life, order and errors are the same
+  code. The timeout runs from `spawn`. Dropping it, or a future that holds it,
+  cancels the run: that thread starts the cleanup within 25 ms and waits at most
+  the cleanup budget, and the reaper takes over what is left. None of this needs
+  a free thread of tokio's blocking pool.
+- Each run also submits one blocking task to its Tokio runtime. That task may
+  queue. Once running, it occupies one blocking thread until the run ends. If
+  the runtime discards the task, it cancels the run. Only the wake-up for
+  `next_line` and the result of `finish` may wait for that thread. Do not block
+  the last pool thread on them.
 - A runtime that is dropped waits for its blocking threads, so for that budget
   as well. `shutdown_background` does not wait. An app that uses it finishes
   its processes first.
@@ -1333,7 +1339,7 @@ is left, and answers the probe or the share from the `run` in the error.
 | `process-wrap` only on Windows | The standard library and `rustix` do all of it on Unix, and `process-wrap` collects as it looks | Both on Unix |
 | An incomplete cleanup is an error with the run's result inside | A finished run must mean that everything is gone, and the output must not be lost | A finished run with a flag that nobody reads; an error without the output |
 | Detached processes stay with the standard library | Nothing about them needs this crate, and an owned child can never slip out | A `detach` method; a second kind of `Process` |
-| The async process is the thread process on tokio's blocking pool | One implementation of limits and cleanup, and no `process` or `signal` feature of tokio | `process-wrap`'s tokio side, whose drop ends only the child on Unix |
+| The async process is the thread process on a thread of its own, tied to its runtime by a Tokio blocking task | One implementation of limits and cleanup, no `process` or `signal` feature of tokio, and a timeout and a cancel that do not wait for a busy pool | `process-wrap`'s tokio side, whose drop ends only the child on Unix; driving the run on the blocking pool, which leaves a child without its timeout while the pool is busy; refusing a start because no blocking thread appears free, which a call that does not wait cannot decide |
 | Past the limit, output is read and dropped by default | A child that is no longer read blocks, or dies of a closed pipe, and the reason is hard to see | Stopping to read; failing by default |
 | Old lines are dropped, never the child held up | A progress line is only useful when it is new | A bounded queue that blocks the child |
 | A panic's message is a field and is not printed | A message can quote the value that caused it. The app's panic hook has printed it already. | Printing it in the error |
