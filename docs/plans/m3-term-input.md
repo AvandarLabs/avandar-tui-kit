@@ -5960,10 +5960,10 @@ fn each_reason_reads_as_a_sentence() {
 }
 
 #[test]
-fn windows_text_is_utf_16_with_the_low_byte_first_and_no_mark() {
+fn windows_text_is_utf_16_with_the_low_byte_first_after_its_mark() {
     assert_eq!(
         tools::encode_utf16("aé🦀"),
-        [0x61, 0, 0xe9, 0, 0x3e, 0xd8, 0x80, 0xdd]
+        [0xff, 0xfe, 0x61, 0, 0xe9, 0, 0x3e, 0xd8, 0x80, 0xdd]
     );
     assert_eq!(tools::encode_utf8("aé"), [0x61, 0xc3, 0xa9]);
 }
@@ -6240,9 +6240,13 @@ pub(super) fn encode_utf8(text: &str) -> Vec<u8> {
     text.as_bytes().to_vec()
 }
 
-/// UTF-16, low byte first, which is what Windows itself uses.
+/// UTF-16, low byte first, which is what Windows itself uses, after its byte
+/// order mark. Without the mark `clip.exe` can take a short text for another
+/// encoding.
 pub(super) fn encode_utf16(text: &str) -> Vec<u8> {
-    text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    let mut bytes = vec![0xff, 0xfe];
+    bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    bytes
 }
 
 impl Tool {
@@ -6499,7 +6503,7 @@ In `crates/avandar-tui-term/src/clipboard/tests.rs`, replace:
 
 ```rust
 #[test]
-fn windows_text_is_utf_16_with_the_low_byte_first_and_no_mark() {
+fn windows_text_is_utf_16_with_the_low_byte_first_after_its_mark() {
 ```
 
 with:
@@ -6541,7 +6545,7 @@ fn an_answer_of_tmux_is_read_line_by_line() {
 }
 
 #[test]
-fn windows_text_is_utf_16_with_the_low_byte_first_and_no_mark() {
+fn windows_text_is_utf_16_with_the_low_byte_first_after_its_mark() {
 ```
 
 In `crates/avandar-tui-term/src/clipboard/tests/unix_tools.rs`, replace:
@@ -8919,7 +8923,7 @@ than some terminals take.
 
 A tool gets its text from a helper thread, so that one that reads nothing cannot
 hold the app for longer than `command_timeout`. `clip.exe` gets UTF-16, low byte
-first and with no mark. `pbcopy` is started with a UTF-8 locale, because without
+first and with a byte order mark. `pbcopy` is started with a UTF-8 locale, because without
 one it reads the text as Mac OS Roman.
 
 ## What is not covered
@@ -9079,7 +9083,7 @@ In `docs/terminals.md`, replace:
 with:
 
 ```markdown
-| Clipboard | `clip.exe` (and `OSC 52` across ConPTY when the outer terminal handles it) instead of `pbcopy`, `wl-copy` or `xclip`. `clip.exe` reads UTF-16 with no byte order mark, also for a single character. |
+| Clipboard | `clip.exe` (and `OSC 52` across ConPTY when the outer terminal handles it) instead of `pbcopy`, `wl-copy` or `xclip`. `clip.exe` reads UTF-16 with a byte order mark, also for a single character. |
 ```
 
 Run: `cargo test -p avandar-tui-term --all-features`

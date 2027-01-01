@@ -1039,7 +1039,8 @@ pub enum NoRouteReason {
   hold the app past the timeout. A tool that runs out of time is ended and
   collected. Its output streams are closed off from the start, because `xclip`
   leaves a process behind that would keep them open.
-- **`clip.exe` gets UTF-16, low byte first.** Every other tool gets UTF-8.
+- **`clip.exe` gets UTF-16, low byte first, with a byte order mark.** Without
+  the mark it read a lone `é` as another character. Every other tool gets UTF-8.
 - **Base64 is a small private function**, so no crate is added for it.
 
 ## Platform split
@@ -1437,7 +1438,7 @@ middle of a frame leaves nothing after a repaint (`panic-background`).
 | What | Proved in | First thing to try if it does not hold |
 | --- | --- | --- |
 | Many lines, long text and text outside ASCII arrive on Windows as I4 to I7 say | `m3-term-input`, `paste` on the Windows runner | Record the events that arrive, and correct the rule that misreads them |
-| `clip.exe` reads UTF-16 with no mark, down to one character | `m3-term-input`, `clipboard-tools` on the Windows runner | Write a byte order mark first |
+| `clip.exe` reads UTF-16 with a byte order mark, down to one character | `m3-term-input`, `clipboard-tools` on the Windows runner | Record the bytes it is given and what comes back |
 
 ## Decisions
 

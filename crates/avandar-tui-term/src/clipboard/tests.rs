@@ -288,10 +288,10 @@ fn an_answer_of_tmux_is_read_line_by_line() {
 }
 
 #[test]
-fn windows_text_is_utf_16_with_the_low_byte_first_and_no_mark() {
+fn windows_text_is_utf_16_with_the_low_byte_first_after_its_mark() {
     assert_eq!(
         tools::encode_utf16("aé🦀"),
-        [0x61, 0, 0xe9, 0, 0x3e, 0xd8, 0x80, 0xdd]
+        [0xff, 0xfe, 0x61, 0, 0xe9, 0, 0x3e, 0xd8, 0x80, 0xdd]
     );
     assert_eq!(tools::encode_utf8("aé"), [0x61, 0xc3, 0xa9]);
 }

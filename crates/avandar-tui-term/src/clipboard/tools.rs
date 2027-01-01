@@ -41,9 +41,13 @@ pub(super) fn encode_utf8(text: &str) -> Vec<u8> {
     text.as_bytes().to_vec()
 }
 
-/// UTF-16, low byte first, which is what Windows itself uses.
+/// UTF-16, low byte first, which is what Windows itself uses, after its byte
+/// order mark. Without the mark `clip.exe` can take a short text for another
+/// encoding.
 pub(super) fn encode_utf16(text: &str) -> Vec<u8> {
-    text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    let mut bytes = vec![0xff, 0xfe];
+    bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    bytes
 }
 
 impl Tool {
