@@ -342,6 +342,7 @@ fn every_text_comes_back_at_every_width() {
     }
 }
 
+#[track_caller]
 fn assert_drag(state: &mut DocumentState, start: Cell, end: Cell, expected: &str) {
     let end = last_cell(state, end);
     assert_copies(state, start, end, expected);

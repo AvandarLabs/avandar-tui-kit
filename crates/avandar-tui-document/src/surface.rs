@@ -1,5 +1,5 @@
-//! A document as something text can be selected in, through the map from its
-//! cells to its text.
+//! A document or a log as something text can be selected in, through the map
+//! from its cells to its text.
 
 use std::fmt;
 use std::ops::{Range, RangeInclusive};
@@ -115,9 +115,10 @@ impl DocumentState {
 impl LogState {
     /// The log as something text can be selected in. Its rows are numbered
     /// from the first line the log held, so a selection stays on its text when
-    /// old lines go. Drop the selection after [`LogState::replace_lines`]
-    /// or a fresh layout that renumbers rows, including a change of width
-    /// or theme. A selection with no remaining rows copies nothing.
+    /// old lines go. Drop the selection after [`LogState::replace_lines`],
+    /// [`LogState::clear`] or a fresh layout that renumbers rows, including a
+    /// change of width or theme. A selection with no remaining rows copies
+    /// nothing.
     pub fn to_surface_mut(&mut self) -> DocumentSurface<'_> {
         DocumentSurface { source: self }
     }
