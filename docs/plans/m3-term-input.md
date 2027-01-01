@@ -7846,7 +7846,7 @@ One that still does not hold stops this slice, as in Task 3.
 - Modify: `rig/orca/labs/term_lab.mjs`, `rig/orca/labs/term_lab/orca_driver.mjs`
 - Test: `rig/orca/test/term_lab.test.mjs`
 
-- [ ] **Step 1: The failing test**
+- [x] **Step 1: The failing test**
 
 In `rig/orca/test/term_lab.test.mjs`, replace:
 
@@ -7868,13 +7868,13 @@ test('Orca gets no scenario that it cannot take part in', () => {
 test('a run that fails its checks keeps its log and says where it is', async () => {
 ```
 
-- [ ] **Step 2: See it fail**
+- [x] **Step 2: See it fail**
 
 Run: `node --test "rig/orca/test/*.test.mjs"`
 
 Expected: FAIL only for `Orca gets no scenario that it cannot take part in`.
 
-- [ ] **Step 3: The scenarios it can take part in, and typed keys**
+- [x] **Step 3: The scenarios it can take part in, and typed keys**
 
 Orca's command line can type and read the screen. It cannot paste, and it shows nobody the clipboard, so a copy there is checked by its bytes and by what the lab reports.
 
@@ -7976,13 +7976,13 @@ with:
     readClipboards: async () => ({}),
 ```
 
-- [ ] **Step 4: See it pass**
+- [x] **Step 4: See it pass**
 
 Run: `node --test "rig/orca/test/*.test.mjs"`
 
 Expected: PASS, including the three existing Orca terminal lab tests and the new scenario check. Preserve the shared `readCommandPaths` import and log cleanup.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add rig/orca

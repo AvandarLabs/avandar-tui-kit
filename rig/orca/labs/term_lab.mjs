@@ -1,21 +1,21 @@
 import { runTermScenario } from '../../xterm/src/labs/term_lab/run_scenario.mjs';
-import { SCENARIO_SUMMARIES } from '../../xterm/src/labs/term_lab/runs.mjs';
+import { listScenarios } from '../../xterm/src/labs/term_lab/runs.mjs';
 import { createOrcaTermDriver } from './term_lab/orca_driver.mjs';
 
-function createScenario(scenarioName) {
+function createScenario({ name, summary, tmux }) {
   return {
-    summary: SCENARIO_SUMMARIES[scenarioName],
+    summary,
     isInAll: true,
-    tmux: ['none', 'stock', 'full'],
-    run: (runtime) => runTermScenario(createOrcaTermDriver(runtime), scenarioName),
+    tmux,
+    run: (runtime) => runTermScenario(createOrcaTermDriver(runtime), name),
   };
 }
 
 /** The terminal laboratory in live Orca, driven by text only. */
 export default Object.freeze({
-  summary: 'Setup and cleanup after an exit, an error and a panic',
+  summary: 'Setup and cleanup, typed keys, colors and the clipboard',
   defaultScenario: 'all',
   scenarios: Object.fromEntries(
-    Object.keys(SCENARIO_SUMMARIES).map((scenarioName) => [scenarioName, createScenario(scenarioName)]),
+    listScenarios('orca').map((scenario) => [scenario.name, createScenario(scenario)]),
   ),
 });

@@ -4,11 +4,12 @@ import { createConfiguration } from '../../../xterm/src/lab_registry.mjs';
 import { readMeasured } from '../../../xterm/src/labs/support/measured.mjs';
 import { withOrcaSession } from '../support/terminal_session.mjs';
 
-const KEY_BYTES = Object.freeze({ Enter: '\r', F2: '\x1bOQ' });
+const KEY_BYTES = Object.freeze({ Enter: '\r', F2: '\x1bOQ', Escape: '\x1b', 'Control+q': '\x11' });
 
 function createActions(session) {
   return {
     press: ({ value }) => session.send(KEY_BYTES[value] ?? value),
+    type: ({ value }) => session.send(value),
     // Typed and not pasted. The modes are asked for, and nothing here can
     // paste.
     paste: ({ value }) => session.send(value),
@@ -16,6 +17,7 @@ function createActions(session) {
     click: async () => {},
     blur: async () => {},
     focus: async () => {},
+    'hold-background': async () => {},
   };
 }
 
@@ -44,6 +46,8 @@ function createSession(session, timeoutMs) {
     ...session,
     timeoutMs,
     act: (step) => actions[step.action](step),
+    // A run in Orca names none: nothing there can be read.
+    readClipboards: async () => ({}),
     look: async () => ({ rows: await readRowsSeen(session), terminalState: null, paneFlags: null }),
   };
 }

@@ -80,6 +80,12 @@ test('a screen that is not there yet is looked at again', async () => {
   assert.equal(report.runs[0].exitCode, 0);
 });
 
+test('Orca gets no scenario that it cannot take part in', () => {
+  const names = Object.keys(termLab.scenarios);
+  assert.deepEqual(['paste', 'background-late', 'clipboard-tools', 'clipboard-refused'].filter((name) => names.includes(name)), []);
+  assert.deepEqual(['drain', 'background', 'background-typing', 'clipboard'].filter((name) => !names.includes(name)), []);
+});
+
 test('a run that fails its checks keeps its log and says where it is', async () => {
   const calls = [];
   const error = await runScenario('exit-clean', calls, { ...LINE_AFTER_EXIT, text: 'more than was typed' })
