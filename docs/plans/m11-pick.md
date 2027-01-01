@@ -36,13 +36,22 @@ and the [test plan](../specs/avandar-tui-widgets.md#test-plan).
 
 ## Before you start
 
-This slice needs `m10-widget-lab`. It has landed when this passes:
+This slice needs `m10-widget-lab` and `m4-style-corrections`. The selected
+row uses the corrected band. Require the near-black and drawn-cluster
+regressions to pass before starting. In the list drawing tests clear
+the marker and draw the highlighted row on RGB(0,0,0) and RGB(6,6,6).
+Check a cell of padding against the selected role and the adjacent
+unselected row against the original background. Repeat with the marker
+and keep the existing tests for disabled color.
 
 ```sh
+test ! -e docs/plans/m4-style-corrections.md || exit 1
+git grep -q 'fn drawn_flag_owns_one_range' -- crates/avandar-tui-widgets/src/style || exit 1
+cargo test --locked -p avandar-tui-widgets --lib style:: || exit 1
 cargo test -p avandar-tui-widgets --all-features
 ```
 
-Expected: every test passes, 225 unit tests and 23 doc tests among them.
+Expected: every test passes, at least 239 unit tests and 23 doc tests among them.
 
 ### Assumptions about earlier slices
 
@@ -751,7 +760,7 @@ with:
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, still 225 unit tests.
+Expected: PASS, still at least 239 unit tests.
 
 - [ ] **Step 3: Commit**
 
@@ -1461,7 +1470,7 @@ pub fn split_height<const N: usize>(height: u16, wanted: [bool; N]) -> ([bool; N
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 240 unit tests.
+Expected: PASS, at least 254 unit tests.
 
 - [ ] **Step 8: Commit**
 
@@ -2283,7 +2292,7 @@ fn row_line<I: Clone + Eq, A: Clone>(
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 251 unit tests.
+Expected: PASS, at least 265 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -2620,7 +2629,7 @@ fn visible_subcommands(command: &Command) -> impl Iterator<Item = &Command> {
 
 Run: `cargo test -p avandar-tui-widgets -p avandar-tui-kit --all-features`
 
-Expected: PASS, 255 unit tests, and 2 in `widgets` of the umbrella.
+Expected: PASS, at least 269 unit tests, and 2 in `widgets` of the umbrella.
 
 - [ ] **Step 5: Commit**
 
@@ -3273,7 +3282,7 @@ fn row_text<V>(item: &SelectRow<V>) -> String {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 263 unit tests.
+Expected: PASS, at least 277 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -3676,7 +3685,7 @@ const fn to_filter_outcome(outcome: LineOutcome) -> FilterOutcome {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 270 unit tests.
+Expected: PASS, at least 284 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -4535,7 +4544,7 @@ fn nothing_line<K>(listing: &Listing<K>, theme: &Theme) -> Line<'static> {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 277 unit tests.
+Expected: PASS, at least 291 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -5483,7 +5492,7 @@ mod tests;
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 289 unit tests.
+Expected: PASS, at least 303 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -5955,7 +5964,7 @@ fn measure_items(items: &[BlockItem]) -> (Vec<usize>, Vec<RowLines>) {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 296 unit tests.
+Expected: PASS, at least 310 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -6928,7 +6937,7 @@ fn split_words(text: &str) -> Vec<String> {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 307 unit tests.
+Expected: PASS, at least 321 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -7918,7 +7927,7 @@ pub use select::SelectTarget;
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 308 unit tests and 10 in `pick`.
+Expected: PASS, at least 322 unit tests and 10 in `pick`.
 
 - [ ] **Step 5: Commit**
 
@@ -8073,14 +8082,16 @@ assert_eq!(outcome, ListingOutcome::Chosen("coffee"));
 In `README.md`, replace:
 
 ```markdown
-| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets` | A theme of semantic roles, text width, wrapping and copying that agree in every terminal, split panes, tabs, modals and a status line |
+| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets` | A theme of semantic roles, text width, wrapping and copying that agree in every terminal (except flags and letters with marks that have no one-character form, such as q with an acute accent, pointed Hebrew, and Thai and Devanagari vowel signs, which the Windows console may draw wider; separate-letter Hangul and keycaps were not measured), split panes, tabs, modals and a status line |
 ```
 
 with:
 
 ```markdown
-| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal, split panes, tabs, modals, a status line, and menus and lists to choose from |
+| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal (except flags and letters with marks that have no one-character form, such as q with an acute accent, pointed Hebrew, and Thai and Devanagari vowel signs, which the Windows console may draw wider; separate-letter Hangul and keycaps were not measured), split panes, tabs, modals, a status line, and menus and lists to choose from |
 ```
+
+Run `grep -c 'except flags' README.md` and require exactly `1`.
 
 In `docs/widgets.md`, replace:
 
@@ -8254,7 +8265,7 @@ just lint-targets
 ```
 
 Expected: no warning about this crate's code and no failure. CI's Linux job
-lints with Rust 1.88, the other two with stable. The crate has 308 unit tests
+lints with Rust 1.88, the other two with stable. The crate has at least 322 unit tests
 and 25 doc tests. Fix what they report, then run all of them again.
 
 - [ ] **Step 3: Know why no terminal layer runs**

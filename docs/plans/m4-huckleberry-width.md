@@ -35,6 +35,7 @@ path is relative to that repository.
 | Needs | Command | Expected |
 | --- | --- | --- |
 | `m4-style`, on the toolkit's `main` | `git clone --quiet --depth 1 https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && grep -n '^widgets' "$TOOLKIT/crates/avandar-tui-kit/Cargo.toml"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | One line that starts with `widgets = [` |
+| `m4-style-corrections` (ATK-35 and ATK-37) | In `$TOOLKIT` run `cargo test --locked -p avandar-tui-widgets --lib style::` | Require `near_black_bands_meet_contrast`, `drawn_flag_owns_one_range` and `portable_rows_match_the_seeded_reference` passing on the exact revision to pin. Stop if any is absent. |
 | `m3-huckleberry-term`, on `feat/toolkit` | `git fetch origin && git show origin/feat/toolkit:Cargo.toml \| grep avandar-tui-kit` | One line with a full commit and `features = ["term"]` |
 | The app passes at its base | `git switch -c feat/toolkit-width origin/feat/toolkit && cargo test --locked` | 1,454 tests pass |
 

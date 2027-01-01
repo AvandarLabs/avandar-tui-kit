@@ -41,6 +41,13 @@ grep -c 'pub struct RowWindow' crates/avandar-tui-document/src/row_window.rs   #
 grep -c '`m9a-document-open` removes this line' crates/avandar-tui-document/Cargo.toml   # 1
 ```
 
+Keep the ATK-37 range contract in the log. Combine raw endpoints first,
+then call `snap_range` once on the source. The mouse surface calls
+`snap_offset` at the two outer ends of the last layout before trimming.
+Run the flag-copy regression through the document and log surface,
+including a soft wrap and a line dropped since the last layout.
+Keep the three-cell renderer check on the shared `row_window`.
+
 ### Assumptions about earlier slices
 
 | Assumption | How to check | If it differs |
@@ -1387,7 +1394,7 @@ pub use target::{PathStyle, PathTarget, Target};
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 138 tests, doc tests included. New are 12 in `targets`, 1 in
+Expected: PASS, at least 140 tests, doc tests included. New are 12 in `targets`, 1 in
 `redaction` and 3 doc tests.
 
 - [ ] **Step 5: Commit**
@@ -2407,7 +2414,7 @@ pub use log::{LogOutcome, LogSettings, LogState};
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 160 tests. New are 17 in `log`, 1 in the crate, 1 in
+Expected: PASS, at least 162 tests. New are 17 in `log`, 1 in the crate, 1 in
 `rows_as_lines`, 1 in `settings`, 1 in `redaction` and 1 doc test.
 
 - [ ] **Step 5: Commit**
@@ -2749,7 +2756,7 @@ impl LogState {
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 162 tests. New are 2 in `surface`.
+Expected: PASS, at least 164 tests. New are 2 in `surface`.
 
 - [ ] **Step 5: Commit**
 
@@ -3328,7 +3335,7 @@ pub use log::tail::{LogTail, TailSettings};
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 172 tests. New are 7 in `log_tail`, 1 in `errors`, 1 in
+Expected: PASS, at least 174 tests. New are 7 in `log_tail`, 1 in `errors`, 1 in
 `settings` and 1 doc test.
 
 - [ ] **Step 5: Commit**
@@ -4126,7 +4133,7 @@ pub use open::text_file::{is_probably_text, is_text_file};
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 189 tests on macOS and Linux. New are 9 in `openers`, 3 in
+Expected: PASS, at least 191 tests on macOS and Linux. New are 9 in `openers`, 3 in
 `command_runs`, 1 in `tmux_window`, 2 in `text_files` and 2 doc tests. tmux has to
 be installed here: `tmux -V` prints a version. Without it that test proves nothing.
 
@@ -4744,7 +4751,7 @@ pub use open::{CommandOpener, Opener, SystemOpener};
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 196 tests on macOS and Linux. New are 3 in the crate, 1 in
+Expected: PASS, at least 198 tests on macOS and Linux. New are 3 in the crate, 1 in
 `openers`, 1 in `command_runs`, 1 in `redaction` and 1 doc test. Nothing opened on
 the desktop. `Cargo.lock` has gained `open`, `is-docker`, `is-wsl` and `once_cell`:
 read its diff.
@@ -5106,7 +5113,7 @@ cargo test -p avandar-tui-kit --features document
 cargo test -p avandar-tui-kit --features markdown
 ```
 
-Expected: PASS. This crate has 199 tests, 3 README examples among its doc tests. The
+Expected: PASS. This crate has at least 201 tests, 3 README examples among its doc tests. The
 umbrella has 1 new test in each of its two files.
 
 - [ ] **Step 5: Commit**
@@ -5323,7 +5330,7 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-document` has 186 tests and 13 doc tests on
+Expected: all succeed. `avandar-tui-document` has at least 188 tests and 13 doc tests on
 macOS and Linux. `just lint-targets` is what checks the Windows test and
 `open/platform.rs` from here. If one fails, fix what it reports, then run all of
 them again.

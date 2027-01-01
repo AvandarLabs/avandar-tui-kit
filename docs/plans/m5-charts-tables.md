@@ -41,7 +41,7 @@ grep -n "publish = false" crates/avandar-tui-charts/Cargo.toml
 cargo test -p avandar-tui-charts
 ```
 
-Expected: one line, and every test passes: 4 unit tests, 2 in `dependencies`,
+Expected: one line, and every test passes: 5 unit tests, 2 in `dependencies`,
 46 in `parts` and 1 doc test.
 
 ### Assumptions about earlier slices
@@ -1628,7 +1628,7 @@ pub use plot::{
 
 Run: `cargo test -p avandar-tui-charts`
 
-Expected: PASS, 4 unit tests, 2 in `dependencies`, 62 in `parts` and 1 doc test.
+Expected: PASS, 5 unit tests, 2 in `dependencies`, 62 in `parts` and 1 doc test.
 `the_plot_is_as_wide_as_it_says` draws about 20,000 plots and takes a few
 seconds.
 
@@ -2148,7 +2148,7 @@ pub use widget::ChartWidget;
 
 Run: `cargo test -p avandar-tui-charts`
 
-Expected: PASS, 4 unit tests, 2 in `dependencies`, 70 in `parts` and 1 doc test.
+Expected: PASS, 5 unit tests, 2 in `dependencies`, 70 in `parts` and 1 doc test.
 
 - [ ] **Step 5: Commit**
 
@@ -2963,7 +2963,7 @@ pub use table::{DataTable, RecordTable, StackedLabels, TableColumn, TableRow};
 
 Run: `cargo test -p avandar-tui-charts`
 
-Expected: PASS, 4 unit tests, 2 in `dependencies`, 74 in `parts` and 1 doc test.
+Expected: PASS, 5 unit tests, 2 in `dependencies`, 74 in `parts` and 1 doc test.
 
 - [ ] **Step 5: Commit**
 
@@ -4046,7 +4046,7 @@ pub use table::{
 
 Run: `cargo test -p avandar-tui-charts`
 
-Expected: PASS, 4 unit tests, 2 in `dependencies`, 92 in `parts` and 1 doc test.
+Expected: PASS, 5 unit tests, 2 in `dependencies`, 92 in `parts` and 1 doc test.
 
 - [ ] **Step 5: Commit**
 
@@ -4975,7 +4975,7 @@ cargo publish --workspace --dry-run --allow-dirty
 ```
 
 Expected: each command exits with 0. Clippy runs twice because CI lints with
-Rust 1.88 on Linux and with stable elsewhere. `avandar-tui-charts` has 4 unit
+Rust 1.88 on Linux and with stable elsewhere. `avandar-tui-charts` has 5 unit
 tests, 2 in `dependencies`, 94 in `parts` and 8 doc tests. The last command
 packages and builds `avandar-tui-charts` with the others, and uploads nothing.
 Fix what they report, then run all of them again.

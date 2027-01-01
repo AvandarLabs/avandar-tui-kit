@@ -272,7 +272,8 @@ replaces the document only when they differ. It keeps no second copy.
 Laying out a logical line for a screen:
 
 - A tab becomes spaces up to the next multiple of 4 cells, counted from the
-  start of the line.
+  start of the line. Measure the portable text between tab stops as a whole,
+  including any cluster split across differently styled spans.
 - `style::wrap_line_to_rows` does the rest: clusters the terminals disagree on
   are drawn in their portable form, also when a cluster is split between two
   styled spans, any other control character is one space, and rows break at
@@ -310,6 +311,15 @@ impl DocumentRow {
 
 ### From cells to text
 
+Use the final grapheme boundaries from `m4-style-corrections` (ATK-37).
+Preserve raw UTF-8 character offsets through tab expansion, wrapping and
+hit testing. Form one range from the first through the last selected cell.
+Widen only its outer ends to original grapheme boundaries once, in
+`source_text` or when a mouse surface extracts text from the last layout.
+Apply the surface's trimming rules afterwards. Never concatenate
+individually widened cells or rows.
+Cursor movement and editing still use original graphemes.
+
 A row's cells are not the document's text. A wrap drops spaces, an emoji
 sequence is drawn in a plainer form, and a bullet or a border was never in the
 source. So nothing is read back from the cells. Each row keeps a map from its
@@ -318,7 +328,7 @@ expanded tabs, and what the layout added:
 
 | Drawn | Its line's text |
 | --- | --- |
-| A cluster in its portable form | The original cluster, whole, from each of its cells |
+| A drawn grapheme | The same contiguous source range from every cell, even if a boundary falls inside an original grapheme |
 | A cluster that draws nothing, such as a zero-width space | Part of the cluster before it, or of the row's first one |
 | The spaces of a tab | The tab, from each of them |
 | Spaces a wrap dropped | Still in the text, between two rows |
@@ -399,8 +409,9 @@ does nothing would be a lie.
 pub struct DocumentPosition {
     /// The logical line, from 0.
     pub line: usize,
-    /// The byte offset in that line's own text ([`Document::line_text`]), on
-    /// a grapheme boundary. The text's length means after its last character.
+    /// Byte offset in [`Document::line_text`]. Cell selections can end at
+    /// any UTF-8 character boundary. Cursors use original grapheme boundaries.
+    /// The text's length means after its last character.
     pub offset: usize,
 }
 
@@ -762,11 +773,9 @@ Tables:
   `Header: value` lines, wrapped, with a blank row between them. No row is
   ever wider than the limit.
 
-**Glyphs.** This crate draws `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼ • …`. The probe has
-measured `─ │ ┌ └ ├ …`. The other seven are among the glyphs `m4-style`
-measures in all 13 configurations, which `m9a-document-view` waits for. A
-glyph that is not one cell everywhere is replaced in this spec by a measured
-one before this crate draws it.
+**Glyphs.** This crate draws `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼ • …`. All thirteen
+measured one cell in every configuration by `m4-style`. Check each with
+`find_unmeasured_glyph`. Any replacement needs the same evidence.
 
 ### Logs
 
@@ -1423,6 +1432,7 @@ before it lands.
 
 | Area | Proves |
 | --- | --- |
+| Drawn positions | A red U+0644 U+0627 followed by a blue X fills three cells with the X in the third. Inspect the cells, colors and source ranges directly with both one and two red spans. |
 | Rows as lines | `DocumentView` and `LogView` draw the cells of `to_lines` and no others, for every size from 0 by 0 to 40 by 12. No row of `Document::to_lines` is wider than its limit, by `cell_width`. `Cells(0)` and a size without cells give no rows. |
 | Natural | The rows of a text with tabs, escapes, a joined family, a variation selector, a zero-width space and mixed line endings are its lines byte for byte, and joined with those endings they are the source. |
 | Copying | Every row of the two tables in [Selecting text](#selecting-text), through `DocumentSurface` and through `positions_between` with `source_text`. For generated texts at widths 2 to 30, the text between the first and last cell is the source, but for whitespace at either end. `character_at` from each cell of a wide character and of a tab. A surface with no rows. The rules every surface follows, as `ratatui-mouse` tests its own. |
@@ -1545,7 +1555,7 @@ move to it keeps an app's own route order.
 
 | Slice | Needs | From this spec | Proved in |
 | --- | --- | --- | --- |
-| `m9a-document-view` | `m4-style` | The survey. The crate with `document`, `markdown`, `row_window`, `surface`, both features, and every dependency but `open`: this is where its direct use of `unicode-segmentation` starts. `docs/document.md`. | Layers 1 and 2 |
+| `m9a-document-view` | `m4-style`, `m4-style-corrections` | The survey. The crate with `document`, `markdown`, `row_window`, `surface`, both features, and every dependency but `open`: this is where its direct use of `unicode-segmentation` starts. `docs/document.md`. | Layers 1 and 2 |
 | `m9a-document-open` | `m9a-document-view` | `log`, `target`, `open` and `error`, the two methods that read the cursor's token, the README, the umbrella's `document` and `markdown` | Layers 1 and 2, natively on three platforms |
 | `m9b-document-editing` | `m12-form`, `m9a-document-open` | [Editing](#editing-provisional), `document_lab` and its key fixtures. | Layers 1 to 7 |
 

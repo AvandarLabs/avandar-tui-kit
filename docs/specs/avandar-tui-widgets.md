@@ -17,7 +17,7 @@ The spec has five parts, one for the crate and one for each milestone:
 | Part | Milestone | Slices |
 | --- | --- | --- |
 | [The crate](#the-crate) | all | |
-| [Style](#style) | M4 | `m4-style` |
+| [Style](#style) | M4 | `m4-style`, `m4-style-corrections` |
 | [Layout and command](#layout-and-command) | M10 | `m10-layout`, `m10-keys`, `m10-command`, `m10-widget-lab` |
 | [Pick and tree](#pick-and-tree) | M11 | `m11-pick`, `m11-fuzzy-tree` |
 | [Input](#input) | M12 | `m12-fields`, `m12-form` |
@@ -576,8 +576,11 @@ inherited. ratatui's own names differ from the usual ones, so both are given.
   below 0.179 is dark, otherwise light. A test in the umbrella compares the
   choice with the terminal crate's over a grid of colors.
 - **The band.** With a known background, the style of `Selected` is only a
-  background: the terminal's own, with its Oklab lightness moved 0.125 toward
-  the text (up on dark, down on light) and kept between 0 and 1.
+  background. Keep the terminal color's Oklab hue and chroma. For lightness
+  `L` use `max(0.25, L + 0.125)` on dark and `L - 0.125` on light, clamped
+  to 0 through 1. After conversion back to RGB, the contrast ratio to black
+  must reach 1.30 on black. Against all 343 backgrounds with each RGB channel
+  from 0 through 6 require at least 1.25. This is the dark floor in ATK-35.
 - **`selected_over(base)`** is `base` patched with the style of `Selected`. A
   band keeps the text's color. Reversed video adds the modifier and nothing
   else.
@@ -666,6 +669,16 @@ rules cannot be turned back into the original, so a selection that is read off
 the drawn rows copies the rewritten text. Copying goes through
 [`WrappedRow`](#wrapping), which knows the source of every cell.
 
+After rewriting, segment the resulting text across all spans. Apply the
+same rules to newly formed clusters until stable. Each grapheme **as drawn**
+has one contiguous source range. Its ends are UTF-8 character boundaries
+and may be inside an original grapheme. Use the style of its first visible
+contributor. Every byte belongs once and in order, counting skipped breaks
+and rows with no visible content. Splitting spans cannot change symbols,
+breaks or cuts. Both truncators use the same drawn boundaries. Rewriting,
+wrapping and truncation must each take work proportional to input length,
+including long runs that join after removal of intervening characters.
+
 Rules, in this order, for each grapheme cluster of the whole line, whichever
 spans it lies in. A string of printable ASCII is returned at once.
 
@@ -749,7 +762,7 @@ pub fn wrapped_height(lines: &[Line<'_>], width: u16) -> usize;
   neither row. Whitespace at the start of the line stays. Whitespace at the
   end that does not fit is dropped and makes no row.
 - A word longer than the width starts on its own row and is split at a
-  grapheme boundary.
+  drawn grapheme boundary.
 - No row is wider than the width. A cluster wider than the whole width, a wide
   character in one column, draws nothing. One that stands next to whitespace a
   break drops is dropped with it.
@@ -759,7 +772,9 @@ pub fn wrapped_height(lines: &[Line<'_>], width: u16) -> usize;
   start of `source_at` for the first to the end of `source_at` for the last,
   on whatever rows they are. Whitespace a break dropped, clusters that draw
   nothing, clusters split between spans and joined emoji all come back exactly
-  as they were given.
+  as they were given. This raw mapping stays exact. A document copy widens
+  the combined selection once, at the two outer ends, to whole original
+  graphemes. Editing always follows the original graphemes.
 - The ranges of the rows are in order and never overlap, and with the dropped
   whitespace between them they cover the whole line.
 - Everything else here is defined through `wrap_line_to_rows`, so there is one
@@ -832,12 +847,11 @@ one-cell sample in all 13 configurations of `rig/expected`.
 | `▏` `▍` `▌` `▊` `█` | the menu marker, bars | yes |
 | U+2801, U+28FF, U+E0B0 | nothing yet | yes |
 
-### Pending proof: one measuring run
+### Width measurements from `m4-style`
 
-These are drawn by one of the crates and have no sample. `m4-style` adds their
-samples to the capability probe, runs it in all 13 configurations, records the
-answers in `rig/expected` and in the width table of `docs/terminals.md`, and
-only then puts a glyph on the measured list. One run covers every crate.
+All 25 additional glyphs below measured one cell in each of the 13
+configurations. See `rig/expected` and the width table in `docs/terminals.md`.
+Keep the fallback column as the design contingency for a future change.
 
 | Glyph | Drawn by | Measured glyph to draw if it is not one cell everywhere |
 | --- | --- | --- |
@@ -849,23 +863,15 @@ only then puts a glyph on the measured list. One run covers every crate.
 | U+25BE `▾` | widgets: an open tree node | `-` for open and `+` for closed |
 | U+2501 `━`, U+2503 `┃`, U+250F `┏`, U+2513 `┓`, U+2517 `┗`, U+251B `┛` | widgets: the focused panel's border | The plain border, in `Accent` and bold, with `›` before the title |
 
-The same run measures one more sample, `family_first_person`: U+1F468, the
+The same run measured one more sample, `family_first_person`: U+1F468, the
 first person of the `family_zwj` sample. Its check has two halves. Its text is
 what `text_to_portable` makes of `family_zwj`, and it takes 2 cells in all 13
 configurations. Rule P2 for families rests on it.
 
-- The run needs the machine with the iTerm2 virtual machine and Orca, and CI
-  for Windows. Until it passes, `find_unmeasured_glyph` reports these glyphs
-  and the crates' glyph tests stay red, so nothing unproven can land.
-- **What a failure means.** The requirement is that whatever is drawn is one
-  cell everywhere, and a glyph that is not does not meet it. The part then
-  draws the glyph of the last column, which has a sample of its own that
-  passed, and the table changes in the same slice. If the first person of a
-  family is not 2 cells everywhere, P2 is held for a change to this spec, and
-  `m4-style` does not land without one.
-- **The list is the only count.** 25 glyphs are pending today. No test and no
-  code writes a number: the probe's assertion on 17 glyph samples goes, and the
-  number is the length of the list.
+- Check each new glyph in all configurations before adding it. A failing
+  glyph needs a measured replacement and a corresponding spec update. A
+  change to the width of the first person requires revisiting P2.
+- Derive the number of samples from the list.
 - `rig/width-samples.json` holds the name, category and code points of every
   sample. A test beside the probe's table compares the two, and moves with the
   table when the probe does.
@@ -899,12 +905,22 @@ run, the widths in `docs/terminals.md`, the umbrella's `widgets` feature,
 that draw. `docs/widgets.md` is the crate's one page of prose, and every later
 slice adds its own chapter to it.
 
-It lands when layers 1 and 2 pass and the measuring run has passed in layers 3
-to 7. `style` is then a complete capability, so the crate can be published and
-is in the umbrella from here on.
+The style family has landed in the umbrella. The recorded measurements
+cover layers 3 to 7. Keep the layer 1 and 2 checks for later changes.
 
 The umbrella test that compares the light and dark rule with the terminal
 crate's comes with `m3-term-labs`, which needs this slice.
+
+## Slice `m4-style-corrections`
+
+After `m4-style`, verify the dark floor and the drawn-cluster contract in
+layers 1 and 2, including the isolated style build. For ATK-37 split
+U+1F1FA U+200B U+1F1F8 U+1F1E8 x at byte 7. At width 4 the first two
+cells share bytes 0..11. Cutting to three cells gives the US flag and
+an ellipsis. Compare both span layouts and a fixed-seed corpus, and
+record scaling evidence separately from correctness tests. The public
+signatures stay fixed. The first two app adoptions, document viewing and
+the picker wait for both fixes.
 
 ---
 
@@ -2842,7 +2858,7 @@ and is in `errors`. The walk blocks, so an app with a large tree runs it in a ta
 
 | Slice | Needs | Adds |
 | --- | --- | --- |
-| `m11-pick` | `m10-widget-lab` | `menu`, `clap_menu`, `select`, `listing`, `list`, `filter`, `quick`, `checklist`, the `clap` feature here and in the umbrella |
+| `m11-pick` | `m10-widget-lab`, `m4-style-corrections` | `menu`, `clap_menu`, `select`, `listing`, `list`, `filter`, `quick`, `checklist`, the `clap` feature here and in the umbrella |
 | `m11-fuzzy-tree` | `m11-pick` | `fuzzy`, `tree`, `tree::walk`, their features here and in the umbrella |
 
 Both run layers 1 and 2. They read no key that `m10-keys` did not prove, draw no
@@ -4151,6 +4167,7 @@ change to this spec. A note about the failure is not a pass.
 
 | Family | Layer 1 cases |
 | --- | --- |
+| Drawn positions | Check a red U+0644 U+0627 followed by a blue X in a three-cell buffer. Require both red characters and X blue at column 2. Repeat with the red characters in separate spans. |
 | Every part | Widget and lines draw the same cells in all four palettes, with plain themes and with an app's own roles. Every size from 0 by 0 to 40 by 12. No rows, one row, thousands. Wide, combining and joined text in every app string, and the original back from every method that returns text. `Natural` holds the app's text byte for byte, joined emoji and zero-width characters included. A release is `Ignored`. A repeated Enter chooses nothing. Every public method before the first draw. |
 | Drawing record | Two draws at one size give the same cells and the same `page_rows`. Larger, smaller, to 0 and back: the highlight, the query and the answers are the same before and after, and the highlight is on screen. `record_size` and `to_lines` give what the widget draws. |
 | `Debug` | Each type of [What `Debug` shows](#what-debug-shows), filled with a marker string through typing, pasting and its constructors, shows no marker |

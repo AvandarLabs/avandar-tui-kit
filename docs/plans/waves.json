@@ -7,14 +7,16 @@
     "m4-style",
     "m6-tasks-process",
     "m3-term-guard",
+    "m4-style-corrections",
     "m5-charts-series",
+    "m6-tasks-reaping",
     "m7-pty-encoding",
-    "m9a-document-view",
     "m10-layout",
     "m3-term-input",
     "m5-charts-tables",
-    "m9a-document-open",
+    "m9a-document-view",
     "m3-term-labs",
+    "m9a-document-open",
     "m3-dif-term",
     "m3-huckleberry-term",
     "m7-pty-pane",
@@ -123,6 +125,13 @@
       ]
     },
     {
+      "id": "m4-style-corrections",
+      "path": "m4-style-corrections.md",
+      "needs": [
+        "m4-style"
+      ]
+    },
+    {
       "id": "m5-charts-series",
       "path": "m5-charts-series.md",
       "needs": [
@@ -130,15 +139,15 @@
       ]
     },
     {
-      "id": "m7-pty-encoding",
-      "path": "m7-pty-encoding.md",
+      "id": "m6-tasks-reaping",
+      "path": "m6-tasks-reaping.md",
       "needs": [
-        "m4-style"
+        "m6-tasks-process"
       ]
     },
     {
-      "id": "m9a-document-view",
-      "path": "m9a-document-view.md",
+      "id": "m7-pty-encoding",
+      "path": "m7-pty-encoding.md",
       "needs": [
         "m4-style"
       ]
@@ -165,10 +174,11 @@
       ]
     },
     {
-      "id": "m9a-document-open",
-      "path": "m9a-document-open.md",
+      "id": "m9a-document-view",
+      "path": "m9a-document-view.md",
       "needs": [
-        "m9a-document-view"
+        "m4-style",
+        "m4-style-corrections"
       ]
     },
     {
@@ -176,6 +186,13 @@
       "path": "m3-term-labs.md",
       "needs": [
         "m3-term-input"
+      ]
+    },
+    {
+      "id": "m9a-document-open",
+      "path": "m9a-document-open.md",
+      "needs": [
+        "m9a-document-view"
       ]
     },
     {
@@ -205,7 +222,8 @@
       "path": "m4-dif-theme.md",
       "needs": [
         "m4-style",
-        "m3-dif-term"
+        "m3-dif-term",
+        "m4-style-corrections"
       ]
     },
     {
@@ -213,7 +231,8 @@
       "path": "m4-huckleberry-width.md",
       "needs": [
         "m4-style",
-        "m3-huckleberry-term"
+        "m3-huckleberry-term",
+        "m4-style-corrections"
       ]
     },
     {
@@ -351,7 +370,8 @@
       "id": "m11-pick",
       "path": "m11-pick.md",
       "needs": [
-        "m10-widget-lab"
+        "m10-widget-lab",
+        "m4-style-corrections"
       ]
     },
     {
@@ -534,7 +554,8 @@
       "path": "m13-brain-background.md",
       "needs": [
         "m13-brain-documents",
-        "m6-tasks-process"
+        "m6-tasks-process",
+        "m6-tasks-reaping"
       ]
     },
     {
@@ -594,7 +615,8 @@
       "id": "m2-first-release",
       "path": "m2-first-release.md",
       "needs": [
-        "roadmap-acceptance"
+        "roadmap-acceptance",
+        "m6-tasks-reaping"
       ]
     },
     {
@@ -646,18 +668,20 @@
     ],
     [
       "m3-term-guard",
+      "m4-style-corrections",
       "m5-charts-series",
+      "m6-tasks-reaping",
       "m7-pty-encoding",
-      "m9a-document-view",
       "m10-layout"
     ],
     [
       "m3-term-input",
       "m5-charts-tables",
-      "m9a-document-open"
+      "m9a-document-view"
     ],
     [
-      "m3-term-labs"
+      "m3-term-labs",
+      "m9a-document-open"
     ],
     [
       "m3-dif-term",

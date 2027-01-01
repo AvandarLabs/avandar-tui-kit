@@ -40,7 +40,7 @@ This slice needs `m11-fuzzy-tree`. It has landed when this passes:
 cargo test -p avandar-tui-widgets --all-features
 ```
 
-Expected: every test passes, 358 unit tests and 28 doc tests among them.
+Expected: every test passes, at least 372 unit tests and 28 doc tests among them.
 
 ### Assumptions about earlier slices
 
@@ -1101,7 +1101,7 @@ impl Debug for TextFieldState {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 366 unit tests.
+Expected: PASS, at least 380 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -1305,6 +1305,16 @@ fn a_joined_emoji_is_deleted_as_one() {
     let backspace = press(KeyCode::Backspace);
     assert_eq!(message.handle_key(&backspace), ComposeOutcome::Edited);
     assert_eq!(message.text(), "ab ");
+
+    // ATK-37: column 2 of the second line begins inside an original pair.
+    let mut flags = ComposeState::from_text("ab\n\u{1F1FA}\u{200B}\u{1F1F8}\u{1F1E8}x");
+    flags.record_size(Size::new(5, 2));
+    flags.scroll_to_start();
+    let _ = flags.handle_key(&press(KeyCode::End));
+    assert_eq!(flags.scroll_by(1), 1);
+    assert_eq!(flags.cursor(), 3 + 15);
+    assert_eq!(flags.handle_key(&backspace), ComposeOutcome::Edited);
+    assert_eq!(flags.text(), "ab\n\u{1F1FA}\u{200B}x");
 }
 
 #[test]
@@ -1787,7 +1797,8 @@ impl ComposeState {
         }
         let column = drawn[start].column_of(self.cursor);
         let goal = self.goal_column.unwrap_or(column);
-        self.cursor = drawn[end].offset_at(goal);
+        // The drawn character can begin inside a source grapheme.
+        self.cursor = boundary_at_or_after(&self.text, drawn[end].offset_at(goal));
         self.goal_column = Some(goal);
         i32::try_from(end.abs_diff(start)).unwrap_or(i32::MAX) * rows.signum()
     }
@@ -1980,7 +1991,7 @@ fn clean_text(text: &str) -> String {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 374 unit tests.
+Expected: PASS, at least 388 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -2708,7 +2719,7 @@ impl<A: Clone> ConfirmState<A> {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 381 unit tests.
+Expected: PASS, at least 395 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -3333,7 +3344,7 @@ impl<A: Clone> ChoiceState<A> {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 387 unit tests.
+Expected: PASS, at least 401 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -3943,7 +3954,7 @@ fn write_count(formatter: &mut Formatter<'_>, name: &str, value: &str) -> fmt::R
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 393 unit tests.
+Expected: PASS, at least 407 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -4860,7 +4871,7 @@ fn read_dial_key(key: &KeyEvent) -> Option<DialKey> {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 404 unit tests.
+Expected: PASS, at least 418 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -5266,7 +5277,7 @@ fn find_nearest(notches: &[AmountNotch], amount: f64) -> usize {
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 408 unit tests.
+Expected: PASS, at least 422 unit tests.
 
 - [ ] **Step 5: Commit**
 
@@ -6368,7 +6379,7 @@ fn minutes_before(now: Timestamp, num_minutes: i64) -> Timestamp {
 
 Run: `cargo test -p avandar-tui-widgets --all-features && cargo test -p avandar-tui-kit --all-features --test widgets`
 
-Expected: PASS, 418 unit tests, and 5 in the umbrella's `widgets`.
+Expected: PASS, at least 432 unit tests, and 5 in the umbrella's `widgets`.
 
 - [ ] **Step 5: Commit**
 
@@ -7160,7 +7171,7 @@ pub use confirm::ConfirmTarget;
 
 Run: `cargo test -p avandar-tui-widgets --all-features`
 
-Expected: PASS, 418 unit tests and 7 in `input`.
+Expected: PASS, at least 432 unit tests and 7 in `input`.
 
 - [ ] **Step 5: Commit**
 
@@ -7355,14 +7366,16 @@ assert!(message.starts_with("no size: pass --size"));
 In `README.md`, replace:
 
 ```markdown
-| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap`, `fuzzy`, `tree` and `tree-walk` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal, split panes, tabs, modals, a status line, menus and lists to choose from, a fuzzy picker, and a tree of files |
+| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap`, `fuzzy`, `tree` and `tree-walk` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal (except flags and letters with marks that have no one-character form, such as q with an acute accent, pointed Hebrew, and Thai and Devanagari vowel signs, which the Windows console may draw wider; separate-letter Hangul and keycaps were not measured), split panes, tabs, modals, a status line, menus and lists to choose from, a fuzzy picker, and a tree of files |
 ```
 
 with:
 
 ```markdown
-| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap`, `fuzzy`, `tree`, `tree-walk` and `jiff` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal, split panes, tabs, modals, a status line, menus and lists to choose from, a fuzzy picker, a tree of files, fields, confirmations and dials |
+| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets`, with `clap`, `fuzzy`, `tree`, `tree-walk` and `jiff` for more | A theme of semantic roles, text width, wrapping and copying that agree in every terminal (except flags and letters with marks that have no one-character form, such as q with an acute accent, pointed Hebrew, and Thai and Devanagari vowel signs, which the Windows console may draw wider; separate-letter Hangul and keycaps were not measured), split panes, tabs, modals, a status line, menus and lists to choose from, a fuzzy picker, a tree of files, fields, confirmations and dials |
 ```
+
+Run `grep -c 'except flags' README.md` and require exactly `1`.
 
 In `docs/widgets.md`, replace:
 
@@ -7572,7 +7585,7 @@ just lint-targets
 ```
 
 Expected: no warning about this crate's code and no failure. CI's Linux job
-lints with Rust 1.88, the other two with stable. The crate has 418 unit tests
+lints with Rust 1.88, the other two with stable. The crate has at least 432 unit tests
 and 38 doc tests. Fix what they report, then run all of them again.
 
 - [ ] **Step 3: Know why no terminal layer runs**

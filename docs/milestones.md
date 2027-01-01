@@ -536,7 +536,8 @@ probe migration change the rig in that order.
 
 ### Exit criteria
 
-- `m3-term-guard` begins with ATK-25 and ATK-33. Before input starts,
+- `m3-term-guard` begins with ATK-25, ATK-33 and ATK-38. Prove the runner
+  preserves its status on interrupted writes under load. Before input starts,
   resolve ATK-30 with a diagnosed fix and 20 successful runs each under
   parallel Orca tmux load and in iTerm2 full tmux.
 - `m3-term-input` resolves ATK-32 before the probe moves. Require a
@@ -616,9 +617,15 @@ Adoptions:
 
 `m4-style` needs the file-based labs from `m3-lab-files`. The adopting
 apps also need their M3 terminal changes for background detection.
+`m4-style-corrections` follows `m4-style` and gates `m9a-document-view`,
+`m4-dif-theme`, `m4-huckleberry-width` and `m11-pick`.
 
 ### Exit criteria
 
+- ATK-35 requires selected backgrounds to reach contrast 1.30 on black and
+  at least 1.25 through RGB(6,6,6). ATK-37 maps each drawn cluster to one
+  source range. Verify span splits, agreement of both truncators and linear
+  work over increasing input sizes.
 - Layers 1 and 2 cover style and width. Layers 3 to 7 must confirm the
   same width samples in all thirteen probe baselines, including every
   toolkit glyph and the first person of a family. A failed or incomplete
@@ -742,7 +749,14 @@ M2.
 - Layers 1, 2 and 7: real threads and real children in `cargo test` on all
   three platforms. A cleanup reports success only when the child and every
   attached descendant are gone (a process group on Unix, a job object on
-  Windows), and a dropped handle's leftovers are stopped by a reaper.
+  Windows). A reaper continues after drop under the process rules.
+- `m6-tasks-reaping` follows `m6-tasks-process` and resolves ATK-34.
+  First prove the Linux lister rejects restricted visibility with a
+  same-owner PID 1. Cover async abandonment by counting looks (ATK-39)
+  and reconcile the stream flag comment (ATK-40).
+  An abandoned Unix run meeting the [roadmap](specs/roadmap.md) exception
+  collects its ended child once, releases its keeper and retains the unknown
+  outcome. The same evidence with a live owner still allows retries.
 - A drop waits for earlier cancelled work within its budget. Cancelling a
   finished async task drops its uncollected result on the calling thread,
   where a destructor panic runs the hook and is caught.
@@ -971,7 +985,8 @@ brain's adoption (M13).
 
 ### Depends on
 
-M4. dif's selection in documents also needs the umbrella's glue from M10.
+M4 through `m4-style-corrections`. Copy widens the combined source range
+once to original graphemes. dif's selection in documents also needs the umbrella's glue from M10.
 
 ### Exit criteria
 
@@ -1185,7 +1200,7 @@ walk as a test), `src/prompt/select/` and `src/listing/`.
 
 ### Depends on
 
-M10.
+M10 and `m4-style-corrections` before `m11-pick`.
 
 ### Exit criteria
 
@@ -1321,6 +1336,7 @@ the command-line theme.
 brain's move to ratatui 0.30 (see
 [Work in other repositories](#work-in-other-repositories)), M3 and M7 on
 `main` to start, and M8, M9.a and M10 to M12 to finish (M9.b does not block brain).
+`m13-brain-background` also needs `m6-tasks-reaping` on toolkit `main`.
 
 ### Exit criteria
 
@@ -1357,7 +1373,7 @@ tag until the first building block has a real user, and that publishing to
 crates.io starts then. dif using `ratatui-mouse` at the end of M1 is that
 user, so **M2 makes the workspace ready to publish**. Whether and when the
 first release happens is a person's decision, and apps pin landed commits
-until then.
+until then. Even an early first release waits for `m6-tasks-reaping` (ATK-34).
 
 | Milestone | Release | Done by |
 | --- | --- | --- |

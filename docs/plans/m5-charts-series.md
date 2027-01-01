@@ -33,21 +33,23 @@ charts spec: [rules for every part](../specs/avandar-tui-charts.md#rules-for-eve
 
 ## Before you start
 
+Follow the [toolkit checks](README.md#toolkit-checks) on the prepared base.
 This slice needs `m4-style`: the widgets crate with its `style` module, and the
 width of every glyph this crate draws, measured in every terminal.
 
 ```sh
-cargo tree -p avandar-tui-widgets --depth 0
-cargo test -p avandar-tui-widgets
+git grep -nE 'pub (const )?fn (to_style|cell_width|text_to_portable|truncate_line|find_unmeasured_glyph)' -- crates/avandar-tui-widgets/src/style
+cargo tree --locked -p avandar-tui-widgets --depth 0
+cargo test --locked -p avandar-tui-widgets
 ```
 
-Expected: `avandar-tui-widgets v0.1.0` with its path, and every test passes.
+Expected: `avandar-tui-widgets` at the current workspace version with its path, and every test passes.
 
 ### Assumptions about earlier slices
 
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
-| `avandar_tui_widgets::style` has the modules `theme`, `width`, `fit` and `glyph` with the items under [Consumes](#consumes) | `grep -rnE "pub (const )?fn (to_style\|cell_width\|text_to_portable\|truncate_line\|find_unmeasured_glyph)" crates/avandar-tui-widgets/src/style` prints five lines | Change the `use` lines when a path moved. Stop and report when a signature changed: other slices share it. |
+| `avandar_tui_widgets::style` has the modules `theme`, `width`, `fit` and `glyph` with the items under [Consumes](#consumes) | The export check above prints five lines | Change the `use` lines when a path moved. Stop and report when a signature changed: other slices share it. |
 | `find_unmeasured_glyph` covers U+258E, U+258B, U+2589, U+2581 to U+2587 and U+2014 | Task 1, Task 2 and Task 3 each run the test in `glyph.rs` | Draw the measured glyph the [spec's table](../specs/avandar-tui-charts.md#glyphs) names in its place, in `glyph.rs` and in the tests, and change the spec's table first. |
 | `[workspace.dependencies]` in the root `Cargo.toml` has an `avandar-tui-widgets` row with a path and a version | `grep '^avandar-tui-widgets' Cargo.toml` | Add `avandar-tui-widgets = { path = "crates/avandar-tui-widgets", version = "0.1.0" }` under the `ratatui-mouse` row. |
 | `scripts/ci/check-features.sh` checks crates with `publish = false` too | In Finish, `crates_checked` in its output is one more than on `main` | Nothing depends on it. Run `cargo check -p avandar-tui-charts` by hand. |
@@ -808,7 +810,7 @@ git commit -m "feat(charts): draw a series as a sparkline"
 
 **Files:**
 
-- Create: `crates/avandar-tui-charts/src/bar.rs`, `src/row.rs`, `src/widget.rs`,
+- Create: `crates/avandar-tui-charts/src/bar.rs`, `src/row.rs`, `src/widget.rs`, `src/widget/tests.rs`,
   `tests/parts/bar.rs`, `tests/parts/support.rs`
 - Change: `src/lib.rs`, `src/cells.rs`, `src/glyph.rs`, `tests/parts/main.rs`
 
@@ -817,6 +819,46 @@ git commit -m "feat(charts): draw a series as a sparkline"
 `support.rs` holds what every part is checked for: its lines stay inside the
 size, neighbors with equal styles share a span, and its widget draws the same
 cells as its lines. The later tasks use it too.
+
+Use the three-cell check below as an independent regression. A whole
+span containing U+0644 U+0627 can measure one cell while its graphemes
+occupy two. A comparison with `Line::render` or `Text::render` alone
+can hide an overwritten second cell. Run the focused test with the
+original `line.render(row, buffer)` first. Expect X in column 1. Then
+use `Buffer::set_line`, which advances by the cells actually written.
+Keep the existing broad comparisons for ordinary rows.
+
+Create `crates/avandar-tui-charts/src/widget/tests.rs`. The chart has no
+source map of its own. Verify positions in the buffer independently of the
+width calculation. The source map is checked by style and document tests.
+
+```rust
+//! Column placement across styled spans.
+
+use super::*;
+
+#[test]
+fn chart_cells_follow_graphemes() {
+    use ratatui::style::{Color, Stylize};
+    for line in [
+        Line::from(vec!["\u{0644}\u{0627}".red(), "X".blue()]),
+        Line::from(vec!["\u{0644}".red(), "\u{0627}".red(), "X".blue()]),
+    ] {
+        let area = Rect::new(0, 0, 3, 1);
+        let mut buffer = Buffer::empty(area);
+        draw_lines(&[line], area, &mut buffer);
+        for (column, symbol) in [(0, "\u{0644}"), (1, "\u{0627}"), (2, "X")] {
+            assert_eq!(buffer[(column, 0)].symbol(), symbol);
+            let expected = if column == 2 { Color::Blue } else { Color::Red };
+            assert_eq!(buffer[(column, 0)].fg, expected);
+        }
+    }
+}
+```
+
+When `widget.rs` is wired in Step 3 run
+`cargo test -p avandar-tui-charts --lib chart_cells_follow_graphemes`
+before and after the change in `draw_lines`.
 
 Create `crates/avandar-tui-charts/tests/parts/support.rs`:
 
@@ -1250,7 +1292,10 @@ Create `crates/avandar-tui-charts/src/widget.rs`:
 //! The one widget every part draws itself with.
 
 use avandar_tui_widgets::style::theme::Theme;
-use ratatui::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
+use ratatui::{buffer::Buffer, layout::Rect, text::Line};
+
+#[cfg(test)]
+mod tests;
 
 /// A part and a copy of the theme to draw it with. Made by each part's
 /// `to_widget`.
@@ -1272,8 +1317,12 @@ impl<'a, Part> ChartWidget<'a, Part> {
 /// Draws `lines` from the top left of `area`, one per row. Cells no line
 /// reaches keep what they hold.
 pub(crate) fn draw_lines(lines: &[Line<'_>], area: Rect, buffer: &mut Buffer) {
+    let area = area.intersection(buffer.area);
     for (line, row) in lines.iter().zip(area.rows()) {
-        line.render(row, buffer);
+        if row.width > 0 && !line.spans.is_empty() {
+            buffer.set_style(row, line.style);
+            buffer.set_line(row.x, row.y, line, row.width);
+        }
     }
 }
 ```
@@ -1564,7 +1613,7 @@ pub use widget::ChartWidget;
 
 Run: `cargo test -p avandar-tui-charts`
 
-Expected: PASS, 4 unit tests, 2 in `dependencies` and 18 in `parts`.
+Expected: PASS, 5 unit tests, 2 in `dependencies` and 18 in `parts`.
 
 - [ ] **Step 5: Commit**
 
@@ -3327,7 +3376,7 @@ pub use fit::ChartFit;
 
 Run: `cargo test -p avandar-tui-charts`
 
-Expected: PASS, 4 unit tests, 2 in `dependencies` and 46 in `parts`.
+Expected: PASS, 5 unit tests, 2 in `dependencies` and 46 in `parts`.
 
 - [ ] **Step 5: Commit**
 

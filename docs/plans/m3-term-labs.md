@@ -39,10 +39,14 @@ Expected: `128 passed` and `8 passed`, then the files of both modules.
 
 ```sh
 grep -n '^widgets = ' crates/avandar-tui-kit/Cargo.toml
-cargo test -p rig-checks --test expected_baselines 2>&1 | grep '^test result'
+cargo test --locked -p style-alone || exit 1
+cargo test --locked -p avandar-tui-widgets --test measured_glyphs || exit 1
+cargo test --locked -p rig-checks --test expected_baselines
 ```
 
-Expected: one line, then `0 failed`.
+Expect the umbrella feature and all three suites passing. Repeat these
+checks after removing `rig/probe` and updating the lockfile. Retain
+`rig/style-alone` and the complete landed catalog and normalization rules.
 
 The harness can run here:
 
@@ -1125,13 +1129,13 @@ Delete `rig/probe/src/widths.rs`.
 In `Cargo.toml`, replace:
 
 ```toml
-members = ["crates/*", "rig/checks", "rig/probe"]
+members = ["crates/*", "rig/checks", "rig/probe", "rig/style-alone"]
 ```
 
 with:
 
 ```toml
-members = ["crates/*", "rig/checks"]
+members = ["crates/*", "rig/checks", "rig/style-alone"]
 ```
 
 In `crates/avandar-tui-term/Cargo.toml`, replace:

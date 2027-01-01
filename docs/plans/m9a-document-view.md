@@ -35,11 +35,18 @@ spec: [the survey](../specs/avandar-tui-document.md#the-survey),
 
 ## Before you start
 
-This slice needs `m4-style`. Both commands show that it has landed:
+Follow the [toolkit checks](README.md#toolkit-checks) on the prepared base.
+This slice needs `m4-style` and `m4-style-corrections`. Stop before the
+survey until ATK-37 is on main. Require the named flag and differential
+tests to pass, including the split at byte 7.
 
 ```sh
+test ! -e docs/plans/m4-style-corrections.md || exit 1
+git grep -q 'fn drawn_flag_owns_one_range' -- crates/avandar-tui-widgets/src/style || exit 1
+cargo test --locked -p avandar-tui-widgets --lib style:: || exit 1
 grep -c 'pub struct WrappedRow' crates/avandar-tui-widgets/src/style/wrap.rs   # 1
 grep -c '^avandar-tui-widgets = { path' Cargo.toml                             # 1
+grep -nE 'the umbrella crate: re-exports|inventory/  |^. .crossterm. . The|^## Public READMEs' docs/architecture.md  # 4
 ```
 
 ### Assumptions about earlier slices
@@ -49,8 +56,8 @@ grep -c '^avandar-tui-widgets = { path' Cargo.toml                             #
 | `avandar_tui_widgets::style` exports `Palette`, `Role`, `Theme`, `WidthLimit`, `WrappedRow`, `allocate_column_widths`, `cell_width`, `find_unmeasured_glyph`, `text_to_portable`, `truncate_to_width` and `wrap_line_to_rows`, with the signatures under [Consumes](#consumes) | `grep -A3 '^pub use' crates/avandar-tui-widgets/src/style/mod.rs` | Use the path or name it has now. If one of them does not exist, stop: the layout rests on it. |
 | A wrap leaves out the whitespace at a break, keeps it at both ends of a line, gives no rows for a width of 0 and one row for an empty line | The tests of Task 3 | Read [wrapping](../specs/avandar-tui-widgets.md#wrapping). If that spec changed, change the expected rows. If not, it is a bug there: stop. |
 | Each of `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼ • …` is one cell in every configuration, and `find_unmeasured_glyph` says so | `every_glyph_is_one_measured_cell` in Tasks 6 and 7 | Replace the glyph by a measured one, first in the document spec and then in the constants at the top of `markdown/table.rs` or `markdown/containers.rs` |
-| The root `Cargo.toml` has a row for `avandar-tui-widgets` and one for `unicode-segmentation` | The second command above, and `grep unicode-segmentation Cargo.toml` | Add the missing row there |
-| `docs/architecture.md` has the crate and docs trees, a table that starts with `ratatui`, `crossterm`, and the heading "Public READMEs and crate docs" | `grep -n 'the umbrella crate: re-exports\|inventory/  \|^. .crossterm. . The\|^## Public READMEs' docs/architecture.md` prints four lines | Put the rows and the section of Finish in the same places by hand |
+| The root `Cargo.toml` has a row for `avandar-tui-widgets` and one for `unicode-segmentation` | The manifest check above and `grep unicode-segmentation Cargo.toml` | Add the missing row there |
+| `docs/architecture.md` has the crate and docs trees, a table that starts with `ratatui`, `crossterm`, and the heading "Public READMEs and crate docs" | The architecture check above prints four lines | Put the rows and the section of Finish in the same places by hand |
 
 ## Interfaces
 
@@ -79,7 +86,7 @@ impl Theme {
     pub const fn from_palette(palette: Palette) -> Self;
     pub fn from_background(background: Option<Color>, has_no_color: bool) -> Self;
     pub const fn palette(&self) -> Palette;
-    pub fn style(&self, role: Role) -> Style;
+    pub const fn style(&self, role: Role) -> Style;
 }
 ```
 
@@ -203,8 +210,9 @@ The view:
 pub struct DocumentPosition {
     /// The logical line, from 0.
     pub line: usize,
-    /// The byte offset in that line's own text ([`Document::line_text`]), on
-    /// a grapheme boundary. The text's length means after its last character.
+    /// Byte offset in [`Document::line_text`]. Cell selections can end at
+    /// any UTF-8 character boundary. Cursors use original grapheme boundaries.
+    /// The text's length means after its last character.
     pub offset: usize,
 }
 
@@ -1291,14 +1299,6 @@ impl LogicalLine {
         });
     }
 
-    /// The length of the prefix parts that belong to the text.
-    pub fn prefix_text_length(&self) -> usize {
-        self.prefix
-            .iter()
-            .filter(|part| part.is_text)
-            .map(|part| part.text.len())
-            .sum()
-    }
 }
 ```
 
@@ -1320,8 +1320,9 @@ use super::logical_line::LogicalLine;
 pub struct DocumentPosition {
     /// The logical line, from 0.
     pub line: usize,
-    /// The byte offset in that line's own text ([`Document::line_text`]), on
-    /// a grapheme boundary. The text's length means after its last character.
+    /// Byte offset in [`Document::line_text`]. Cell selections can end at
+    /// any UTF-8 character boundary. Cursors use original grapheme boundaries.
+    /// The text's length means after its last character.
     pub offset: usize,
 }
 
@@ -1406,18 +1407,22 @@ pub fn clamp_position(
         };
     }
     let text = &lines[position.line].text;
+    DocumentPosition {
+        line: position.line,
+        offset: snap_offset(text, position.offset, is_end),
+    }
+}
+
+/// Round a selection endpoint outwards in its original line.
+pub fn snap_offset(text: &str, offset: usize, is_end: bool) -> usize {
     let cluster = text
         .grapheme_indices(true)
         .map(|(start, cluster)| start..start + cluster.len())
-        .find(|cluster| position.offset < cluster.end);
-    let offset = match cluster {
-        Some(cluster) if is_end && position.offset > cluster.start => cluster.end,
+        .find(|cluster| offset < cluster.end);
+    match cluster {
+        Some(cluster) if is_end && offset > cluster.start => cluster.end,
         Some(cluster) => cluster.start,
         None => text.len(),
-    };
-    DocumentPosition {
-        line: position.line,
-        offset,
     }
 }
 ```
@@ -1649,14 +1654,15 @@ impl PreparedLine {
     /// start of the line's text.
     pub fn from_logical_line(line: &LogicalLine, theme: &Theme) -> Self {
         let mut prepared = Self::default();
-        let mut column = cell_width(&line.text[..line.prefix_text_length()]);
+        // Include the logical prefix, but never layout-only signs.
+        let mut segment_start = 0;
         for piece in &line.pieces {
             let style = piece.style.to_style(theme);
             let is_marked = piece.style.is_code && theme.palette() == Palette::NoColor;
             if is_marked {
                 prepared.push_added("`", style);
             }
-            column = prepared.push_with_tabs(&line.text, piece.range.clone(), column, style);
+            prepared.push_with_tabs(&line.text, piece.range.clone(), &mut segment_start, style);
             if is_marked {
                 prepared.push_added("`", style);
             }
@@ -1674,29 +1680,28 @@ impl PreparedLine {
         self.push(text.to_owned(), Origin::Copied(source_start), style);
     }
 
-    /// Adds `range` of `text` with spaces for its tabs, starting at `column`,
-    /// and returns the column after it.
+    /// Measures each run between tabs once, across style changes. The last
+    /// tab ended on a multiple of TAB_WIDTH, so only this run counts.
     fn push_with_tabs(
         &mut self,
         text: &str,
         range: Range<usize>,
-        mut column: usize,
+        segment_start: &mut usize,
         style: Style,
-    ) -> usize {
+    ) {
         let mut start = range.start;
         for (tab, _) in text[range.clone()].match_indices('\t') {
             let tab = range.start + tab;
             let before = &text[start..tab];
             self.push_copied(before, start, style);
-            column += cell_width(&text_to_portable(before));
+            let column = cell_width(&text_to_portable(&text[*segment_start..tab]));
             let num_spaces = TAB_WIDTH - column % TAB_WIDTH;
             start = tab + 1;
             self.push(" ".repeat(num_spaces), Origin::Whole(tab..start), style);
-            column += num_spaces;
+            *segment_start = start;
         }
         let rest = &text[start..range.end];
         self.push_copied(rest, start, style);
-        column + cell_width(&text_to_portable(rest))
     }
 
     fn push(&mut self, text: String, origin: Origin, style: Style) {
@@ -2793,6 +2798,17 @@ fn the_default_keys_scroll() {
 }
 ```
 
+Use the three-cell check below as an independent regression. A whole
+span containing U+0644 U+0627 can measure one cell while its graphemes
+occupy two. A comparison with `Line::render` or `Text::render` alone
+can hide an overwritten second cell. Run the focused test with the
+original `line.render(row, buffer)` first. Expect X in column 1. Then
+use `Buffer::set_line`, which advances by the cells actually written.
+Keep the existing broad comparisons for ordinary rows.
+
+Run `cargo test -p avandar-tui-document --test rows_as_lines document_cells_follow_graphemes`
+after the widget builds. Check the raw map independently of buffer symbols.
+
 Create `crates/avandar-tui-document/tests/rows_as_lines.rs`:
 
 ```rust
@@ -2809,6 +2825,30 @@ use ratatui::layout::{Position, Rect, Size};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
+
+#[test]
+fn document_cells_follow_graphemes() {
+    use ratatui::style::Color;
+    for line in [
+        Line::from(vec!["\u{0644}\u{0627}".red(), "X".blue()]),
+        Line::from(vec!["\u{0644}".red(), "\u{0627}".red(), "X".blue()]),
+    ] {
+        let area = Rect::new(0, 0, 3, 1);
+        let mut buffer = Buffer::empty(area);
+        let mut state = common::create_view_without_cursor(Document::from_lines([line]), 3, 1);
+        state.to_widget_mut(&dark_theme()).render(area, &mut buffer);
+        let row = &state.rows()[0];
+        assert_eq!(row.source_at(0), Some(0..2));
+        assert_eq!(row.source_at(1), Some(2..4));
+        assert_eq!(row.source_at(2), Some(4..5));
+        assert_eq!(row.column_of(4), 2);
+        for (column, symbol) in [(0, "\u{0644}"), (1, "\u{0627}"), (2, "X")] {
+            assert_eq!(buffer[(column, 0)].symbol(), symbol);
+            let expected = if column == 2 { Color::Blue } else { Color::Red };
+            assert_eq!(buffer[(column, 0)].fg, expected);
+        }
+    }
+}
 
 fn styled_document() -> Document {
     Document::from_lines([
@@ -3068,7 +3108,6 @@ use avandar_tui_widgets::style::cell_width;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Rect, Size};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::document::row::to_columns;
@@ -3285,8 +3324,12 @@ fn cut_row(row: &DocumentRow, first_column: u32, width: u16) -> Line<'static> {
 
 /// Draws one line per row from the top of `area`.
 pub fn render_lines(lines: &[Line<'static>], area: Rect, buffer: &mut Buffer) {
+    let area = area.intersection(buffer.area);
     for (line, row) in lines.iter().zip(area.rows()) {
-        line.render(row, buffer);
+        if row.width > 0 && !line.spans.is_empty() {
+            buffer.set_style(row, line.style);
+            buffer.set_line(row.x, row.y, line, row.width);
+        }
     }
 }
 ```
@@ -3739,7 +3782,7 @@ pub use document::{
 
 Run: `cargo test -p avandar-tui-document`
 
-Expected: PASS, 33 tests: 2 in the crate, 10 in `layout`, 1 in `redaction`, 4
+Expected: PASS, 34 tests: 2 in the crate, 10 in `layout`, 1 in `redaction`, 5
 in `rows_as_lines`, 1 in `settings`, 9 in `source`, 6 in `without_cursor`.
 
 - [ ] **Step 5: Commit**
@@ -3804,6 +3847,12 @@ fn it_stays_on_its_character_at_every_width() {
 
 #[test]
 fn it_never_stands_inside_a_wide_character() {
+    let flags = "\u{1F1FA}\u{200B}\u{1F1F8}\u{1F1E8}x";
+    let mut regrouped = create_view(Document::from_text(flags), 4, 2);
+    for motion in [DocumentMotion::Right(1), DocumentMotion::Right(1), DocumentMotion::Left(1)] {
+        apply(&mut regrouped, motion);
+        assert_ne!(regrouped.cursor(), Some(position(0, 11)));
+    }
     let mut state = create_view(Document::from_text(format!("a界{FAMILY}b\nabcdef")), 10, 5);
     let mut columns = Vec::new();
     for _ in 0..5 {
@@ -4467,13 +4516,21 @@ impl CursorSpace<'_> {
         self.land_in_row(row, column)
     }
 
+    /// Cell ranges can end inside an original grapheme. Only the reader's
+    /// position is rounded here. The row's source map stays exact.
+    fn at_source(self, row: &DocumentRow, offset: usize, forward: bool) -> Cursor {
+        let text = self.document.line_text(row.document_line()).unwrap_or_default();
+        create_cursor(row, super::source::snap_offset(text, offset, forward))
+    }
+
     /// The character of `row` at `column`, or the nearest one.
     fn land_in_row(self, row: usize, column: u32) -> Cursor {
         let row = &self.rows[row];
         let drawn = row.text_until(column).or_else(|| row.text_from(column));
-        create_cursor(
+        self.at_source(
             row,
             drawn.map_or_else(|| row.source_range().start, |drawn| drawn.source.start),
+            false,
         )
     }
 
@@ -4487,7 +4544,7 @@ impl CursorSpace<'_> {
         let index = starts.len().saturating_sub(usize::from(count));
         starts.get(index).map_or_else(
             || self.land_in_row(cell.row, cell.column),
-            |start| create_cursor(row, *start),
+            |start| self.at_source(row, *start, false),
         )
     }
 
@@ -4507,7 +4564,7 @@ impl CursorSpace<'_> {
         }
         landed.map_or_else(
             || self.land_in_row(cell.row, cell.column),
-            |offset| create_cursor(row, offset),
+            |offset| self.at_source(row, offset, true),
         )
     }
 
@@ -4985,7 +5042,7 @@ with:
 
 Run: `cargo test -p avandar-tui-document`
 
-Expected: PASS, 58 tests. New are 10 in `cursor`, 10 in `motions` and 5 in
+Expected: PASS, 59 tests. New are 10 in `cursor`, 10 in `motions` and 5 in
 `scrolling`. No warning is left.
 
 - [ ] **Step 5: Commit**
@@ -6068,7 +6125,7 @@ pub use markdown::{MarkdownSettings, markdown_to_lines};
 
 Run: `cargo test -p avandar-tui-document --features markdown`
 
-Expected: PASS, 82 tests. New are 22 in `markdown`, 1 in `settings` and 1 in the
+Expected: PASS, 83 tests. New are 22 in `markdown`, 1 in `settings` and 1 in the
 crate. `Cargo.lock` has gained `pulldown-cmark` and `unicase`: read its diff.
 
 - [ ] **Step 5: Commit**
@@ -7063,7 +7120,7 @@ pub fn to_natural_lines(line: &LogicalLine, theme: &Theme) -> Vec<Line<'static>>
 
 Run: `cargo test -p avandar-tui-document --features markdown`
 
-Expected: PASS, 98 tests. New are 15 in `markdown_tables` and 1 in
+Expected: PASS, 99 tests. New are 15 in `markdown_tables` and 1 in
 `rows_as_lines`.
 
 - [ ] **Step 5: Commit**
@@ -7216,6 +7273,14 @@ fn a_document_without_rows_has_nothing_to_select() {
 }
 ```
 
+For ATK-37 preserve the raw `WrappedRow` ranges in `push_wrapped_cells`
+and `positions_between`. Combine the endpoints first. Widen once in
+`Document::source_text` via `snap_range`, including across wraps. On the
+mouse path use the same `snap_offset` on the outer ends of the complete
+range in `DocumentSurface::text` before trimming. Leave empty ranges
+empty. Never expand each cell separately or use drawn boundaries for editing. Verify the test below rejects both per-cell
+expansion and bypassing `snap_range`.
+
 Create `crates/avandar-tui-document/tests/copying.rs`:
 
 ```rust
@@ -7286,6 +7351,31 @@ fn assert_copies(state: &mut DocumentState, from: Cell, to: Cell, expected: &str
 }
 
 #[test]
+fn the_document_widens_only_the_final_copy() {
+    let source = "\u{1F1FA}\u{200B}\u{1F1F8}\u{1F1E8}x";
+    for line in [
+        Line::from(source),
+        Line::from(vec![source[..7].red(), source[7..].blue()]),
+    ] {
+        let mut state = create_view(Document::from_lines([line.clone()]), 4, 2);
+        let row = &state.rows()[0];
+        assert_eq!(row.source_at(0), Some(0..11));
+        assert_eq!(row.source_at(1), Some(0..11));
+        assert_eq!(row.source_at(2), Some(11..15));
+        assert_eq!(row.column_of(11), 2);
+        let flag = state.positions_between(cell(0, 0), cell(0, 1));
+        let last = state.positions_between(cell(0, 2), cell(0, 2));
+        assert_eq!((flag.start.offset, flag.end.offset), (0, 11));
+        assert_eq!((last.start.offset, last.end.offset), (11, 15));
+        assert_copies(&mut state, (0, 1), (0, 1), &source[..15]);
+        assert_copies(&mut state, (0, 2), (0, 2), &source[7..15]);
+        assert_copies(&mut state, (0, 0), (0, 2), &source[..15]);
+        let mut wrapped = create_view(Document::from_lines([line]), 2, 3);
+        assert_copies(&mut wrapped, (0, 1), (1, 0), &source[..15]);
+    }
+}
+
+#[test]
 fn whitespace_a_wrap_dropped_comes_back() {
     let mut state = text("one two  three", 8);
     assert_eq!(drawn_rows(&state), ["one two", "three"]);
@@ -7318,6 +7408,10 @@ fn a_cluster_split_between_two_styles_is_whole() {
 
 #[test]
 fn a_tab_is_whole_from_each_of_its_cells() {
+    let split = Line::from(vec!["\u{1F468}\u{200D}".red(), "\u{1F469}\tx".blue()]);
+    let mut state = create_view(Document::from_lines([split]), 10, 5);
+    assert_eq!(drawn_rows(&state), [format!("{FIRST_PERSON}  x")]);
+    assert_copies(&mut state, (0, 2), (0, 4), "\tx");
     let mut state = text("a\tb", 10);
     assert_eq!(drawn_rows(&state), ["a   b"]);
     assert_copies(&mut state, (0, 2), (0, 4), "\tb");
@@ -7531,6 +7625,7 @@ use std::ops::{Range, RangeInclusive};
 use ratatui_mouse::{ContentPoint, ContentRange, SelectableSurface, WordCharacters};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::document::source::snap_offset;
 use crate::document::{DocumentCell, DocumentPosition, DocumentRow, DocumentState};
 use crate::row_window::rows_of_line;
 
@@ -7697,16 +7792,19 @@ impl SelectableSurface for DocumentSurface<'_> {
         let positions = self
             .source
             .positions_between(self.cell_at(range.start), self.cell_at(range.end));
+        if positions.start >= positions.end {
+            return String::new();
+        }
         let mut copied = String::new();
         for line in positions.start.line..=positions.end.line {
             let text = self.source.line_text(line).unwrap_or_default();
             let start = if line == positions.start.line {
-                positions.start.offset
+                snap_offset(text, positions.start.offset, false)
             } else {
                 0
             };
             let end = if line == positions.end.line {
-                positions.end.offset
+                snap_offset(text, positions.end.offset, true)
             } else {
                 text.len()
             };
@@ -7775,7 +7873,7 @@ pub use surface::DocumentSurface;
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, 120 tests. New are 18 in `copying` and 4 in `surface`.
+Expected: PASS, 122 tests. New are 19 in `copying` and 4 in `surface`.
 
 - [ ] **Step 5: Commit**
 
@@ -8032,7 +8130,7 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-document` has 120 tests and 2 doc tests, and
+Expected: all succeed. `avandar-tui-document` has 122 tests and 2 doc tests, and
 `check-features.sh` checks it with no feature, `markdown`, `mouse` and all. If
 one fails, fix what it reports, then run all of them again.
 
@@ -8060,7 +8158,7 @@ run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 
 gh run watch "$run" --exit-status
 ```
 
-Expected: every job succeeds, and the Windows job shows the 120 tests of
+Expected: every job succeeds, and the Windows job shows the 122 tests of
 `avandar_tui_document`.
 
 Landing gives `m9a-document-open` its base. No app uses the crate before that

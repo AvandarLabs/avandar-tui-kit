@@ -34,13 +34,20 @@ and of the widgets spec: [modules](../specs/avandar-tui-widgets.md#modules),
 
 ## Before you start
 
+Follow the [toolkit checks](README.md#toolkit-checks) on the prepared base.
 This slice needs `m4-style`. It has landed when this passes:
 
 ```sh
-cargo test -p avandar-tui-widgets
+cargo test --locked -p avandar-tui-widgets
 ```
 
-Expected: every test passes, 57 unit tests among them.
+Require all tests green. Record the actual baseline. The landed style
+crate has 67 unit tests, 9 integration tests and 10 doc tests. If
+`m4-style-corrections` has landed too, include those additional tests
+throughout. The counts below are minima based on the landed 67 and
+include the new three-cell rendering test from Task 4 on. This slice
+owns corpus visibility and the layout chapter. Keep the style guide and
+portable-text paragraph intact.
 
 ### Assumptions about earlier slices
 
@@ -590,7 +597,7 @@ pub fn scroll_offset_by(
 
 Run: `cargo test -p avandar-tui-widgets`
 
-Expected: PASS, 69 unit tests and 13 doc tests.
+Expected: PASS, at least 79 unit tests and 13 doc tests.
 
 - [ ] **Step 5: Commit**
 
@@ -989,7 +996,7 @@ fn divide_length(length: u16, gutter: u16, primary_percent: u16) -> (u16, u16) {
 
 Run: `cargo test -p avandar-tui-widgets`
 
-Expected: PASS, 75 unit tests and 1 in `settings`.
+Expected: PASS, at least 85 unit tests and 1 in `settings`.
 
 - [ ] **Step 5: Commit**
 
@@ -1517,7 +1524,7 @@ fn create_border_text(
 
 Run: `cargo test -p avandar-tui-widgets`
 
-Expected: PASS, 87 unit tests and 15 doc tests.
+Expected: PASS, at least 97 unit tests and 15 doc tests.
 
 - [ ] **Step 5: Commit**
 
@@ -1600,6 +1607,18 @@ with:
 pub(crate) mod corpus;
 ```
 
+Use the three-cell check below as an independent regression. A whole
+span containing U+0644 U+0627 can measure one cell while its graphemes
+occupy two. A comparison with `Line::render` or `Text::render` alone
+can hide an overwritten second cell. Run the focused test with the
+original `line.render(row, buffer)` first. Expect X in column 1. Then
+use `Buffer::set_line`, which advances by the cells actually written.
+Keep the existing broad comparisons for ordinary rows.
+
+Run `cargo test -p avandar-tui-widgets --lib layout_cells_follow_graphemes`
+before and after changing `LinesWidget` in Step 3. Check actual cells in
+this layer. The source offset checks belong to the wrapper and document.
+
 Create `crates/avandar-tui-widgets/src/draw/tests.rs`:
 
 ```rust
@@ -1608,6 +1627,24 @@ Create `crates/avandar-tui-widgets/src/draw/tests.rs`:
 use ratatui::style::Stylize;
 
 use super::*;
+
+#[test]
+fn layout_cells_follow_graphemes() {
+    use ratatui::style::Color;
+    for line in [
+        Line::from(vec!["\u{0644}\u{0627}".red(), "X".blue()]),
+        Line::from(vec!["\u{0644}".red(), "\u{0627}".red(), "X".blue()]),
+    ] {
+        let area = Rect::new(0, 0, 3, 1);
+        let mut buffer = Buffer::empty(area);
+        LinesWidget(|_| vec![line]).render(area, &mut buffer);
+        for (column, symbol) in [(0, "\u{0644}"), (1, "\u{0627}"), (2, "X")] {
+            assert_eq!(buffer[(column, 0)].symbol(), symbol);
+            let expected = if column == 2 { Color::Blue } else { Color::Red };
+            assert_eq!(buffer[(column, 0)].fg, expected);
+        }
+    }
+}
 
 #[test]
 fn a_widget_draws_one_line_per_row_and_stops_at_its_area() {
@@ -2166,7 +2203,10 @@ where
     fn render(self, area: Rect, buffer: &mut Buffer) {
         let area = area.intersection(buffer.area);
         for (row, line) in area.rows().zip((self.0)(area.as_size())) {
-            line.render(row, buffer);
+            if row.width > 0 && !line.spans.is_empty() {
+                buffer.set_style(row, line.style);
+                buffer.set_line(row.x, row.y, &line, row.width);
+            }
         }
     }
 }
@@ -2667,7 +2707,7 @@ fn push_cells(spans: &mut Vec<Span<'static>>, line: &Line<'static>, cells: &Rang
 
 Run: `cargo test -p avandar-tui-widgets`
 
-Expected: PASS, 111 unit tests, 1 in `layout`, 2 in `settings` and 16 doc tests.
+Expected: PASS, at least 122 unit tests, 1 in `layout`, 2 in `settings` and 16 doc tests.
 
 - [ ] **Step 5: Commit**
 
@@ -3359,7 +3399,7 @@ impl Banner {
 
 Run: `cargo test -p avandar-tui-widgets`
 
-Expected: PASS, 124 unit tests, 3 in `layout` and 18 doc tests.
+Expected: PASS, at least 135 unit tests, 3 in `layout` and 18 doc tests.
 
 - [ ] **Step 5: Commit**
 
@@ -3466,14 +3506,16 @@ What each module has, and what is not covered, is in the
 In `README.md`, replace:
 
 ```markdown
-| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets` | A theme of semantic roles, and text width, wrapping and copying that agree in every terminal |
+| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets` | A theme of semantic roles, and text width, wrapping and copying that agree in every terminal (except flags and letters with marks that have no one-character form, such as q with an acute accent, pointed Hebrew, and Thai and Devanagari vowel signs, which the Windows console may draw wider; separate-letter Hangul and keycaps were not measured) |
 ```
 
 with:
 
 ```markdown
-| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets` | A theme of semantic roles, text width, wrapping and copying that agree in every terminal, split panes, tabs, modals and a status line |
+| [`avandar-tui-widgets`](crates/avandar-tui-widgets/README.md) | `widgets` | A theme of semantic roles, text width, wrapping and copying that agree in every terminal (except flags and letters with marks that have no one-character form, such as q with an acute accent, pointed Hebrew, and Thai and Devanagari vowel signs, which the Windows console may draw wider; separate-letter Hangul and keycaps were not measured), split panes, tabs, modals and a status line |
 ```
+
+Run `grep -c 'except flags' README.md` and require exactly `1`.
 
 Append to `docs/widgets.md`:
 
@@ -3607,7 +3649,8 @@ In `docs/architecture.md`, replace:
 ```markdown
 The [widgets building block](widgets.md) has one family so far. `style` is the
 shared home of theme roles, cell width, wrapping, fitting and the list of
-measured glyphs. The charts, document and pty crates depend on this crate for
+measured glyphs. The charts, document and pty crates are to depend on this
+crate for `style` alone, so it imports nothing from the rest of the crate, and
 ```
 
 with:
@@ -3624,7 +3667,7 @@ family may import from the ones above it in this table and never from one below:
 `draw.rs` is private and puts the lines of a part into a buffer. A part that
 draws makes lines first, and its widget draws those lines and nothing else.
 
-The charts, document and pty crates depend on this crate for
+The charts, document and pty crates use this crate for `style` alone, so it imports nothing from the rest of the crate, and
 ```
 
 - [ ] **Step 2: Run every check**
@@ -3640,7 +3683,7 @@ just lint-targets
 ```
 
 Expected: no warning about this crate's code and no failure. CI's Linux job
-lints with Rust 1.88, the other two with stable. The crate has 124 unit tests
+lints with Rust 1.88, the other two with stable. The crate has at least 135 unit tests
 and 19 doc tests. Fix what they report, then run all of them again.
 
 - [ ] **Step 3: Know why no terminal layer runs**

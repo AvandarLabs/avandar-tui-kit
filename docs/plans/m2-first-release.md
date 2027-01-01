@@ -38,7 +38,18 @@ deleted.
 
 Run the [toolkit checks](README.md#toolkit-checks) on the prepared branch.
 Releases stay off and the registry secret stays unset through Task 2.
-This slice normally needs `roadmap-acceptance`:
+ATK-34 is mandatory even on the early path. Confirm `m6-tasks-reaping`
+landed and its Unix regression passes on this base. A missing plan alone
+does not demonstrate the repair.
+
+```sh
+test ! -e docs/plans/m6-tasks-reaping.md || exit 1
+git grep -q 'fn abandoned_runs_collect_once_when_listing_is_unavailable' -- crates/avandar-tui-tasks/src || exit 1
+cargo test --locked -p avandar-tui-tasks --all-features -- abandoned_runs_collect_once_when_listing_is_unavailable
+```
+
+Require a named passing test on macOS or Linux. Only the next check for
+`roadmap-acceptance` may be replaced for an early release.
 
 ```sh
 test ! -e docs/plans/roadmap-acceptance.md && ls docs/archive/avandar-tui-term.md

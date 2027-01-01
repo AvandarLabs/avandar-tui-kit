@@ -40,6 +40,7 @@ it is merged.
 | Needs | Command | Expected |
 | --- | --- | --- |
 | `m4-style`, on the toolkit's `main` | `git clone --quiet --depth 1 https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && ls "$TOOLKIT/crates/avandar-tui-widgets/src/style"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | `theme.rs`, `width.rs` and `fit.rs` are in the list |
+| `m4-style-corrections` (ATK-35 and ATK-37) | In `$TOOLKIT` run `cargo test --locked -p avandar-tui-widgets --lib style::` | Require `near_black_bands_meet_contrast`, `drawn_flag_owns_one_range` and `portable_rows_match_the_seeded_reference` passing on the exact revision to pin. Stop if any is absent. |
 | `m3-dif-term` | `grep -c 'avandar-tui-term' apps/difit-wrapper/Cargo.toml && ls apps/difit-wrapper/src/clipboard_tests.rs` | `1` and the file |
 | dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 599 tests |
 
@@ -54,7 +55,7 @@ tests an empty profile.
 | The items under [Consumes](#consumes) exist with these signatures and in these modules | Read `$TOOLKIT/crates/avandar-tui-widgets/src/style/` and `$TOOLKIT/crates/avandar-tui-term/src/{colors,environment,input}.rs` | Use the name the crate has. A missing item or another meaning is a toolkit change: stop and say so. |
 | `Theme::style` is a `const fn` | The same files | Drop `const` from `emphasis` in `theme.rs`. Nothing else depends on it. |
 | `Theme` is `Copy` | The same files | Clone it where dif passes `app.theme` by value |
-| `Palette::Unknown` uses only the terminal's own sixteen colors | The palette table in the crate's `theme.rs` | Add the missing color to `color_code` in `app/log.rs`: `log_lines_keep_their_rows_and_take_the_color_of_their_role` names it |
+| `Palette::Unknown` uses only the terminal's own sixteen colors | The palette table in the crate's `style/palette.rs` | Add the missing color to `color_code` in `app/log.rs`: `log_lines_keep_their_rows_and_take_the_color_of_their_role` names it |
 | The dif files have the shape `m3-dif-term` left | Every edit below finds its text once | Apply the edit by its meaning |
 
 ## Interfaces
@@ -63,7 +64,7 @@ tests an empty profile.
 
 ```rust
 // avandar_tui_widgets::style::theme
-pub enum Role { Accent, Text, Heading, Value, Muted, Faint, Info, Success, Warning, Error, Selected, Prompt }
+pub enum Role { Heading, Accent, Value, Muted, Faint, Info, Success, Warning, Error, Selected, Prompt }
 pub enum Palette { Unknown, Dark, Light, NoColor }
 impl Theme {
     pub const fn from_palette(palette: Palette) -> Self;
@@ -873,6 +874,24 @@ A key, the active tab, the focused border and the chosen row have the emphasis.
 Titles are `Heading`, labels, hints and unfocused borders are `Muted`, the
 separators are `Faint`, a notice is `Value`, a modal's border is `Accent`, and
 the drag highlight is `Selected`.
+
+**ATK-35.** Check the toolkit's `docs/testing.md` judgments row at the pin.
+The prerequisite toolkit slice replaces "The light and the dark palette read
+well on their background, and the unknown palette on both" with "The light
+and the dark palette read well on their background, and the unknown palette
+on both. A selected row without a marker is seen at a glance on pure black
+(#000000) and on pure white". Keep that edit in the toolkit.
+
+Extend the frame test in `src/tui/app/color_tests.rs` before changing
+`draw.rs`. Use the drag fixture from the selection tests to highlight a
+known cell with no marker and leave its neighbor unselected. With
+`Theme::from_background(Some(Color::Rgb(0, 0, 0)), false)` require the
+rendered highlight background to match `Role::Selected` and have contrast
+at least 1.30 to 1 against black. For RGB(34,34,34) the ratio is
+`(((34.0_f64 / 255.0 + 0.055) / 1.055).powf(2.4) + 0.05) / 0.05`.
+Assert the unselected cell is unchanged. Repeat on white with its darker
+band. Run `cargo test --lib the_same_frame_takes_the_colors_of_the_terminals_background`
+before and after and check that the named frame test ran. The fixed-color highlight must fail first.
 
 In `apps/difit-wrapper/src/tui/draw.rs`, replace:
 
