@@ -26,6 +26,7 @@ fn a_small_panel_still_shows_a_row_and_a_chart() {
         ((40, 4, 300), create_split(26, 1, 9)),
         ((40, 4, 0), create_split(0, 1, 35)),
         ((2, 9, 1), create_split(0, 0, 0)),
+        ((10, 10, 5), create_split(0, 0, 0)),
         ((u16::MAX, 0, usize::MAX), create_split(u16::MAX - 10, 1, 9)),
     ];
     for ((panel, fixed, body), split) in cases {

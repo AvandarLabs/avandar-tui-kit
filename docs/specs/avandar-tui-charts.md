@@ -887,7 +887,8 @@ the window, and has a width of 3 or 2:
 - Header rows are `Heading`, and the selected leaf heading is `Prompt`.
 - Separators and gaps take the paint of their own row: a row's paint in a data
   row, `Heading` in the header. The selected paint covers the cell alone.
-- Notes wrap at spaces, with `wrap_line`.
+- Notes wrap at spaces, with `wrap_line`, and are drawn at the left whatever
+  their alignment.
 - The selected cell and the selected heading are in brackets, which is the cue
   without color. Row markers, such as one for an unfinished day, are part of
   the app's label.
