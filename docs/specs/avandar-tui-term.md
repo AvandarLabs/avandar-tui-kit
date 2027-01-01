@@ -93,7 +93,13 @@ wrong one by accident would clear someone's screen.
 typed or pasted text, a panic's message or the value of an environment
 variable. Those types write their own `Debug`, with counts, lengths and names
 instead, and each has a test that formats it with a marker inside and looks for
-the marker. No error in this crate carries such text either. crossterm's own
+the marker. The crate adds no typed or pasted text, panic message or
+environment value to errors. An app's writer or step can supply its own error
+text. `Debug` can show it, `source()` exposes the cause (the first failure for
+restore), and `SkipReason::Refused` retains the writer's message for a refused
+keyboard push. `TermError`'s own `Display` omits the cause text. Apps must keep
+private text out of errors they supply, including when a logger prints the
+source chain. crossterm's own
 `Event` does show a paste, so an app does not log what `next_event` returns.
 
 ## `error`
@@ -456,6 +462,14 @@ impl Drop for TerminalGuard { /* restores, and ignores failures */ }
   halfway is still undone. The exceptions are the keyboard flags, where an
   extra pop would take an entry that belongs to someone else, and the mouse on
   Windows, where turning it off without turning it on is an error.
+- **The guard counts a keyboard push or pop when the writer accepts the whole
+  sequence.** It still tries to flush. A failure confined to that flush leaves
+  one pop due for an accepted push and no retry due for an accepted pop, because
+  otherwise a buffered writer could leave a setting behind or pop someone else's
+  entry. A later operation can report its own error, but the flush failure may
+  never surface. `report()` can list flags still in the writer's buffer. The
+  public push and pop functions still report flush errors. A refused push gets
+  no pop. A failed pop write is retried only on its original screen.
 - **A failed restore leaves its steps in force.** Another `restore`, or the
   drop, tries them again. `resume` does not take a step twice. The exception is
   the keyboard flags: once the alternate screen was left, a failed pop is
@@ -556,8 +570,9 @@ impl Display for BackgroundPanic { /* ... */ }
 /// kept.
 pub const MAX_BACKGROUND_PANICS: usize = 16;
 
-/// Takes the background panics so far, oldest first. When it is not empty the
-/// frame has foreign text in it: repaint with `terminal.resize(area)`.
+/// Takes the background panics so far, in the order they were queued. When it
+/// is not empty the frame has foreign text in it: repaint with
+/// `terminal.resize(area)`.
 /// Works after the guard is gone too.
 pub fn take_background_panics() -> Vec<BackgroundPanic>;
 ```
@@ -569,10 +584,20 @@ The guard records its thread in `enter` and in `resume`.
 | Guard | Panicking thread | The hook |
 | --- | --- | --- |
 | active | the owner | Restores, then calls the previous hook. The message lands on the normal screen. |
-| active | any other | Keeps a `BackgroundPanic`, then calls the previous hook. Writes nothing to the terminal itself. |
+| active | any other | Calls the previous hook, then keeps a `BackgroundPanic`. Writes nothing to the terminal itself. |
 | none active | any | Calls the previous hook. |
 
 The previous hook runs exactly once in every row.
+
+- **The notice comes after the text.** Ownership is decided at the moment of the
+  panic. On a background thread, call the previous hook once without a crate
+  lock and queue the notice after it returns, even if the guard was restored
+  meanwhile. An earlier notice could trigger the only repaint before the hook
+  finished printing. A slow hook delays its own notice; a hook that never
+  returns leaves none. `take_background_panics()` returns records in queue
+  order; concurrent hooks can return and enqueue in different orders. Keep at
+  most 16 records and always chain the hook. An owner panic still restores
+  before chaining. With no guard, only the previous hook runs.
 
 - **A background panic's message.** The previous hook runs at once, so with
   Rust's default hook the text goes to stderr and, when that is the terminal
@@ -1244,7 +1269,7 @@ the file in `rig/expected` and `terminals.md` then change together, on purpose.
 | 1 | `input/tests.rs` over a scripted source and clock: I1 to I8, one case each; held events come first; a wait that spans skipped releases; pastes turned on while running | input |
 | 1 | `colors/tests.rs`: every ending, digit count and split; B1 to B5; an Esc alone comes back within 50 ms; luminance of black, white, `#757575` (dark) and `#767676` (light) | input |
 | 1 | `clipboard/tests.rs`: every row of both tables for every host and both preferences; exact OSC 52 bytes; the limit, and one byte more with nothing written; OSC 52 is never `Confirmed`; a stub tool that is missing, fails, reads nothing or never ends | input |
-| 1 | A marker in every type and error that touches text, formatted with `Debug` and `Display`: `KeyOrPaste`, `InputReader`, `BackgroundListener`, `BackgroundPanic`, `TerminalEnvironment`, `TermError`, `ClipboardReport`, `ClipboardError` | the type's own |
+| 1 | A marker in every type and error that touches text, formatted with `Debug` and `Display`: `KeyOrPaste`, `InputReader`, `BackgroundListener`, `BackgroundPanic`, `TerminalEnvironment`, `ClipboardReport`, `ClipboardError`; `TermError` with `Display` only | the type's own |
 | 1 | Every settings struct built from `Default` in a test outside the crate | the type's own |
 | 1 | Umbrella `tests/palette_agreement.rs`: `is_dark` agrees with `Theme::from_background` | labs |
 | 1 | The harness's own tests for the registry, `run_labs` and the two bridge additions, and `rig/checks` | `m3-lab-files` |
@@ -1261,6 +1286,8 @@ because the hook belongs to the whole process:
   undone, the previous hook once, one record with name, place and text. A
   `String`, a `&str` and another payload all work.
 - Seventeen background panics: sixteen records and seventeen chained calls.
+- An app that looks while the previous hook is still printing is told nothing,
+  and is told after it.
 - The guard is entered on one thread and the interface panics on another:
   without a claim, a record and then a restore by the drop. With a claim, a
   restore before the previous hook, and a panic on the first thread is then a
@@ -1350,6 +1377,10 @@ to the ones an app supports today.
 - A tmux session started locally and later attached over SSH still looks
   local, so a tool on the first machine gets the text.
 - Two processes that share one terminal do not know of each other.
+- On Windows, use raw mode from the guard or have the app manage it around the
+  guard. crossterm saves the console input mode the first time mouse capture
+  starts in the process; if it saved a raw mode, a later mouse-only guard can
+  leave echo and line input off.
 - On macOS and Linux, a key that arrives in the same moment as a new window size
   is read together with the next key. crossterm 0.29 hands over the size and
   looks at the keys again only when another one comes.
