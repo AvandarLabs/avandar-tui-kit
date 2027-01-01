@@ -69,15 +69,15 @@ impl Worker {
     pub fn start(name: &str, work: impl FnOnce(&CancelToken) + Send + 'static) -> io::Result<Self> {
         // Shared with the thread, so that `work` is still here when no thread
         // starts. Its captures are the app's, and dropping them may panic.
-        let handed = Arc::new(Slot::new(Some(work)));
-        let thread_handed = Arc::clone(&handed);
+        let unstarted_work = Arc::new(Slot::new(Some(work)));
+        let thread_work = Arc::clone(&unstarted_work);
         let started = Self::spawn(name, move |token| {
-            if let Some(work) = thread_handed.take() {
+            if let Some(work) = thread_work.take() {
                 work(token);
             }
         });
         if started.is_err() {
-            discard(handed.take());
+            discard(unstarted_work.take());
         }
         started
     }
@@ -237,7 +237,7 @@ mod tests {
         }
     }
 
-    fn message_of(work: impl FnOnce()) -> Option<String> {
+    fn get_panic_message_from_work(work: impl FnOnce()) -> Option<String> {
         match run_caught(work) {
             Err(TaskError::Panicked { message }) => message,
             other => panic!("expected a panic, got {other:?}"),
@@ -246,18 +246,21 @@ mod tests {
 
     #[test]
     fn a_panic_becomes_its_message() {
-        assert_eq!(message_of(|| panic!("text")).as_deref(), Some("text"));
+        assert_eq!(
+            get_panic_message_from_work(|| panic!("text")).as_deref(),
+            Some("text")
+        );
         let number = 7;
         assert_eq!(
-            message_of(|| panic!("number {number}")).as_deref(),
+            get_panic_message_from_work(|| panic!("number {number}")).as_deref(),
             Some("number 7")
         );
-        assert_eq!(message_of(|| panic_any(7)), None);
+        assert_eq!(get_panic_message_from_work(|| panic_any(7)), None);
     }
 
     #[test]
     fn a_panic_that_carries_a_bomb_is_a_panic_without_a_message() {
-        assert_eq!(message_of(|| panic_any(Bomb)), None);
+        assert_eq!(get_panic_message_from_work(|| panic_any(Bomb)), None);
         discard(Bomb);
     }
 
@@ -273,7 +276,10 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(receive.recv().unwrap().as_deref(), Some("tasks-test"));
+        assert_eq!(
+            receive.recv_timeout(LONG).unwrap().as_deref(),
+            Some("tasks-test")
+        );
         assert!(!worker.wait(Duration::ZERO));
         worker.cancel();
         assert!(worker.wait(LONG));

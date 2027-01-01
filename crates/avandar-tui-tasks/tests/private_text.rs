@@ -1,6 +1,10 @@
 //! Nothing this crate prints holds text that came from somewhere else.
 
-use std::{error::Error, fmt::Debug};
+use std::{
+    error::Error,
+    fmt::Debug,
+    time::{Duration, Instant},
+};
 
 use avandar_tui_tasks::{
     InputQueue, JobLanes, JobRequest, JobSettings, JobStart, LastGood, LatestValue, TakeOnce, Task,
@@ -68,12 +72,17 @@ fn lanes_and_settlements_do_not_show_requests_or_panics() {
     assert!(matches!(lanes.start(request), JobStart::Accepted(_)));
     assert_silent(&lanes);
 
+    let deadline = Instant::now() + Duration::from_secs(60);
     let settlement = loop {
+        assert!(Instant::now() < deadline, "the job did not settle");
         match lanes.collect() {
             Some(settlement) => break settlement,
             None => std::thread::yield_now(),
         }
     };
-    let () = settlement.result.as_ref().copied().unwrap_or_default();
+    assert!(matches!(
+        &settlement.result,
+        Err(TaskError::Panicked { message: Some(message) }) if message == MARKER
+    ));
     assert_silent(&settlement);
 }

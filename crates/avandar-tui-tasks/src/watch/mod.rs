@@ -230,10 +230,7 @@ impl<T> fmt::Debug for Watch<T> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    };
+    use std::sync::mpsc;
 
     use super::*;
     use crate::worker::refusal;
@@ -241,7 +238,7 @@ mod tests {
     const LONG: Duration = Duration::from_secs(60);
 
     /// Runs follow each other at once, and a stop may take a minute.
-    fn eager() -> WatchSettings {
+    fn create_eager_settings() -> WatchSettings {
         WatchSettings {
             interval: Duration::ZERO,
             stop_wait: LONG,
@@ -253,31 +250,31 @@ mod tests {
     struct Gated {
         watch: Watch<i32>,
         has_begun: mpsc::Receiver<()>,
-        answers: mpsc::Sender<Option<i32>>,
+        answer_sender: mpsc::Sender<Option<i32>>,
     }
 
     impl Gated {
         fn start(initial: Option<i32>) -> Self {
             let (say_begun, has_begun) = mpsc::channel();
-            let (answers, answer) = mpsc::channel::<Option<i32>>();
-            let watch = Watch::start(eager(), initial, move |_| {
+            let (answer_sender, answer_receiver) = mpsc::channel::<Option<i32>>();
+            let watch = Watch::start(create_eager_settings(), initial, move |_| {
                 let _ = say_begun.send(());
-                answer.recv().ok().flatten()
+                answer_receiver.recv_timeout(LONG).ok().flatten()
             })
             .unwrap();
-            has_begun.recv().unwrap();
+            has_begun.recv_timeout(LONG).unwrap();
             Self {
                 watch,
                 has_begun,
-                answers,
+                answer_sender,
             }
         }
 
         /// Ends the run in progress. The next one begins only after its value
         /// is there to read.
         fn answer(&self, value: Option<i32>) {
-            self.answers.send(value).unwrap();
-            self.has_begun.recv().unwrap();
+            self.answer_sender.send(value).unwrap();
+            self.has_begun.recv_timeout(LONG).unwrap();
         }
     }
 
@@ -292,23 +289,20 @@ mod tests {
         gated.answer(None);
         assert_eq!(gated.watch.latest().as_deref(), Some(&2));
         assert_eq!(gated.watch.status(), WatchStatus::Running);
-        drop(gated.answers);
+        drop(gated.answer_sender);
     }
 
     #[test]
-    fn runs_never_overlap() {
-        let is_running = AtomicBool::new(false);
+    fn runs_follow_each_other_until_stopped() {
         let (send, receive) = mpsc::channel();
-        let mut watch = Watch::start(eager(), None, move |_| {
-            assert!(!is_running.swap(true, Ordering::SeqCst));
+        let mut watch = Watch::start(create_eager_settings(), None, move |_| {
             let _ = send.send(());
-            is_running.store(false, Ordering::SeqCst);
             Some(())
         })
         .unwrap();
 
         for _ in 0..100 {
-            receive.recv().unwrap();
+            receive.recv_timeout(LONG).unwrap();
         }
 
         assert!(watch.stop());
@@ -327,7 +321,7 @@ mod tests {
             None
         })
         .unwrap();
-        receive.recv().unwrap();
+        receive.recv_timeout(LONG).unwrap();
 
         assert!(watch.stop());
         assert!(watch.stop());
@@ -337,7 +331,7 @@ mod tests {
 
     #[test]
     fn work_that_cancels_its_own_token_leaves_a_stopped_watcher() {
-        let watch = Watch::start(eager(), None::<()>, |token| {
+        let watch = Watch::start(create_eager_settings(), None::<()>, |token| {
             token.cancel();
             None
         })
@@ -356,7 +350,7 @@ mod tests {
         assert_eq!(gated.watch.status(), WatchStatus::Stopped);
 
         gated.watch.settings.stop_wait = LONG;
-        drop(gated.answers);
+        drop(gated.answer_sender);
         assert!(gated.watch.stop());
     }
 
@@ -365,23 +359,30 @@ mod tests {
         let (send, receive) = mpsc::channel();
         // Asserted here and not in the work, where a panic would be caught.
         let (say_cancelled, was_cancelled) = mpsc::channel();
-        let watch = Watch::start(eager(), None::<()>, move |token| {
+        let watch = Watch::start(create_eager_settings(), None::<()>, move |token| {
             let _ = send.send(());
             let _ = say_cancelled.send(token.wait_timeout(LONG));
             None
         })
         .unwrap();
-        receive.recv().unwrap();
+        receive.recv_timeout(LONG).unwrap();
 
         drop(watch);
 
         assert_eq!(was_cancelled.recv_timeout(LONG), Ok(true));
-        assert!(receive.recv().is_err(), "the closure is gone after a drop");
+        assert_eq!(
+            receive.recv_timeout(LONG),
+            Err(mpsc::RecvTimeoutError::Disconnected),
+            "the closure is gone after a drop"
+        );
     }
 
     #[test]
     fn a_panic_keeps_the_value_and_shows_in_the_status() {
-        let mut watch = Watch::start(eager(), Some(1), |_| panic!("private words")).unwrap();
+        let mut watch = Watch::start(create_eager_settings(), Some(1), |_| {
+            panic!("private words")
+        })
+        .unwrap();
         let reader = watch.reader();
         assert!(watch.worker.wait(LONG));
 
@@ -417,12 +418,12 @@ mod tests {
             None::<()>
         };
         assert!(matches!(
-            Watch::start(eager(), None, work),
+            Watch::start(create_eager_settings(), None, work),
             Err(TaskError::Start { .. })
         ));
 
         refusal::script(&[true]);
-        let result = Watch::start(eager(), Some(Bomb), |_| None);
+        let result = Watch::start(create_eager_settings(), Some(Bomb), |_| None);
         assert!(matches!(result, Err(TaskError::Start { .. })));
     }
 
@@ -430,7 +431,7 @@ mod tests {
     fn a_thread_that_would_not_start_is_an_error() {
         refusal::script(&[true]);
 
-        let result = Watch::start(eager(), None::<()>, |_| None);
+        let result = Watch::start(create_eager_settings(), None::<()>, |_| None);
 
         assert!(matches!(result, Err(TaskError::Start { .. })));
     }

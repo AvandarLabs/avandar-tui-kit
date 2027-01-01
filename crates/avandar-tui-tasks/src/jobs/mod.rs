@@ -124,7 +124,7 @@ where
         self.jobs().count()
     }
 
-    /// Of those, the ones that should finish before the app quits.
+    /// Jobs running or waiting that should finish before the app quits.
     #[must_use]
     pub fn num_holding_quit(&self) -> usize {
         self.count_holding_quit()
@@ -196,5 +196,7 @@ impl<L, K, R, S> fmt::Debug for JobLanes<L, K, R, S> {
 
 #[cfg(test)]
 mod panic_tests;
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;

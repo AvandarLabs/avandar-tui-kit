@@ -23,6 +23,10 @@ fn slots_can_be_shared_by_threads() {
     assert_sync::<LatestValue<u8>>();
     assert_send::<TakeOnce<OneThreadAtATime>>();
     assert_sync::<TakeOnce<OneThreadAtATime>>();
+}
+
+#[test]
+fn a_watcher_can_move_to_another_thread() {
     assert_send::<Watch<u8>>();
 }
 

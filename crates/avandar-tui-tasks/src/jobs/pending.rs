@@ -112,7 +112,7 @@ mod tests {
     use super::*;
 
     /// Three changes of three running jobs.
-    fn three_changes() -> PendingChanges<&'static str> {
+    fn create_three_changes() -> PendingChanges<&'static str> {
         let mut changes = PendingChanges::new();
         changes.insert(JobId(2), "b");
         changes.insert(JobId(1), "a");
@@ -120,7 +120,7 @@ mod tests {
         changes
     }
 
-    fn shown(changes: &PendingChanges<&'static str>) -> String {
+    fn build_shown_text(changes: &PendingChanges<&'static str>) -> String {
         changes.apply_to(String::from("data"), |shown, change| {
             format!("{shown} {change}")
         })
@@ -128,70 +128,70 @@ mod tests {
 
     #[test]
     fn changes_apply_from_the_oldest_job_to_the_newest() {
-        assert_eq!(shown(&three_changes()), "data a b c");
-        assert_eq!(shown(&PendingChanges::default()), "data");
+        assert_eq!(build_shown_text(&create_three_changes()), "data a b c");
+        assert_eq!(build_shown_text(&PendingChanges::default()), "data");
     }
 
     #[test]
     fn a_confirmed_change_stays_until_a_snapshot_shows_it() {
-        let mut changes = three_changes();
+        let mut changes = create_three_changes();
         changes.confirm(JobId(1));
         changes.confirm(JobId(2));
-        assert_eq!(shown(&changes), "data a b c");
+        assert_eq!(build_shown_text(&changes), "data a b c");
 
         changes.observe_snapshot(JobId(1));
 
-        assert_eq!(shown(&changes), "data b c");
+        assert_eq!(build_shown_text(&changes), "data b c");
     }
 
     #[test]
     fn a_change_confirmed_after_its_snapshot_goes_at_once() {
-        let mut changes = three_changes();
+        let mut changes = create_three_changes();
         changes.observe_snapshot(JobId(2));
-        assert_eq!(shown(&changes), "data a b c");
+        assert_eq!(build_shown_text(&changes), "data a b c");
 
         changes.confirm(JobId(1));
         changes.mark_uncertain(JobId(2));
 
-        assert_eq!(shown(&changes), "data c");
+        assert_eq!(build_shown_text(&changes), "data c");
     }
 
     #[test]
     fn a_failed_change_disappears_and_an_uncertain_one_waits() {
-        let mut changes = three_changes();
+        let mut changes = create_three_changes();
         changes.roll_back(JobId(1));
         changes.mark_uncertain(JobId(2));
-        assert_eq!(shown(&changes), "data b c");
+        assert_eq!(build_shown_text(&changes), "data b c");
 
         changes.observe_snapshot(JobId(2));
 
-        assert_eq!(shown(&changes), "data c");
+        assert_eq!(build_shown_text(&changes), "data c");
         assert!(!changes.is_empty());
     }
 
     #[test]
     fn a_reload_of_its_own_keeps_what_still_runs() {
-        let mut changes = three_changes();
+        let mut changes = create_three_changes();
         changes.confirm(JobId(1));
         changes.mark_uncertain(JobId(2));
 
         changes.observe_reload();
 
-        assert_eq!(shown(&changes), "data c");
+        assert_eq!(build_shown_text(&changes), "data c");
         changes.confirm(JobId(3));
-        assert_eq!(shown(&changes), "data c");
+        assert_eq!(build_shown_text(&changes), "data c");
         changes.observe_reload();
         assert!(changes.is_empty());
     }
 
     #[test]
     fn a_late_old_snapshot_moves_nothing_backward() {
-        let mut changes = three_changes();
+        let mut changes = create_three_changes();
         changes.observe_snapshot(JobId(3));
         changes.observe_snapshot(JobId(1));
 
         changes.confirm(JobId(3));
 
-        assert_eq!(shown(&changes), "data a b");
+        assert_eq!(build_shown_text(&changes), "data a b");
     }
 }

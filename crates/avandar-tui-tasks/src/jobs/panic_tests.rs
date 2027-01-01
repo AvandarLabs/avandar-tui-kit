@@ -8,13 +8,13 @@ use std::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
     },
-    time::Duration,
 };
 
-use super::*;
+use super::{
+    test_support::{accept, settle},
+    *,
+};
 use crate::TaskError;
-
-const LONG: Duration = Duration::from_secs(60);
 
 /// Panics on drop when armed.
 struct Bomb(bool);
@@ -74,41 +74,41 @@ impl Clone for Scarce {
 
 /// A lane name whose parts break when told to. All of them name one lane.
 struct Name {
-    drop_panics: bool,
-    clone_panics: bool,
-    is_order_broken: Arc<AtomicBool>,
+    is_drop_armed: bool,
+    is_clone_armed: bool,
+    has_broken_order: Arc<AtomicBool>,
 }
 
 impl Name {
     fn sound() -> Self {
         Self {
-            drop_panics: false,
-            clone_panics: false,
-            is_order_broken: Arc::default(),
+            is_drop_armed: false,
+            is_clone_armed: false,
+            has_broken_order: Arc::default(),
         }
     }
 }
 
 impl Clone for Name {
     fn clone(&self) -> Self {
-        assert!(!self.clone_panics, "cloned");
+        assert!(!self.is_clone_armed, "cloned");
         Self {
-            drop_panics: false,
-            clone_panics: false,
-            is_order_broken: Arc::clone(&self.is_order_broken),
+            is_drop_armed: false,
+            is_clone_armed: false,
+            has_broken_order: Arc::clone(&self.has_broken_order),
         }
     }
 }
 
 impl Drop for Name {
     fn drop(&mut self) {
-        assert!(!self.drop_panics, "dropped");
+        assert!(!self.is_drop_armed, "dropped");
     }
 }
 
 impl Ord for Name {
     fn cmp(&self, _: &Self) -> Ordering {
-        assert!(!self.is_order_broken.load(SeqCst), "compared");
+        assert!(!self.has_broken_order.load(SeqCst), "compared");
         Ordering::Equal
     }
 }
@@ -141,41 +141,12 @@ fn create_bomb_lanes() -> JobLanes<u8, Bomb, Bomb, ()> {
     JobLanes::new(JobSettings::default(), |_, _| {})
 }
 
-fn accept<L, K, R>(lanes: &mut JobLanes<L, K, R, ()>, request: JobRequest<L, K, R>) -> JobId
-where
-    L: Ord + Clone,
-    K: PartialEq,
-    R: Clone + Send + 'static,
-{
-    match lanes.start(request) {
-        JobStart::Accepted(id) => id,
-        JobStart::DuplicateTarget(id) => panic!("{id:?} already works on this"),
-    }
-}
-
-fn settle<L, K, R>(lanes: &mut JobLanes<L, K, R, ()>) -> JobSettlement<()>
-where
-    L: Ord + Clone,
-    K: PartialEq,
-    R: Clone + Send + 'static,
-{
-    loop {
-        for lane in lanes.lanes.values() {
-            lane.wait_for_answer(LONG);
-        }
-        if let Some(settlement) = lanes.collect() {
-            return settlement;
-        }
-        assert_ne!(lanes.num_unsettled(), 0, "nothing left to settle");
-    }
-}
-
 #[test]
 fn a_job_for_a_lane_that_exists_survives_its_spare_name() {
     let mut lanes = create_named_lanes();
     accept(&mut lanes, JobRequest::new(Name::sound(), ()));
     let mut spare = Name::sound();
-    spare.drop_panics = true;
+    spare.is_drop_armed = true;
 
     accept(&mut lanes, JobRequest::new(spare, ()));
 
@@ -186,7 +157,7 @@ fn a_job_for_a_lane_that_exists_survives_its_spare_name() {
 fn a_drop_gets_past_a_lane_name_that_cannot_be_dropped() {
     let mut lanes = create_named_lanes();
     let mut name = Name::sound();
-    name.drop_panics = true;
+    name.is_drop_armed = true;
     accept(&mut lanes, JobRequest::new(name, ()));
 
     drop(lanes);
@@ -196,11 +167,12 @@ fn a_drop_gets_past_a_lane_name_that_cannot_be_dropped() {
 fn a_name_that_cannot_be_copied_keeps_its_empty_lane_and_the_settlement() {
     let mut lanes = create_named_lanes();
     let mut name = Name::sound();
-    name.clone_panics = true;
+    name.is_clone_armed = true;
     let first = accept(&mut lanes, JobRequest::new(name, ()));
 
     assert_eq!(settle(&mut lanes).id, first);
     assert_eq!(lanes.num_unsettled(), 0);
+    assert_eq!(lanes.lanes.len(), 1);
     let second = accept(&mut lanes, JobRequest::new(Name::sound(), ()));
     assert_eq!(settle(&mut lanes).id, second);
 }
@@ -209,9 +181,9 @@ fn a_name_that_cannot_be_copied_keeps_its_empty_lane_and_the_settlement() {
 fn a_name_that_cannot_be_compared_any_more_still_settles() {
     let mut lanes = create_named_lanes();
     let name = Name::sound();
-    let is_order_broken = Arc::clone(&name.is_order_broken);
+    let has_broken_order = Arc::clone(&name.has_broken_order);
     let id = accept(&mut lanes, JobRequest::new(name, ()));
-    is_order_broken.store(true, SeqCst);
+    has_broken_order.store(true, SeqCst);
 
     assert_eq!(settle(&mut lanes).id, id);
     assert_eq!(lanes.num_unsettled(), 0);
@@ -256,19 +228,22 @@ fn a_request_that_cannot_be_copied_again_settles_without_a_reconcile_run() {
     let settlement = settle(&mut lanes);
 
     assert_eq!(settlement.id, id);
-    assert!(matches!(settlement.result, Err(TaskError::Panicked { .. })));
+    assert!(matches!(
+        settlement.result,
+        Err(TaskError::Panicked { message: Some(message) }) if message == "no copy left"
+    ));
     assert_eq!(lanes.num_unsettled(), 0);
 }
 
 /// A request whose target and work both panic on drop.
-fn doubly_armed() -> JobRequest<u8, Bomb, Bomb> {
+fn create_doubly_armed_request() -> JobRequest<u8, Bomb, Bomb> {
     JobRequest::new(0, Bomb(true)).with_target(Bomb(true))
 }
 
 #[test]
 fn a_job_with_two_bombs_settles() {
     let mut lanes = create_bomb_lanes();
-    accept(&mut lanes, doubly_armed());
+    accept(&mut lanes, create_doubly_armed_request());
 
     assert!(settle(&mut lanes).result.is_ok());
 }
@@ -281,7 +256,7 @@ fn a_drop_gets_past_a_running_and_a_waiting_job_with_two_bombs() {
     drop(lanes);
 
     let mut lanes = create_bomb_lanes();
-    accept(&mut lanes, doubly_armed());
+    accept(&mut lanes, create_doubly_armed_request());
     drop(lanes);
 }
 
@@ -291,7 +266,10 @@ fn a_refused_request_with_two_bombs_is_still_an_answer() {
     let request = JobRequest::new(0, Bomb(false)).with_target(Bomb(false));
     let id = accept(&mut lanes, request);
 
-    assert_eq!(lanes.start(doubly_armed()), JobStart::DuplicateTarget(id));
+    assert_eq!(
+        lanes.start(create_doubly_armed_request()),
+        JobStart::DuplicateTarget(id)
+    );
 }
 
 /// A comparison inside `start` is the caller's to see. Nothing changes.
@@ -299,17 +277,15 @@ fn a_refused_request_with_two_bombs_is_still_an_answer() {
 fn a_comparison_that_panics_in_start_leaves_the_lanes_as_they_were() {
     let mut lanes = create_named_lanes();
     let name = Name::sound();
-    let is_order_broken = Arc::clone(&name.is_order_broken);
     let first = accept(&mut lanes, JobRequest::new(name, ()));
     let broken = Name::sound();
-    broken.is_order_broken.store(true, SeqCst);
+    broken.has_broken_order.store(true, SeqCst);
 
     let started = catch_unwind(AssertUnwindSafe(|| {
         lanes.start(JobRequest::new(broken, ()))
     }));
 
     assert!(started.is_err());
-    assert!(!is_order_broken.load(SeqCst));
     assert_eq!(lanes.num_unsettled(), 1);
     assert_eq!(settle(&mut lanes).id, first);
 }

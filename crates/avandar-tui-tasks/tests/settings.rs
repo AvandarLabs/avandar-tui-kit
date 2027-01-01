@@ -7,7 +7,7 @@ use avandar_tui_tasks::{JobSettings, ValueDebounceSettings, WatchSettings};
 const SHORT: Duration = Duration::from_millis(50);
 
 #[test]
-fn a_watcher_runs_every_second_unless_told_otherwise() {
+fn watch_settings_default_to_one_second_between_runs_and_a_two_second_stop_wait() {
     let mut settings = WatchSettings::default();
     assert_eq!(settings.interval, Duration::from_secs(1));
     assert_eq!(settings.stop_wait, Duration::from_secs(2));
@@ -18,7 +18,7 @@ fn a_watcher_runs_every_second_unless_told_otherwise() {
 }
 
 #[test]
-fn a_value_settles_after_three_seconds_unless_told_otherwise() {
+fn value_debounce_settings_default_to_three_second_waits() {
     let mut settings = ValueDebounceSettings::default();
     assert_eq!(settings.window, Duration::from_secs(3));
     assert_eq!(settings.retry_delay, Duration::from_secs(3));
@@ -29,7 +29,7 @@ fn a_value_settles_after_three_seconds_unless_told_otherwise() {
 }
 
 #[test]
-fn a_drop_waits_two_seconds_for_changes_unless_told_otherwise() {
+fn job_settings_default_to_a_two_second_drop_wait() {
     let mut settings = JobSettings::default();
     assert_eq!(settings.drop_wait, Duration::from_secs(2));
 

@@ -39,6 +39,7 @@ pub struct Lane<K, R, S> {
 }
 
 impl<K, R, S> Lane<K, R, S> {
+    /// A lane with no job in it.
     pub const fn new() -> Self {
         Self {
             running: None,
@@ -54,6 +55,7 @@ impl<K, R, S> Lane<K, R, S> {
             .chain(&self.waiting)
     }
 
+    /// Whether no job is left. One always runs while others wait.
     pub const fn is_empty(&self) -> bool {
         self.running.is_none()
     }

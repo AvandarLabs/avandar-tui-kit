@@ -351,7 +351,7 @@ mod tests {
         let (say_ended, has_ended) = mpsc::channel();
         let mut task = Task::new().with_drop_wait(Duration::from_millis(1));
         let work = move |_: &CancelToken| {
-            let _ = receive.recv();
+            let _ = receive.recv_timeout(LONG);
             say_ended.send(()).unwrap();
         };
         assert_eq!(task.start(work), TaskStart::Started);
@@ -360,7 +360,7 @@ mod tests {
 
         assert!(has_ended.try_recv().is_err());
         drop(send);
-        has_ended.recv().unwrap();
+        has_ended.recv_timeout(LONG).unwrap();
     }
 
     #[test]

@@ -53,8 +53,9 @@ impl<T> TakeOnce<T> {
 /// A slot for requests that add up.
 ///
 /// However producers and takers interleave: a take gets all of a batch or none
-/// of it, and every item is returned by exactly one take. Items keep their
-/// order within a call, and calls keep theirs within a thread.
+/// of it, and every appended item is returned by exactly one take, unless a
+/// [`TakeOnce::put`] replaces it first and returns it. Items keep their order
+/// within a call, and calls keep theirs within a thread.
 impl<T> TakeOnce<Vec<T>> {
     /// Adds `items` behind those still waiting, in one step. An empty batch
     /// changes nothing.

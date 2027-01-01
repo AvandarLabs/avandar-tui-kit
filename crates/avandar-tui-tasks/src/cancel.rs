@@ -86,7 +86,7 @@ impl CancelToken {
 
 #[cfg(test)]
 mod tests {
-    use std::thread;
+    use std::{sync::mpsc, thread};
 
     use super::*;
 
@@ -107,11 +107,13 @@ mod tests {
     fn a_wait_ends_when_another_thread_cancels() {
         let token = CancelToken::new();
         let waiting = token.clone();
-        let waiter = thread::spawn(move || waiting.wait_timeout(LONG));
+        let (say_cancelled, was_cancelled) = mpsc::channel();
+        // No limit of its own, so only a wake-up can end this wait.
+        thread::spawn(move || say_cancelled.send(waiting.wait_timeout(Duration::MAX)));
 
         token.cancel();
 
-        assert!(waiter.join().unwrap());
+        assert_eq!(was_cancelled.recv_timeout(LONG), Ok(true));
     }
 
     #[test]
