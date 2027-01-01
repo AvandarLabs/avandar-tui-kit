@@ -65,6 +65,8 @@ pub mod task;
 pub mod watch;
 mod worker;
 
+#[cfg(all(feature = "tokio", feature = "process"))]
+pub use asynchronous::AsyncProcess;
 #[cfg(feature = "tokio")]
 pub use asynchronous::{AsyncTask, AsyncWatch};
 pub use cancel::CancelToken;

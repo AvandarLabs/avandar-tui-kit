@@ -184,6 +184,20 @@ mod process {
             assert_silent_error(&error);
         }
     }
+
+    #[cfg(feature = "tokio")]
+    #[test]
+    fn async_processes_do_not_show_their_command() {
+        use avandar_tui_tasks::AsyncProcess;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let command = fixture(&["write", MARKER, MARKER]);
+            assert_silent(&AsyncProcess::spawn(command, create_settings()).unwrap());
+        });
+    }
 }
 
 #[cfg(feature = "tokio")]

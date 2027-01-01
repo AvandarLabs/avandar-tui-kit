@@ -67,6 +67,15 @@ impl State {
     }
 }
 
+/// What a reader that waits for lines finds.
+#[cfg(feature = "tokio")]
+pub enum NextLine {
+    Line(ProcessLine),
+    NotYet,
+    /// Every stream has ended, or nobody reads them any more.
+    Over,
+}
+
 /// The app's side.
 impl Board {
     pub fn new(settings: &ProcessSettings, child_id: u32) -> Self {
@@ -137,6 +146,17 @@ impl Board {
         let num_dropped_lines = mem::take(&mut state.num_dropped_lines);
         drop(state);
         (lines.into(), num_dropped_lines)
+    }
+
+    /// The oldest line that waits.
+    #[cfg(feature = "tokio")]
+    pub fn next_line(&self) -> NextLine {
+        let mut state = self.lock();
+        match state.lines.pop_front() {
+            Some(line) => NextLine::Line(line),
+            None if state.is_closed || !state.are_streams_open() => NextLine::Over,
+            None => NextLine::NotYet,
+        }
     }
 
     /// Drops the lines that come from now on.

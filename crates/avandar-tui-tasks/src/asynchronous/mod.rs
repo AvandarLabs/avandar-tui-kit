@@ -7,6 +7,8 @@
 //! An aborted future is dropped at its next pause. One that never pauses
 //! cannot be aborted.
 
+#[cfg(feature = "process")]
+mod process;
 mod task;
 #[cfg(test)]
 mod testing;
@@ -14,6 +16,8 @@ mod watch;
 
 use std::{future::poll_fn, task::Poll};
 
+#[cfg(feature = "process")]
+pub use process::AsyncProcess;
 pub use task::AsyncTask;
 pub use watch::AsyncWatch;
 

@@ -1,7 +1,7 @@
 //! A child that belongs to the app: its output is read as it comes, it is
 //! ended when it runs too long, and whatever it started is ended with it.
 
-mod board;
+pub(crate) mod board;
 mod capture;
 mod decision;
 mod error;
@@ -10,7 +10,7 @@ mod fake;
 mod group;
 mod keeper;
 mod output;
-mod run;
+pub(crate) mod run;
 mod settings;
 mod streams;
 
@@ -160,6 +160,12 @@ impl Process {
     pub fn kill(&mut self, now: Instant) {
         self.decision.kill(now);
         self.board.give_order(self.decision.order());
+    }
+
+    /// What the threads of this run know.
+    #[cfg(feature = "tokio")]
+    pub(crate) const fn board(&self) -> &Arc<Board> {
+        &self.board
     }
 
     /// Decides what comes next and tells the keeper.

@@ -48,4 +48,6 @@ fn async_forms_can_be_held_by_a_future_that_moves() {
 
     assert_send::<AsyncTask<OneThreadAtATime>>();
     assert_send::<AsyncWatch<u8>>();
+    #[cfg(feature = "process")]
+    assert_send::<avandar_tui_tasks::AsyncProcess>();
 }
