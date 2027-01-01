@@ -413,6 +413,12 @@ pub fn find_key_layer<L: Copy>(
 
 - [ ] **Step 1: Write the failing tests**
 
+Run `cargo check --locked -p avandar-tui-widgets --no-default-features --all-targets`.
+On the layout base with Cargo 1.100 expect an unused dependency warning
+for `crossterm`. Task 1 uses
+the existing normal dependency in the command module, including when
+default features are off. Keep that use unconditional.
+
 `motion.rs` has only the chord until Task 3.
 
 Create `crates/avandar-tui-widgets/src/command/keys/tests.rs`:
@@ -1150,6 +1156,11 @@ pub fn find_key_layer<L: Copy>(key: &KeyEvent, layers: &[KeyLayer<'_, L>]) -> Op
 Run: `cargo test -p avandar-tui-widgets --lib command`
 
 Expected: PASS, 14 tests.
+
+Run `cargo check --locked -p avandar-tui-widgets --no-default-features --all-targets`
+again, then with `--all-features` in place of `--no-default-features`.
+Require both to pass and rerun `./scripts/ci/check-features.sh`.
+Check that the widgets build no longer reports unused `crossterm`.
 
 - [ ] **Step 5: Commit**
 
@@ -5718,13 +5729,13 @@ assert_eq!(next.to_string(), "Alt+N");
 In `crates/avandar-tui-widgets/src/lib.rs`, replace:
 
 ```rust
-//! line.
+//! modals, a frame and its panels, a status line and a banner.
 ```
 
 with:
 
 ```rust
-//! line.
+//! modals, a frame and its panels, a status line and a banner.
 //!
 //! [`command`] says what a key means: chords, tables of motions, vim's counts,
 //! Alt keys and an app's key layers. [`input`] has a line of text being typed.
@@ -5830,6 +5841,18 @@ list that a test reads as a table.
 ```
 
 The architecture page:
+
+In `docs/architecture.md`, replace:
+
+```markdown
+| `unicode-segmentation` | Grapheme clusters, the unit of measuring and wrapping. |
+```
+
+with:
+
+```markdown
+| `unicode-segmentation` | Grapheme clusters, the unit of measuring, wrapping and editing. |
+```
 
 In `docs/architecture.md`, replace:
 

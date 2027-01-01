@@ -1,0 +1,27 @@
+[package]
+name = "avandar-tui-charts"
+description = "Text charts and tables for ratatui apps, as rows to draw or to print."
+readme = "README.md"
+keywords = ["ratatui", "tui", "terminal", "charts"]
+categories = ["command-line-interface"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[features]
+default = []
+
+[dependencies]
+ratatui.workspace = true
+avandar-tui-widgets.workspace = true
+
+[lints]
+workspace = true

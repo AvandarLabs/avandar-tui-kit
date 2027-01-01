@@ -71,7 +71,7 @@ The one thing about it a terminal decides is how wide its glyphs are, and
 | Slice | Outcome | Needs | Proof |
 | --- | --- | --- | --- |
 | `m5-charts-series` | The crate with `format`, `bar`, `sparkline`, `stripes` and `columns`. It has `publish = false` and the umbrella does not mention it. | `m4-style` | Layers 1 and 2, the glyph check |
-| `m5-charts-tables` | `plot`, `table` and the recipes. Removes `publish = false` and adds the umbrella's `charts` feature, which re-exports the crate as `avandar_tui_kit::charts`. | `m5-charts-series` | Layers 1 and 2, the glyph check, packaging |
+| `m5-charts-tables` | Fix the average row (ATK-42) before `m5-huckleberry-plots`, then add `plot`, `table` and the recipes. Removes `publish = false` and adds the umbrella's `charts` feature, which re-exports the crate as `avandar_tui_kit::charts`. | `m5-charts-series` | Layers 1 and 2, the glyph check, packaging |
 
 The crate's first complete capability is the whole of it, since the one app
 that waits for it needs both the charts and the tables. So no release can carry
@@ -355,7 +355,7 @@ impl StripeRow {
     pub fn with_paint(self, paint: impl Into<Paint>) -> Self;
 }
 
-/// A label above the strips, starting at the cell that holds `position`.
+/// A label above the strips, starting at the cell boundary nearest `position`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StripeTick { pub position: f64, pub label: String }
 
@@ -484,12 +484,15 @@ With `n` values, a plot `w` cells wide and `h` rows high:
   therefore draws nothing. Its missing neighbor looks the same, which is why
   the table beside a chart has the number.
 - **Average.** Its row is `clamp(floor((1 - average / maximum) * h), 0, h - 1)`.
+  At an exact row boundary, floating-point rounding must leave the dots
+  and their scale number on the top row filled by a bar of the same value.
   Every cell of that row shows U+00B7, over bars too. The scale shows the
   average's own number on that row, in the average's paint, even when the row
   is the first or the last.
 - **Over a bar**, the dot has the average's text color and keeps the bar's
   color as its background: the bar style's background when it has one, and its
-  text color otherwise. Its cue without color is the dot itself, which breaks
+  text color otherwise. When that color is the dot's own text color, the dot
+  does not take it. Its cue without color is the dot itself, which breaks
   the solid bar, plus the number on the scale.
 - **Labels.** Each is centered in its slot. The full form is used when it
   leaves at least one cell free, then the short form when it fits, then
@@ -576,7 +579,7 @@ the end label's column. Rows, top to bottom: the grid, `+` and a run of `-`,
 then the tick rows. Axes and ticks are `Muted`.
 
 - The vertical maximum is `axis_maximum_for` the largest drawn `y` in any
-  series, where points past a cutoff do not count.
+  series, markers included, where points and markers past a cutoff do not count.
 - The first, middle (`rows / 2`) and last grid rows have a value,
   `maximum * (rows - row - 1) / (rows - 1)`, written with `quantity_to_text`.
 - The value column's width follows from the maximum alone: the width of the
@@ -634,7 +637,8 @@ rows.
   included, rounding each cell. Its stroke is `|` when only the row changes,
   `-` when only the column changes, `/` when it rises and `\` when it falls.
 - A series' first point is drawn as `-`, so a single point shows.
-- `Dashed` leaves out cells where `(column + row) % 4 == 3`.
+- `Dashed` leaves out cells where `(column + row) % 4 == 3`, except the only
+  point of a run.
 - A point that is not finite breaks the line. The next finite one starts again.
 - A marker that is not one cell wide is drawn as `?`. A tick with an empty label
   is skipped. The point where a line is cut counts for the maximum.
@@ -884,7 +888,8 @@ the window, and has a width of 3 or 2:
 - Header rows are `Heading`, and the selected leaf heading is `Prompt`.
 - Separators and gaps take the paint of their own row: a row's paint in a data
   row, `Heading` in the header. The selected paint covers the cell alone.
-- Notes wrap at spaces, with `wrap_line`.
+- Notes wrap at spaces, with `wrap_line`, and are drawn at the left whatever
+  their alignment.
 - The selected cell and the selected heading are in brackets, which is the cue
   without color. Row markers, such as one for an unfinished day, are part of
   the app's label.
@@ -1014,7 +1019,7 @@ terminal text and the machine payload.
 
 ### What a reader will notice
 
-Five things change on purpose, each with a test in the slice that makes the
+Six things change on purpose, each with a test in the slice that makes the
 change. Everything else looks as it did. Piped output keeps the bytes it has
 after `m4-huckleberry-width` too, but for one case of the last change, under
 [`m5-huckleberry-plots`](#m5-huckleberry-plots).
@@ -1025,6 +1030,7 @@ after `m4-huckleberry-width` too, but for one case of the last change, under
 | Notes under the summary table wrap at spaces | `m5-huckleberry-data-table` | At 32, 60 and 80 columns no word that fits a row is split |
 | Separators in the summary table take their row's color | `m5-huckleberry-data-table` | Today's row and a past row, in all four palettes |
 | A group or subgroup heading that the window cuts ends in an ellipsis | `m5-huckleberry-data-table` | Both levels at 32, 60 and 80 columns, headings that fit exactly stay whole, and the piped summary has the same bytes |
+| On the daily summary screen the dots and number move down one row where rounding put them above an equal bar. Piped output stays the same. | `m5-huckleberry-plots` | For 10, 8, 6, 8 on five plot rows, 10.0 is on the first and 8.0 beside the dots on the second. |
 | The plot's axis stays in one column | `m5-huckleberry-plots` | A maximum of 5,000, whose middle number used to push its row out by a cell |
 
 ### `m5-huckleberry-text-charts`
@@ -1101,7 +1107,7 @@ terminal.
 | Bars | Full, half, sliver, over the maximum, zero value, zero maximum, zero width, floating remainders |
 | Sparkline | From zero and not from the minimum, a flat zero floor, a gap, the last values when narrow |
 | Stripes | Every span kind at both edges, precedence by order, elapsed at 0, inside a cell and 1, a ruler that opens at 20:00, a cut label, narrow steps |
-| Columns | Slots never touch, a missing slot, the average on every column, at both edges of the scale and over a partial cell, label forms by slot width |
+| Columns | Slots never touch, a missing slot, the average on every column, at both edges of the scale and over a partial cell, label forms by slot width. Compare the row with integer arithmetic for whole, tenth, hundredth and seven-day means, at boundaries and on either side (ATK-42). |
 | Plot | Vertical steps stay vertical, a cutoff between points, falling strokes, each pattern without color, markers over lines, coinciding series with a readable end label, the width rule of [The plot's width](#the-plots-width), maxima at 0, 0.1, 1, 2, 5, 10 and just above each, hourly ticks that stagger, both ends on the first row |
 | Smoothing | Passes through samples, stays between neighbors when rising, falling and flat, uneven spacing, repeated `x` |
 | Data table | Every column reachable at 32, 80 and 120 cells, the window still when the selection turns back, visible-edge motions, one oversized column, header levels at every window edge, a shrinking panel, scrolling into notes and back, separators in their row's paint, the height split at 6 to 40 rows |

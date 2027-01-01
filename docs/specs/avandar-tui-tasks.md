@@ -3,7 +3,7 @@
 Background work a terminal UI needs: one task that can be cancelled, the last
 good reading, a value kept fresh by a watcher, settling, queued jobs whose
 changes show before they are saved, input typed ahead of a question, and child
-processes that stay owned until they are proved gone.
+processes with an owner and a [cleanup contract](#process-life).
 
 It follows [`architecture.md`](architecture.md) for conventions and
 [`roadmap.md`](roadmap.md) for what crosses a crate boundary. Its first users
@@ -796,8 +796,8 @@ pub struct ProcessOutput {
     pub stderr: Vec<u8>,
     pub is_stdout_truncated: bool,
     pub is_stderr_truncated: bool,
-    /// Something that left the child's group still held a stream when reading
-    /// was given up. That stream is marked truncated too.
+    /// Something that left the child's group still held an output stream when the run stopped waiting for it.
+    /// That stream is marked truncated too.
     pub has_stream_left_open: bool,
 }
 
@@ -839,7 +839,7 @@ pub enum ProcessError {
     /// still run.
     Lost,
     /// The cleanup budget ended without evidence that everything is gone. The
-    /// processes are still owned.
+    /// caller can retry while it still holds the process.
     CleanupIncomplete {
         left: ProcessesLeft,
         /// What the run itself came to. `None` when an earlier error of this
@@ -918,7 +918,8 @@ impl Process {
     pub fn next_deadline(&self) -> Option<Instant>;
     /// Asks for the end of the child and of everything attached to it. `now`
     /// starts the cleanup budget. A run that had no result yet comes back as
-    /// [`ProcessError::Cancelled`].
+    /// [`ProcessError::Cancelled`], unless it was already being ended for
+    /// another error, which it keeps.
     ///
     /// After [`ProcessError::CleanupIncomplete`] this tries again, with the
     /// whole budget. Otherwise it does nothing once a result was returned.
@@ -937,8 +938,8 @@ impl Debug for Process; // the id and the state
 ///
 /// # Errors
 ///
-/// Every [`ProcessError`] except `NoRuntime`. After `CleanupIncomplete` a
-/// reaper goes on with what is left.
+/// Every [`ProcessError`] except `NoRuntime`. After `CleanupIncomplete`
+/// the keeper follows the rules for an abandoned run.
 pub fn run_process(
     command: std::process::Command,
     settings: ProcessSettings,
@@ -1010,8 +1011,12 @@ it found, so they never wait for the system.
 5. On evidence that nobody is left it collects the child, and `poll` returns
    the result.
 
-A stream that is open after step 5 is held by something that left. Reading it
-is given up after one more second, and `has_stream_left_open` says so.
+An output stream that is open after step 5 is held by something that left. The
+run waits for it one more second, and `has_stream_left_open` says so. After that
+its thread goes on reading and drops what comes, because a closed pipe can end
+what left at its next write. The thread and the handle stay until the stream
+closes. So do those of input that nobody reads, with its bytes. Input alone gets
+no extra wait or flag.
 
 **The evidence:**
 
@@ -1043,16 +1048,37 @@ would hide a stream held by a grandchild.
 **A spent budget is an error.** A survivor and an answer that is not conclusive
 come back as `CleanupIncomplete` when `cleanup_budget` ends, never as
 `Finished`. The error carries what the run itself came to, so no output is lost
-and the app decides what it is worth. The processes stay owned. The keeper goes
+and the app decides what it is worth. A live `Process` keeps ownership. The keeper goes
 on with steps 3 to 5, less and less often, down to once a second, and `kill`
 starts over with a whole budget. Once there is evidence, `poll` returns
-`Settled`.
+`Settled`, and no line comes after that report.
 
 **Dropping** a `Process` asks for the end, waits at most the cleanup budget,
-and claims nothing. What is left keeps its keeper, which goes on as the reaper
-under the same rules until nobody is left, the child is lost, or the app
-exits. `run_process` leaves what it could not finish to its keeper in the same
-way.
+and claims nothing. The keeper continues as the reaper until it proves
+cleanup, loses the child, meets the Unix exception below or the app exits.
+The blocking helper and the async driver also relinquish their `Process`
+when they return. A slow retry, a closed line queue or a budget expiring
+while the caller retains the handle does not relinquish it.
+
+**Abandonment on Unix (ATK-34).** Only once the owner has let go and the
+cleanup budget is spent may the keeper stop without proving an empty group.
+All of the following must hold together.
+
+- The direct child has ended and still belongs to the keeper, confirmed
+  again immediately before collection.
+- The keeper issued `SIGKILL` to the group with confirmed ownership.
+  The call succeeded or returned `EPERM` on macOS. A skipped signal, an
+  unknown answer, Linux `EPERM` and every other error do not qualify.
+- A restricted or unavailable process list is the only missing evidence.
+  No observation of a survivor or inconsistent state remains unresolved.
+  On macOS, reaching a live member requires an independent recheck.
+  Neither a later refusal nor a missing list clears that observation.
+
+Collect the direct child once and stop. Leave `CleanupIncomplete` with
+`Unknown` and the original run result intact. A hidden descendant may
+survive. Never inspect or signal the released id. Otherwise retry as
+before, stopping immediately on loss of ownership. Windows jobs and
+ordinary proof of cleanup keep their existing rules.
 
 **When the app itself ends** without dropping, nothing runs any more that could
 clean up. On Windows the job's last handle closes, and the job ends with
@@ -1129,7 +1155,7 @@ impl AsyncProcess {
     ///
     /// # Errors
     ///
-    /// As [`run_process`]: after `CleanupIncomplete` a reaper goes on.
+    /// As with [`run_process`], the keeper treats an incomplete run as abandoned.
     pub async fn finish(self) -> Result<ProcessOutput, ProcessError>;
 }
 impl Drop for AsyncProcess;  // cancels, never waits, claims nothing
@@ -1144,11 +1170,17 @@ impl Debug for AsyncProcess; // the id and the state
   thread before the panic is caught. During a race the last owner drops it.
 - `AsyncWatch` needs the runtime's timer. Without it the computation panics,
   and `status()` says so.
-- **`AsyncProcess` is `Process`**, driven on one thread of tokio's blocking
-  pool. Limits, process life, order and errors are the same code. Dropping it,
-  or a future that holds it, cancels the run. That thread starts the cleanup
-  within 25 ms and waits at most the cleanup budget, and the reaper takes over
-  what is left.
+- **`AsyncProcess` is `Process`**, driven on a thread of its own, which is
+  started before the child. Limits, process life, order and errors are the same
+  code. The timeout runs from `spawn`. Dropping it, or a future that holds it,
+  cancels the run: that thread starts the cleanup within 25 ms and waits at most
+  the cleanup budget, and the reaper takes over what is left. None of this needs
+  a free thread of tokio's blocking pool.
+- Each run also submits one blocking task to its Tokio runtime. That task may
+  queue. Once running, it occupies one blocking thread until the run ends. If
+  the runtime discards the task, it cancels the run. Only the wake-up for
+  `next_line` and the result of `finish` may wait for that thread. Do not block
+  the last pool thread on them.
 - A runtime that is dropped waits for its blocking threads, so for that budget
   as well. `shutdown_background` does not wait. An app that uses it finishes
   its processes first.
@@ -1231,7 +1263,9 @@ opens it, which makes an incomplete cleanup of real processes repeatable.
 | 1 | Settings | From outside the crate, each settings type is made from its default and changed |
 | 1 | `process::decision`, `capture` | Every pair of what is known about the child and its streams against timeout, grace, budget and kill, as a table; limits at, below and above a chunk border; long lines; a line split inside a character; no final line ending; `\r\n` |
 | 1 | `process::group::table` | Recorded output of `ps` and of `/proc`: only the ended child; a living member; a member that ended too; the ended child missing; hidden processes; a name with spaces and brackets; text that cannot be read |
-| 1 | The keeper with a fake | Signal, two looks, collection, in that order; one clean look is not enough; nothing after the collection; unknown, then ended; unknown for a whole budget; lost before and after a signal, with no signal afterwards; a survivor and an answer that is not conclusive are errors that keep the child; a second `kill` succeeds; a drop at its bound, and a reaper that finishes later; an answer that comes after a drop has given up still counts |
+| 1 | The keeper with a fake | Ordinary cleanup requires a signal and two clean looks before collection. Cover an unknown child, loss before and after a signal, a survivor, an inconclusive answer, a live owner's second `kill`, a bounded drop and a reaper that finishes later. Count late answers and forbid any use of the id after collection. |
+| 1 | Abandoned runs | Repeated and concurrent eligible cases return to zero retained keepers and children. Exercise every excluded outcome, the independent macOS recheck and the retry after a live owner's budget expires. Count looks through the async driver with an open output stream (ATK-39). |
+| 1, 7 | Restricted visibility | With a readable same-owner PID 1 the Linux lister must still reject a restricted list. Compare real ordinary and restricted runs in an isolated Linux environment. |
 | 1, 7 | `Process` with the fixture | Status and output; a failing status; a program that does not exist; both streams far past the limit at once; both overflow modes; input larger than a pipe; a child that ignores its input; lines from both streams; dropped lines are counted; a timeout, by passing a later `now` |
 | 1, 7 | Cleanup with the fixture | For a normal end, a timeout, `kill` and a drop: the child's connection closes, and so does the grandchild's. A normal end with a stream held by a grandchild: `Running` until a later `now` passes the grace, then `Finished` with the whole output. |
 | 1, 7 | Incomplete cleanup with the gate | `CleanupIncomplete` with the run's output, then `CleanupPending`; `kill` again with the gate open, then `Settled`; the same with a drop, where the reaper closes both connections |
@@ -1256,10 +1290,11 @@ features this crate alone.
 | Slice | Needs | Adds | Proved in |
 | --- | --- | --- | --- |
 | `m6-tasks-core` | `m2-publish-ready` | The crate with every module but `process` and `asynchronous`, and `docs/tasks.md`. The crate is `publish = false` and not in the umbrella. | Layers 1 and 2 |
-| `m6-tasks-process` | `m6-tasks-core` | `process`, the async forms, the fixture, the rest of `docs/tasks.md`, and the umbrella's `tasks`, `process` and `tokio`. Removes `publish = false`. | Layers 1, 2 and 7, with every [pending proof](#pending-proofs) |
+| `m6-tasks-process` | `m6-tasks-core` | `process`, the async forms, the fixture, the rest of `docs/tasks.md`, and the umbrella's `tasks`, `process` and `tokio`. Removes `publish = false`. | Layers 1, 2 and 7, with every [process proof](#process-proofs) |
+| `m6-tasks-reaping` | `m6-tasks-process` | The Unix abandonment exception and Linux lister test (ATK-34), async look count (ATK-39) and output flag wording (ATK-40). Required before any first release. | Layers 1, 2 and 7 |
 | `m6-dif-watchers` | `m6-tasks-process`, `m4-dif-theme` | dif's watchers, take-once slots and settling | dif's own tests |
 | `m6-huckleberry-tasks` | `m6-tasks-process`, `m5-huckleberry-data-table` | huckleberry-cli's check, reads, facts and input queue | huckleberry-cli's own tests |
-| `m13-brain-background` | `m6-tasks-process`, `m13-brain-documents` | brain's debouncer, job lanes, share worker and probe | brain's own tests |
+| `m13-brain-background` | `m6-tasks-process`, `m6-tasks-reaping`, `m13-brain-documents` | brain's debouncer, job lanes, share worker and probe | brain's own tests |
 
 `m6-dif-watchers` uses nothing of `process`. It waits because no app adopts a
 crate before its first complete capability has passed.
@@ -1328,7 +1363,7 @@ is left, and answers the probe or the share from the `run` in the error.
 | `process-wrap` only on Windows | The standard library and `rustix` do all of it on Unix, and `process-wrap` collects as it looks | Both on Unix |
 | An incomplete cleanup is an error with the run's result inside | A finished run must mean that everything is gone, and the output must not be lost | A finished run with a flag that nobody reads; an error without the output |
 | Detached processes stay with the standard library | Nothing about them needs this crate, and an owned child can never slip out | A `detach` method; a second kind of `Process` |
-| The async process is the thread process on tokio's blocking pool | One implementation of limits and cleanup, and no `process` or `signal` feature of tokio | `process-wrap`'s tokio side, whose drop ends only the child on Unix |
+| The async process is the thread process on a thread of its own, tied to its runtime by a Tokio blocking task | One implementation of limits and cleanup, no `process` or `signal` feature of tokio, and a timeout and a cancel that do not wait for a busy pool | `process-wrap`'s tokio side, whose drop ends only the child on Unix; driving the run on the blocking pool, which leaves a child without its timeout while the pool is busy; refusing a start because no blocking thread appears free, which a call that does not wait cannot decide |
 | Past the limit, output is read and dropped by default | A child that is no longer read blocks, or dies of a closed pipe, and the reason is hard to see | Stopping to read; failing by default |
 | Old lines are dropped, never the child held up | A progress line is only useful when it is new | A bounded queue that blocks the child |
 | A panic's message is a field and is not printed | A message can quote the value that caused it. The app's panic hook has printed it already. | Printing it in the error |
@@ -1352,13 +1387,14 @@ is left, and answers the probe or the share from the `run` in the error.
 | [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
 | [PX23](roadmap.md#made-for-the-user-not-by-them) | `process-wrap` 11.1 is a dependency on Windows only, behind `process`, and Unix uses `rustix` 1 alone. A limit that ran out or a closed stream is never taken as proof of a cleanup: the end of the child and an empty job are. |
 | [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. Its platform proofs stay pending. |
+| [PX69 and PX79](roadmap.md#made-for-the-user-not-by-them) | A keeper may release an abandoned Unix run's ended child only under the conditions in [Process life](#process-life). The group stays unproved. |
+| [PX72](roadmap.md#made-for-the-user-not-by-them) | The stream flag says that the wait ended. The reader can go on draining the pipe. |
 
-## Pending proofs
+## Process proofs
 
-Each is among the first tasks of `m6-tasks-process`, on a pushed branch. If the
-design misses a criterion, the slice changes the design and measures again. If
-no design meets it, that requirement is held and the slice stops there until
-this spec is changed openly. Nothing claims the behavior before that.
+`m6-tasks-process` landed these checks in the
+[three-platform run](https://github.com/AvandarLabs/avandar-tui-kit/actions/runs/53112585419).
+Keep them alongside the separate tests for abandoned runs.
 
 | Proof | It has passed when |
 | --- | --- |
@@ -1380,9 +1416,6 @@ Measured while this spec was written, with `rustix` 1.1:
   grandchild is still alive.
 - Two producers and a taker on the slot above, in 30 runs: no id lost, none
   doubled.
-
-The Windows calls type-check. What they do there is read from the source of
-`process-wrap` 11.1, and is what the first two proofs are for.
 
 ## Open questions
 

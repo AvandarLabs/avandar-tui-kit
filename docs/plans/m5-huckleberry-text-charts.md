@@ -39,6 +39,22 @@ path is relative to that repository.
 | The app passes at its base | `git switch -c feat/toolkit-text-charts origin/feat/toolkit && cargo test --locked` | 1,479 tests pass |
 | The build from before the change | `cargo build && mkdir -p "$BEFORE" && cp target/debug/huckleberry-cli "$BEFORE/"`, after `export BEFORE="$(mktemp -d)"` | The copy is there, outside this repository |
 
+Verify the checkout **before** pinning it. Require one passing ATK-42
+boundary test. The next adoption keeps this same revision. Check the
+measured glyphs for the feed and diaper markers (U+25BC and U+25E6) in
+`crates/avandar-tui-widgets/src/style/glyph.rs`. If either is missing,
+report it for the toolkit to measure as described in
+[Glyphs](../widgets.md#glyphs). Verify the one-cell results from all
+thirteen configurations and the glyph test at the revision to pin.
+Keep the printed markers intact.
+
+```sh
+git -C "$TOOLKIT" grep -n 'fn average_dots_follow_exact_boundaries' -- crates/avandar-tui-charts/tests &&
+  (cd "$TOOLKIT" && unset RUSTUP_TOOLCHAIN CARGO_TARGET_DIR &&
+    cargo test --locked -p avandar-tui-charts --test parts average_dots_follow_exact_boundaries &&
+    cargo test --locked -p avandar-tui-widgets --test measured_glyphs)
+```
+
 ### Assumptions about earlier slices
 
 | Assumption | How to check | If it differs |
@@ -275,7 +291,7 @@ Run:
 
 ```sh
 perl -pi -e 's/features = \["term", "widgets"\]/features = ["charts", "term", "widgets"]/ if /^avandar-tui-kit = /' Cargo.toml
-TOOLKIT_REV="$(git ls-remote https://github.com/AvandarLabs/avandar-tui-kit refs/heads/main | cut -f1)"
+TOOLKIT_REV="$(git -C "$TOOLKIT" rev-parse HEAD)"
 TOOLKIT_REV="$TOOLKIT_REV" perl -pi -e 's/(avandar-tui-kit", rev = ")[0-9a-f]{40}/$1$ENV{TOOLKIT_REV}/' Cargo.toml
 cargo check
 git diff --stat
@@ -1122,6 +1138,29 @@ with:
 ```
 
 - [ ] **Step 4: Draw the same chart in the dashboard**
+
+Before using the markers on screen, insert these checks at the start of
+`a_strip_is_always_the_full_width` in `src/render/stripes.rs`. Check the
+symbols used by `create_row` and the legend together. Blank cells remain
+blank. Run `cargo test --lib a_strip_is_always_the_full_width` and require
+one pass before proceeding. Resolve an unmeasured symbol in the toolkit
+as described under [Before you start](#before-you-start).
+
+```rust
+        use avandar_tui_kit::widgets::style::find_unmeasured_glyph;
+
+        for cell in [
+            Cell::NightAwake, Cell::DayAwake, Cell::Asleep,
+            Cell::Diaper, Cell::Feed, Cell::Unlived,
+        ] {
+            let symbol = cell.glyph();
+            assert_eq!(find_unmeasured_glyph(&symbol.to_string()), None);
+            if symbol != ' ' {
+                assert!(LEGEND.contains(symbol));
+            }
+        }
+        assert_eq!(find_unmeasured_glyph(LEGEND), None);
+```
 
 In `src/dashboard/draw/panels.rs`, replace:
 

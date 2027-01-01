@@ -16,19 +16,23 @@ release-plz.toml        how a release is versioned, tagged and described
 CHANGELOG.md            one changelog for the whole workspace
 justfile                one-command entry points for every check and test layer
 crates/
+├── avandar-tui-charts/ text charts and tables, as rows to draw or to print
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
-├── avandar-tui-tasks/  background work on threads: tasks, watchers, debouncers, jobs
-├── avandar-tui-widgets/ theme roles, text width, wrapping and fitting
+├── avandar-tui-pty/    a child program in a pane: its keys, its screen, its end
+├── avandar-tui-tasks/  background work: tasks, watchers, debouncers, jobs, child processes
+├── avandar-tui-widgets/ theme, text width, splits, tabs, modals and the status line
 └── ratatui-mouse/      reporting, selection, keyboard select mode, pane routing
 docs/
 ├── archive/            completed specs, moved from specs/ for reference
 ├── architecture.md     this file
+├── charts.md           charts and tables: rows, scales, plots, browsing a table
 ├── code-walkthroughs/  dated code walkthroughs copied from review-prep
 ├── decisions.md        one section per decision worth remembering
 ├── inventory/          every extractable UI element in the source apps
 ├── milestones.md       the order the crates are built in, and what ends each
 ├── mouse.md            mouse integration, surfaces, routing, and laboratory contract
 ├── plans/              in-progress or queued implementation plans (deleted on completion)
+├── pty.md              terminal panes: how the parts fit, and why
 ├── specs/              unimplemented designs waiting to be built
 ├── tasks.md            background work: which part for what, and the rules they share
 ├── terminals.md        the first-class terminals and platforms, and what each does
@@ -81,7 +85,7 @@ the source apps and splits along the heavy dependencies:
 | `avandar-tui-widgets` | Style, layout, command palette and shortcuts, pickers, input and forms | nucleo behind `fuzzy`, tui-tree-widget behind `tree`, walkdir behind `tree-walk`, clap behind `clap`, jiff behind `jiff` |
 | `avandar-tui-document` | Opening, viewing and (in M9.b) opt-in editing of documents: markdown, scrollable documents, live-tail logs, target opening, nano/vim editing | pulldown-cmark behind `markdown`, open; upstream editor crate if chosen in M9.a |
 | `avandar-tui-charts` | Text charts and tables | none |
-| `avandar-tui-tasks` | Background work a UI needs | process-wrap behind `process`, tokio behind `tokio` |
+| `avandar-tui-tasks` | Background work a UI needs | rustix (Unix) and process-wrap (Windows) behind `process`, tokio behind `tokio` |
 
 The crates are created as their specs are written, not ahead of them.
 [`specs/architecture.md`](specs/architecture.md) is the design they are built
@@ -139,8 +143,11 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `ratatui` | The rendering library every part builds on. Declared without default features so each crate turns on only what it uses. |
 | `ratatui-core` | Buffers, layout and styles for `ratatui-mouse`, which draws no widget. Its types are the ones ratatui re-exports. |
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
-| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, and the widgets crate's measuring and wrapping; shared with ratatui's dependency tree. |
-| `vt100` | Optional emulator-backed mouse surfaces, enabled only by the mouse crate's `vt100` feature. |
+| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, the widgets crate's measuring and wrapping, and the characters a terminal pane finds over several cells; shared with ratatui's dependency tree. |
+| `vt100` | The emulator behind a terminal pane, and optional mouse surfaces over one, enabled by the mouse crate's `vt100` feature. |
+| `rustix` | Safe Unix system calls: process groups for `avandar-tui-tasks` behind `process`, and terminal reads in the mouse laboratory. |
+| `process-wrap` | Job objects for child processes on Windows, behind `process` in `avandar-tui-tasks`. |
+| `tokio` | The app's async runtime, for the async forms behind `tokio` in `avandar-tui-tasks`. |
 | `unicode-normalization` | Tests only: the Unicode data the widgets crate's table of accents is compared with. |
 
 Adding to this table means saying what the crate is for, in one line, in the
@@ -185,17 +192,59 @@ ones whose job is a thread say how many they start.
 get wrong: a value handed between threads without any of the app's code running
 under the lock, and a thread whose panic becomes a value.
 
-The crate uses the standard library alone. It is not published and not in the
-umbrella until it can also run child processes.
+Without features the crate uses the standard library alone. `process` adds
+[child processes](tasks.md#child-processes), and `tokio` adds async forms, which
+are the same parts on the app's own runtime. Only a child process is still
+driven on a thread of the crate's, and [tied to that
+runtime](tasks.md#on-tokio). The umbrella passes both features on under the same
+names.
+
+A child belongs to one thread, the keeper. It alone looks at the child, signals
+it and collects it, and follows orders that are left on a board for it. Five
+pure files hold the judgment: `decision.rs` says when a run is over and what it
+came to, `evidence.rs` says whether the keeper may collect an abandoned run's
+child without proof about its group, `group/table.rs` reads the system's list of
+processes, `group/mount.rs` says what the way `/proc` is mounted keeps from that
+list, and `group/signal.rs` says what the answer to a signal counts for. An
+unclear answer about who is left carries its reason inside the crate: the app
+has no access to the list, the list was not read this time, or what was read is
+not what it should be. All are `Unknown` to the app, and only the last one
+speaks against an empty group.
+
+The keeper has three ways out, and each leaves something else on the board:
+
+| The keeper ends because | The child | The board says |
+| --- | --- | --- |
+| Nobody is left of the group, on evidence | Collected | Gone, which settles the run |
+| Something else collected the child | Lost, and nothing is signaled any more | Lost |
+| On Unix, nobody waits for a proof that the system never gives | Collected once | What is left stays unknown, and the run's result stays as it was |
+
+The third is open only to a run that its owner let go of and whose budget is
+spent. Both are recorded apart from the order that sets the pace of the retries,
+so a slow retry under an owner that is still there never ends like that. The
+guide says [when a keeper stays](tasks.md#child-processes) all the same.
+
+The files under `group/` are the only ones with platform branches. On Unix they
+use `rustix`, and on Windows `process-wrap`, so neither is compiled where the
+other is, and no type of them is public.
 
 ## avandar-tui-widgets
 
-The [widgets building block](widgets.md) has one family so far. `style` is the
-shared home of theme roles, cell width, wrapping, fitting and the list of
-measured glyphs. The charts, document and pty crates are to depend on this
-crate for `style` alone, so it imports nothing from the rest of the crate, and
-without features the crate stays at three dependencies. Both are checked: the
-first by `rig/style-alone`, which compiles the module alone, and the second by
+The [widgets building block](widgets.md) is a crate of families of modules. A
+family may import from the ones above it in this table and never from one below:
+
+| Family | What it has |
+| --- | --- |
+| `style` | Theme roles, cell width, wrapping, fitting, the list of measured glyphs |
+| `layout` | Rectangles, splits, tabs, modals, frames, the status line and the banner |
+
+`draw.rs` is private and puts the lines of a part into a buffer. A part that
+draws rows makes lines first, and its widget draws those lines and nothing else.
+
+The charts, document and pty crates are to depend on this crate for `style`
+alone, so it imports nothing from the rest of the crate, and without features
+the crate stays at three dependencies. Both are checked: the first by
+`rig/style-alone`, which compiles the module alone, and the second by
 `./scripts/ci/check-features.sh`.
 
 The rules for text that terminals measure differently are in
@@ -219,6 +268,38 @@ The umbrella has the crate as `widgets`.
 | `crossterm` | Key event types. `style` does not use them. |
 | `unicode-segmentation` | Grapheme clusters, the unit of measuring and wrapping. |
 | `unicode-normalization`, `serde_json` | Tests only. |
+
+## avandar-tui-charts
+
+The [chart building block](charts.md) lays numbers and tables out as rows of
+ratatui `Line`s, and each part's widget draws those rows. It is pure: no
+terminal, no clock, no keys, and so no example program. The one state it has is
+where a reader is in a table, which the app keeps and moves.
+
+The umbrella has the crate as `charts`, which turns on `widgets` too.
+
+| Dependency | Charts crate use |
+| --- | --- |
+| `ratatui` | Lines, styles, sizes, buffers and the widget traits, with default features disabled. |
+| `avandar-tui-widgets` | The `style` module: theme, widths, truncation and the list of measured glyphs. No features. |
+
+## avandar-tui-pty
+
+[Terminal panes](pty.md): what a child gets, what it has drawn, and what follows
+when it ends. So far the crate starts no child. Everything in it is a decision
+that needs no process: keys and pastes as bytes, the child's variables, the
+program to start, the output scanner and the emulator behind `PaneScreen`, and
+`PaneSupervisor`.
+
+| Dependency | Pty crate use |
+| --- | --- |
+| `ratatui`, `crossterm` | Cells, styles, text and the key event |
+| `avandar-tui-widgets` | `style::cell_width`, so a pane counts columns as every other part does |
+| `unicode-segmentation` | Finds the characters that lie in several cells |
+| `vt100` | The emulator. Private: no public signature names its types. |
+
+It is not published and not in the umbrella until a pane can be started, drawn
+and ended.
 
 ## Public READMEs and crate docs
 

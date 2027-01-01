@@ -322,7 +322,8 @@
       "id": "m5-huckleberry-plots",
       "path": "m5-huckleberry-plots.md",
       "needs": [
-        "m5-huckleberry-text-charts"
+        "m5-huckleberry-text-charts",
+        "m5-charts-tables"
       ]
     },
     {
@@ -616,7 +617,8 @@
       "path": "m2-first-release.md",
       "needs": [
         "roadmap-acceptance",
-        "m6-tasks-reaping"
+        "m6-tasks-reaping",
+        "m7-pty-render"
       ]
     },
     {

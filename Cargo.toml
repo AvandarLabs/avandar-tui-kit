@@ -24,8 +24,10 @@ authors = ["Avandar Labs, Inc."]
 [workspace.dependencies]
 # Optional umbrella integration keeps the standalone crate independently usable.
 ratatui-mouse = { path = "crates/ratatui-mouse", version = "0.1.0" }
+avandar-tui-tasks = { path = "crates/avandar-tui-tasks", version = "0.1.0" }
 # Its style module is usable alone, with no features turned on.
 avandar-tui-widgets = { path = "crates/avandar-tui-widgets", version = "0.1.0" }
+avandar-tui-charts = { path = "crates/avandar-tui-charts", version = "0.1.0" }
 # The rendering library every crate here builds on.
 ratatui = { version = "0.30", default-features = false }
 # What a library that draws no widget needs from ratatui: buffers, layout and
@@ -47,7 +49,15 @@ serde_json = "1"
 # Test-only: the Unicode data the widgets crate's table of accents is checked with.
 unicode-normalization = "0.1"
 # Example-only nonblocking terminal reply reads without unsafe code.
+# Also how avandar-tui-tasks watches and ends a child on Unix, behind `process`.
 rustix = { version = "1", features = ["fs", "event"] }
+
+# How avandar-tui-tasks starts a child inside a job object, ends the job and
+# sees that it is empty. On Windows only, behind `process`.
+process-wrap = { version = "11.1", default-features = false, features = ["std", "job-object", "kill-on-drop", "creation-flags"] }
+# The runtime an async app already has. avandar-tui-tasks uses it behind
+# `tokio`, and names the parts it needs itself.
+tokio = { version = "1", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

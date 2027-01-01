@@ -62,6 +62,9 @@ impl Drop for SetOnDrop {
 pub struct Worker {
     token: CancelToken,
     ended: Arc<Flag>,
+    /// Told when a wait for this worker begins.
+    #[cfg(test)]
+    pub(crate) wait_started: Option<std::sync::mpsc::Sender<()>>,
 }
 
 impl Worker {
@@ -97,7 +100,12 @@ impl Worker {
                 let _set_on_drop = set_on_drop;
                 drop(run_caught(move || work(&thread_token)));
             })?;
-        Ok(Self { token, ended })
+        Ok(Self {
+            token,
+            ended,
+            #[cfg(test)]
+            wait_started: None,
+        })
     }
 
     /// Asks the work to stop, without waiting.
@@ -116,6 +124,10 @@ impl Worker {
     /// This is not a thread join: the thread, and the destructors of its
     /// thread-local values, may not have finished yet.
     pub fn wait(&self, limit: Duration) -> bool {
+        #[cfg(test)]
+        if let Some(started) = &self.wait_started {
+            let _ = started.send(());
+        }
         self.ended.wait_timeout(limit)
     }
 }
@@ -190,6 +202,11 @@ impl<T> Run<T> {
 
 #[cfg(test)]
 impl<T> Run<T> {
+    /// Has `started` told when a wait for this run's worker begins.
+    pub(crate) fn report_wait(&mut self, started: std::sync::mpsc::Sender<()>) {
+        self.worker.as_mut().expect("worker started").wait_started = Some(started);
+    }
+
     /// Waits for the thread to end, if there is one.
     pub fn has_ended_within(&self, limit: Duration) -> bool {
         self.worker.as_ref().is_none_or(|worker| worker.wait(limit))

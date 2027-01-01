@@ -48,8 +48,19 @@ git grep -q 'fn abandoned_runs_collect_once_when_listing_is_unavailable' -- crat
 cargo test --locked -p avandar-tui-tasks --all-features -- abandoned_runs_collect_once_when_listing_is_unavailable
 ```
 
-Require a named passing test on macOS or Linux. Only the next check for
-`roadmap-acceptance` may be replaced for an early release.
+Require a named passing test on macOS or Linux. ATK-44 also applies to
+every first release. Require the landed `m7-pty-render` and its proof of
+line drawing and bounded repeat before changing the version.
+
+```sh
+test ! -e docs/plans/m7-pty-render.md || exit 1
+git grep -q 'fn line_drawing_and_repeat_survive_every_split' -- crates/avandar-tui-pty/src || exit 1
+cargo test --locked -p avandar-tui-pty --lib line_drawing_and_repeat_survive_every_split
+```
+
+Require the named test to pass, including the largest count and the reset
+between children. Only the next check for `roadmap-acceptance` may be
+replaced for an early release.
 
 ```sh
 test ! -e docs/plans/roadmap-acceptance.md && ls docs/archive/avandar-tui-term.md

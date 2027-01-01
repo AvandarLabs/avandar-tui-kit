@@ -6,7 +6,13 @@ One implementation plan for each slice of the
 
 A slice whose plan is not here any more has landed. The change that finishes a
 toolkit slice deletes its plan, and a docs change here deletes the plan of an app
-slice once it has landed there. This page and `waves.json` are not edited for it.
+slice once it has landed there. Keep the slice ID, original plan path and
+dependencies in `waves.json` for the full sequence. A completed path refers
+to the last plan in Git history. In particular, `m6-tasks-process` landed
+with the process fixture, the async adapters and the umbrella features.
+Start its follow-up from that code. `m5-charts-series` also landed.
+Its crate still has `publish = false`. `m5-charts-tables` starts from
+its row builder, widget, measured glyphs and column chart.
 
 ## Take a slice
 
@@ -83,7 +89,7 @@ python3 -c 'assert list(zip([1], [2], strict=True)) == [(1, 2)] and isinstance(1
 ```
 
 If the first release ran early, use the current workspace version for
-every new path dependency. When making another crate publishable, include
+every new path dependency. In that case, when making another crate publishable, include
 a copy of the root `LICENSE` and run
 `node --test scripts/ci/test/package_licenses.test.mjs` before committing.
 
@@ -98,7 +104,7 @@ The process tests use their own fixture.
 | Slice | Work that must be on its base |
 | --- | --- |
 | `m4-style` | The file-based labs and `rig/checks`. Capture any recurrence of ATK-30 or ATK-32 during measurement. |
-| `m3-term-guard` | The measured style module. Begin with ATK-25, ATK-33 and ATK-38 before adding a lab. |
+| `m3-term-guard` | The measured style module. Begin with ATK-25 and ATK-33 before adding a lab. Preserve the landed ATK-38 runner tests. |
 | `m3-term-input` | The guard slice's ATK-30 repair and evidence for both tmux paths. |
 | `m3-term-labs` | The input slice's ATK-32 repair and plain iTerm2 evidence, with the ATK-30 checks still passing. |
 
@@ -118,9 +124,12 @@ work on its milestone.
 | Milestone | Placement |
 | --- | --- |
 | MS-2 | `m2-first-release` owns ATK-18, ATK-19 and ATK-21. ATK-20 and ATK-22 remain separate release workflow follow-ups. ATK-41 is a separate packaging follow-up in MS-2, with no new gate. |
-| MS-3 | `m3-term-guard` owns ATK-25, ATK-33, ATK-38 and then ATK-30. `m3-term-input` owns ATK-32. ATK-23, ATK-27, ATK-28 and ATK-31 remain separate rig and prerequisite follow-ups. The setup above works around the target and interpreter constraints. |
+| MS-3 | `m3-term-guard` owns ATK-25, ATK-33 and then ATK-30. `m3-term-input` owns ATK-32. ATK-38 landed with `m6-tasks-process`. ATK-23, ATK-27, ATK-28 and ATK-31 remain separate rig and prerequisite follow-ups. The setup above works around the target and interpreter constraints. |
 | MS-4 | `m4-style-corrections` owns ATK-35 and ATK-37. Both land before `m9a-document-view`, `m4-dif-theme`, `m4-huckleberry-width` and `m11-pick`. ATK-36 stays in the backlog without a milestone or a gate. |
-| MS-6 | `m6-tasks-process` owns ATK-29. `m6-tasks-reaping` owns ATK-34 before `m13-brain-background` and `m2-first-release` (including early publication). That slice also owns the Linux lister regression before repair, ATK-39 (count async looks) and ATK-40 (stream flag comment). ATK-24 is a separate file length and documentation follow-up. |
+| MS-5 | `m5-charts-tables` implements the ATK-42 boundary rule in the charts spec. `m5-huckleberry-text-charts` pins that revision or a later one and requires measured stripe markers. `m5-huckleberry-plots` keeps the pin and proves the new row on screen. ATK-43 stays in the backlog after ATK-37, without a gate. |
+| MS-6 | ATK-29 landed with `m6-tasks-process`. `m6-tasks-reaping` owns ATK-34 before `m13-brain-background` and `m2-first-release` (including early publication). That slice also owns the Linux lister regression before repair, ATK-39 (count async looks) and ATK-40 (stream flag comment). ATK-24 is a separate file length and documentation follow-up. |
+| MS-7 | `m7-pty-pane` owns ATK-50 before Task 3. `m7-pty-render` owns ATK-45 and ATK-47 before Task 1 and ATK-44 before Task 5 and any first release. ATK-46, ATK-48, ATK-49, ATK-51 and ATK-52 stay in the backlog without a milestone or a gate. |
+| MS-14 | `m13-brain-pane` owns the Brain tracker cases BR-63 (immediate exit) and BR-64 (smallest screen). BR-61 and BR-62 remain separate Brain follow-ups. |
 
 Only the named slice assignments add requirements to those plans.
 The other entries identify the relevant milestone for triage.
@@ -229,7 +238,7 @@ brain: 16.
 | 10 | `m8-agent-control` | toolkit | `m8-agent-core`, `m10-keys` |
 | 10 | `m10-command` | toolkit | `m10-keys` |
 | 10 | `m13-brain-pane` | brain | `m13-brain-guard` |
-| 11 | `m5-huckleberry-plots` | huckleberry-cli | `m5-huckleberry-text-charts` |
+| 11 | `m5-huckleberry-plots` | huckleberry-cli | `m5-huckleberry-text-charts`, `m5-charts-tables` |
 | 11 | `m8-dif-agent` | dif | `m8-agent-control`, `m7-dif-panes` |
 | 11 | `m10-widget-lab` | toolkit | `m10-command`, `m8-agent-control`, `m9a-document-open` |
 | 11 | `m13-brain-agent-input` | brain | `m13-brain-pane`, `m8-agent-control` |
@@ -267,7 +276,7 @@ brain: 16.
 | 23 | `m12-huckleberry-prepared` | huckleberry-cli | `m12-huckleberry-forms` |
 | 24 | `m4-huckleberry-background` | huckleberry-cli | `m12-huckleberry-prepared` |
 | 25 | `roadmap-acceptance` | toolkit | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
-| 26 | `m2-first-release` | toolkit | `roadmap-acceptance`, `m6-tasks-reaping` |
+| 26 | `m2-first-release` | toolkit | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
 | 27 | `dif-published-crates` | dif | `m2-first-release`, `m12-dif-confirm` |
 | 27 | `huckleberry-published-crates` | huckleberry-cli | `m2-first-release`, `m4-huckleberry-background` |
 | 27 | `brain-published-crates` | brain | `m2-first-release`, `m13-brain-cleanup` |
@@ -277,7 +286,9 @@ brain: 16.
 the path and the needs of its plan, and the waves.
 
 The waves show the earliest time each slice can start. `m2-first-release` may run
-sooner, between two waves, only after `m6-tasks-reaping` lands and publishing is authorized. The three
+sooner, between two waves, only after `m6-tasks-reaping` and `m7-pty-render`
+land and publishing is authorized. Only the acceptance edge can be lifted
+for that release. The three
 `*-published-crates` slices then wait for a release that has everything their app
 uses.
 

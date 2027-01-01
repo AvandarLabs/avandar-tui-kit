@@ -143,6 +143,8 @@ longer tests has them in `<module>/tests.rs`.
 | File | Create, change or delete | What it holds |
 | --- | --- | --- |
 | `Cargo.toml` | Change | The feature `mouse`, what the lab needs, and the crate becomes publishable |
+| `src/screen/{clusters,scanner,emulator}.rs` and their tests, `src/screen/view.rs` | Change | Height-only resize, shared grapheme boundaries, line drawing and repeat |
+| `docs/specs/avandar-tui-pty.md` | Change | After the pane slice, align the resize, copying, emulator limits and test rows with Tasks 0 and 4a |
 | `src/surface.rs` | Create | `PaneSurface`, `Pane::surface` |
 | `src/surface/rows.rs` | Create | Copies of the rows around a point, read one by one |
 | `src/render.rs` | Create | `PaneView`, `PaneViewState` |
@@ -170,7 +172,7 @@ longer tests has them in `<module>/tests.rs`.
 
 ## Rules for this slice
 
-- **The Windows proofs come first.** They need a surface, so Task 1 builds it and
+- **The Windows proofs need a surface.** After Task 0, Task 1 builds it and
   Task 2 pushes and reads CI. No later task starts before proofs 6 and 7 have
   passed. The other routes are Tasks 7 and 8, behind the last task. Each is done
   only when Task 2 sends you there.
@@ -186,6 +188,135 @@ longer tests has them in `<module>/tests.rs`.
   as the steps say, and not `--lib` alone.
 
 ---
+
+### Task 0: Preserve line boundaries before creating a surface
+
+**Files:** Under `crates/avandar-tui-pty/src/screen/` change `emulator.rs`,
+`emulator/tests/edges.rs`, `clusters.rs` and `clusters/tests.rs`.
+Update the resize and copying rules in `docs/specs/avandar-tui-pty.md`
+and `docs/pty.md`. Keep the current child, history and cursor guarantees.
+
+- [ ] Record `cargo test --locked -p avandar-tui-pty -- --list` and the
+  passing baseline before changing it. Use the list per platform.
+- [ ] **ATK-45.** In `emulator/tests/edges.rs` use the existing `emulator`
+  and `wrapped_rows` helpers. Exercise the main and alternate grids, both
+  visible and hidden at resize. Include a pending write, the empty gap
+  left by a wide character and a cluster spanning a real wrap.
+
+```rust
+#[test]
+fn height_changes_keep_wraps_and_pending_columns() {
+    for (enter, hide, show) in [
+        ("", "", ""),
+        ("", "\x1b[?47h", "\x1b[?47l"),
+        ("\x1b[?47h", "", ""),
+        ("\x1b[?47h", "\x1b[?47l", "\x1b[?47h"),
+    ] {
+        for height in [3, 5] {
+            for (before, after, expected) in [
+                ("abcd", "e", "abcd\ne"),
+                ("ab中", "e", "ab中\ne"),
+                ("abc中", "e", "abc\n中e"),
+                ("ab👍🏽x", "", "ab👍\n🏽x"),
+            ] {
+                let mut pane = emulator(4, 4);
+                pane.feed(format!("{enter}{before}{hide}").as_bytes());
+                assert!(pane.resize(Size::new(4, height)));
+                pane.feed(format!("{show}{after}").as_bytes());
+                assert_eq!(pane.live_text(), expected);
+                assert_eq!(wrapped_rows(&pane), [0]);
+                assert!(pane.resize(Size::new(6, height)));
+                assert!(wrapped_rows(&pane).is_empty());
+            }
+        }
+    }
+}
+```
+
+- [ ] Run `cargo test -p avandar-tui-pty --lib height_changes_keep_wraps`.
+  Require lost text or a lost wrap first. Also compare `find_clusters` for
+  the thumb and modifier before and after both height changes.
+- [ ] Keep the width-change path. On an equal-width resize preserve the
+  wrap state of retained rows and each grid's pending cursor at column
+  `width`. Use the existing temporary decoder in `Emulator::resize` to
+  visit both live grids, including on growth. After `keep_cursor_row`
+  and before `set_size`, record retained wrap boundaries, edge cells
+  including fillers, styles and the raw cursor, separately per grid.
+  Restore only affected boundaries after sizing. A write through a
+  pending edge recreates a wrap. Redraw the original edge and the first
+  whole glyph on the following row in their own styles. Restore a pending
+  cursor last by ending the write at the edge. Leave history, scrolled
+  position, saved cursor, modes, partial sequences and untouched cells
+  intact. Never infer a wrap solely from a full row. Check an explicit
+  CRLF after a full row, a blank next cell and both hidden-grid paths.
+  Require `ScreenView::is_row_wrapped` and `vt100::Screen::row_wrapped`
+  to agree, since the surface reads the latter. A width change drops the
+  flags and does no reflow. Rerun the filter and the emulator tests.
+- [ ] **ATK-47.** In `clusters/tests.rs` insert this guard beside the
+  split-family and printed-space tests. Use four columns so the joiner
+  is at the edge.
+
+```rust
+#[test]
+fn unmarked_breaks_need_a_joined_picture() {
+    for (left, right, expected) in [
+        ("ab👨\u{200d}", "─", false),
+        ("abcक\u{94d}\u{200d}", "👩", false),
+        ("ab👨\u{200d}", "👩", true),
+        ("ab👨\u{200d}", "z", false),
+        ("a👨\u{200d} ", "👩", false),
+    ] {
+        let mut pane = Emulator::new(Size::new(4, 4), 0);
+        pane.feed(format!("{left}\r\n{right}").as_bytes());
+        let view = pane.view();
+        let [first, second] = [0, 1].map(|index| create_cell_row(&view, index, 4));
+        assert!(!first.is_wrapped);
+        assert_eq!(does_row_continue(&first, &second), expected, "{left} / {right}");
+    }
+}
+```
+
+- [ ] Run `cargo test -p avandar-tui-pty --lib unmarked_breaks_need_a_joined_picture`.
+  Require the false continuation to fail. In `clusters.rs` use one
+  boundary check for both readers. Keep `is_emoji` as a preliminary
+  filter for an unmarked join, then segment the two boundary texts.
+  An explicit wrap continues the line even between separate characters.
+
+```rust
+pub fn does_row_continue(row: &CellRow<'_>, next_row: &CellRow<'_>) -> bool {
+    row.is_wrapped || is_character_split(row, next_row)
+}
+
+/// Whether one grapheme spans this boundary, ignoring one empty edge gap.
+pub fn is_character_split(row: &CellRow<'_>, next_row: &CellRow<'_>) -> bool {
+    let mut cells = row.cells.iter().rev().filter(|cell| cell.columns > 0);
+    let last = cells.by_ref().take(2).find(|cell| !cell.text.is_empty());
+    let (Some(last), Some(first)) = (last, next_row.cells.first()) else {
+        return false;
+    };
+    if first.text.is_empty() {
+        return false;
+    }
+    if !row.is_wrapped && !(last.text.ends_with(JOINER)
+        && first.text.chars().next().is_some_and(is_emoji)) {
+        return false;
+    }
+    format!("{}{}", last.text, first.text).graphemes(true).count() == 1
+}
+```
+
+- [ ] Verify `cargo test -p avandar-tui-pty --lib screen::`. Require
+  both new tests, the one-gap family, the printed space and the existing
+  explicit-wrap tests. In both documents describe the equal-width rule
+  and the shared grapheme test. In Task 1 check copies of the same four
+  CRLF examples and of the resized rows with `mouse` enabled. Task 3
+  must show those same cells. ATK-46, ATK-48, ATK-49, ATK-51 and ATK-52 stay
+  separate tracker items.
+
+```sh
+git add crates/avandar-tui-pty/src/screen docs/pty.md docs/specs/avandar-tui-pty.md
+git commit -m "fix(pty): keep wrapped rows and respect hard breaks"
+```
 
 ### Task 1: `PaneSurface`
 
@@ -759,10 +890,9 @@ Create `crates/avandar-tui-pty/src/surface/rows.rs`:
 //! Rows of the screen and its history, by their line in the content.
 
 use ratatui_mouse::{ContentPoint, ContentRange};
-use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::screen::{
-    clusters::{CellRow, does_row_continue},
+    clusters::{self, CellRow},
     view::to_pane_cell,
 };
 
@@ -828,19 +958,9 @@ impl ContentRow {
     }
 }
 
-/// Whether one character lies in both rows: the last text of `row` and the
-/// first of `next_row` are a single grapheme cluster.
+/// Ask the same boundary question as the screen reader.
 pub fn is_character_split(row: &ContentRow, next_row: &ContentRow) -> bool {
-    let (row, next_row) = (row.to_cell_row(), next_row.to_cell_row());
-    if !does_row_continue(&row, &next_row) {
-        return false;
-    }
-    let last_text = row.cells.iter().rev().find(|cell| !cell.text.is_empty());
-    let (Some(last), Some(first)) = (last_text, next_row.cells.first()) else {
-        return false;
-    };
-    let joined = format!("{}{}", last.text, first.text);
-    !first.text.is_empty() && joined.graphemes(true).count() == 1
+    clusters::is_character_split(&row.to_cell_row(), &next_row.to_cell_row())
 }
 ```
 
@@ -940,8 +1060,8 @@ In `crates/avandar-tui-pty/src/screen/view.rs`, replace:
         } else {
             1
         };
-        let text = visible_text(cell.contents());
-        Some(PaneCell::new(text, cell_style(cell), columns))
+        let text = to_visible_text(cell.contents());
+        Some(PaneCell::new(text, to_cell_style(cell), columns))
 ```
 
 with:
@@ -954,7 +1074,7 @@ In `crates/avandar-tui-pty/src/screen/view.rs`, replace:
 
 ```rust
 
-fn cell_style(cell: &vt100::Cell) -> Style {
+fn to_cell_style(cell: &vt100::Cell) -> Style {
 ```
 
 with:
@@ -970,11 +1090,11 @@ pub fn to_pane_cell(cell: &vt100::Cell) -> PaneCell<'_> {
     } else {
         1
     };
-    let text = visible_text(cell.contents());
-    PaneCell::new(text, cell_style(cell), columns)
+    let text = to_visible_text(cell.contents());
+    PaneCell::new(text, to_cell_style(cell), columns)
 }
 
-fn cell_style(cell: &vt100::Cell) -> Style {
+fn to_cell_style(cell: &vt100::Cell) -> Style {
 ```
 
 In `crates/avandar-tui-pty/src/pane.rs`, replace:
@@ -1061,9 +1181,9 @@ with:
 
 Run: `cargo test -p avandar-tui-pty --all-features`
 
-Expected: PASS, 214 tests: 186 in the crate, 8, 10, 2 and 3 in `tests/`, and 5
-doc tests. Windows and Linux count differently, because `tests/unix.rs` and some
-tests of `shutdown` are for one platform.
+Expected: the baseline and Task 0 pass with the new surface tests,
+including the resized rows and hard breaks. Compare the actual names on
+each platform. `tests/unix.rs` and the process-list checks differ by OS.
 
 - [ ] **Step 5: Commit**
 
@@ -2343,8 +2463,8 @@ whole exchange.
 
 Run: `cargo test -p avandar-tui-pty --all-features`
 
-Expected: PASS, 236 tests: 199 in the crate, 4, 8, 10, 2, 4 and 3 in `tests/`,
-and 6 doc tests.
+Expected: every prior test plus the view and drawing tests passes. Save
+the names and counts per platform for the final run.
 
 - [ ] **Step 5: Commit**
 
@@ -4538,6 +4658,88 @@ git add Cargo.lock crates/avandar-tui-pty rig/xterm rig/orca rig/iterm2
 git commit -m "test(pty): draw, point and copy in pane_lab"
 ```
 
+### Task 4a: Line drawing and repeat before packaging (ATK-44)
+
+**Files:** `crates/avandar-tui-pty/src/screen/scanner.rs`, `emulator.rs`,
+`scanner/tests.rs`, `emulator/tests/counts.rs`, `docs/pty.md` and
+`docs/specs/avandar-tui-pty.md`. Keep `publish = false` until this passes.
+This is also required before an early `m2-first-release`.
+
+- [ ] In `emulator/tests/counts.rs` add the release guard below. Run
+  `cargo test -p avandar-tui-pty --lib line_drawing_and_repeat_survive_every_split`
+  and require the wrong border or missing letters to fail.
+
+```rust
+#[test]
+fn line_drawing_and_repeat_survive_every_split() {
+    for (input, text) in [
+        ("\x1b(0lqqk\x1b(B", "┌──┐"),
+        ("\x1b(0lq\x1b[25bk\x1b(B", "┌──────────────────────────┐"),
+        ("a\x1b[15b", "aaaaaaaaaaaaaaaa"),
+    ] {
+        for cut in 0..=input.len() {
+            let mut pane = emulator(32, 3);
+            let (first, second) = input.as_bytes().split_at(cut);
+            pane.feed(first);
+            pane.feed(second);
+            assert_eq!(pane.live_text(), text);
+        }
+    }
+    let mut pane = emulator(4, 3);
+    pane.feed(b"\x1b(0\x1b[31mq\x1b[2b");
+    let view = pane.view();
+    for column in 0..3 {
+        let cell = view.cell(column, 0).unwrap();
+        assert_eq!(cell.text, "─");
+        assert_eq!(cell.style.fg, Some(Color::Indexed(1)));
+    }
+    pane.start_child();
+    pane.feed(b"\x1b[bq");
+    assert_eq!(pane.live_text().lines().last(), Some("q"));
+}
+```
+
+- [ ] Track the character set and last printable character in the
+  child's `OutputScanner`. For `ESC ( 0` map bytes 0x60 through 0x7e
+  before feeding the emulator. `ESC ( B` selects ASCII. Keep split
+  sequences until complete, and leave UTF-8, controls and query replies
+  alone. Test every entry, ordinary ASCII after reset and a new child.
+  Use a fresh scanner for app text. In `emulator.rs` bound repeat before
+  doing any work, including for zero (one repetition) and the largest
+  count. Use an ordinary counted piece carrying the decoded character so
+  preceding bytes have already selected its current style.
+
+```rust
+const LINE_GRAPHICS: [char; 31] = [
+    '◆', '▒', '␉', '␌', '␍', '␊', '°', '±', '␤', '␋', '┘', '┐', '┌', '└', '┼',
+    '⎺', '⎻', '─', '⎼', '⎽', '├', '┤', '┴', '┬', '│', '≤', '≥', 'π', '≠', '£', '·',
+];
+
+fn bounded_repeat(count: u16, size: Size) -> usize {
+    usize::from(count.max(1)).min(usize::from(size.width) * usize::from(size.height))
+}
+```
+
+- [ ] Handle `CSI Ps b` before the generic pass-through. With no
+  previous character do nothing. Give a wide glyph the existing
+  `write_wide` path. Feed `a\x1b[65535b` and `ESC ( 0 q CSI 65535 b`
+  through the scanner at every split in the named test. Assert
+  `bounded_repeat(65_535, Size::new(4, 3)) == 12` and compare with the bounded
+  count on the same small screen. Count the operations directly.
+  Run the named guard, `cargo test -p avandar-tui-pty --all-features`
+  and the pane lab matrix again on the changed decoder. Require intact
+  cells, copies and styles in the current, hidden and resized grids.
+- [ ] In the spec and guide name line graphics, repeat, its bound and
+  the reset. In the limits table of `docs/pty.md` add separate rows for
+  `CSI Z` (backward tab), `CSI ? 7 l` (turn wrap off) and `CSI 3 J`
+  (erase history). State their measured behavior. Only documentation
+  is due for those three sequences.
+
+```sh
+git add crates/avandar-tui-pty/src/screen docs/pty.md docs/specs/avandar-tui-pty.md
+git commit -m "feat(pty): draw line graphics and bound repeated cells"
+```
+
 ### Task 5: The umbrella has terminal panes
 
 **Files:**
@@ -4902,7 +5104,7 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-pty` has the 236 tests of Task 3, and
+Expected: all succeed. `avandar-tui-pty` retains Tasks 0 through 4a, and
 `check-features.sh` lists the crate alone, with `mouse` and in the umbrella. If
 one fails, fix what it reports, then run all of them again.
 

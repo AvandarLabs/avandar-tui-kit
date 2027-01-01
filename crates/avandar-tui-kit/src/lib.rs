@@ -16,6 +16,15 @@
 #[doc = include_str!("../README.md")]
 struct ReadmeExamples;
 
+/// Background work: tasks, watchers, debouncers and job lanes. Child processes
+/// with the `process` feature, and async forms with `tokio`.
+#[cfg(feature = "tasks")]
+pub use avandar_tui_tasks as tasks;
+
+/// Charts and tables, as rows to draw or to print.
+#[cfg(feature = "charts")]
+pub use avandar_tui_charts as charts;
+
 /// Mouse reporting, selection, and pane routing.
 #[cfg(feature = "mouse")]
 pub use ratatui_mouse as mouse;
