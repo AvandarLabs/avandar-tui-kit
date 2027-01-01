@@ -15,13 +15,14 @@ import { isTmux33Version } from '../../../xterm/src/tmux_version.mjs';
 
 // The device attributes query behind it is always answered, and in order.
 const COLOR_QUERY = '\x1b]11;?\x07\x1b[c';
-const COLOR_REPLY_PREFIX = '\x1b]11;rgb:';
+// All three channels, ended by BEL or ST (ESC backslash).
+const COLOR_REPLY_PATTERN = /\x1b\]11;rgb:[0-9a-f]{1,4}(?:\/[0-9a-f]{1,4}){2}(?:\x07|\x1b\\)/i;
 const DEVICE_REPLY_PATTERN = /\x1b\[\?[0-9;]*c/;
 
 /**
  * Asks `terminal` (`write(text)` and `onData(listener)`) for its background
- * color until it answers, asking again each time only the device reply comes
- * back. Rejects after `timeoutMs`.
+ * color until it answers, asking again each time the device reply comes back
+ * without a complete color value before it. Rejects after `timeoutMs`.
  */
 export function waitForColorAnswer(terminal, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -34,7 +35,7 @@ export function waitForColorAnswer(terminal, timeoutMs) {
     terminal.onData((chunk) => {
       received += chunk;
       if (isDone || !DEVICE_REPLY_PATTERN.test(received)) return;
-      if (received.includes(COLOR_REPLY_PREFIX)) {
+      if (COLOR_REPLY_PATTERN.test(received)) {
         isDone = true;
         clearTimeout(timer);
         resolve();

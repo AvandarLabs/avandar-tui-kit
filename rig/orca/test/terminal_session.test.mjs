@@ -189,3 +189,74 @@ test('under tmux the program starts only behind the color wait', {
   await withOrcaSession(runtime, [], async () => {});
   assert.match(command, /color_gate\.mjs.* && .*custom_example/);
 });
+
+const BEL_COLOR_REPLY = COLOR_REPLY;
+const ST_COLOR_REPLY = '\x1b]11;rgb:2323/2727/2e2e\x1b\\';
+
+/** Starts a color wait on a terminal that the test feeds by hand. */
+function startColorWait() {
+  const wait = { numQueries: 0, isResolved: false };
+  const terminal = {
+    onData: (listener) => { wait.receive = listener; },
+    write: () => { wait.numQueries += 1; },
+  };
+  wait.done = waitForColorAnswer(terminal, 10_000).then(() => { wait.isResolved = true; });
+  return wait;
+}
+
+/** Lets a resolved wait run its callbacks. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a valid color reply split at any byte passes the gate', async () => {
+  for (const colorReply of [BEL_COLOR_REPLY, ST_COLOR_REPLY]) {
+    const stream = `${colorReply}${DEVICE_REPLY}`;
+    for (let splitIndex = 1; splitIndex < stream.length; splitIndex += 1) {
+      const wait = startColorWait();
+      wait.receive(stream.slice(0, splitIndex));
+      await settle();
+      assert.equal(wait.isResolved, false, `resolved early at byte ${splitIndex}`);
+      wait.receive(stream.slice(splitIndex));
+      await settle();
+      assert.equal(wait.isResolved, true, `still waiting, split at byte ${splitIndex}`);
+      assert.equal(wait.numQueries, 1);
+    }
+  }
+});
+
+const INCOMPLETE_COLOR_REPLIES = [
+  ['a prefix only', '\x1b]11;rgb:'],
+  ['one channel', '\x1b]11;rgb:2323\x07'],
+  ['two channels', '\x1b]11;rgb:2323/2727\x1b\\'],
+  ['an empty third channel', '\x1b]11;rgb:2323/2727/\x07'],
+  ['no terminator', '\x1b]11;rgb:2323/2727/2e2e'],
+  ['half of the ST terminator', '\x1b]11;rgb:2323/2727/2e2e\x1b'],
+  ['a device reply alone', ''],
+];
+
+for (const [name, colorReply] of INCOMPLETE_COLOR_REPLIES) {
+  test(`the gate asks again after ${name}`, async () => {
+    const wait = startColorWait();
+    wait.receive(`${colorReply}${DEVICE_REPLY}`);
+    await settle();
+    assert.equal(wait.isResolved, false, 'the gate passed');
+    assert.equal(wait.numQueries, 2);
+    wait.receive(`${ST_COLOR_REPLY}${DEVICE_REPLY}`);
+    await wait.done;
+  });
+}
+
+test('a bad color value is queried again until a complete one arrives', async () => {
+  const replies = ['\x1b]11;rgb:zzzz/2727/2e2e\x07', BEL_COLOR_REPLY];
+  let listener = null;
+  let numQueries = 0;
+  const terminal = {
+    onData: (dataListener) => { listener = dataListener; },
+    write: () => {
+      const colorReply = replies[numQueries];
+      numQueries += 1;
+      setImmediate(() => listener(`${colorReply}${DEVICE_REPLY}`));
+    },
+  };
+  await waitForColorAnswer(terminal, 10_000);
+  assert.equal(numQueries, 2);
+});
