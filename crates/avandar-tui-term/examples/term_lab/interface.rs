@@ -155,8 +155,7 @@ impl Interface<'_> {
             // listed as skipped.
             let report = guard.report();
             let is_paste_wanted = report.active_steps.contains(&TerminalStep::Paste)
-                || (report.skipped_steps.iter())
-                    .any(|skipped| skipped.step == TerminalStep::Paste);
+                || (report.skipped_steps.iter()).any(|skipped| skipped.step == TerminalStep::Paste);
             guard.set_paste_enabled(!is_paste_wanted)
         })?;
         record_terminal_state(self.log, "paste-switched")?;
