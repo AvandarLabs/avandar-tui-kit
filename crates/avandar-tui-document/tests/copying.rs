@@ -430,3 +430,20 @@ fn borders_and_spacers_are_no_part_of_a_whole_record() {
     let mut header = markdown("| | A | B |\n|-|-|-|\n| x | y | z |", 60);
     assert_copies(&mut header, (1, 0), (1, u32::MAX), "\tA\tB");
 }
+
+#[test]
+fn a_nested_record_keeps_its_first_tab_from_its_own_border() {
+    let quoted = "> | File | Why |\n> |-|-|\n> | | one |\n> | | two |";
+    let listed = "- | File | Why |\n  |-|-|\n  | | one |\n  | | two |";
+    // The list's marker has a row of its own.
+    for (table, row) in [(quoted, 3), (listed, 4)] {
+        let mut grid = markdown(table, 60);
+        for column in 0..=2 {
+            assert_drag(&mut grid, (row, column), (row, u32::MAX), "\tone");
+        }
+        assert_drag(&mut grid, (row, 3), (row, u32::MAX), "one");
+    }
+    let mut stack = markdown(quoted, 10);
+    assert_drag(&mut stack, (0, 2), (1, u32::MAX), "\tone");
+    assert_drag(&mut stack, (0, 3), (1, u32::MAX), "one");
+}

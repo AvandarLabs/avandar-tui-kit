@@ -146,6 +146,12 @@ impl DocumentRow {
         self.is_frame
     }
 
+    /// The column after the prefix: where a table's left border stands.
+    #[cfg(feature = "markdown")]
+    pub(crate) const fn text_column(&self) -> u32 {
+        self.text_column
+    }
+
     /// Where the text goes on after this row.
     pub(crate) const fn next_start(&self) -> usize {
         self.next_start

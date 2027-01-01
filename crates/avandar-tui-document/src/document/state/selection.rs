@@ -47,8 +47,8 @@ use crate::document::DocumentCell;
 
 #[cfg(feature = "markdown")]
 impl DocumentState {
-    /// Whether the selected cells include this record from the first column
-    /// of its first row of cells through the last cell of its last one.
+    /// Whether the selected cells include this record from its left border
+    /// on its first row of cells through the last cell of its last one.
     /// Borders and spacers around them do not count.
     pub(super) fn covers_record(
         &self,
@@ -74,7 +74,7 @@ impl DocumentState {
         let column = self.rows()[last].num_cells().saturating_sub(1);
         let first = DocumentCell {
             row: first,
-            column: 0,
+            column: self.rows()[first].text_column(),
         };
         start <= first && end >= DocumentCell { row: last, column }
     }
