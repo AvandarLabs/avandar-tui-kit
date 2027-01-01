@@ -133,11 +133,14 @@ impl LogState {
         self.forget_dropped_lines();
         self.hold_shown_row();
         self.window.replace_content();
-        self.lines = lines
-            .into_iter()
-            .map(|line| LogicalLine::from_styled_line(&line.into()))
-            .collect();
-        self.lines.keep_last(self.settings.max_lines);
+        // Cut as they come, so a long input is never held whole. None of
+        // them counts as a line that left the old layout.
+        let mut kept = LineBuffer::default();
+        for line in lines {
+            kept.push(LogicalLine::from_styled_line(&line.into()));
+            kept.keep_last(self.settings.max_lines);
+        }
+        self.lines = kept;
         if let Some((_, theme)) = self.layout_key.take() {
             self.lay_out(self.window.size(), &theme);
         }

@@ -41,3 +41,19 @@ fn a_view_without_cells_copies_no_line() {
     assert_eq!(log.to_lines(Size::new(9, 4), &DARK).len(), 4);
     assert_eq!(log.num_copies.get(), 1);
 }
+
+#[test]
+fn lines_replaced_are_never_held_past_the_cap() {
+    for max_lines in [0, 1, 10] {
+        let settings = LogSettings {
+            max_lines,
+            ..LogSettings::default()
+        };
+        let mut log = LogState::new(settings);
+        log.replace_lines((0..1000).map(|number| number.to_string()));
+        assert_eq!(log.num_lines(), max_lines);
+        // Gone lines are removed once they outnumber the kept ones.
+        let most_held = log.lines.most_held;
+        assert!(most_held <= 2 * max_lines + 1, "{max_lines}: {most_held}");
+    }
+}

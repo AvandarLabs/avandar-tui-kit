@@ -9,6 +9,9 @@ pub struct LineBuffer {
     lines: Vec<LogicalLine>,
     /// How many of them are gone. They are removed many at a time.
     num_gone: usize,
+    /// The most lines held at once, the gone ones included.
+    #[cfg(test)]
+    pub most_held: usize,
 }
 
 impl LineBuffer {
@@ -25,6 +28,10 @@ impl LineBuffer {
     /// Adds a line at the end.
     pub fn push(&mut self, line: LogicalLine) {
         self.lines.push(line);
+        #[cfg(test)]
+        {
+            self.most_held = self.most_held.max(self.lines.len());
+        }
     }
 
     /// Drops the oldest lines past `max_lines` and returns how many went.
@@ -36,14 +43,5 @@ impl LineBuffer {
             self.num_gone = 0;
         }
         num_dropped
-    }
-}
-
-impl FromIterator<LogicalLine> for LineBuffer {
-    fn from_iter<I: IntoIterator<Item = LogicalLine>>(lines: I) -> Self {
-        Self {
-            lines: lines.into_iter().collect(),
-            num_gone: 0,
-        }
     }
 }

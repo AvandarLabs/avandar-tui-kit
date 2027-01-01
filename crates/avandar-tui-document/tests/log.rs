@@ -384,3 +384,18 @@ fn the_end_and_clear_cancel_a_start_that_waits_for_a_layout() {
         assert_eq!(shown(&log), number_lines(6..9));
     }
 }
+
+#[test]
+fn a_long_replacement_keeps_its_end_and_the_paused_place() {
+    for max_lines in [0, 1, 10] {
+        let mut log = create_log(max_lines, 10);
+        log.scroll_by(-4);
+        let (first, is_following) = (log.scroll_offset(), log.is_following());
+        log.replace_lines(number_lines(0..1000));
+        assert_eq!(log.num_lines(), max_lines);
+        assert_eq!(log.scroll_offset(), first, "{max_lines}");
+        assert_eq!(log.is_following(), is_following);
+        let kept = log.source_text(position(0, 0)..position(max_lines, 0));
+        assert_eq!(kept, number_lines(1000 - max_lines..1000).join("\n"));
+    }
+}
