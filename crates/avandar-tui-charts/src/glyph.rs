@@ -11,8 +11,14 @@ pub const VERTICAL_EIGHTHS: [char; 8] = [
     '\u{2581}', '\u{2582}', '\u{2583}', '\u{2584}', '\u{2585}', '\u{2586}', '\u{2587}', '\u{2588}',
 ];
 
+/// A vertical line: the sides of a strip and the edge of a scale.
+pub const VERTICAL_LINE: char = '\u{2502}';
+
 /// What stands for a value nobody recorded.
 pub const MISSING: &str = "\u{2014}";
+
+/// Drawn for an app's symbol that is not one cell wide.
+pub const UNFIT_SYMBOL: char = '?';
 
 #[cfg(test)]
 mod tests {

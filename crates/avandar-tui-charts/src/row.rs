@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 
 use avandar_tui_widgets::style::width::{WidthLimit, cell_width, text_to_portable};
+
+use crate::glyph;
 use ratatui::{
     style::Style,
     text::{Line, Span},
@@ -39,6 +41,12 @@ pub fn to_drawn_text(text: &str, limit: WidthLimit) -> Cow<'_, str> {
         WidthLimit::Natural => Cow::Borrowed(text),
         WidthLimit::Cells(_) => text_to_portable(text),
     }
+}
+
+/// `symbol` as `limit` wants it: on a screen it takes one cell or is replaced.
+pub fn to_drawn_symbol(symbol: char, limit: WidthLimit) -> char {
+    let is_kept = limit == WidthLimit::Natural || cell_width(symbol.encode_utf8(&mut [0; 4])) == 1;
+    if is_kept { symbol } else { glyph::UNFIT_SYMBOL }
 }
 
 /// The width of a column: its widest text, and at least `minimum`.

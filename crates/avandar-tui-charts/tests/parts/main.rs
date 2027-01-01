@@ -3,5 +3,6 @@
 mod bar;
 mod format;
 mod sparkline;
+mod stripe_chart;
 mod stripe_raster;
 mod support;

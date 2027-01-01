@@ -15,5 +15,8 @@ pub use avandar_tui_widgets::style::theme::Paint;
 pub use bar::{BarChart, BarChartSettings, BarRow, build_bar};
 pub use format::{MISSING, number_to_text, pad_to_width, quantity_to_text, text_or_missing};
 pub use sparkline::build_sparkline;
-pub use stripes::{StripeCell, StripeMark, StripeSpan, rasterize_stripe};
+pub use stripes::{
+    StripeCell, StripeChart, StripeGlyph, StripeMark, StripeRow, StripeSettings, StripeSpan,
+    StripeTick, rasterize_stripe,
+};
 pub use widget::ChartWidget;
