@@ -166,6 +166,18 @@ Change `Cargo.toml`, `src/lib.rs`, `src/agent/mod.rs`,
 `tests/agent_and_tui_logging.rs`, 3 files under `tests/fixtures/m1/`, 2 under
 `tests/tui_receiver_dispatch_architecture/`, 6 in `docs/`.
 
+- [ ] **Check the upgraded rendering paths before changing the pin.**
+
+```sh
+rg -n 'PLACEHOLDER|blank_cut_characters|match_panel_widths|tui_term' src/screen_text* src/tui/draw/brain_panel.rs
+cargo test --locked --profile fast-test --lib -- panel_screen:: screen_text::tests pty_pane::tests || exit 1
+```
+
+Record the replacement, clipped history, width and resize cases. Compare
+them to the pinned toolkit's emulator and drawing tests, including
+`every_neighbor_of_a_long_character_stays_in_its_column`. Keep the
+panel tests below even when the toolkit covers a cell in isolation.
+
 - [ ] **Step 1: Move the pin and turn on panes**
 
 ```sh
@@ -610,6 +622,9 @@ fn text_that_did_not_reach_an_agent_is_said() {
 }
 ```
 
+Keep the upgraded tests listed immediately after this block. Use this
+as the new fixture and set of cursor, snapshot and history tests.
+
 Replace all of `src/tui/app_brain/tests/panel_screen.rs` with:
 
 ```rust
@@ -620,7 +635,7 @@ use ratatui::{
     backend::TestBackend,
     buffer::Cell,
     layout::Position,
-    style::Modifier,
+    style::{Color, Modifier},
 };
 
 use super::*;
@@ -844,6 +859,30 @@ fn the_cursor_leaves_with_its_row_and_comes_back() {
 }
 ```
 
+Append the following cases from the base to the same module, adapting
+the expected cells to the [pane drawing rules](../specs/avandar-tui-pty.md#drawing).
+
+- Keep `a_history_character_cut_by_the_panel_edge_is_blank_until_widened`
+  on both sides. A clipped U+4E2D, U+2615 with U+FE0F or U+2B50 with
+  U+FE0F leaves a blank with the original red background. Widen and
+  require the portable glyph again. Check the single-cell U+26A0 with
+  U+FE0F separately. Its base sign fits at the edge.
+- For BR-65, draw a warning sign with U+FE0F immediately followed
+  by a letter. Record the result before the switch, then require the
+  letter in the drawn row and reply. Use the toolkit's portable sign
+  and verify the following column. Record the result separately.
+- Keep the half-width and Khmer neighbor assertions. Check the letters
+  immediately after U+FF9E and U+FF9F and the column after the single
+  U+FFFD used for U+17D8. Compare with the pinned drawing and snapshot
+  tests. Preserve the split UTF-8 case from the original replacement test
+  with two explicit writes separated by an observed acknowledgement.
+- In `src/screen_text/tests.rs`, keep the two-frame check for a cut
+  character in the last column. Replace the parser and `PseudoTerminal`
+  fixture by setting cell `(7, 0)` of the cleared second frame to
+  `"中"` before `restore`. Assert that both it and `(0, 1)` are blank.
+  The real history and panel edges are covered above. Move the panel-only
+  width assertion for U+17D8 to the panel check above.
+
 - [ ] **Step 3: Watch them fail**
 
 Run:
@@ -856,6 +895,10 @@ Expected: FAIL to compile. `create_agent_pane` and `create_pane_from_command`
 are not there, and `AgentTransport` has no `take_error` and no `forward_key`.
 
 - [ ] **Step 4: Put the pane behind the transport**
+
+For both `terminal_screen` methods, first remove the U+FDD0 paragraph
+and its preceding blank doc line from the method comment. The pane
+provides decoded cells.
 
 The controller hands on keys now, not bytes: only the pane knows which form of
 an arrow the program asked for.
@@ -1341,6 +1384,8 @@ In `src/tui/draw/brain_panel.rs`, replace:
             let screen = parser.screen();
             let widget = PseudoTerminal::new(screen);
             f.render_widget(widget, term_area);
+            screen_text::blank_cut_characters(f.buffer_mut(), term_area, screen);
+            screen_text::match_panel_widths(f.buffer_mut(), term_area);
 
             // Place the real terminal cursor over the inner cursor when the
             // brain panel is focused; otherwise leave it on the tasks side.
@@ -1562,7 +1607,20 @@ Delete `src/pty_pane/shutdown.rs`.
 
 Delete `src/pty_pane/shutdown_tests.rs`.
 
-Delete `src/pty_pane/tests.rs`.
+Delete `src/pty_pane/tests.rs` and its children `tests/gate.rs` and
+`tests/screen.rs`. Remove `src/pty_pane/narrow.rs`, `narrow/tests.rs`
+and `replacement.rs` with them.
+
+In `src/screen_text.rs` remove the `PLACEHOLDER` import and that branch
+of `original`, the two functions `blank_cut_characters` and
+`match_panel_widths` and the unused `Rect` import. Keep the app's text
+and frame conversions. In `src/screen_text/tests.rs` remove only the
+old U+17D8 fixture after its panel replacement is in place. Keep the
+other frame checks. Include both files in the commit.
+
+```sh
+git add src/screen_text.rs src/screen_text/tests.rs
+```
 
 In `src/lib.rs`, delete:
 
@@ -2025,16 +2083,16 @@ cargo test --profile fast-test --lib
 cargo test --profile fast-test --test agent_and_tui_logging --test tui_receiver_dispatch_architecture
 ```
 
-Expected: PASS. Run the two focused groups as well.
+Run the focused groups as well. Require all suites to pass.
 
 ```sh
 cargo test --profile fast-test --lib agent::pane::tests::
-cargo test --profile fast-test --lib panel_screen::
+cargo test --profile fast-test --lib -- panel_screen:: screen_text::tests screen_surfaces::
 ```
 
 Require the eight existing pane cases, `tiny_panels_keep_the_reader_and_reply_usable`
 and on macOS `a_fast_exit_returns_before_the_app_observes_it`. Require
-all seven panel tests plus any retained from the upgrade. Record both
+all seven panel tests and the upgraded rendering cases above. Record both
 revisions and the delayed observer result for BR-63. For BR-64 retain
 the pinned decoding and minimum-size checks alongside the app assertions. A blank snapshot, a
 missing following column or a visible U+FDD0 fails the adoption.
@@ -2126,6 +2184,16 @@ selected workspace/actor values, hook metadata, narrow frontend necessities,
 and a fixed `TERM`. The command string runs through fixed `/bin/sh -c`, which
 preserves configured command parsing without sourcing login or interactive
 profiles that could recreate filtered environment values.
+`src/pty_pane/replacement.rs` filters the byte stream on its way to the
+emulator, across reads, so that U+FFFD and a sequence cut short keep their
+column: the emulator gets a placeholder, and the drawn frame and the text
+snapshot show U+FFFD. When the stream ends, the reader hands the emulator the
+placeholder for a sequence the end cut short. The filter does not track escape sequences, so a U+FFFD or
+a cut sequence inside one (in a window title, say) is substituted too. Every
+other byte passes unchanged, and the capability query replies read the
+unfiltered bytes.
+`src/pty_pane/narrow.rs` resizes the emulator, first blanking each wide
+character that a narrowing would cut.
 Real-PTY transport and shutdown/pinning regressions live in the owned
 `pty_pane/tests.rs` and `pty_pane/shutdown_tests.rs` children so
 the production modules remain focused on transport and teardown behavior.
@@ -2220,12 +2288,6 @@ agent panel's widget reads a `vt100::Screen`, and brain matches on crossterm's
 are upgraded in one change: ratatui 0.30, crossterm 0.29, tui-term 0.3,
 tui-tree-widget 0.24 and vt100 0.16. Both manifests declare Rust 1.88, the
 oldest version that builds that set.
-
-Three corrections came with them, all in the agent panel:
-
-- Text an agent prints as faint is drawn faint. The older emulator dropped it.
-- The block that marks the agent's cursor scrolls away with its line. It used
-  to stay on the same row over the history.
 ```
 
 with:
@@ -2237,13 +2299,11 @@ ratatui's `Frame`, and brain hands crossterm's events to a pane. Two versions of
 one of them in a build do not fit together, so they are upgraded in one change:
 ratatui 0.30, crossterm 0.29, tui-tree-widget 0.24 and a toolkit built on them.
 Both manifests declare Rust 1.88, the oldest version that builds that set.
-
-Three corrections came with that set, all in the agent panel:
-
-- Text an agent prints as faint is drawn faint. The older emulator dropped it.
-- The block that marked the agent's cursor scrolled away with its line. It used
-  to stay on the same row over the history. The toolkit's panes draw no block.
 ```
+
+Keep the installer paragraph and the three corrections that follow it.
+Revise the note on the old cursor block to describe it in the past tense.
+Explain that the toolkit now leaves only the terminal's own cursor.
 
 Keep the history of the upgrade in `docs/decisions.md`. Where it describes
 the pane's own workarounds, note that the toolkit now supplies one visible

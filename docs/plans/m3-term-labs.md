@@ -20,10 +20,13 @@
 `m3-term-input` and the cause, regression test and 20 consecutive
 complete direct iTerm2 VM passes recorded with the task. Set `ATK32_FIX`
 to the landed fix revision and check `git merge-base --is-ancestor "$ATK32_FIX" HEAD`.
-Confirm ATK-30 is closed, and that the ATK-68 reply tests, ATK-72 exit
-regression and ATK-30 color checks still pass. Keep the separate evidence
-for five overlapping quartets in Orca and 20 serial VM runs, including
-both palette fences. Stop on missing evidence or a recurrence. Carry any
+Confirm ATK-30 is closed and that the ATK-68 reply tests, ATK-72 exit
+regression, ATK-30 color checks and ATK-74 per-session preferences
+checks still pass. Verify the two iTerm2 clipboard settings took effect
+on consecutive launches. Start with ATK-69 in Task 0. Its Windows proof
+must pass before Task 1 Step 3 removes `publish = false`. Keep separate
+evidence for five groups of four concurrent Orca runs and 20 serial
+VM runs, including both palette fences. Stop on missing evidence or a recurrence. Carry any
 probe-side fixes and regression tests into the example or their replacement
 modules before deleting the old files.
 
@@ -108,7 +111,9 @@ What other slices build on:
 | `crates/avandar-tui-kit/tests/palette_agreement.rs` | Create | Two crates call the same backgrounds dark |
 | `crates/avandar-tui-kit/Cargo.toml`, `crates/avandar-tui-kit/src/lib.rs` | Change | The feature `term` and its glue with `mouse` |
 | `Cargo.toml`, `Cargo.lock` | Change | The crate as a dependency of others, and no `rig/probe` |
-| `crates/avandar-tui-term/Cargo.toml` | Change | Publishable, and the example |
+| `crates/avandar-tui-term/Cargo.toml` | Change after Task 0 | Publishable, and the example |
+| `crates/avandar-tui-term/src/guard/{operations,recording,session,settings}.rs`, `src/guard/tests/recovery.rs` in that crate | Change | Per-guard Windows console mode and retry (ATK-69) |
+| `examples/term_lab/`, `rig/xterm/src/labs/term_lab/`, `rig/xterm/test/unit/term_lab/`, `docs/term.md`, `docs/specs/avandar-tui-term.md` | Extend | Windows console proof, documentation and limits |
 | `examples/capability_probe/{parsers,event_json,json_log,probe_args}.rs`, `examples/capability_probe/raw_queries/demand_reader.rs` | Move from `rig/probe` | Parsers of raw answers, the output's lines, the options, and a reader with a time limit |
 | `examples/capability_probe/{section_json,probe_sections}.rs`, their `tests.rs` | Move from `rig/probe` and change | What each section records, and the sections |
 | `examples/capability_probe/widths.rs` | Create | The width samples, without their tests |
@@ -134,6 +139,97 @@ What other slices build on:
 - **`Cargo.lock` is never edited by hand.** The next `cargo` command changes it. Each task says which lines its diff may have.
 
 ## Tasks
+
+### Task 0: Restore the Windows console mode each guard found (ATK-69)
+
+Keep the crate unpublished and outside the umbrella throughout this task.
+Complete it before changing the manifest, including on the early release path.
+
+- [ ] **Step 1. Capture the failure on Windows.**
+
+In `examples/term_lab`, extend the Windows path of the existing `mouse`
+scenario with a paired-guard check **in one process**, using the current
+`terminal_state/windows.rs` reader. Record each complete `every_setting`
+value from the console, independently of the guard report. Run the pair
+before that process has used mouse capture. Preserve the ordinary
+scenario and its final line-settings and mouse checks.
+
+| Initial input mode | First guard | Second guard | Expected after each restore |
+| --- | --- | --- | --- |
+| Echo and line input on | Raw and mouse | Mouse only | All entry bits of that guard |
+| Caller already raw | Raw and mouse | Mouse only | All entry bits, with echo and line input still off |
+
+Use separate fresh processes for the two starting modes. Save the
+caller's original mode around the test and restore it even on error.
+Extend `rig/xterm/src/labs/term_lab/checks.mjs` and its unit tests in
+`rig/xterm/test/unit/term_lab/checks.test.mjs`. For each start, require
+two ordered comparisons on Windows. Reject a missing second record,
+a changed bit outside echo and line input and a mismatched retry.
+Verify the assertions fail on spoiled evidence, then check actual
+console values in the Windows job using the approved branch CI path.
+Retain the failing comparison for the second guard before fixing it.
+
+- [ ] **Step 2. Exercise a late retry.**
+
+Add failure injection to the recorded operations used by
+`src/guard/tests/recovery.rs`. Start from each mode above. Refuse the
+first mouse undo, let the other steps finish, then restore again.
+Assert the error and the pending step, the final mode word and that
+a third restore writes nothing. Repeat for a failing app leave after
+raw cleanup, and for a mouse-only guard. Run the focused tests and
+confirm the failing mode comparison before changing the implementation.
+
+```sh
+node --test "rig/xterm/test/unit/term_lab/*.test.mjs"
+cargo test --locked -p avandar-tui-term --all-features guard::tests::recovery
+```
+
+- [ ] **Step 3. Save the mode at entry and keep it through cleanup.**
+
+Use the safe `crossterm_winapi` console operations in
+`src/guard/operations.rs`. Read the full word before the first change
+to the input mode, including raw mode. Keep it on the guard through
+rollback, drop and a failed restore. Restore the saved word after the
+last step that can write the input mode. A failed write stays due.
+Keep `Session::rearm_raw_mode_before` in `src/guard/session.rs` effective
+on late mouse and app retries. A caller already raw must stay raw.
+Only a fresh entry or resume after a complete restore may take a new
+snapshot. Keep Unix behavior and builds without the mouse feature.
+
+Prove the retry in the Windows lab too. Use a failing first leave
+that writes the mode it saw on the successful retry. Compare all bits
+after the second restore against those before entry. Update the limit
+on `TerminalStep::Mouse` in `src/guard/settings.rs`, in `docs/term.md`
+and in the terminal spec once proved.
+
+- [ ] **Step 4. Require the Windows evidence on this revision.**
+
+```sh
+cargo test --locked -p avandar-tui-term --all-features || exit 1
+cargo check --locked -p avandar-tui-term --no-default-features --target x86_64-pc-windows-msvc || exit 1
+just lint-targets || exit 1
+npm --prefix rig/xterm test || exit 1
+grep -Fx 'publish = false' crates/avandar-tui-term/Cargo.toml || exit 1
+git add crates/avandar-tui-term rig/xterm/src/labs/term_lab rig/xterm/test/unit/term_lab docs/term.md docs/specs/avandar-tui-term.md
+git diff --cached --check || exit 1
+git commit -m "fix(term): restore the Windows console input mode captured by each guard" || exit 1
+export ATK69_FIX="$(git rev-parse HEAD)"
+```
+
+Use the same branch CI procedure as Task 5 Step 4. Set `RUN` to the
+run for this exact commit, then check it.
+
+```sh
+test "$(gh run view "$RUN" --json headSha --jq .headSha)" = "$ATK69_FIX" || exit 1
+gh run watch "$RUN" --exit-status || exit 1
+just windows --run-id "$RUN" --output-dir "target/windows-ci/$ATK69_FIX" || exit 1
+```
+
+Require matching full mode words for both pairs and the late retry in
+the Windows event logs. Save the failing and passing revisions, job,
+comparisons and regression names with ATK-69. Hold Task 1 on any gap.
+Repeat these checks during the full Task 5 matrix. ATK-69 remains a
+prerequisite of ATK-2 after this slice lands.
 
 ### Task 1: The terminal in the umbrella
 
@@ -232,6 +328,10 @@ Run: `cargo test -p avandar-tui-kit --features term,widgets,mouse`
 Expected: FAIL with ``the package 'avandar-tui-kit' does not contain this feature: term``.
 
 - [ ] **Step 3: Let the crate be published, and name it once for the workspace**
+
+Require Task 0's Windows results and
+`git merge-base --is-ancestor "${ATK69_FIX:?missing Windows proof}" HEAD`
+before this edit. Stop if the fix is missing or its proof no longer applies.
 
 In `crates/avandar-tui-term/Cargo.toml`, delete:
 
@@ -2767,7 +2867,7 @@ just iterm2 --tmux full capability_probe | compare_probe_report iterm2-tmux-full
 just iterm2 --tmux cc-full capability_probe | compare_probe_report iterm2-tmux-cc
 for mode in none stock full cc-stock cc-full; do
   arguments=(); [ "$mode" = none ] || arguments=(--tmux "$mode")
-  just iterm2 "${arguments[@]}" term_lab
+  just iterm2 term_lab "${arguments[@]}"
 done
 just iterm2 mouse_lab
 just iterm2 --tmux stock mouse_lab
@@ -2792,7 +2892,8 @@ gh run list --workflow ci.yml --commit "$MIGRATION" --json databaseId,headSha,st
 ```
 
 Set `RUN` to its ID. Require all jobs to succeed and the Windows job to
-show the moved probe matched `xterm-windows.json`.
+show the moved probe matched `xterm-windows.json`. Check the paired
+Windows guards and late retry again against the Task 0 evidence.
 
 ```sh
 test "$(gh run view "$RUN" --json headSha --jq .headSha)" = "$MIGRATION" &&

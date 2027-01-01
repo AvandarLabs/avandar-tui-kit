@@ -313,15 +313,22 @@ delayed-observer and tiny-screen results (BR-63 and BR-64), including
 continued input and the panel and reply text at two columns.
 
 Check the MS-3 evidence first. Require ATK-68 split and incomplete
-reply tests and the ATK-72 lost-status regression before or with
-ATK-30. Require a diagnosis and a failing then passing test for each
-lost reply, five groups of four overlapping Orca full tmux runs and
-20 serial full tmux iTerm2 VM runs on one revision. All 40 must match
-unchanged baselines and include the expected replies, including both
-clipboard fences on iTerm2. Check that a frozen initial frame fails
-both the drained and copied scenarios. ATK-32 must have the cause and
-20 consecutive direct VM
-passes. A recurrence reopens the affected check. Save fresh evidence for
+reply tests and the ATK-72 lost-status regression on the revision used
+for ATK-30. Check that both losses have a diagnosis, failing then passing
+tests and a repair. Require the [full proof](../tmux-color-answers.md#completion-bar)
+before input work. Check the ready and end times for a common live interval
+in each of five groups of four Orca full tmux runs, then 20 serial full
+tmux iTerm2 VM runs on the same revision. All 40 must match unchanged
+baselines and show a positive background reply. Verify both clipboard
+fences in each VM run. Require isolated preferences (ATK-74) before
+the clipboard scenarios. A frozen initial frame must fail both drained
+and copied looks in live checks and saved evidence. Require the ATK-32
+diagnosis, repair and 20 consecutive plain VM passes with the full drag.
+Check that ATK-69 was repaired before enabling publication of the crate.
+Verify the Windows results for successive guards, initial raw mode and
+a late retry in the labs matrix. A recurrence reopens the affected check.
+
+Save fresh evidence for
 `KIT` below. Use a subshell for each block so a failing pipe stops the
 block without losing the evidence directory variable. Stop at any failure.
 

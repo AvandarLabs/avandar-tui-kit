@@ -844,9 +844,13 @@ Ctrl+G, or Alt+`\`, or Esc and `\`.
 | B4 | Hex digits count in either case, with or without Shift. A channel scales to 8 bits by its own width. |
 | B5 | After an answer or the window, everything passes. A new query needs a new listener. `request_background` makes one, or goes on with the one it has while an earlier answer is still due, so that both are caught. |
 
-- An app asks once, after `enter` and before its first frame, and only when
-  color is not disabled. `None` is its unknown palette. It may ask again, for
-  example after `resume`.
+- With color enabled, an app asks once after `enter` and before its first
+  frame. On `None` it draws with the unknown palette. A slow answer can
+  still reach `take_late_background`.
+- tmux 3.8 drops a query made before the attached terminal reports its
+  background. A dropped query gets no late answer. To get the color after
+  a dropped query, the app must explicitly ask again once the terminal is
+  ready, for example after `resume`. The reader never retries on its own.
 - An answer that arrives after the window, or after the app has exited, looks
   like typing. An app does not exit inside `wait`.
 - tmux in control mode can answer `#000000` while it is still attaching. An
@@ -1118,10 +1122,13 @@ check excludes lab and test directories so tests can name real examples.
 
 ### Preconditions for the probe move
 
-| Slice | Evidence required before the next slice starts |
+| Slice | Required evidence and timing |
 | --- | --- |
-| `m3-term-guard` | Start with the early-exit regression (ATK-25) and registry descriptions (ATK-33). Usage errors exiting 2 (ATK-38) is delivered and proven by `m6-tasks-process`. ATK-30 is still open and blocks `m3-term-input`: before input work, land ATK-68 and ATK-72 before or with it, explain and repair both color paths, and verify 20 loaded Orca tmux probes and 20 full tmux iTerm2 VM probes with answers ([completion bar](../tmux-color-answers.md#completion-bar)). |
-| `m3-term-input` | Before the move, explain and repair the plain iTerm2 drag (ATK-32). Require 20 consecutive complete VM probes with press, drag and release. |
+| `m3-term-guard` | Landed with the early-exit regression (ATK-25) and registry descriptions (ATK-33). Keep the status and diagnostic checks from `m6-tasks-process` (ATK-38). |
+| `m3-term-input`, before input work | Complete ATK-68 and ATK-72 before the loaded runs and land both before or with ATK-30. Demonstrate both color losses with failing regressions and repair them. Meet the [completion bar](../tmux-color-answers.md#completion-bar) on one clean revision. Verify the fixes and evidence on the input base before Task 1. |
+| `m3-term-input`, before the iTerm2 clipboard scenarios | Prove that each session reads its own preferences when clipboard access changes between runs (ATK-74). |
+| `m3-term-input`, before the move | Explain and repair the plain iTerm2 drag (ATK-32). Require 20 consecutive complete VM probes with press, drag and release. |
+| `m3-term-labs`, before removing `publish = false` | On Windows each guard must restore the exact console input mode it found, including a late retry and a caller already in raw mode (ATK-69). This also gates the first release. |
 
 Carry the regression tests and fixes through the move. Keep the measured
 width catalog, the `rig/checks/src` scan and the package and feature checks
@@ -1226,13 +1233,19 @@ The configurations are the 13 of `rig/expected`:
 | Scenario | Asserts | Where |
 | --- | --- | --- |
 | `paste` | [As measured](#colors-and-pastes-as-measured): one `Paste` with `\n` for short and long, one and many lines, and text outside ASCII. Seven characters typed quickly stay keys. | X W T I |
-| `drain` | Keys typed ahead never reach the next frame. Ctrl+Q among them quits. | X W T O I |
+| `drain` | Keys typed ahead never reach the next frame. Ctrl+Q among them quits. The `drained` look waits for the frame drawn for `i` or a later frame. | X W T O I |
 | `background` | As measured: a color, or `None` when the 200 ms wait ends, and no part of an answer among the keys | X W T O I |
 | `background-typing` | Esc and letters typed while waiting all arrive, in order | X W T O I |
 | `background-late` | An answer held back for 500 ms is swallowed and reported late | X |
 | `clipboard` | Each route's bytes. X and W: the text reaches the outer terminal. T: with the full configuration tmux's buffer and the outer terminal both have it, and with the stock one the route is refused. I: the clipboard is unchanged until iTerm2's setting allows it, and is then read back. O: the bytes are sent and the lab reports them as unconfirmed. | X W T O I |
 | `clipboard-refused` | With `SSH_TTY` set: 74,001 bytes everywhere, and a short text in stock tmux. Each gives its error, and no clipboard sequence reaches the terminal. | X T |
 | `clipboard-tools` | Tools are stubs on `PATH`, so that no run touches the clipboard of the machine it runs on. The real `clip.exe` is read back on the Windows runner, and the real `pbcopy` in the iTerm2 virtual machine. | X W I |
+
+For `copied`, wait for the frame drawn for the last key before the look
+(`c`, `C` or `b`) or a later frame, with the expected clipboard values in
+the same sample. Both the wait and the saved evidence check must reject a
+screen stuck on the first frame for `drained` and `copied`. Only direct
+iTerm2 can lack readable rows. It still needs the logged frame.
 
 **In `m3-term-labs`:** `capability_probe` over the crate's parts against all 13
 baselines, then every scenario above again, `mouse_lab` included, in all of
@@ -1272,6 +1285,8 @@ the file in `rig/expected` and `terminals.md` then change together, on purpose.
 | 1 | A marker in every type and error that touches text, formatted with `Debug` and `Display`: `KeyOrPaste`, `InputReader`, `BackgroundListener`, `BackgroundPanic`, `TerminalEnvironment`, `ClipboardReport`, `ClipboardError`; `TermError` with `Display` only | the type's own |
 | 1 | Every settings struct built from `Default` in a test outside the crate | the type's own |
 | 1 | Umbrella `tests/palette_agreement.rs`: `is_dark` agrees with `Theme::from_background` | labs |
+| 1 | Script a lost first query and a successful second one. No late color or typed keys appear. Separately deliver a delayed reply and consume it once. | input |
+| 7 | In one Windows process, compare all input mode bits before and after each guard, first raw plus mouse, then mouse alone. Repeat from raw input and after a failed restore and retry. | labs |
 | 1 | The harness's own tests for the registry, `run_labs` and the two bridge additions, and `rig/checks` | `m3-lab-files` |
 | 2 | Lint for Windows and Linux targets, with and without `mouse` | all |
 | 3 to 7 | The scenarios of [Which slice proves what](#which-slice-proves-what) | each its own, then all of them in labs |

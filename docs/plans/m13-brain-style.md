@@ -151,6 +151,27 @@ and wrapping. The toolkit tests them. brain keeps the tests about its own part.
 On a dark terminal this looks as before. Task 2 lets the terminal say what its
 background is.
 
+- [ ] **Keep the upgraded rendering paths when adding a theme.**
+
+Apply the [Brain checks](README.md#brain-checks) to the tree header and
+row, picker header and query, confirmation, checklist, logs, panel tabs,
+error text, palette, sharing and modal views. Change the color at the
+inner span or style call, preserving `screen_text::{text, line, lines}`
+and the existing measurement and frame updates. Keep the picker query's
+local `input` and the conversion of the tree label to owned text.
+In `src/tui/app_brain/tests/screen_surfaces.rs` update each direct
+drawer call, including the sync log, to pass the dark test theme. In
+`src/tui/draw_modals/wrap_tests.rs` pass
+`&crate::render::theme::create_dark_theme()` after the frame to
+`draw_brain_input`. Keep the wrap cases running through Task 3.
+
+```sh
+cargo test --profile fast-test --lib -- wrap_tests:: screen_surfaces:: a_tab_keeps_its_column || exit 1
+```
+
+Run before changing signatures and again after adapting the calls.
+Require all three groups to pass.
+
 - [ ] **Step 1: Move the pin and turn on the widgets**
 
 ```sh
@@ -9805,6 +9826,7 @@ git commit -m "feat: follow the terminal's background (v$(sed -n 's/^version = "
 `src/tasks/render/style.rs`, `src/tasks/render/chrome.rs`,
 `src/tui/draw_palette.rs`, `src/tui/draw_help.rs`, `src/tui/draw_modals.rs`,
 `src/tui/draw_modals/log_path.rs`, `src/tui/draw_modals/log_search.rs`,
+`src/tui/draw_modals/wrap.rs`, `src/tui/draw_modals/wrap_tests.rs`,
 `src/tui/draw/tasks_panel.rs`, `src/tui/palette/command/labels.rs`,
 `src/tui/state/tasks.rs`, `src/tui/sync_engine/view.rs`, 5 test files, 3 files
 in `docs/`.
@@ -10341,49 +10363,22 @@ use avandar_tui_kit::widgets::style::{Role, Theme};
 with:
 
 ```rust
-use avandar_tui_kit::widgets::style::{Role, Theme, cell_width, text_to_portable, wrap_ranges};
+use avandar_tui_kit::widgets::style::{Role, Theme, cell_width};
 ```
 
-In `src/tui/draw_modals.rs`, replace:
+Keep `mod wrap` and its `wrap_input` re-export. Change the separate
+module from the upgrade. Preserve the cases in `wrap_tests.rs` that
+exercise the last column and the first glyph on the next line. Use
+the toolkit's portable output for comparison, including the sign when
+its variation selector is omitted. Keep the stored input intact.
+
+Replace all of `src/tui/draw_modals/wrap.rs` with:
 
 ```rust
-/// Soft-wrap `text` into display rows no wider than `width`, honoring
-/// explicit `\n` as hard line breaks and preferring to break between
-/// words. A word longer than `width` is hard-split at the boundary.
-/// Every character is assigned to exactly one row, in order, so the
-/// cursor (always at the end of the buffer in this modal) maps to the end
-/// of the last row. Always returns at least one (possibly empty) row.
-pub(crate) fn wrap_input(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let mut rows = Vec::new();
-    for line in text.split('\n') {
-        let chars: Vec<char> = line.chars().collect();
-        let mut start = 0;
-        loop {
-            if chars.len() - start <= width {
-                rows.push(chars[start..].iter().collect());
-                break;
-            }
-            // Prefer breaking after the last space inside the window;
-            // otherwise hard-break at the width boundary.
-            let window_end = start + width;
-            let mut end = window_end;
-            for i in (start..window_end).rev() {
-                if chars[i] == ' ' {
-                    end = i + 1;
-                    break;
-                }
-            }
-            rows.push(chars[start..end].iter().collect());
-            start = end;
-        }
-    }
-    rows
-```
+//! The rows of a text input, measured in terminal cells.
 
-with:
+use avandar_tui_kit::widgets::style::{text_to_portable, wrap_ranges};
 
-```rust
 /// Soft-wrap `text` into display rows no wider than `width` cells, honoring
 /// explicit `\n` as hard line breaks and preferring to break between
 /// words. The space at a break belongs to neither row, and a word longer
@@ -10399,7 +10394,13 @@ pub(crate) fn wrap_input(text: &str, width: usize) -> Vec<String> {
                 .map(|range| text_to_portable(&line[range]).into_owned())
         })
         .collect()
+}
 ```
+
+Run `cargo test --profile fast-test --lib -- wrap_tests:: wrap_input`.
+Require the trailing letter, lam-alef, selector and combining-mark
+cases to pass along with the cell counts. If a rendering case loses
+a letter, stop and resolve the discrepancy before adopting the helper.
 
 In `src/tui/draw_modals.rs`, replace:
 

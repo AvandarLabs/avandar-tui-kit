@@ -109,7 +109,7 @@ with every feature their manifests require.
 
 | File | Create, change or delete | What it holds |
 | --- | --- | --- |
-| `crates/avandar-tui-term/src/guard` and its Windows support, `examples/term_lab` in that crate, the Windows lab checks, `docs/term.md` | Change if outstanding | Console restoration and its proof (ATK-69) |
+| `crates/avandar-tui-term/src/guard`, `crates/avandar-tui-term/examples/term_lab` and the Windows lab results | Verify | ATK-69 from `m3-term-labs` |
 | `crates/*/LICENSE` | Create in each publishable crate | The workspace MIT text |
 | `scripts/ci/test/package_licenses.test.mjs` | Create | Coverage of every publishable package through the existing CI test glob |
 | `.github/workflows/release.yml` | Change | Commit references for every action and explicit stable Rust |
@@ -126,7 +126,7 @@ with every feature their manifests require.
 
 ## Rules for this slice
 
-- Verify or land the independent Windows prerequisite in Task 0 first.
+- Verify the landed Windows prerequisite in Task 0 first.
   Then land three reviewed release changes in order. Land ATK-18, ATK-19 and ATK-21
   together in Task 1. Then land the version commit of Task 2. After the
   workflow publishes, land the docs from Tasks 6 and 7.
@@ -143,36 +143,24 @@ with every feature their manifests require.
 
 - [ ] **Check the landed fix and Windows evidence for ATK-69.**
 
-This gate includes any early publication of `avandar-tui-term`. If a
-reviewed fix already landed, verify its revision with
-`git merge-base --is-ancestor "$ATK69_FIX" HEAD` and check the Windows
-results below. Otherwise complete the repair as a separate change
-while publishing remains disabled. ATK-64 is worth finishing before
-the chart recipes reach docs.rs, but does not hold the release.
+Every first release, including an early one, needs the ATK-69 repair
+from `m3-term-labs` on its base. Set `ATK69_FIX` to the verified commit
+in that task. Check its ancestry and inspect subsequent changes.
 
-- [ ] **Reproduce the mode change on a real Windows console.**
+```sh
+git merge-base --is-ancestor "${ATK69_FIX:?missing Windows proof}" HEAD || exit 1
+git diff --stat "$ATK69_FIX"..HEAD -- crates/avandar-tui-term/src/guard crates/avandar-tui-term/examples/term_lab rig/xterm/src/labs/term_lab
+cargo test --locked -p avandar-tui-term --all-features guard::tests::recovery || exit 1
+```
 
-Add a Windows `term_lab` scenario and harness assertion. Read the full
-input mode on the console before entry and after each restore. Run two
-guards in one process, first raw mode with mouse capture, then mouse
-capture alone. Start with echo and line input enabled, then repeat from
-a caller already in raw mode. Include an injected restore failure and
-late retry. Assert exact equality with each guard's own starting bits.
-Run the scenario through the Windows CI lab job before changing the
-guard. Verify the mode mismatch, keeping the transcript with ATK-69.
-
-- [ ] **Restore each saved mode and verify the same scenarios.**
-
-In the Windows mouse step of the guard save the mode at entry for that
-guard. Retain it for a retry until restore succeeds. Preserve the order
-of the other steps and the caller's raw settings. Reuse the crate's safe
-console operations. Run `cargo test --locked -p avandar-tui-term --all-features`
-and `just lint-targets`, then require the paired-guard and retry checks
-in the Windows job. Update the documented limit in the step's rustdoc,
-`docs/term.md` and the term spec in `docs/specs` or `docs/archive`,
-wherever it lives at release time. Commit the proof, repair and docs
-together. Require that revision on the release base, with passing
-Windows evidence, before Task 1.
+Check the Windows job from the labs matrix. The same process must
+restore all input mode bits after raw plus mouse and then mouse only.
+Require the initially raw case and the late retry as well. Confirm
+those checks still pass on the release candidate before enabling the
+workflow. If a result is missing, no longer applies or fails, hold
+release and return the check to MS-3. ATK-69 stays on ATK-2. ATK-64
+is worth finishing before the chart recipes reach docs.rs, but does
+not hold the release.
 
 ### Task 1: Land the release checks before changing the version
 

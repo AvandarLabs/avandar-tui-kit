@@ -171,7 +171,8 @@ avandar-tui-kit = { git = "https://github.com/AvandarLabs/avandar-tui-kit", rev 
 ### Release flow
 
 `m2-publish-ready` left the workflow inactive. After the maintainer
-authorizes publishing, `m2-first-release` first verifies or lands ATK-69.
+authorizes publishing, `m2-first-release` first verifies the ATK-69
+repair and Windows results from `m3-term-labs`, even on the early path.
 On Windows each guard restores its own initial console input mode even
 on a late retry. Prove this with a raw and mouse guard followed by a
 mouse-only guard in the same process, also starting with raw input.
@@ -1064,17 +1065,22 @@ The release itself is under [Releases](#releases), after the engineering.
 | `m3-huckleberry-term` | The session owner, the inline prompts' raw mode, key-or-paste waits and the panic hook are the toolkit's. The declared Rust version is 1.88. | No drawing change | `m3-term-labs` |
 
 `m3-term-guard` needs `m4-style` because both record measurements in
-`docs/terminals.md`. Start the guard slice with ATK-25 and ATK-33.
+`docs/terminals.md`. ATK-25 and ATK-33 landed with the guard.
 ATK-38 landed with `m6-tasks-process`. Preserve the runner's slow-reader
 and concurrent-child regressions. ATK-30 stays open after the guard slice
 and blocks `m3-term-input`. Before any input work, follow the independent
 prerequisite in the `m3-term-input` plan. Land ATK-68 and ATK-72 before or
-with ATK-30. Prove both losses with failing regressions and meet the
+with ATK-30 and include both fixes in the revision under load. Prove
+both losses with failing regressions and meet the
 [completion bar](../tmux-color-answers.md#completion-bar): repeat the
 unchanged full tmux comparisons on the repaired revision, with five groups
-of four overlapping Orca sessions and 20 serial iTerm2 VM runs with all
-replies, including both clipboard fences. Input must resolve ATK-32
-before `m3-term-labs` starts. The [terminal spec](avandar-tui-term.md#preconditions-for-the-probe-move)
+of four Orca sessions whose logged live intervals overlap in each group
+and 20 serial iTerm2 VM runs with all replies, including both clipboard
+fences. Verify the landed repairs and proof on the input base. Input
+must isolate iTerm2 preferences (ATK-74) before its clipboard scenarios
+and resolve ATK-32 before `m3-term-labs` starts. That slice restores each
+Windows guard's own console input mode (ATK-69) before it removes
+`publish = false`. The [terminal spec](avandar-tui-term.md#preconditions-for-the-probe-move)
 defines the required evidence. A recurrence during width measurement
 must be recorded and investigated before accepting that run.
 
@@ -1227,7 +1233,7 @@ umbrella's `mouse` glue they share.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `roadmap-acceptance` | Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
-| `m2-first-release` | Verify or land ATK-69 first. Then ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-34, ATK-44 and ATK-69 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
+| `m2-first-release` | Verify ATK-69 from `m3-term-labs` first. Then ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-34, ATK-44 and ATK-69 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
 | `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
 | `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |
 | `brain-published-crates` | brain builds from one published version | The same. If `m13-brain-mouse` has started, this waits for it and builds on it. | `m2-first-release`, `m13-brain-cleanup` |
