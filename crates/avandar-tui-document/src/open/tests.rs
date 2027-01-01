@@ -1,14 +1,24 @@
-//! The layer over the `open` crate. Nothing is started here.
+//! The layer over the `open` crate, and what the openers hand over. Nothing is
+//! started here.
 
 use std::error::Error;
 use std::ffi::OsStr;
-use std::io;
+use std::path::PathBuf;
+use std::{env, fs, io, process};
 
 use super::platform::Platform;
+use super::reveal::directory_to_target;
 use super::{target_to_system_argument, without_text};
-use crate::{DocumentError, PathTarget, Target};
+use crate::{CommandLine, DocumentError, EditorCommand, PathTarget, Target, TmuxWindowOpener};
 
 const MARKER: &str = "s3cr3t";
+
+fn create_path_target(path: impl Into<PathBuf>, line: Option<u32>) -> Target {
+    Target::Path(PathTarget {
+        path: path.into(),
+        line,
+    })
+}
 
 #[test]
 fn an_error_of_the_system_handler_loses_its_text() {
@@ -82,16 +92,12 @@ fn the_system_handler_gets_the_target_as_data() {
 /// target an address.
 #[test]
 fn a_relative_path_is_no_address_to_the_system_handler() {
-    let create_path = |path: &str| {
-        Target::Path(PathTarget {
-            path: path.into(),
-            line: None,
-        })
-    };
+    let create_path = |path: &str| create_path_target(path, None);
     let address = "https://example.com/a";
     for (target, expected) in [
         (create_path("mailto:a@b.com"), "./mailto:a@b.com"),
         (create_path("mailto:x"), "./mailto:x"),
+        (create_path("-a.md"), "./-a.md"),
         (create_path("/work/mailto:a.md"), "/work/mailto:a.md"),
         (Target::Url(address.to_owned()), address),
     ] {
@@ -109,4 +115,41 @@ fn an_option_is_a_path_to_the_system_handler() {
         Platform::Linux => assert!(arguments.all(|argument| argument != "-a.md")),
         Platform::Windows => {}
     }
+}
+
+#[test]
+fn a_tmux_window_gets_the_path_and_the_line_of_its_target() {
+    let opener = TmuxWindowOpener::new(EditorCommand::new("vim"));
+    let command = opener.to_command_line(&create_path_target("/work/a.rs", Some(12)));
+    let expected = ["new-window", "--", "vim", "+12", "/work/a.rs"];
+    assert_eq!(command.unwrap(), CommandLine::new("tmux", expected));
+}
+
+/// The start of a path in a text can name a file, as in `page.html/x`.
+#[test]
+fn only_a_directory_is_opened_to_reveal_a_file() {
+    let directory = env::temp_dir().join(format!("reveal-{MARKER}-{}", process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("page.html");
+    fs::write(&file, "text").unwrap();
+    assert_eq!(
+        directory_to_target(directory.clone()).unwrap(),
+        create_path_target(directory.clone(), None)
+    );
+    for (path, expected) in [
+        (file, io::ErrorKind::NotADirectory),
+        (directory.join("missing"), io::ErrorKind::NotFound),
+    ] {
+        let error = directory_to_target(path).unwrap_err();
+        assert!(!format!("{error:?}").contains(MARKER), "{error:?}");
+        let DocumentError::Open {
+            program: None,
+            source,
+        } = error
+        else {
+            panic!("{error:?}")
+        };
+        assert_eq!(source.kind(), expected);
+    }
+    fs::remove_dir_all(directory).unwrap();
 }

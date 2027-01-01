@@ -1226,7 +1226,7 @@ The command lines, as pure functions a test on any platform can call:
 | Action | macOS | Linux | Windows |
 | --- | --- | --- | --- |
 | System handler | Built by the `open` crate | The same | The same |
-| Reveal a file | `open`, `-R`, the path | The parent directory with the system handler | `explorer.exe`, `/select,`, the path with `\` as its only separator |
+| Reveal a file | `open`, `-R`, the path | The parent directory with the system handler, which `RevealOpener` gives it only when it is a directory | `explorer.exe`, `/select,`, the path with `\` as its only separator |
 | Reveal a directory with no parent | The directory with the system handler | The same | The same |
 | Editor in tmux | `tmux`, `new-window`, `--`, the editor, its arguments, `+12`, the path | The same | None: use another opener |
 

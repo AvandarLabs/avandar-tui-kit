@@ -71,8 +71,9 @@ This crate watches no file and has no timer: the app decides when to read.
 ## Opening
 
 A token is a path, with the line it names, or an `http` or `https` address.
-Every other scheme is left alone, so text on screen cannot start an arbitrary
-handler.
+Every other scheme is left alone, so an address in a text cannot start the
+handler of another scheme. A path can name a program, and `SystemOpener` runs
+one: a macOS `.app` or a Windows `.exe`, for example.
 
 ```rust
 use std::path::Path;
@@ -94,6 +95,10 @@ runs one your app builds. A line reaches the file only through an editor that
 takes one. Before the system handler gets a relative path it gets `./` in
 front, so a name such as `mailto:a@b.com` is not read as an address.
 
+Some editors read a remote name in an absolute path, such as `/ssh:host:/file`
+in emacs. An app that shows text it did not write checks that the file exists
+first.
+
 ## Limits
 
 - A path with a space in it is not recognized in a text.
@@ -101,6 +106,7 @@ front, so a name such as `mailto:a@b.com` is not read as an address.
   there. The other openers work on macOS, Linux and Windows, and
   `TmuxWindowOpener` needs tmux.
 - On Linux a file manager opens the file's directory and does not select it.
+  Revealing fails when there is no such directory.
 - Opening blocks the caller: `SystemOpener` for a moment, as its rustdoc says,
   and a command until it ends.
 

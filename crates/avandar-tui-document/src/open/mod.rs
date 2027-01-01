@@ -71,11 +71,19 @@ fn without_text(error: &io::Error) -> io::Error {
 
 /// Runs a command line the app builds from the target.
 ///
+/// The path comes as it is and may look like an option, so most programs need
+/// `--` before it. The program has no input and no output, so choose one with a
+/// window of its own:
+///
 /// ```no_run
+/// use std::ffi::OsStr;
+///
 /// use avandar_tui_document::{CommandLine, CommandOpener, Opener, Target};
 ///
 /// let opener = CommandOpener::new(|target: &Target| match target {
-///     Target::Path(target) => CommandLine::new("bat", [target.path.as_os_str()]),
+///     Target::Path(target) => {
+///         CommandLine::new("gvim", [OsStr::new("--"), target.path.as_os_str()])
+///     }
 ///     _ => CommandLine::new("true", [""; 0]),
 /// });
 /// # let target = Target::Url(String::new());

@@ -95,9 +95,14 @@ fn a_failed_launch_does_not_show_its_target() {
     });
     let target = Target::Url(format!("https://{MARKER}.example"));
     let error = opener.open(&target).unwrap_err();
-    assert_no_marker(&error);
     let cause = error.source().unwrap();
-    for shown in [error.to_string(), cause.to_string()] {
+    // No number is asked for: on Windows the cause has no code.
+    for shown in [
+        format!("{error:?}"),
+        format!("{error:#?}"),
+        error.to_string(),
+        cause.to_string(),
+    ] {
         assert!(!shown.contains(MARKER), "{shown}");
     }
 }

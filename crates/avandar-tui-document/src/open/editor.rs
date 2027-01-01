@@ -68,6 +68,10 @@ impl EditorCommand {
     ///
     /// A path that starts with `-` or `+` gets `./` in front, because an
     /// editor would read it as an option or as a command to run.
+    ///
+    /// Some editors read a remote name in an absolute path, such as
+    /// `/ssh:host:/file` in emacs. An app that shows text it did not write
+    /// checks that the file exists first.
     #[must_use]
     pub fn to_command_line(&self, path: &Path, line: Option<u32>) -> CommandLine {
         let mut arguments = self.arguments.clone();
@@ -107,17 +111,24 @@ impl TmuxWindowOpener {
     pub const fn new(editor: EditorCommand) -> Self {
         Self { editor }
     }
-}
 
-impl Opener for TmuxWindowOpener {
-    fn open(&self, target: &Target) -> Result<(), DocumentError> {
+    /// What opens `target`, as a value.
+    pub(super) fn to_command_line(&self, target: &Target) -> Result<CommandLine, DocumentError> {
         match target {
             Target::Url(_) => Err(DocumentError::Unsupported {
                 what: "opening an address in an editor",
             }),
-            Target::Path(target) => {
-                CommandLine::from_tmux_window(&self.editor, &target.path, target.line).run()
-            }
+            Target::Path(target) => Ok(CommandLine::from_tmux_window(
+                &self.editor,
+                &target.path,
+                target.line,
+            )),
         }
+    }
+}
+
+impl Opener for TmuxWindowOpener {
+    fn open(&self, target: &Target) -> Result<(), DocumentError> {
+        self.to_command_line(target)?.run()
     }
 }

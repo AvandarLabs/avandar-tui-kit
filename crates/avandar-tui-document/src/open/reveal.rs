@@ -1,7 +1,7 @@
 //! Showing a file in the system's file manager.
 
-use std::fmt;
 use std::path::{Path, PathBuf};
+use std::{fmt, fs, io};
 
 use super::command_line::{CommandLine, path_to_system_argument};
 use super::platform::Platform;
@@ -16,7 +16,8 @@ use crate::target::{PathTarget, Target};
 pub enum RevealAction {
     /// Run this. Its exit status says nothing on Windows.
     Run(CommandLine),
-    /// Open this directory with the system handler.
+    /// Open this directory with the system handler. Nothing has checked that
+    /// it is one.
     OpenDirectory(PathBuf),
 }
 
@@ -75,8 +76,9 @@ fn path_to_backslashes(path: &Path) -> PathBuf {
 
 /// Shows a file in the system's file manager. An address is unsupported.
 ///
-/// On macOS the file is selected. On Linux its directory is opened. On Windows
-/// nothing is revealed yet, and every target is unsupported.
+/// On macOS the file is selected. On Linux its directory is opened, and without
+/// one the error is [`DocumentError::Open`]. On Windows nothing is revealed yet,
+/// and every target is unsupported.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RevealOpener;
 
@@ -93,10 +95,26 @@ impl Opener for RevealOpener {
             });
         };
         match RevealAction::from_path(Platform::current(), &target.path) {
-            RevealAction::OpenDirectory(path) => {
-                SystemOpener.open(&Target::Path(PathTarget { path, line: None }))
-            }
+            RevealAction::OpenDirectory(path) => SystemOpener.open(&directory_to_target(path)?),
             RevealAction::Run(command) => command.run(),
         }
     }
+}
+
+/// The directory at `path` as what the system handler opens.
+///
+/// It would open a file there as well. A separator at the end does not prevent
+/// that, because `gio` drops it.
+pub fn directory_to_target(path: PathBuf) -> Result<Target, DocumentError> {
+    let source = match fs::metadata(&path) {
+        Ok(metadata) if metadata.is_dir() => {
+            return Ok(Target::Path(PathTarget { path, line: None }));
+        }
+        Ok(_) => io::ErrorKind::NotADirectory.into(),
+        Err(error) => error,
+    };
+    Err(DocumentError::Open {
+        program: None,
+        source,
+    })
 }
