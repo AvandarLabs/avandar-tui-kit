@@ -132,3 +132,72 @@ fn the_default_keys_scroll() {
         assert_eq!(outcome, DocumentOutcome::Ignored);
     }
 }
+
+/// A view that scrolls both ways, moved to row 3 and column 2.
+fn create_scrolled_view() -> DocumentState {
+    let mut settings = DocumentSettings::default();
+    settings.has_cursor = false;
+    settings.text_overflow = LineOverflow::Scroll;
+    let text = "0123456789\n1\n2\n3\n4\n5";
+    let mut state = DocumentState::new(Document::from_text(text), settings);
+    state.lay_out(Size::new(4, 2), &dark_theme());
+    state.scroll_by(3);
+    assert_eq!(
+        state.apply(DocumentMotion::Right(2)),
+        DocumentOutcome::Consumed
+    );
+    assert_eq!(state.scroll_offset(), cell(3, 2));
+    state
+}
+
+#[test]
+fn a_size_without_cells_keeps_the_place() {
+    let mut state = create_scrolled_view();
+    for size in [Size::ZERO, Size::new(0, 2), Size::new(4, 0)] {
+        state.lay_out(size, &dark_theme());
+        state.lay_out(Size::new(4, 2), &dark_theme());
+        assert_eq!(state.scroll_offset(), cell(3, 2), "after {size}");
+    }
+}
+
+#[test]
+fn nothing_moves_while_the_size_has_no_cells() {
+    use DocumentMotion::{Down, End, Left, PageDown, Right, Start, Up};
+    let mut state = create_scrolled_view();
+    state.lay_out(Size::ZERO, &dark_theme());
+    for motion in [
+        Down(0),
+        Down(1),
+        Up(1),
+        Left(1),
+        Right(1),
+        PageDown,
+        Start,
+        End,
+    ] {
+        assert_eq!(state.apply(motion), DocumentOutcome::Consumed);
+    }
+    assert_eq!(state.scroll_by(1), 0);
+    state.scroll_to_start();
+    state.scroll_to_end();
+    state.lay_out(Size::new(4, 2), &dark_theme());
+    assert_eq!(state.scroll_offset(), cell(3, 2));
+}
+
+#[test]
+fn a_motion_by_no_rows_keeps_the_place_of_a_smaller_view() {
+    for motion in [
+        DocumentMotion::Down(0),
+        DocumentMotion::Up(0),
+        DocumentMotion::Left(1),
+        DocumentMotion::Right(1),
+    ] {
+        let mut state = create_view_without_cursor(Document::from_text(DIGITS), 5, 4);
+        state.scroll_by(5);
+        state.lay_out(Size::new(5, 20), &dark_theme());
+        assert_eq!(state.apply(motion), DocumentOutcome::Consumed);
+        assert_eq!(state.scroll_by(0), 0);
+        state.lay_out(Size::new(5, 4), &dark_theme());
+        assert_eq!(state.scroll_offset(), cell(5, 0), "after {motion:?}");
+    }
+}

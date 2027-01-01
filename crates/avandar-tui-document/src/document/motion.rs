@@ -25,9 +25,9 @@ pub enum DocumentMotion {
     PageUp,
     /// Down by the view's height.
     PageDown,
-    /// To the first row.
+    /// To the first character of the first row.
     Start,
-    /// To the last row.
+    /// To the first character of the last row.
     End,
     /// To the first character of the row.
     RowStart,

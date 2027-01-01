@@ -62,12 +62,19 @@ impl RowWindow {
     pub fn resize(&mut self, size: Size) {
         self.size = size;
         self.first.row = self.wanted_row.min(self.last_first_row());
-        let last_column = self.widest_row.saturating_sub(u32::from(size.width));
-        self.first.column = self.first.column.min(last_column);
+        if size.width > 0 && size.height > 0 {
+            let last_column = self.widest_row.saturating_sub(u32::from(size.width));
+            self.first.column = self.first.column.min(last_column);
+        }
     }
 
     /// Scrolls by `rows` and returns the rows moved.
     pub fn scroll_by(&mut self, rows: i32) -> i32 {
+        // A taller view may have moved the first row up. Moving by nothing
+        // must not forget where a smaller one goes back to.
+        if rows == 0 {
+            return 0;
+        }
         let before = self.first.row;
         let distance = usize::try_from(rows.unsigned_abs()).unwrap_or(usize::MAX);
         let row = if rows < 0 {
@@ -82,13 +89,19 @@ impl RowWindow {
 
     /// Scrolls sideways by `columns` cells, up to the widest row.
     pub fn scroll_sideways(&mut self, columns: i32) {
+        if self.rows.is_empty() {
+            return;
+        }
         let last_column = self.widest_row.saturating_sub(u32::from(self.size.width));
         let column = self.first.column.saturating_add_signed(columns);
         self.first.column = column.min(last_column);
     }
 
-    /// Puts `row` at the top.
+    /// Puts `row` at the top. Without rows the place is kept as it is.
     pub fn scroll_to_row(&mut self, row: usize) {
+        if self.rows.is_empty() {
+            return;
+        }
         self.first.row = row;
         self.wanted_row = row;
         self.anchor = self.anchor_of(row);
@@ -96,7 +109,9 @@ impl RowWindow {
 
     /// Puts the first column at the left edge.
     pub const fn scroll_to_first_column(&mut self) {
-        self.first.column = 0;
+        if !self.rows.is_empty() {
+            self.first.column = 0;
+        }
     }
 
     /// The first row in view when the last row is at the bottom.
