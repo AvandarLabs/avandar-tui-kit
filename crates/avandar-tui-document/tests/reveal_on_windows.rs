@@ -29,6 +29,8 @@ fn create_file() -> PathBuf {
     // temporary directory may not.
     let directory = directory.canonicalize().unwrap();
     let directory = directory.to_str().unwrap().trim_start_matches(r"\\?\");
+    // A second file that sorts first, so that selecting the wrong one shows.
+    fs::write(Path::new(directory).join("another file.txt"), "text").unwrap();
     let path = Path::new(directory).join("the file.txt");
     fs::write(&path, "text").unwrap();
     path
@@ -54,5 +56,6 @@ fn explorer_selects_the_revealed_file() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    // Explorer may still hold the directory, which is no failure of the proof.
+    let _ = fs::remove_dir_all(path.parent().unwrap());
 }
