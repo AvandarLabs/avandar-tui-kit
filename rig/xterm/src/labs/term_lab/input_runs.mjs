@@ -1,0 +1,62 @@
+/** The runs that read: pastes and typed keys. */
+
+import { createLookStep, createPressStep, createRun, FULL_MODES, PRESSED } from './run_parts.mjs';
+
+export const INPUT_SCENARIO_SUMMARIES = Object.freeze({
+  paste: 'A paste arrives as one event, and typed keys stay keys',
+  drain: 'Keys typed ahead are thrown away, and Ctrl+Q among them quits',
+});
+
+const LONG_TEXT = Array.from(
+  { length: 120 }, (_, index) => `${String(index).padStart(3, '0')} é 界 a line of a long paste`).join('\n');
+
+/** Keys that mean nothing to the lab: one fewer than the shortest paste. */
+const TYPED_KEYS = 'fghijkl';
+
+const FENCE = createPressStep('F2', { kind: 'fence' });
+const paste = (text) => ({
+  action: 'paste', value: text, until: { kind: 'event', event: { kind: 'Paste' } },
+});
+const type = (keys, until = null) => ({ action: 'type', value: keys, until });
+
+function listPasteRuns({ platform }) {
+  // The Windows console takes seven characters at once, as a short paste does.
+  const typeKeys = platform === 'windows' ? { ...type(TYPED_KEYS), action: 'paste' } : type(TYPED_KEYS);
+  return [
+    createRun('paste', {
+      steps: [
+        paste('one line'), paste('first line\nsecond line\n\nfourth line'), paste('é ñ 界 你好 ─ ü'),
+        typeKeys, FENCE, createPressStep('q'),
+      ],
+    }),
+    createRun('paste-emoji', { steps: [paste('a crab 🦀 and its text'), FENCE, createPressStep('q')] }),
+    // Where a paste arrives as keys, a busy machine may pause for longer than an app would wait.
+    createRun('paste-long', { args: ['--paste-gap', '2000'], steps: [paste(LONG_TEXT), FENCE, createPressStep('q')] }),
+    // The same everywhere: with whole pastes off, every terminal types a paste.
+    createRun('paste-as-keys', {
+      args: ['--without', 'paste', '--paste-gap', '2000'],
+      modes: { ...FULL_MODES, paste: false },
+      steps: [paste(LONG_TEXT), FENCE, createPressStep('q')],
+    }),
+  ];
+}
+
+function listDrainRuns() {
+  const args = ['--drain-after', '3'];
+  const waitForKeys = createPressStep('d', { kind: 'drain_waiting' });
+  const drained = { kind: 'drained' };
+  return [
+    createRun('drain', {
+      args, steps: [waitForKeys, type('fgh', drained), createPressStep('i', PRESSED), createLookStep('drained', { last_event: "Char('i')" }), createPressStep('q')],
+    }),
+    // The lab ends by itself, and the key after Ctrl+Q does not reach the shell.
+    createRun('drain-force-quit', {
+      args, steps: [waitForKeys, createPressStep('f'), createPressStep('Control+q'), createPressStep('g', drained)],
+    }),
+  ];
+}
+
+export const INPUT_RUN_LISTS = Object.freeze({
+  paste: listPasteRuns,
+  drain: listDrainRuns,
+});

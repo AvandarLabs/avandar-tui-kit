@@ -57,6 +57,18 @@ export const LINE_AFTER_EXIT = Object.freeze({ kind: 'line_after_exit', text: TE
 
 /** The evidence of `run` with `records` between readiness and the end. */
 export function createEvidence(run, records = []) {
+  const step = run.steps.find(({ value }) => value === 'drained' || value === 'copied');
+  const inputLooks = {};
+  if (step && records.some(({ kind }) => kind === 'drained' || kind === 'clipboard')) {
+    const code = step.drawn_for.last_event;
+    const rows = ['00 term_lab frame 2', `01  last event: ${code} é界`];
+    const keyIndex = records.findIndex((entry) => entry.event?.code === code && entry.event.key_kind === 'Press');
+    records = [...records];
+    if (keyIndex < 0) records.unshift({ kind: 'event', event: { kind: 'Key', key_kind: 'Press', code } });
+    const quit = records.findIndex((entry) => entry.event?.code === "Char('q')");
+    records.splice(quit < 0 ? records.length : quit, 0, { kind: 'frame', number: 2, is_repaint: false, rows });
+    inputLooks[step.value] = { rows, terminalState: HELD_STATE, paneFlags: null };
+  }
   return structuredClone({
     configuration: DIRECT_CONFIGURATION,
     measured: MEASURED,
@@ -64,6 +76,7 @@ export function createEvidence(run, records = []) {
       ...createRecordsUntilReady(), ...records, ...createRecordsAfterExit(run.exitCode), LINE_AFTER_EXIT,
     ],
     looks: {
+      ...inputLooks,
       entered: { rows: [...FRAME_ROWS], terminalState: HELD_STATE, paneFlags: null },
       after: { rows: ['$ term_lab', run.finalText, ''], terminalState: SHELL_STATE, paneFlags: null },
     },

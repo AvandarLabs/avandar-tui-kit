@@ -1,11 +1,14 @@
 //! The laboratory's command line.
 
+mod input;
+
 use std::path::PathBuf;
 
 use avandar_tui_term::guard::TerminalStep;
 use avandar_tui_term::screen::ScreenChoice;
 
 use super::steps::{list_step_names, parse_step};
+pub use input::InputOptions;
 
 /// The `--help` text.
 pub const HELP: &str = "\
@@ -33,6 +36,12 @@ Options:
   --redirect-stdout           With --supervise, send the child's standard output
                               to a file and log what is in it
 
+Input options:
+  --paste-gap <ms>            Join keys that arrive together into a paste, which
+                              may pause this long (default: only on Windows, 10)
+  --drain-after <number>      How many keys have to be typed before d goes on
+                              (default: 0)
+
 Steps: raw-mode, alternate-screen, hidden-cursor, paste, focus, keyboard-flags,
 mouse, app
 
@@ -41,6 +50,7 @@ Keys:
   !   Panic on this thread         t   Panic on another thread in a frame
   s   Run a child program          p   Turn whole pastes on or off
   F2  Write a fence to the log
+  d   Discard what was typed ahead. Ctrl+Q in it quits
 
 Examples:
   term_lab --log term.jsonl
@@ -82,6 +92,7 @@ pub struct LabOptions {
     pub interface_thread: InterfaceThread,
     pub should_log_output: bool,
     pub should_redirect_stdout: bool,
+    pub input: InputOptions,
     /// What a supervisor passes on to its child.
     pub child_arguments: Vec<String>,
 }
@@ -98,6 +109,7 @@ impl Default for LabOptions {
             interface_thread: InterfaceThread::Same,
             should_log_output: false,
             should_redirect_stdout: false,
+            input: InputOptions::default(),
             child_arguments: Vec::new(),
         }
     }
@@ -157,7 +169,7 @@ fn takes_value(flag: &str) -> bool {
         "--fail-after",
         "--ui-thread",
     ];
-    flags.contains(&flag)
+    flags.contains(&flag) || InputOptions::takes_value(flag)
 }
 
 fn apply_flag(options: &mut LabOptions, flag: &str, value: &str) -> Result<(), String> {
@@ -192,6 +204,7 @@ fn apply_flag(options: &mut LabOptions, flag: &str, value: &str) -> Result<(), S
                 _ => return Err(format!("unknown thread '{value}'")),
             }
         }
+        _ if options.input.apply_flag(flag, value)? => {}
         _ => return Err(format!("unknown argument '{flag}', see --help")),
     }
     Ok(())

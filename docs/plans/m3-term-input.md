@@ -1754,7 +1754,7 @@ git commit -m "feat(term): join a paste that arrives as keys"
 - Modify: `rig/xterm/src/labs/term_lab.mjs`, `rig/xterm/src/labs/term_lab/runs.mjs`, `rig/xterm/src/labs/term_lab/checks.mjs`, `rig/xterm/src/labs/term_lab/xterm_driver.mjs`, and in `crates/avandar-tui-term/examples/term_lab/`: `args.rs`, `interface.rs`, `terminal_state.rs`, `terminal_state/unix.rs`, `terminal_state/windows.rs`
 - Test: `rig/xterm/test/unit/term_lab/{input_checks,evidence,looks}.test.mjs`, `rig/xterm/test/fixtures/term_lab_evidence.mjs`
 
-- [ ] **Step 1: Tests that spoil the evidence of each new scenario**
+- [x] **Step 1: Tests that spoil the evidence of each new scenario**
 
 Use the existing `drive`, `createFrame` and `createStuckScreen` in
 `rig/xterm/test/unit/term_lab/looks.test.mjs`. Keep the panic fixtures
@@ -1891,13 +1891,13 @@ test('a terminal gets the scenarios that it can take part in', () => {
 });
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
 Expected: FAIL, missing scenarios and exports, including ``TypeError: RUN_LISTS[scenarioName] is not a function``, and `evidence.test.mjs` with ``does not provide an export named 'listScenarios'``.
 
-- [ ] **Step 3: What the old and the new scenarios share**
+- [x] **Step 3: What the old and the new scenarios share**
 
 Move the landed definitions of `TEXTS`, `FULL_MODES`, `createPressStep`,
 `PRESSED`, `createLookStep` and `createRun` from
@@ -1927,7 +1927,7 @@ export const joinOutput = (records, writer) => getRecordsOfKind(records, 'output
   .filter((record) => writer === undefined || record.writer === writer).map((record) => record.text).join('');
 ```
 
-- [ ] **Step 4: The runs, and where each scenario can take part**
+- [x] **Step 4: The runs, and where each scenario can take part**
 
 Create `rig/xterm/src/labs/term_lab/input_runs.mjs`:
 
@@ -2038,7 +2038,7 @@ with:
 
 ```
 
-- [ ] **Step 5: What must hold**
+- [x] **Step 5: What must hold**
 
 Create `rig/xterm/src/labs/term_lab/input_checks.mjs`:
 
@@ -2149,13 +2149,13 @@ This also covers the copies in Task 11. A resize or key release can
 supply a later frame only after the required key's frame was logged.
 The force-quit run has no `drained` step.
 
-- [ ] **Step 6: See them pass**
+- [x] **Step 6: See them pass**
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
 Expected: PASS, including paste, drain and the frozen-frame check.
 
-- [ ] **Step 7: Let the browser type, and see the laboratory fail**
+- [x] **Step 7: Let the browser type, and see the laboratory fail**
 
 In `rig/xterm/src/labs/term_lab.mjs`, replace:
 
@@ -2216,7 +2216,7 @@ Run: `just xterm term_lab paste`
 
 Expected: FAIL with ``pasted "first line\nsecond line\n\nfourth line" and got "first line\rsecond line\r\rfourth line"``: the laboratory still reads crossterm's events itself.
 
-- [ ] **Step 8: The reader in the laboratory's loop**
+- [x] **Step 8: The reader in the laboratory's loop**
 
 `d` waits until the keys it is to throw away were typed, as a busy app would find them. So no run depends on how fast the harness types.
 
@@ -2604,7 +2604,7 @@ pub fn count_typed_keys() -> io::Result<u64> {
 #[expect(
 ```
 
-- [ ] **Step 9: See both scenarios pass, without tmux and in it**
+- [x] **Step 9: See both scenarios pass, without tmux and in it**
 
 ```sh
 for scenario in paste drain; do
@@ -2620,7 +2620,7 @@ Run: `cargo clippy -p avandar-tui-term --all-targets --all-features --target x86
 
 Expected: PASS.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```sh
 git add crates/avandar-tui-term rig/xterm

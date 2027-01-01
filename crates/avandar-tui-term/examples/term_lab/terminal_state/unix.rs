@@ -31,6 +31,11 @@ pub fn read_line_settings() -> io::Result<LineSettings> {
     })
 }
 
+/// Counts bytes, so it is right for keys of one byte.
+pub fn count_typed_keys() -> io::Result<u64> {
+    Ok(rustix::io::ioctl_fionread(open_terminal()?)?)
+}
+
 /// Asks the controlling terminal which modes and keyboard flags are on.
 pub fn ask_terminal() -> io::Result<TerminalAnswers> {
     let mut terminal = open_terminal()?;

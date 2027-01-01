@@ -210,3 +210,17 @@ test('a run that never gets ready takes no look at a frame', () => {
     .filter((scenarioRun) => !scenarioRun.isReadyExpected)
     .forEach((run) => assert.deepEqual(run.steps, [], run.name));
 });
+
+test('drain requires the frame after i', async () => {
+  const answers = {
+    d: [createPressRecord("Char('d')"), { kind: 'drain_waiting' }],
+    fgh: [{ kind: 'drained', codes: ["Char('f')", "Char('g')", "Char('h')"], has_force_quit: false }],
+    i: [createPressRecord("Char('i')"), createFrame(2, "Char('i')")],
+    q: [createPressRecord("Char('q')")],
+  };
+  await assert.rejects(drive('drain', { answers, screen: createStuckScreen(1) }), createNotSeenPattern('drained'));
+  const { run, evidence } = await drive('drain', { answers, screen: getLastRows });
+  assert.deepEqual(run.steps.find((step) => step.value === 'drained').drawn_for, { last_event: "Char('i')" });
+  evidence.looks.drained.rows = START_FRAME.rows;
+  assert.throws(() => checkRun('drain', run, evidence), /whole in 'drained'/);
+});

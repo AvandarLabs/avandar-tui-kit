@@ -8,11 +8,8 @@ import {
   checkAnswers, checkLook, checkNothingLeft, checkStateAnswers, findRecord, NOTHING_HELD,
 } from './state_checks.mjs';
 
-const getRecordsOfKind = (records, kind) => records.filter((record) => record.kind === kind);
-const listEvents = (records, kind) => getRecordsOfKind(records, 'event')
-  .map((record) => record.event).filter((event) => event.kind === kind);
-const joinOutput = (records, writer) => getRecordsOfKind(records, 'output')
-  .filter((record) => writer === undefined || record.writer === writer).map((record) => record.text).join('');
+import { INPUT_CHECKS } from './input_checks.mjs';
+import { joinOutput, listEvents, getRecordsOfKind } from './records.mjs';
 
 /**
  * The panic hook of the lab ran once, and with the terminal borrowed or not.
@@ -51,6 +48,11 @@ function checkEveryRun(run, evidence) {
     // Any logged frame: Windows sends a resize at startup, which redraws before
     // the look.
     checkFrameSeen(evidence, run, 'entered');
+    for (const step of run.steps) {
+      if (step.action === 'look' && ['drained', 'copied'].includes(step.value)) {
+        checkFrameSeen(evidence, run, step.value);
+      }
+    }
     checkLook(evidence, 'entered', run.modes);
   }
   // Only iTerm2 without tmux has no way to read its screen.
@@ -245,6 +247,7 @@ const CHECKS = Object.freeze({
   mouse: checkMouse,
   focus: checkFocus,
   'keyboard-flags': checkKeyboardFlags,
+  ...INPUT_CHECKS,
 });
 
 /**

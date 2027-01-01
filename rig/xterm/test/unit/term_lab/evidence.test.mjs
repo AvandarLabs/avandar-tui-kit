@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { collectEvidence, isShellState, isShown, matchesPattern } from '../../../src/labs/term_lab/evidence.mjs';
-import { listRuns, SCENARIO_SUMMARIES, TEXTS } from '../../../src/labs/term_lab/runs.mjs';
+import { listRuns, listScenarios, SCENARIO_SUMMARIES, TEXTS } from '../../../src/labs/term_lab/runs.mjs';
 import {
   createEvidence, createRecordsAfterExit, createRecordsUntilReady, DIRECT_CONFIGURATION, FRAME_ROWS, LINE_AFTER_EXIT,
 } from '../../fixtures/term_lab_evidence.mjs';
@@ -47,11 +47,18 @@ function createFakeSession(records, answers, finalLook) {
 
 test('every run is plain data with a name of its own', () => {
   CONFIGURATIONS.forEach((configuration) => {
-    const runs = Object.keys(SCENARIO_SUMMARIES).flatMap((name) => listRuns(name, configuration));
+    const runs = listScenarios(configuration.terminal).flatMap(({ name }) => listRuns(name, configuration));
     assert.deepEqual(JSON.parse(JSON.stringify(runs)), runs);
     assert.equal(new Set(runs.map((run) => run.name)).size, runs.length);
     assert.ok(runs.every((run) => run.args[0] === '--supervise'));
   });
+});
+
+test('a terminal gets the scenarios that it can take part in', () => {
+  const listNames = (terminal) => listScenarios(terminal).map(({ name }) => name);
+  assert.deepEqual(listNames('xterm'), Object.keys(SCENARIO_SUMMARIES));
+  const missingInOrca = listNames('xterm').filter((name) => !listNames('orca').includes(name));
+  assert.deepEqual(missingInOrca, ['paste']);
 });
 
 test('Orca, which sends text only, is asked for no pointer, focus or modified key', () => {

@@ -4,17 +4,9 @@
  * reads this, so a scenario is written once for all terminals.
  */
 
-/** What the lab prints, and what the harness types after it has ended. */
-export const TEXTS = Object.freeze({
-  result: 'term_lab result: é 界 🦀',
-  child: 'term_lab child: é 界 🦀',
-  interfaceError: 'the interface was told to fail',
-  interfacePanic: 'the interface was told to panic',
-  backgroundPanic: 'the worker was told to panic',
-  writerError: 'the writer was told to fail',
-  appStepError: 'the app step was told to fail',
-  afterExit: 'typed after the exit',
-});
+import { INPUT_RUN_LISTS, INPUT_SCENARIO_SUMMARIES } from './input_runs.mjs';
+import { createLookStep, createPressStep, createRun, FULL_MODES, PRESSED, TEXTS } from './run_parts.mjs';
+export { TEXTS };
 
 /** Every scenario with one line about it, in the order `all` runs them. */
 export const SCENARIO_SUMMARIES = Object.freeze({
@@ -32,23 +24,26 @@ export const SCENARIO_SUMMARIES = Object.freeze({
   mouse: 'A click arrives, and none does after the exit',
   focus: 'Losing and gaining focus arrive where the terminal reports them',
   'keyboard-flags': 'Keyboard flags where the terminal has them, and none left behind',
+  ...INPUT_SCENARIO_SUMMARIES,
 });
 
-/** The modes the full profile holds. */
-const FULL_MODES = Object.freeze({
-  'alternate-screen': true, 'hidden-cursor': true, paste: true, focus: true, mouse: true,
+const EVERYWHERE = Object.freeze({
+  terminals: ['xterm', 'orca', 'iterm2'], tmux: ['none', 'stock', 'full'], platforms: ['linux', 'macos', 'windows'],
 });
+const LIMITS = Object.freeze({
+  // Orca's command line cannot paste.
+  paste: { terminals: ['xterm', 'iterm2'] },
+});
+
+/** The scenarios of one kind of terminal, each with where it applies. */
+export function listScenarios(terminal) {
+  return Object.entries(SCENARIO_SUMMARIES)
+    .map(([name, summary]) => ({ name, summary, ...EVERYWHERE, ...LIMITS[name] }))
+    .filter(({ terminals }) => terminals.includes(terminal));
+}
 
 /** The cell every click goes to. */
 export const CLICKED_CELL = Object.freeze({ column: 4, row: 4 });
-
-const createPressStep = (key, until = null) => ({ action: 'press', value: key, until });
-/**
- * Waits until a frame is on the screen, one drawn for a key if named, and keeps
- * what is seen.
- */
-const createLookStep = (name, drawnFor = null) => ({ action: 'look', value: name, drawn_for: drawnFor });
-const PRESSED = Object.freeze({ kind: 'event', event: { kind: 'Key', key_kind: 'Press' } });
 
 /** What happens once the lab has given the terminal back and reads one line. */
 export const STEPS_AFTER_EXIT = Object.freeze([
@@ -58,24 +53,6 @@ export const STEPS_AFTER_EXIT = Object.freeze([
   { action: 'focus' },
   createPressStep('Enter', { kind: 'line_after_exit' }),
 ]);
-
-/**
- * Fills in what most runs share: the full profile, a first look at the frame,
- * and a normal end that shows the result.
- */
-function createRun(name, overrides = {}) {
-  const { args = [], steps = [createPressStep('q')], ...rest } = overrides;
-  return {
-    name,
-    args: ['--supervise', ...args],
-    isReadyExpected: true,
-    modes: FULL_MODES,
-    steps: rest.isReadyExpected === false ? steps : [createLookStep('entered'), ...steps],
-    exitCode: 0,
-    finalText: TEXTS.result,
-    ...rest,
-  };
-}
 
 const PANIC_END = Object.freeze({ exitCode: 101, finalText: TEXTS.interfacePanic });
 const APP_STEP_MODES = Object.freeze({ ...FULL_MODES, mouse: null });
@@ -197,6 +174,7 @@ const RUN_LISTS = Object.freeze({
       createPressStep('q'),
     ],
   })],
+  ...INPUT_RUN_LISTS,
 });
 
 /**

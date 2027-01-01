@@ -6,11 +6,13 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use avandar_tui_term::guard::{TerminalGuard, TerminalStep};
+use avandar_tui_term::input::{CrosstermEvents, InputReader};
 use avandar_tui_term::panic::take_background_panics;
 use avandar_tui_term::screen::TerminalOutput;
-use crossterm::event::{Event, KeyCode, KeyEventKind};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use serde_json::json;
 
 use super::LabResult;
@@ -19,7 +21,7 @@ use super::canvas::Canvas;
 use super::log::Log;
 use super::record::{create_background_panic_record, create_event_record, create_guard_record};
 use super::session::lock;
-use super::terminal_state::record_terminal_state;
+use super::terminal_state::{count_typed_keys, record_terminal_state};
 use super::writers::{InterruptedWriter, LoggedWriter};
 
 /// Printed on standard output after a clean exit.
@@ -28,9 +30,15 @@ pub const RESULT_LINE: &str = "term_lab result: é 界 🦀";
 const CHILD_LINE: &str = "term_lab child: é 界 🦀";
 const INTERFACE_PANIC: &str = "the interface was told to panic";
 const BACKGROUND_PANIC: &str = "the worker was told to panic";
+/// How long the interface waits for an event before it looks around.
+const TICK: Duration = Duration::from_millis(250);
+/// How long `d` waits for the keys it is to throw away.
+const LONGEST_DRAIN_WAIT: Duration = Duration::from_secs(20);
 
 /// The interface and everything it changes.
 pub struct Interface<'a> {
+    options: &'a LabOptions,
+    reader: InputReader,
     guard: &'a Mutex<TerminalGuard>,
     log: &'static Log,
     canvas: Canvas,
@@ -54,6 +62,8 @@ pub fn run_interface(
         Arc::clone(&is_interrupt_due),
     );
     let mut interface = Interface {
+        options,
+        reader: InputReader::with_source(CrosstermEvents, options.input.create_input_settings()),
         guard,
         log,
         canvas: Canvas::new(options.profile, writer)?,
@@ -64,7 +74,7 @@ pub fn run_interface(
     };
     interface.draw(false)?;
     log.record_ready()?;
-    while interface.handle_event(&crossterm::event::read()?)? {}
+    while interface.handle_next_event()? {}
     interface.canvas.finish()?;
     Ok(())
 }
@@ -77,6 +87,12 @@ fn panic_on_worker() {
 }
 
 impl Interface<'_> {
+    /// Waits a while for one event, and says whether to go on.
+    fn handle_next_event(&mut self) -> LabResult<bool> {
+        let event = self.reader.next_event(TICK)?;
+        event.map_or(Ok(true), |event| self.handle_event(&event))
+    }
+
     /// Does what one event asks for, and says whether to go on.
     fn handle_event(&mut self, event: &Event) -> LabResult<bool> {
         let record = create_event_record(event);
@@ -98,6 +114,7 @@ impl Interface<'_> {
                     is_repaint_due = true;
                 }
                 KeyCode::F(2) => self.write_fence()?,
+                KeyCode::Char('d') if self.discard_typed_keys()? => return Ok(false),
                 _ => {}
             }
         }
@@ -137,6 +154,31 @@ impl Interface<'_> {
         }
         record_terminal_state(self.log, "after-background-panic")?;
         self.draw(true)
+    }
+
+    /// Waits until the keys to throw away were typed, as a busy app would, and
+    /// says whether Ctrl+Q was among them.
+    fn discard_typed_keys(&mut self) -> LabResult<bool> {
+        self.log.record(json!({"kind": "drain_waiting"}))?;
+        let deadline = Instant::now() + LONGEST_DRAIN_WAIT;
+        while count_typed_keys()? < self.options.input.drain_after {
+            if Instant::now() > deadline {
+                return Err("the keys to throw away were not typed".into());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let mut discarded_codes = Vec::new();
+        let is_force_quit = |key: &KeyEvent| {
+            discarded_codes.push(format!("{:?}", key.code));
+            key.code == KeyCode::Char('q') && key.modifiers == KeyModifiers::CONTROL
+        };
+        let has_force_quit = self.reader.discard_pending(is_force_quit)?;
+        self.log.record(json!({
+            "kind": "drained",
+            "codes": discarded_codes,
+            "has_force_quit": has_force_quit,
+        }))?;
+        Ok(has_force_quit)
     }
 
     fn run_child(&self) -> LabResult<()> {

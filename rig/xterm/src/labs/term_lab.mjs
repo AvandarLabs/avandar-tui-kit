@@ -1,14 +1,14 @@
 import { runTermScenario } from './term_lab/run_scenario.mjs';
-import { SCENARIO_SUMMARIES } from './term_lab/runs.mjs';
+import { listScenarios } from './term_lab/runs.mjs';
 import { createXtermDriver } from './term_lab/xterm_driver.mjs';
 
-function createScenario(scenarioName) {
+function createScenario({ name, summary, tmux, platforms }) {
   return {
-    summary: SCENARIO_SUMMARIES[scenarioName],
+    summary,
     isInAll: true,
-    tmux: ['none', 'stock', 'full'],
-    platforms: ['linux', 'macos', 'windows'],
-    run: (runtime) => runTermScenario(createXtermDriver(runtime), scenarioName),
+    tmux,
+    platforms,
+    run: (runtime) => runTermScenario(createXtermDriver(runtime), name),
   };
 }
 
@@ -20,7 +20,7 @@ export default Object.freeze({
   defaultScenario: 'all',
   timeoutMs: 20000,
   scenarios: Object.fromEntries(
-    Object.keys(SCENARIO_SUMMARIES).map((scenarioName) => [scenarioName, createScenario(scenarioName)]),
+    listScenarios('xterm').map((scenario) => [scenario.name, createScenario(scenario)]),
   ),
   ci: { scenario: 'all', tmux: ['none', 'stock', 'full'] },
 });

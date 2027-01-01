@@ -33,6 +33,11 @@ pub fn record_line_settings(log: &Log, phase: &str) -> io::Result<()> {
     }))
 }
 
+/// How many keys were typed and not read yet.
+pub fn count_typed_keys() -> io::Result<u64> {
+    platform::count_typed_keys()
+}
+
 /// Asks the terminal for every mode the guard sets, and logs the answers. Only
 /// while nothing is being typed, because the answers arrive as input. On
 /// Windows nothing is asked: the console does not pass such questions on.

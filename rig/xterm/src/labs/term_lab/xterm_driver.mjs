@@ -10,6 +10,7 @@ function createActions({ bridge, timeoutMs }) {
   const { page } = bridge;
   return {
     press: ({ value }) => page.keyboard.press(value),
+    type: ({ value }) => page.keyboard.type(value),
     paste: ({ value }) => bridge.pasteText(value),
     click: async ({ value }) => (
       clickCell(page, await bridge.getTerminalState(timeoutMs), value.column, value.row)),
