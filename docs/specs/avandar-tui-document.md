@@ -1072,8 +1072,9 @@ pub fn find_urls(text: &str) -> Vec<&str>;
 - A URL starts with `http://` or `https://` and runs to whitespace or one of
   `< > ( ) [ ] { } | \ ^`. Trailing `. , ; : ! ? " ' » …` and a backtick are
   dropped.
-- Any other `scheme://` is not a target. Text on screen must not be able to
-  start an arbitrary handler.
+- Any other `scheme://` is not a target, so an address in a text cannot start
+  the handler of another scheme. A path can still name a program, and
+  `SystemOpener` runs one: a macOS `.app` or a Windows `.exe`, for example.
 - A path holds a `.` or a `/`, or a `\` in the Windows style.
 - Line references: `:12`, `:L12`, `:L1-L6` (the first), `:12:5` and `:12-20`.
   A column is read and dropped, so `file.rs:12:5` is line 12 of `file.rs`.
@@ -1230,12 +1231,18 @@ The command lines, as pure functions a test on any platform can call:
 | Reveal a directory with no parent | The directory with the system handler | The same | The same |
 | Editor in tmux | `tmux`, `new-window`, `--`, the editor, its arguments, `+12`, the path | The same | None: use another opener |
 
+On Windows the reveal command is built but not run: revealing is held, and
+`RevealOpener` returns `Unsupported` there. On macOS a relative path gets `./`
+in front.
+
 - `SystemOpener` hands an address or path to the `open` crate, which chooses
   its launcher and protects a path that looks like an option. On macOS that
   call waits for the launcher. Elsewhere it watches for a failure for up to a
   quarter of a second for each launcher it tries, and a thread of the `open`
   crate collects the launcher later. An app that cannot spare the pause calls it
   from a task. The rustdoc says all of this.
+- A relative path gets `./` in front before `SystemOpener` hands it over,
+  because a name such as `mailto:a@b.com` is also an address.
 - tmux gets the editor and each argument separately, so it starts the editor
   directly and no shell reads the path. One thing tmux itself would read is
   escaped: a `;` that ends an argument.
@@ -1538,9 +1545,7 @@ One more test, in the Linux container and on macOS where tmux is installed:
 directory and its arguments to a file. The directory is the app's, not the
 file's, and the arguments arrive unchanged for the paths in the opener row.
 
-On the Windows runner, `RevealOpener` reveals a file in a folder whose name has
-a space, and the test asks the Windows shell which item its new window has
-selected.
+On the Windows runner, `RevealOpener` returns `Unsupported` for a path.
 
 ### Layer 2 and features
 
@@ -1682,7 +1687,7 @@ Editing extends what is then released and changes none of it.
 | Following is a flag | An offset past the end | That offset is what makes the first `k` do nothing |
 | A tail replaces bad bytes and says so | Refusing the file | One bad byte must not hide a log. A caller that must refuse can. |
 | tmux gets separate arguments | One quoted shell line | Nothing to quote, and no dependency on the agent crate's quoting |
-| Only `http` and `https` are addresses | Any scheme | Text on screen should not start any registered handler |
+| Only `http` and `https` are addresses | Any scheme | An address in a text should not start any registered handler |
 | No regular expressions | A `regex` dependency for URLs | The rule is a scan over one set of characters |
 | No save helper | `write_text(path, text)` | Locks, permissions and atomic replacement differ per app |
 

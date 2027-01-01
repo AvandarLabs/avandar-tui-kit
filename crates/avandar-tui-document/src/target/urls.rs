@@ -11,7 +11,9 @@ const TRAILING: [char; 11] = ['.', ',', ';', ':', '!', '?', '"', '\'', 'Â»', 'â€
 /// The addresses in `text`, in order, each once.
 ///
 /// An address starts with `http://` or `https://`. Any other scheme is left
-/// out, so that text on screen cannot start an arbitrary handler.
+/// out, so that an address in a text cannot start the handler of another
+/// scheme. That says nothing about paths: one can name a program, and
+/// [`SystemOpener`](crate::SystemOpener) runs it.
 ///
 /// ```
 /// use avandar_tui_document::find_urls;

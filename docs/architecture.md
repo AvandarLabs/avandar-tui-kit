@@ -17,7 +17,7 @@ CHANGELOG.md            one changelog for the whole workspace
 justfile                one-command entry points for every check and test layer
 crates/
 ├── avandar-tui-charts/ text charts and tables, as rows to draw or to print
-├── avandar-tui-document/  documents with a cursor and scrolling, markdown
+├── avandar-tui-document/  documents with a cursor and scrolling, markdown, logs, openers
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
 ├── avandar-tui-pty/    a child program in a pane: its keys, its screen, its end
 ├── avandar-tui-tasks/  background work: tasks, watchers, debouncers, jobs, child processes
@@ -30,7 +30,7 @@ docs/
 ├── charts.md           charts and tables: rows, scales, plots, browsing a table
 ├── code-walkthroughs/  dated code walkthroughs copied from review-prep
 ├── decisions.md        one section per decision worth remembering
-├── document.md         documents: rows, the way back to the text, cursor, markdown
+├── document.md         documents: rows, the way back to the text, cursor, markdown, logs, opening
 ├── inventory/          every extractable UI element in the source apps
 ├── milestones.md       the order the crates are built in, and what ends each
 ├── mouse.md            mouse integration, surfaces, routing, and laboratory contract
@@ -150,6 +150,7 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
 | `crossterm_winapi` | Writes text outside ASCII to the Windows console output, without unsafe code. Windows only, and already in crossterm's own tree. |
 | `pulldown-cmark` | The markdown parser, behind the document crate's `markdown` feature, without its command-line and HTML features. |
+| `open` | The program each system uses for a file or an address, behind the document crate's `SystemOpener`. |
 | `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, the widgets crate's measuring and wrapping, the document crate's cursor, words and copied ranges, and the characters a terminal pane finds over several cells; shared with ratatui's dependency tree. |
 | `vt100` | The emulator behind a terminal pane, and optional mouse surfaces over one, enabled by the mouse crate's `vt100` feature. |
 | `rustix` | Safe Unix system calls: process groups for `avandar-tui-tasks` behind `process`, and terminal reads in the mouse laboratory. |
@@ -333,10 +334,13 @@ The [document building block](document.md) shows plain text, styled lines and
 markdown in one view that scrolls. A `Document` holds text, a `DocumentState`
 the cursor, the scroll position and the rows of the last layout. The app owns
 its loop, its files and its clipboard. Everything drawn keeps a map to the
-text it stands for, and copying goes through that map.
+text it stands for, and copying goes through that map. A `LogState` shows lines
+that keep coming. A `Target` is the file or address a text names, and an
+`Opener` opens it.
 
-Modules are private and the crate root re-exports the public items. It is not
-published and not in the umbrella until opening files is in it.
+Modules are private and the crate root re-exports the public items. The umbrella
+exposes it as `document` and enables `widgets` for the drawing theme.
+Its `markdown` feature also turns on the crate's parser.
 
 | Dependency | Document crate use |
 | --- | --- |
@@ -346,6 +350,7 @@ published and not in the umbrella until opening files is in it.
 | `unicode-segmentation` | Whole characters: where the cursor stands, words, and the ends of a copied range. |
 | `pulldown-cmark` | The markdown parser behind feature `markdown`, without its default features. |
 | `ratatui-mouse` | The surface trait that `DocumentSurface` implements, behind feature `mouse`. |
+| `open` | The system handler. No public signature names its types, and its error text is dropped because it holds the target. |
 
 ## Public READMEs and crate docs
 
