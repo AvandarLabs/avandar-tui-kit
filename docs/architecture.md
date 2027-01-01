@@ -16,7 +16,7 @@ release-plz.toml        how a release is versioned, tagged and described
 CHANGELOG.md            one changelog for the whole workspace
 justfile                one-command entry points for every check and test layer
 crates/
-├── avandar-tui-charts/ text charts, as rows to draw or to print
+├── avandar-tui-charts/ text charts and tables, as rows to draw or to print
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
 ├── avandar-tui-pty/    a child program in a pane: its keys, its screen, its end
 ├── avandar-tui-tasks/  background work: tasks, watchers, debouncers, jobs, child processes
@@ -25,7 +25,7 @@ crates/
 docs/
 ├── archive/            completed specs, moved from specs/ for reference
 ├── architecture.md     this file
-├── charts.md           text charts: rows, scales, stripes, and what fits where
+├── charts.md           charts and tables: rows, scales, plots, browsing a table
 ├── code-walkthroughs/  dated code walkthroughs copied from review-prep
 ├── decisions.md        one section per decision worth remembering
 ├── inventory/          every extractable UI element in the source apps
@@ -243,9 +243,12 @@ The umbrella has the crate as `widgets`.
 
 ## avandar-tui-charts
 
-The [chart building block](charts.md) lays numbers out as rows of ratatui
-`Line`s, and each part's widget draws those rows. It is pure: no terminal, no
-clock, no keys, and so no example program.
+The [chart building block](charts.md) lays numbers and tables out as rows of
+ratatui `Line`s, and each part's widget draws those rows. It is pure: no
+terminal, no clock, no keys, and so no example program. The one state it has is
+where a reader is in a table, which the app keeps and moves.
+
+The umbrella has the crate as `charts`, which turns on `widgets` too.
 
 | Dependency | Charts crate use |
 | --- | --- |
