@@ -12,6 +12,7 @@ use super::run_future_caught;
 use crate::{
     error::TaskError,
     watch::{LatestValue, WatchSettings, WatchStatus},
+    worker::discard,
 };
 
 /// [`Watch`](crate::Watch) for an async computation.
@@ -44,7 +45,13 @@ impl<T: Send + Sync + 'static> AsyncWatch<T> {
         Compute: FnMut() -> Run + Send + 'static,
         Run: Future<Output = Option<T>> + Send + 'static,
     {
-        let runtime = Handle::try_current().map_err(|_| TaskError::NoRuntime)?;
+        let Ok(runtime) = Handle::try_current() else {
+            // Both hold the app's values, whose destructors may panic. Each is
+            // dropped by itself, so that two panics do not meet.
+            discard(initial);
+            discard(compute);
+            return Err(TaskError::NoRuntime);
+        };
         let latest = LatestValue::new(initial);
         let panic = Arc::new(OnceLock::new());
         let runs = compute_forever(settings, latest.clone(), compute);
@@ -246,6 +253,28 @@ mod tests {
             assert!(matches!(watch.status(), WatchStatus::Panicked { .. }));
             assert_eq!(watch.latest().as_deref(), Some(&1));
         });
+    }
+
+    #[test]
+    fn a_missing_runtime_is_reported_when_nothing_can_be_dropped() {
+        struct Bomb(bool);
+        impl Drop for Bomb {
+            fn drop(&mut self) {
+                assert!(!self.0, "dropped");
+            }
+        }
+        for (is_initial_armed, is_compute_armed) in [(true, false), (false, true), (true, true)] {
+            let initial = Some(Bomb(is_initial_armed));
+            let captured = Bomb(is_compute_armed);
+            let compute = move || {
+                let _ = &captured;
+                async { None }
+            };
+
+            let started = AsyncWatch::start(settings(Duration::MAX), initial, compute);
+
+            assert!(matches!(started, Err(TaskError::NoRuntime)));
+        }
     }
 
     #[test]

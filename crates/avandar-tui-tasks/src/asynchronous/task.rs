@@ -56,15 +56,21 @@ impl<T: Send + 'static> AsyncTask<T> {
         if self.pending.is_some() {
             return TaskStart::AlreadyPending;
         }
-        let runtime = Handle::try_current();
-        let no_runtime = runtime.is_err().then_some(Err(TaskError::NoRuntime));
-        let answer = Arc::new(Slot::new(no_runtime));
+        let Ok(runtime) = Handle::try_current() else {
+            // Holds the app's values, whose destructors may panic.
+            discard(work);
+            let answer = Arc::new(Slot::new(Some(Err(TaskError::NoRuntime))));
+            self.pending = Some(Run {
+                answer,
+                future: None,
+            });
+            return TaskStart::Started;
+        };
+        let answer = Arc::new(Slot::new(None));
         let future_answer = Arc::clone(&answer);
-        let future = runtime.ok().map(|runtime| {
-            runtime.spawn(async move {
-                drop(future_answer.put(run_future_caught(work).await));
-            })
-        });
+        let future = Some(runtime.spawn(async move {
+            drop(future_answer.put(run_future_caught(work).await));
+        }));
         self.pending = Some(Run { answer, future });
         TaskStart::Started
     }
@@ -304,6 +310,25 @@ mod tests {
         assert!(matches!(
             task.collect(),
             TaskStatus::Failed(TaskError::Cancelled)
+        ));
+    }
+
+    #[test]
+    fn work_without_a_runtime_is_reported_when_it_cannot_be_dropped() {
+        struct Bomb;
+        impl Drop for Bomb {
+            fn drop(&mut self) {
+                panic!("dropped");
+            }
+        }
+        let mut task = AsyncTask::new();
+        let bomb = Bomb;
+
+        assert_eq!(task.start(async move { drop(bomb) }), TaskStart::Started);
+
+        assert!(matches!(
+            task.collect(),
+            TaskStatus::Failed(TaskError::NoRuntime)
         ));
     }
 
