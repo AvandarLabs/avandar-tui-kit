@@ -47,6 +47,10 @@ pub enum WatchStatus {
     Running,
     /// Stopped by the app, or the thread ended because its work cancelled
     /// the token.
+    ///
+    /// A stop that was asked for counts, whether or not the thread has ended.
+    /// A run that outlived [`WatchSettings::stop_wait`] can still publish a
+    /// value, or panic and turn the status into [`Self::Panicked`].
     Stopped,
     /// Its work panicked. The latest value stays readable.
     Panicked {
@@ -158,14 +162,21 @@ impl<T: Send + Sync + 'static> Watch<T> {
         self.latest.clone()
     }
 
-    /// Whether the thread still runs.
+    /// Whether the watcher still runs. It reads [`WatchStatus::Stopped`] as
+    /// soon as a stop is asked for, which can be before a run in progress
+    /// has ended.
     #[must_use]
     pub fn status(&self) -> WatchStatus {
         self.current_status()
     }
 
-    /// Stops the thread, waiting up to `stop_wait`. Returns whether it ended
-    /// in that time. Safe to call twice.
+    /// Asks the thread to stop, waiting up to `stop_wait`. Safe to call
+    /// twice.
+    ///
+    /// Returns whether the worker closure finished in that time. That is not
+    /// a thread join: the thread, and the destructors of its thread-local
+    /// values, may not have finished yet. After `false` the run in progress
+    /// goes on, and can still publish a value or panic.
     pub fn stop(&mut self) -> bool {
         self.stop_and_wait()
     }

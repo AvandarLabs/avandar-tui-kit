@@ -271,9 +271,10 @@ impl<T> Debug for Task<T>; // whether work is pending
   dropped by the thread that cancels or drops the task. Any value dropped on
   the calling thread runs its destructor there, outside every configured wait,
   so such a destructor must not block.
-- **Drop** cancels pending work, and waits until every thread this task started
-  has ended, including those of work cancelled earlier, or the drop wait is
-  over. Work whose result was collected is over, so its token is left alone.
+- **Drop** cancels pending work, and waits until the closure of every thread
+  this task started has finished, including those of work cancelled earlier, or
+  the drop wait is over. This is not a thread join: a thread and the
+  destructors of its thread-local values may not have finished yet. Work whose result was collected is over, so its token is left alone.
   What is left finishes unwatched. The wait gives a cancelled `run_process`
   time to signal its child before the app exits. It proves nothing about that
   child.
@@ -341,7 +342,8 @@ impl Default for WatchSettings { /* the defaults above */ }
 pub enum WatchStatus {
     Running,
     /// Stopped by the app, or the thread ended because its work cancelled
-    /// the token.
+    /// the token. A stop that was asked for counts, whether or not the thread
+    /// has ended.
     Stopped,
     /// Its work panicked. The latest value stays readable.
     Panicked { message: Option<String> },
@@ -372,10 +374,11 @@ impl<T: Send + Sync + 'static> Watch<T> {
     pub fn latest(&self) -> Option<Arc<T>>;
     /// A handle to the latest value, for another thread.
     pub fn reader(&self) -> LatestValue<T>;
-    /// Whether the thread still runs.
+    /// Whether the watcher still runs. `Stopped` as soon as a stop is asked
+    /// for.
     pub fn status(&self) -> WatchStatus;
-    /// Stops the thread, waiting up to `stop_wait`. Returns whether it ended
-    /// in that time. Safe to call twice.
+    /// Asks the thread to stop, waiting up to `stop_wait`. Returns whether
+    /// the worker closure finished in that time. Safe to call twice.
     pub fn stop(&mut self) -> bool;
 }
 
@@ -427,6 +430,11 @@ impl<T> Debug for TakeOnce<T>; // whether a request is waiting
 - Runs never overlap. A slow run delays the next one.
 - Stopping wakes a watcher that is waiting between runs at once. A run in
   progress gets the token and `stop_wait` to finish, and is then left behind.
+  It can still publish a value or panic, although the status already reads
+  `Stopped`.
+- `true` from `stop` means the worker closure finished. It is not a thread
+  join: the thread and the destructors of its thread-local values may not have
+  finished yet.
 
 `append` holds these, however producers and takers interleave:
 

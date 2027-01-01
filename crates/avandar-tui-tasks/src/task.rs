@@ -154,9 +154,12 @@ impl<T: Send + 'static> Default for Task<T> {
 }
 
 impl<T> Drop for Task<T> {
-    /// Cancels pending work, then waits within the drop wait for every thread
-    /// this task started. What is left finishes unwatched. Work whose result
-    /// was collected is not cancelled.
+    /// Cancels pending work, then waits within the drop wait for the closure
+    /// of every thread this task started to finish. What is left finishes
+    /// unwatched. Work whose result was collected is not cancelled.
+    ///
+    /// This is not a thread join: a thread, and the destructors of its
+    /// thread-local values, may not have finished when the drop returns.
     ///
     /// The drop wait covers only those threads. A result that is ready and not
     /// collected is dropped here first, and its destructor must not block.

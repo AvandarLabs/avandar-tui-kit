@@ -42,6 +42,11 @@ stopped from outside. Work that must not overlap goes through a lane.
 - **Destructors of values dropped on the calling thread must not block.** That
   includes a result that is ready and not collected: a cancel or a drop runs
   its destructor on the thread that called it, outside every configured wait.
+- **A stop is a request.** `WatchStatus::Stopped` includes a stop that was
+  asked for, so a run that outlived `stop_wait` can still publish a value or
+  panic. `true` from `Watch::stop` means the worker closure finished. Neither
+  it nor a task's drop joins the thread: the thread and the destructors of its
+  thread-local values may not have finished yet.
 - **Only pending work is cancelled.** A task whose result was collected leaves
   that work's token alone, because a clone of it may still be in use. Job work
   gets no token: a lane never stops a running job.

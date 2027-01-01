@@ -110,8 +110,11 @@ impl Worker {
         self.ended.is_set()
     }
 
-    /// Waits for the thread to end, for at most `limit`. Returns whether it
-    /// ended.
+    /// Waits for the worker closure to finish, for at most `limit`. Returns
+    /// whether it did.
+    ///
+    /// This is not a thread join: the thread, and the destructors of its
+    /// thread-local values, may not have finished yet.
     pub fn wait(&self, limit: Duration) -> bool {
         self.ended.wait_timeout(limit)
     }
