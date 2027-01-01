@@ -280,13 +280,17 @@ class OuterTerminalFenceTests(unittest.TestCase):
         self.assertEqual([event["index"] for event in list_events(exit_record, "query")], [16])
 
     def test_no_query_is_written_after_the_deadline(self) -> None:
-        # The first wait for input outlasts the deadline, which passes between the loop's check and the write.
+        # The first wait moves the runner's clock past the deadline, between the loop's check and the write.
         start_line = "next_palette_index = 16\n"
-        slow_select = (
-            "real_select = select.select\n"
-            "select.select = lambda *wait: (time.sleep(launch_spec['outer_fence_seconds']), real_select(*wait))[1]\n"
+        late_clock = (
+            "real_select, real_monotonic, clock_offset = select.select, time.monotonic, [0.0]\n"
+            "time.monotonic = lambda: real_monotonic() + clock_offset[0]\n"
+            "def select_past_deadline(*wait):\n"
+            "    clock_offset[0] = launch_spec['outer_fence_seconds']\n"
+            "    return real_select(*wait)\n"
+            "select.select = select_past_deadline\n"
         )
-        terminal = ScriptedTerminal(self.base_dir, 1.0, runner_edit=(start_line, start_line + slow_select))
+        terminal = ScriptedTerminal(self.base_dir, 1.0, runner_edit=(start_line, start_line + late_clock))
         _output, exit_record = terminal.read_to_exit()
         self.assertEqual(exit_record["exitCode"], 1)
         self.assertEqual(list_events(exit_record, "query"), [])
