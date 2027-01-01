@@ -3,10 +3,11 @@
 mod common;
 
 use std::fmt::Debug;
+use std::path::Path;
 
 use avandar_tui_document::{
-    Document, DocumentMotion, DocumentOutcome, LogSettings, LogState, LogTail, PathStyle,
-    TailSettings, Target,
+    CommandLine, Document, DocumentMotion, DocumentOutcome, EditorCommand, LogSettings, LogState,
+    LogTail, PathStyle, Platform, RevealAction, TailSettings, Target,
 };
 use common::{create_view, dark_theme};
 use ratatui::layout::Size;
@@ -62,7 +63,7 @@ fn a_log_shows_no_text() {
 }
 
 #[test]
-fn a_target_shows_no_path() {
+fn a_target_and_what_opens_it_show_no_path() {
     for token in [
         format!("/{MARKER}/a.rs:12"),
         format!("https://{MARKER}.example"),
@@ -72,5 +73,13 @@ fn a_target_shows_no_path() {
         if let Target::Path(target) = &target {
             assert_no_marker(target);
         }
+    }
+    let path = Path::new("/").join(MARKER).join("a.rs");
+    let editor = EditorCommand::new("vim").with_argument(MARKER);
+    assert_no_marker(&editor);
+    assert_no_marker(&editor.to_command_line(&path, Some(12)));
+    assert_no_marker(&CommandLine::from_tmux_window(&editor, &path, Some(12)));
+    for platform in [Platform::MacOs, Platform::Linux, Platform::Windows] {
+        assert_no_marker(&RevealAction::from_path(platform, &path));
     }
 }

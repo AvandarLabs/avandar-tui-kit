@@ -87,7 +87,11 @@ pub use log::view::LogView;
 pub use log::{LogOutcome, LogSettings, LogState};
 #[cfg(feature = "markdown")]
 pub use markdown::{MarkdownSettings, markdown_to_lines};
+pub use open::command_line::CommandLine;
+pub use open::editor::EditorCommand;
 pub use open::platform::Platform;
+pub use open::reveal::RevealAction;
+pub use open::text_file::{is_probably_text, is_text_file};
 #[cfg(feature = "mouse")]
 pub use surface::DocumentSurface;
 pub use target::token::token_at;

@@ -3625,7 +3625,7 @@ git commit -m "feat(document): read the end of a log file in whole lines"
 - Test: `tests/openers.rs`, `tests/command_runs.rs`, `tests/tmux_window.rs`,
   `tests/text_files.rs`, `tests/redaction.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `tests/tmux_window.rs` starts a tmux server of its own on a socket in a temporary
 directory, with a script as the editor, and stops it at the end. The person's own
@@ -4032,7 +4032,7 @@ with:
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-document --test openers`
 
@@ -4040,7 +4040,7 @@ Expected: FAIL, does not compile: "unresolved imports
 `avandar_tui_document::CommandLine`, `avandar_tui_document::EditorCommand`,
 `avandar_tui_document::RevealAction`".
 
-- [ ] **Step 3: Write the command lines**
+- [x] **Step 3: Write the command lines**
 
 tmux gets no start directory, so the window starts where the app runs. It reads one
 thing itself: a `;` at the end of an argument, which starts another command.
@@ -4399,7 +4399,7 @@ pub use open::reveal::RevealAction;
 pub use open::text_file::{is_probably_text, is_text_file};
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
@@ -4407,7 +4407,7 @@ Expected: PASS on macOS and Linux. New are 9 in `openers`, 3 in
 `command_runs`, 1 in `tmux_window`, 2 in `text_files` and 2 doc tests. tmux has to
 be installed here: `tmux -V` prints a version. Without it that test proves nothing.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-document
