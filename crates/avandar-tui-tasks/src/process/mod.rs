@@ -89,7 +89,8 @@
 //! and its ended child until the app exits:
 //!
 //! - On Linux, when a list shows a descendant in the child's group that is
-//!   alive or still dying, even once.
+//!   alive or still dying, even once. Also when the child itself is hidden from
+//!   the app, as a setuid or setgid program is under `hidepid=2`.
 //! - On macOS, when the group still had a living process as it was signaled.
 //!   That includes every run whose child was still alive when a timeout, a
 //!   [`Process::kill`] or a drop ended it.

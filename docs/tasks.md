@@ -191,7 +191,8 @@ run keeps a thread and its ended child until the app exits:
 - On Linux, when a list shows a descendant in the child's group that is alive or
   still dying, even once. Also when the system does not tell how `/proc` is
   mounted, or refuses something that the mount does not account for. Either
-  makes the list a wrong one.
+  makes the list a wrong one. Also when the child itself is hidden from the
+  app, as a setuid or setgid program is under `hidepid=2`.
 - On macOS, when the group still had a living process as it was signaled. That
   includes every run whose child was still alive when a timeout, a `kill` or a
   drop ended it. So where `/bin/ps` may not start, each of those runs keeps its
