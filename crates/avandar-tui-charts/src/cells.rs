@@ -18,6 +18,11 @@ pub fn to_whole_cells(value: f64, limit: u16) -> u16 {
     low
 }
 
+/// `length` as a `u16`, or the largest one when it is longer.
+pub fn to_u16(length: usize) -> u16 {
+    u16::try_from(length).unwrap_or(u16::MAX)
+}
+
 /// The value to draw: `None` when it is missing, and zero when it is negative.
 pub fn to_drawn_value(value: Option<f64>) -> Option<f64> {
     value
@@ -36,7 +41,7 @@ pub fn find_peak(values: impl IntoIterator<Item = Option<f64>>) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_peak, to_drawn_value, to_whole_cells};
+    use super::{find_peak, to_drawn_value, to_u16, to_whole_cells};
 
     #[test]
     fn a_value_is_rounded_down_and_kept_in_range() {
@@ -56,6 +61,7 @@ mod tests {
         }
         assert_eq!(to_whole_cells(f64::MAX, u16::MAX), u16::MAX);
         assert_eq!(to_whole_cells(5.0, 0), 0);
+        assert_eq!(to_u16(70_000), u16::MAX);
     }
 
     #[test]

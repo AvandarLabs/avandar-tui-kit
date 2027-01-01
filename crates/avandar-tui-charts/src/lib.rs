@@ -2,10 +2,16 @@
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+pub mod bar;
 mod cells;
 pub mod format;
 mod glyph;
+mod row;
 pub mod sparkline;
+pub mod widget;
 
+pub use avandar_tui_widgets::style::theme::Paint;
+pub use bar::{BarChart, BarChartSettings, BarRow, build_bar};
 pub use format::{MISSING, number_to_text, pad_to_width, quantity_to_text, text_or_missing};
 pub use sparkline::build_sparkline;
+pub use widget::ChartWidget;

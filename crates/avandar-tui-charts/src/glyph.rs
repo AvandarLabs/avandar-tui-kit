@@ -1,6 +1,11 @@
 //! Every glyph the crate draws. The test below checks each of them against
 //! the glyphs measured in every supported terminal.
 
+/// Horizontal bars, from one eighth of a cell to a whole one.
+pub const HORIZONTAL_EIGHTHS: [char; 8] = [
+    '\u{258F}', '\u{258E}', '\u{258D}', '\u{258C}', '\u{258B}', '\u{258A}', '\u{2589}', '\u{2588}',
+];
+
 /// Vertical bars, from one eighth of a cell to a whole one.
 pub const VERTICAL_EIGHTHS: [char; 8] = [
     '\u{2581}', '\u{2582}', '\u{2583}', '\u{2584}', '\u{2585}', '\u{2586}', '\u{2587}', '\u{2588}',
