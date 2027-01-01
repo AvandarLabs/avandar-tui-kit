@@ -37,7 +37,8 @@ pub fn build_bar(value: f64, maximum: f64, width: u16) -> String {
     let remainder = filled - f64::from(num_whole);
     let [.., full] = HORIZONTAL_EIGHTHS;
     let mut bar = full.to_string().repeat(usize::from(num_whole));
-    if num_whole < width && remainder > 0.0 {
+    // A positive ratio can round to zero, and still gets its eighth.
+    if num_whole < width && (remainder > 0.0 || num_whole == 0) {
         let num_eighths = to_whole_cells((remainder * 8.0).ceil(), 8).max(1);
         bar.push(HORIZONTAL_EIGHTHS[usize::from(num_eighths) - 1]);
     }

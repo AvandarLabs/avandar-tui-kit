@@ -156,3 +156,14 @@ fn a_wide_label_cut_at_the_edge_moves_no_note_into_its_place() {
     let chart = BarChart::new([BarRow::new("\u{6F22}", None, "6").with_note("X")]);
     assert_edge_untouched(chart.to_widget(&theme()), Size::new(12, 1), 1, (0, 0));
 }
+
+#[test]
+fn a_ratio_that_rounds_to_zero_still_shows() {
+    assert_eq!(build_bar(1e-200, 1e200, 8), "▏");
+    let chart = BarChart::new([
+        BarRow::new("A", Some(1e-200), "lo"),
+        BarRow::new("B", Some(1e200), "hi"),
+    ]);
+    let lines = chart.to_lines(WidthLimit::Cells(13), &theme());
+    assert_eq!(to_texts(&lines), ["A lo ▏", "B hi ████████"]);
+}
