@@ -908,3 +908,25 @@ guards the same case: `release-plz` would skip the umbrella and publish the
 rest.
 
 **Revisit when.** Never for this repository: the first release is one event.
+
+## The document crate shows and edits text with its own buffer
+
+**Decision.** `avandar-tui-document` has its own document, view and, later,
+editing buffer. No viewer or editor crate is taken. Markdown is parsed by
+`pulldown-cmark` and laid out here.
+
+**Why.** Sixteen crates were tried against eight questions, with a program for each
+editor that builds at the Rust floor. None moves its cursor by whole characters
+and measures them as ratatui draws them: a skin tone or an accent takes two
+steps, or a letter pair counts as one cell where ratatui draws two. An editor
+that disagrees with the terminal about a cell puts the cursor beside the text.
+None of the viewers says which text a drawn cell stands for, which copying
+needs because wrapping and portable drawing change what is on screen.
+
+**Consequences.** The buffer, the undo history and the key styles of the
+editor are the toolkit's to write and to test. A document keeps the bytes it
+was given, line endings included. The answers of every crate are in the
+[document spec](specs/avandar-tui-document.md#survey-result).
+
+**Revisit when.** `ratatui-textarea`, `edtui` or `rat-text` moves by grapheme
+cluster with ratatui's widths and leaves the text as it was.

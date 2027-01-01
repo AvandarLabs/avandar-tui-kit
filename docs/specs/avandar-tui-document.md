@@ -85,10 +85,9 @@ The README also names `tui-markdown` for someone who wants only a markdown to
 
 ## The survey
 
-**This is the first task of `m9a-document-view`, and it has not been done.**
-Until it is, the contracts below are planning assumptions. The survey reads
-documentation and source and builds small throwaway programs. It adds no
-dependency.
+**This was the first task of `m9a-document-view`, and it is done**: see the
+[survey result](#survey-result). It read documentation and source, built small
+throwaway programs, and added no dependency.
 
 ### Questions
 
@@ -155,6 +154,36 @@ viewer crate is taken for M9.a only when it meets
 | The fields M9.b adds to `DocumentSettings` | Cells as the only unit of width |
 | Everything under [Editing](#editing-provisional) | Source text left as it was given |
 | `markdown`, if `tui-markdown` meets the rules for tables, roles and wrapping | Saving belongs to the caller |
+
+### Survey result
+
+The numbers are the [questions](#questions) above. A dash means that the
+question does not apply, or that an earlier answer had already settled it.
+
+| Crate | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ratatui-textarea` 0.9.5 | yes | no: a skin tone, a family and an accent take several steps | yes | yes | no: no read-only setting, and lines without styles | yes | yes | yes |
+| `tui-textarea` 0.7.0 | - | - | - | - | - | - | no: ratatui 0.29 and crossterm 0.28 | no: last release in October 2024 |
+| `edtui` 0.11.11 | no: the carriage returns of mixed line endings are lost | no: the same as above | yes | yes | no: highlights only | yes, without its default features | yes | yes |
+| `rat-text` 4.0.3 | yes | no: it measures with its own table, a conjunct of two letters as one cell, and draws a family as it is | yes | yes | yes: a read-only handler, and styles by range | yes, once its shared clipboard is replaced | yes, with 34 more crates, dates and locales among them | yes |
+| `modalkit-ratatui` 0.0.32 | - | no: it counts characters, not clusters | its own vim and emacs styles | - | read-only yes, styled lines no | - | no: one of its 70 more crates is under the MPL | yes |
+| `ratatui-code-editor` 0.0.6 | - | - | - | - | - | - | no: a parser it needs asks for Rust 1.90 | no: issues opened since August 2026 have no answer |
+| `tui-markdown` 0.3.15 | - | no: text without a width, and tables that do not say which text a cell stands for | - | - | - | yes | yes | yes |
+| `ratatui-markdown` 0.3.7 | - | - | - | - | - | - | no: Rust 1.90, and a license of its own | yes |
+| `tui-scrollview` 0.6.8 | - | no: it scrolls drawn cells and knows no text | - | - | - | yes | yes | yes |
+| `tui-logger` 0.18.3 | - | - | - | - | - | no: it collects the log of the whole process | yes | yes |
+| `tui-textarea-2` 0.14.1, found by the survey | yes | no: a skin tone, a family and an accent take several steps | yes | yes | no: no read-only setting, and lines without styles | yes | yes | yes |
+| `karet-editor` 0.8.0, found by the survey | - | - | - | - | - | - | no: Rust 1.92 | yes |
+| `limner` 0.10.0, found by the survey | - | no: its rows do not say which text a cell stands for | - | - | - | yes | yes | yes |
+| `codewandler-markdown-ratatui` 0.2.1, found by the survey | - | no: its rows do not say which text a cell stands for | - | - | - | yes | yes | yes |
+| `daat-locus-md` 0.3.6, found by the survey | - | no: its rows do not say which text a cell stands for | - | - | - | yes | yes | no: the repository it names is gone |
+| `the-other-tui-markdown` 0.2.1, found by the survey | - | - | - | - | - | - | no: GPL-3.0-or-later | no: its repository is archived |
+
+**Choice: our own.** No editor passes question 2. Three of them come close
+enough to be worth another look when they move by grapheme cluster and draw
+with ratatui's own widths. No viewer returns rows and says which text they
+stand for. Nothing below changes.
+
 
 ## Viewing and opening
 
