@@ -35,3 +35,4 @@ Found while reviewing slice `m5-charts-tables`. One long label leaves a browsed 
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 `docs/charts.md` and the spec disagree, and the repair must pick one. Due before the first app that labels rows with free text.

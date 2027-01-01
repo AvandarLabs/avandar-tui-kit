@@ -35,3 +35,4 @@ Found while reviewing slice `m5-charts-tables`. Floating-point rounding at a sca
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 it also happens without a cutoff: 0.2 + 4.4 + 0.4 sums just above 5 and the axis ends at 10.

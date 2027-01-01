@@ -11,7 +11,7 @@ milestone: MS-2
 cycle:
 parent:
 github:
-blocked_by: [ATK-18, ATK-19, ATK-21, ATK-34]
+blocked_by: [ATK-18, ATK-19, ATK-21, ATK-34, ATK-69]
 created: 2026-11-21
 updated: 2027-01-01
 ---
@@ -45,3 +45,4 @@ crate.
 
 - 2026-11-21 created from roadmap Milestone 2.
 - 2027-01-01 ATK-34 must land before any first release.
+- 2027-01-01 ATK-69 must land before the terminal crate is first published.

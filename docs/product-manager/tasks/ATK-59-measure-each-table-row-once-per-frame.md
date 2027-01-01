@@ -35,3 +35,4 @@ Found while reviewing slice `m5-charts-tables`. A table frame measures every row
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 correction: only row labels are measured for every row; 1.3 ms at 3650 rows, 36 to 44 ms at 100000.
