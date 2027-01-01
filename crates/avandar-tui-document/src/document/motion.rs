@@ -319,9 +319,13 @@ impl CursorSpace<'_> {
             return position;
         }
         let shown = find_text_row(self.rows, line_rows.start, Direction::Down);
-        shown.map_or(position, |row| DocumentPosition {
-            line: self.rows[row].document_line(),
-            offset: 0,
+        shown.map_or(position, |row| {
+            let row = &self.rows[row];
+            let first = row.text_from(0);
+            DocumentPosition {
+                line: row.document_line(),
+                offset: first.map_or_else(|| row.source_range().start, |drawn| drawn.source.start),
+            }
         })
     }
 

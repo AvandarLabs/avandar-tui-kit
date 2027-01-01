@@ -268,3 +268,15 @@ fn a_cursor_on_a_line_without_rows_is_shown_at_the_start_of_the_next() {
     state.lay_out(Size::new(12, 9), &dark_theme());
     assert_eq!(state.cursor_cell(), start);
 }
+
+#[cfg(feature = "markdown")]
+#[test]
+fn a_first_word_motion_moves_past_an_empty_first_cell() {
+    let table = "| Name | Status flag | Owner of it | Due |\n|-|-|-|-|\n|  | b | c |  |";
+    let document = Document::from_markdown(table, MarkdownSettings::default());
+    let mut state = create_view(document, 8, 12);
+    let start = state.cursor_cell();
+    let _ = state.apply(DocumentMotion::WordForward(1));
+    assert_eq!(state.cursor(), Some(position(1, 3)));
+    assert_ne!(state.cursor_cell(), start);
+}
