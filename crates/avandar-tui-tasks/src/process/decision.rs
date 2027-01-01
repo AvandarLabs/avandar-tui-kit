@@ -386,6 +386,14 @@ mod tests {
             ..ALIVE
         };
         let ended = ended().0;
+        let quiet = Known {
+            are_streams_open: false,
+            ..ALIVE
+        };
+        let quiet_unknown = Known {
+            are_streams_open: false,
+            ..UNKNOWN
+        };
         // What is known all the time, how long, and what the run came to.
         for (known, duration, expected) in [
             (ALIVE, ALMOST_TIMEOUT, None),
@@ -396,6 +404,10 @@ mod tests {
             (held(), GRACE, Some(ended)),
             (done(), Duration::ZERO, Some(ended)),
             (trouble, Duration::ZERO, Some(TOO_MUCH)),
+            (quiet, ALMOST_TIMEOUT, None),
+            (quiet, TIMEOUT, Some(Outcome::TimedOut(TIMEOUT))),
+            (quiet_unknown, ALMOST_BUDGET, None),
+            (quiet_unknown, BUDGET, Some(Outcome::NoAnswer)),
         ] {
             let (mut decision, now) = start();
             let _ = decision.advance(known, now);
@@ -412,6 +424,20 @@ mod tests {
             assert_eq!(step == Step::Unknown, is_unknown);
             assert_eq!(step == Step::Running, !is_unknown);
         }
+
+        // The timeout comes while the grace after the child's end still runs.
+        let (mut decision, now) = start();
+        let _ = decision.advance(ALIVE, now);
+        let _ = decision.advance(held(), now + TIMEOUT - Duration::from_secs(1));
+        assert_eq!(decision.order(), Order::Watch);
+        let _ = decision.advance(held(), now + TIMEOUT);
+        assert!(matches!(
+            decision.stage,
+            Stage::Ending {
+                outcome: Outcome::TimedOut(TIMEOUT),
+                ..
+            }
+        ));
     }
 
     #[test]
