@@ -203,7 +203,8 @@ draws rows makes lines first, and its widget draws those lines and nothing else.
 
 The charts, document and pty crates are to depend on this crate for `style`
 alone, so it imports nothing from the rest of the crate, and without features
-the crate stays at three dependencies. Both are checked: the first by `rig/style-alone`, which compiles the module alone, and the second by
+the crate stays at three dependencies. Both are checked: the first by
+`rig/style-alone`, which compiles the module alone, and the second by
 `./scripts/ci/check-features.sh`.
 
 `style/portable.rs` holds the rules for text that terminals measure

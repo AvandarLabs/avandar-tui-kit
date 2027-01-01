@@ -199,7 +199,7 @@ which key focuses a pane or closes a tab, and calls the method.
 | Module | What it has |
 | --- | --- |
 | `rect` | `centered_rect` for a dialog, `inset_rect` |
-| `scroll` | The two rules of every list and every scrolling text |
+| `scroll` | The rules for a list and for a scrolling text |
 | `split` | `SplitState`: two panes, the focus, exchanged sides |
 | `tabs` | `TabsState`, `TabIds`, and the row tabs are drawn on |
 | `modal` | `ModalHost`: at most one window on top |
@@ -241,8 +241,8 @@ focus moved, so an app can hand the key to the pane when it did not.
 - The active label is `Accent` and bold, and so stands out without color.
   Numbers and the other labels are `Muted`.
 - A strip wider than its row shows the active tab whole, or from its start
-  when it does not fit, and `…` at each cut end. It moves no further than it has to, so going to a tab that is already
-  visible does not shift it.
+  when it does not fit, and `…` at each cut end. It moves no further than it
+  has to, so going to a tab that is already visible does not shift it.
 - With a prefix, no numbers and another separator, the same strip is a row of
   views: `view · list · board`.
 
