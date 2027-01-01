@@ -95,13 +95,20 @@ function checkScenarioReference(scenarioName, scenarios, fieldPath, fail) {
   }
 }
 
-// CI skips a configuration its scenario cannot run in, so one that no platform
+// The platforms whose CI jobs run each tmux configuration; see ci.yml.
+const CI_PLATFORMS = Object.freeze({
+  none: PLATFORM_NAMES,
+  stock: ['linux', 'macos'],
+  full: ['linux', 'macos'],
+});
+
+// CI skips a configuration its scenario cannot run in, so one that no CI job
 // can run would be dropped without a word.
 function checkCiConfigurations(descriptor, fail) {
   const { scenario, tmux: tmuxConfigurations } = descriptor.ci;
   for (const tmux of tmuxConfigurations) {
-    const isRunnable = PLATFORM_NAMES.some((platform) => canRunScenario(descriptor, scenario, { platform, tmux }));
-    if (!isRunnable) fail('ci.tmux', `lists '${tmux}', where '${scenario}' runs on no platform`);
+    const isRunnable = CI_PLATFORMS[tmux].some((platform) => canRunScenario(descriptor, scenario, { platform, tmux }));
+    if (!isRunnable) fail('ci.tmux', `lists '${tmux}', where '${scenario}' runs in no CI job`);
   }
 }
 

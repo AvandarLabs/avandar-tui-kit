@@ -160,3 +160,25 @@ test('loadLabs refuses a CI configuration that ci.scenario runs on no platform',
     });
   }
 });
+
+test('loadLabs accepts a CI tmux configuration only where a CI job runs it', async () => {
+  const cases = [
+    ["['windows']", 'stock', false],
+    ["['windows']", 'full', false],
+    ["['windows']", 'none', true],
+    ["['linux']", 'stock', true],
+    ["['macos', 'windows']", 'full', true],
+  ];
+  for (const [platforms, tmux, isAccepted] of cases) {
+    for (const scenario of ['first', 'all']) {
+      const source = VALID_LAB_SOURCE
+        .replace("tmux: ['none'], platforms: ['linux']", `tmux: ['${tmux}'], platforms: ${platforms}`)
+        .replace("scenario: 'all', tmux: ['none']", `scenario: '${scenario}', tmux: ['${tmux}']`);
+      await withLabFiles({ 'case_lab.mjs': source }, async (directory) => {
+        const caseName = `${platforms} ${tmux} ${scenario}`;
+        if (isAccepted) assert.equal((await loadLabs(directory)).length, 1, caseName);
+        else await assert.rejects(loadLabs(directory), /field 'ci\.tmux' /, caseName);
+      });
+    }
+  }
+});
