@@ -146,3 +146,40 @@ fn a_wide_character_at_the_edge_of_a_sideways_view_is_a_space() {
     }
     assert_eq!(shown, ["a界", "界b", " b ", "b界", "界c"]);
 }
+
+#[test]
+fn a_row_scrolled_past_its_text_keeps_its_style() {
+    let mut settings = DocumentSettings::default();
+    settings.has_cursor = false;
+    settings.text_overflow = LineOverflow::Scroll;
+    let document = Document::from_lines([
+        Line::styled("ab", Style::new().on_blue()),
+        Line::from("0123456789"),
+    ]);
+    let mut state = DocumentState::new(document, settings);
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 4, 2));
+    state.lay_out(buffer.area.as_size(), &dark_theme());
+    assert_eq!(
+        state.apply(DocumentMotion::Right(5)),
+        DocumentOutcome::Consumed
+    );
+    state
+        .to_widget_mut(&dark_theme())
+        .render(buffer.area, &mut buffer);
+    for column in 0..4 {
+        assert_eq!(buffer[(column, 0)].bg, ratatui::style::Color::Blue);
+    }
+    let lines = state.to_lines(buffer.area.as_size(), &dark_theme());
+    assert_eq!(buffer, draw_lines(&lines, buffer.area.as_size()));
+}
+
+#[test]
+fn a_view_draws_in_its_area_and_nowhere_else() {
+    let document = Document::from_text("abc\ndef\nghi");
+    let mut state = common::create_view_without_cursor(document, 3, 2);
+    let mut buffer = Buffer::filled(Rect::new(0, 0, 7, 4), ratatui::buffer::Cell::new("."));
+    let area = Rect::new(2, 1, 3, 2);
+    state.to_widget_mut(&dark_theme()).render(area, &mut buffer);
+    let expected = Buffer::with_lines([".......", "..abc..", "..def..", "......."]);
+    assert_eq!(buffer, expected);
+}

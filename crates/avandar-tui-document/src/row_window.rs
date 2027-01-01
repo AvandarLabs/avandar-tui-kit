@@ -6,6 +6,7 @@ use std::ops::Range;
 use avandar_tui_widgets::style::cell_width;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Rect, Size};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -25,14 +26,26 @@ pub struct RowWindow {
     anchor: RowAnchor,
     size: Size,
     widest_row: u32,
+    /// Whether the rows are of other content than the place was taken from.
+    is_replaced: bool,
 }
 
 /// The place in the text that the first row in view shows.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct RowAnchor {
     position: DocumentPosition,
     /// Whether it was the first row of its line, which may be a border.
     is_line_start: bool,
+}
+
+impl Default for RowAnchor {
+    /// The top of the document, whatever its first row draws.
+    fn default() -> Self {
+        Self {
+            position: DocumentPosition::default(),
+            is_line_start: true,
+        }
+    }
 }
 
 impl RowWindow {
@@ -51,6 +64,12 @@ impl RowWindow {
         self.size
     }
 
+    /// Says that the content changed. The next layout for a view with cells
+    /// takes the place to keep from where it lands.
+    pub const fn replace_content(&mut self) {
+        self.is_replaced = true;
+    }
+
     /// Takes the rows of a new layout. What was at the top stays there.
     pub fn set_rows(&mut self, rows: Vec<DocumentRow>) {
         self.widest_row = rows.iter().map(DocumentRow::num_cells).max().unwrap_or(0);
@@ -65,6 +84,11 @@ impl RowWindow {
         if size.width > 0 && size.height > 0 {
             let last_column = self.widest_row.saturating_sub(u32::from(size.width));
             self.first.column = self.first.column.min(last_column);
+            if self.is_replaced {
+                self.wanted_row = self.first.row;
+                self.anchor = self.anchor_of(self.first.row);
+                self.is_replaced = false;
+            }
         }
     }
 
@@ -213,19 +237,8 @@ fn cut_row(row: &DocumentRow, first_column: u32, width: u16) -> Line<'static> {
     let mut column = 0;
     let mut spans = Vec::new();
     for span in &row.line().spans {
-        let mut content = String::new();
-        for cluster in span.content.graphemes(true) {
-            let start = column;
-            column += to_columns(cell_width(cluster));
-            if start >= first_column && column <= end_column {
-                content.push_str(cluster);
-            } else {
-                let num_visible = column
-                    .min(end_column)
-                    .saturating_sub(start.max(first_column));
-                content.extend((0..num_visible).map(|_| ' '));
-            }
-        }
+        let clusters = span.content.graphemes(true);
+        let content = cut_span(clusters, &mut column, &(first_column..end_column));
         if !content.is_empty() {
             spans.push(Span::styled(content, span.style));
         }
@@ -233,7 +246,40 @@ fn cut_row(row: &DocumentRow, first_column: u32, width: u16) -> Line<'static> {
             break;
         }
     }
-    Line::from(spans).style(row.line().style)
+    // `Line::render` paints nothing for a line without cells, so a row that
+    // was scrolled past its text keeps a blank to carry its style.
+    let style = row.line().style;
+    if spans.is_empty() && style != Style::default() {
+        spans.push(Span::raw(" "));
+    }
+    Line::from(spans).style(style)
+}
+
+/// What the clusters of one span show in the columns of `view`. `column` is
+/// where the span starts, and is moved past what was read.
+fn cut_span<'a>(
+    clusters: impl Iterator<Item = &'a str>,
+    column: &mut u32,
+    view: &Range<u32>,
+) -> String {
+    let mut content = String::new();
+    for cluster in clusters {
+        let start = *column;
+        *column += to_columns(cell_width(cluster));
+        if start >= view.start && *column <= view.end {
+            content.push_str(cluster);
+        } else {
+            let num_visible = (*column)
+                .min(view.end)
+                .saturating_sub(start.max(view.start));
+            content.extend((0..num_visible).map(|_| ' '));
+        }
+        // A row may be very long: nothing past the edge is worth measuring.
+        if *column >= view.end {
+            break;
+        }
+    }
+    content
 }
 
 /// Draws one line per row from the top of `area`.
@@ -244,5 +290,36 @@ pub fn render_lines(lines: &[Line<'static>], area: Rect, buffer: &mut Buffer) {
             buffer.set_style(row, line.style);
             buffer.set_line(row.x, row.y, line, row.width);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::row::{RowBuilder, RowPlace};
+
+    #[test]
+    fn nothing_past_the_right_edge_is_read() {
+        let mut num_read = 0;
+        let clusters = ["a", "b", "c", "d", "e", "f"]
+            .into_iter()
+            .inspect(|_| num_read += 1);
+        let mut column = 0;
+        assert_eq!(cut_span(clusters, &mut column, &(1..3)), "bc");
+        assert_eq!((num_read, column), (3, 3));
+    }
+
+    #[test]
+    fn a_new_view_starts_above_a_row_without_text() {
+        let row = |source: Range<usize>| {
+            RowBuilder::default().build(RowPlace {
+                source,
+                ..RowPlace::default()
+            })
+        };
+        let mut window = RowWindow::default();
+        window.set_rows(vec![row(0..0), row(0..3)]);
+        window.resize(Size::new(5, 1));
+        assert_eq!(window.first().row, 0);
     }
 }

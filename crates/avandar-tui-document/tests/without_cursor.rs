@@ -201,3 +201,38 @@ fn a_motion_by_no_rows_keeps_the_place_of_a_smaller_view() {
         assert_eq!(state.scroll_offset(), cell(5, 0), "after {motion:?}");
     }
 }
+
+#[test]
+fn another_document_keeps_the_place_only_as_far_as_it_reaches() {
+    let mut state = create_view_without_cursor(Document::from_text(DIGITS), 5, 4);
+    state.scroll_by(5);
+    state.replace_document(Document::from_text(DIGITS));
+    assert_eq!(state.scroll_offset(), cell(5, 0));
+    for other in ["x", ""] {
+        state.scroll_by(5);
+        state.replace_document(Document::from_text(other));
+        state.replace_document(Document::from_text(DIGITS));
+        assert_eq!(state.scroll_offset(), cell(0, 0), "after {other:?}");
+    }
+}
+
+#[test]
+fn a_document_replaced_while_there_are_no_cells_forgets_the_old_place() {
+    let mut state = create_view_without_cursor(Document::from_text(DIGITS), 5, 4);
+    state.scroll_by(5);
+    state.lay_out(Size::ZERO, &dark_theme());
+    state.replace_document(Document::from_text("x"));
+    state.lay_out(Size::new(5, 4), &dark_theme());
+    state.replace_document(Document::from_text(DIGITS));
+    assert_eq!(state.scroll_offset(), cell(0, 0));
+}
+
+#[test]
+fn going_to_the_start_of_an_empty_document_is_kept() {
+    let mut state = create_view_without_cursor(Document::from_text(DIGITS), 5, 4);
+    state.scroll_by(5);
+    state.replace_document(Document::from_text(""));
+    state.scroll_to_start();
+    state.replace_document(Document::from_text(DIGITS));
+    assert_eq!(state.scroll_offset(), cell(0, 0));
+}

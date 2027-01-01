@@ -43,3 +43,17 @@ fn a_width_a_theme_or_a_document_lays_out_again() {
     assert_eq!(state.num_layouts, 4);
     assert_eq!(state.rows().len(), 1);
 }
+
+#[test]
+fn a_size_without_cells_copies_nothing() {
+    let mut state = create_state();
+    state.lay_out(Size::new(10, 3), &DARK);
+    for (width, height) in [(0, 0), (0, 3), (10, 0)] {
+        let mut buffer = Buffer::empty(Rect::new(0, 0, width, height));
+        state.to_widget_mut(&DARK).render(buffer.area, &mut buffer);
+        assert_eq!(state.to_lines(Size::new(width, height), &DARK), []);
+    }
+    assert_eq!(state.num_copies.get(), 0);
+    assert_eq!(state.to_lines(Size::new(20, 3), &DARK).len(), 3);
+    assert_eq!(state.num_copies.get(), 1);
+}

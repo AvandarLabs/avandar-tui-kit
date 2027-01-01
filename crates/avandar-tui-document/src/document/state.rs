@@ -30,6 +30,9 @@ pub struct DocumentState {
     layout_key: Option<(u16, Theme)>,
     #[cfg(test)]
     num_layouts: usize,
+    /// Copies made to lay out without keeping the result.
+    #[cfg(test)]
+    num_copies: std::cell::Cell<usize>,
 }
 
 impl DocumentState {
@@ -43,6 +46,8 @@ impl DocumentState {
             layout_key: None,
             #[cfg(test)]
             num_layouts: 0,
+            #[cfg(test)]
+            num_copies: std::cell::Cell::new(0),
         }
     }
 
@@ -62,6 +67,7 @@ impl DocumentState {
     /// only as far as the new content requires.
     pub fn replace_document(&mut self, document: Document) {
         self.document = document;
+        self.window.replace_content();
         if let Some((_, theme)) = self.layout_key.take() {
             self.lay_out(self.window.size(), &theme);
         }
@@ -95,11 +101,16 @@ impl DocumentState {
     /// [`DocumentView`](crate::DocumentView) draws.
     #[must_use]
     pub fn to_lines(&self, size: Size, theme: &Theme) -> Vec<Line<'static>> {
+        if size.width == 0 || size.height == 0 {
+            return Vec::new();
+        }
         let is_current =
             self.layout_key == Some((size.width, *theme)) && self.window.size() == size;
         if is_current {
             return self.window.visible_lines();
         }
+        #[cfg(test)]
+        self.num_copies.set(self.num_copies.get() + 1);
         let mut state = self.clone();
         state.lay_out(size, theme);
         state.window.visible_lines()
@@ -128,7 +139,7 @@ impl DocumentState {
         self.window.positions_between(first, last)
     }
 
-    /// Scrolls.
+    /// Scrolls. `Start` and `End` go by rows and keep the sideways offset.
     pub fn apply(&mut self, motion: DocumentMotion) -> DocumentOutcome {
         self.scroll_with(motion)
     }
@@ -176,12 +187,14 @@ impl DocumentState {
         self.window.scroll_by(rows)
     }
 
-    /// Shows the first row.
+    /// Shows the first row, from its first column. Does nothing while the
+    /// view has no cells.
     pub fn scroll_to_start(&mut self) {
         self.scroll_to_edge(0);
     }
 
-    /// Shows the last row.
+    /// Shows the last row, from its first column. Does nothing while the
+    /// view has no cells.
     pub fn scroll_to_end(&mut self) {
         self.scroll_to_edge(self.window.last_first_row());
     }

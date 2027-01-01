@@ -25,9 +25,11 @@ pub enum DocumentMotion {
     PageUp,
     /// Down by the view's height.
     PageDown,
-    /// To the first character of the first row.
+    /// To the first character of the first row. Without a cursor it scrolls
+    /// there by rows and keeps the sideways offset.
     Start,
-    /// To the first character of the last row.
+    /// To the first character of the last row. Without a cursor it scrolls
+    /// there by rows and keeps the sideways offset.
     End,
     /// To the first character of the row.
     RowStart,
