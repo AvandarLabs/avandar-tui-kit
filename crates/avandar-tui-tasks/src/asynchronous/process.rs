@@ -1,6 +1,11 @@
 //! A child that belongs to an async app.
 
-use std::{fmt, process::Command, sync::Arc, time::Instant};
+use std::{
+    fmt, io,
+    process::Command,
+    sync::{Arc, mpsc},
+    time::Instant,
+};
 
 use tokio::{
     runtime::Handle,
@@ -14,15 +19,20 @@ use crate::{
         board::{Board, NextLine},
         run::drive,
     },
-    worker::discard,
+    worker::{discard, run_caught},
 };
 
 /// [`Process`] for async code.
 ///
 /// It is a [`Process`], driven on one thread of tokio's blocking pool: limits,
 /// timeouts, cleanup and errors are the same. Dropping it, or a future that
-/// holds it, cancels the run. The thread starts the cleanup within 25 ms and
-/// waits at most the cleanup budget, and a reaper goes on with what is left.
+/// holds it, cancels the run.
+///
+/// It holds one thread of tokio's blocking pool for the whole run. While no
+/// thread is free, nothing follows the child: no timeout, no cleanup and no
+/// wake-up for `next_line`. Once it has a thread, a cancel starts the cleanup
+/// within 25 ms. That takes at most the cleanup budget, and one more second
+/// for a stream that something outside the group holds.
 ///
 /// A runtime that is dropped waits for its blocking threads, so drop this
 /// before the runtime. `shutdown_background` does not wait: an app that uses
@@ -40,13 +50,22 @@ impl AsyncProcess {
     /// # Errors
     ///
     /// [`ProcessError::NoRuntime`] outside a runtime, or
-    /// [`ProcessError::Start`].
+    /// [`ProcessError::Start`], also when no thread could be started.
     pub fn spawn(command: Command, settings: ProcessSettings) -> Result<Self, ProcessError> {
         let Ok(runtime) = Handle::try_current() else {
             // The command may hold the app's values, and dropping them may
             // panic.
             discard(command);
             return Err(ProcessError::NoRuntime);
+        };
+        // The thread is asked for before the child is started, so a child is
+        // never left without one.
+        let hand_over = match start_driver_thread(&runtime) {
+            Ok(hand_over) => hand_over,
+            Err(error) => {
+                discard(command);
+                return Err(error);
+            }
         };
         let process = Process::spawn(command, settings, Instant::now())?;
         let board = Arc::clone(process.board());
@@ -59,7 +78,9 @@ impl AsyncProcess {
             sender,
             has_news: NotifyOnDrop(Arc::clone(&has_news)),
         };
-        runtime.spawn_blocking(move || driver.run());
+        // A runtime that is shutting down takes no driver, and dropping it
+        // here ends the child.
+        drop(hand_over.send(driver));
         Ok(Self {
             board,
             cancel,
@@ -75,7 +96,8 @@ impl AsyncProcess {
     }
 
     /// The next line, or `None` once every stream has ended. Dropping this
-    /// future loses no line.
+    /// future loses no line. A reader that falls more than `num_lines_kept`
+    /// lines behind misses the oldest ones.
     pub async fn next_line(&mut self) -> Option<ProcessLine> {
         loop {
             match self.board.next_line() {
@@ -134,6 +156,24 @@ impl Driver {
         });
         drop(self.sender.send(result));
     }
+}
+
+/// Asks for a blocking thread that drives whatever it is sent. It ends when
+/// the sender is dropped without sending.
+fn start_driver_thread(runtime: &Handle) -> Result<mpsc::Sender<Driver>, ProcessError> {
+    let (hand_over, handed_over) = mpsc::channel::<Driver>();
+    // Tokio panics when the system refuses a thread.
+    run_caught(|| {
+        runtime.spawn_blocking(move || {
+            if let Ok(driver) = handed_over.recv() {
+                driver.run();
+            }
+        })
+    })
+    .map_err(|_| ProcessError::Start {
+        source: io::Error::other("no thread to follow the child"),
+    })?;
+    Ok(hand_over)
 }
 
 struct NotifyOnDrop(Arc<Notify>);

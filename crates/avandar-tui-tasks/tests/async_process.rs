@@ -196,6 +196,33 @@ fn a_dropped_runtime_ends_the_processes_its_futures_hold() {
 }
 
 #[test]
+fn a_run_whose_runtime_never_ran_it_is_cancelled() {
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let listener = Listener::new();
+    let command = fixture(&["hold", &listener.address(), "child"]);
+    let (open_gate, gate) = mpsc::channel::<()>();
+    let (send, receive) = mpsc::channel();
+    // This thread stays one of the runtime's after the runtime is gone, and a
+    // runtime that has shut down takes no driver.
+    runtime.spawn_blocking(move || {
+        gate.recv_timeout(LONG).expect("the gate stayed shut");
+        send.send(AsyncProcess::spawn(command, patient()))
+    });
+    runtime.shutdown_background();
+    open_gate.send(()).unwrap();
+    let mut process = receive.recv_timeout(LONG).expect("no process").unwrap();
+
+    // The child was ended and collected on the way.
+    assert_eq!(process.child_pid(), None);
+    let [other, _] = create_runtimes();
+    other.block_on(async {
+        assert_eq!(within(process.next_line()).await, None);
+        let error = within(process.finish()).await;
+        assert!(matches!(error, Err(ProcessError::Cancelled)));
+    });
+}
+
+#[test]
 fn an_async_process_needs_a_runtime() {
     let error = AsyncProcess::spawn(fixture(&["exit", "0"]), patient()).unwrap_err();
 
