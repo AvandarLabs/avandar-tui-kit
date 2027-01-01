@@ -1954,7 +1954,7 @@ git commit -m "feat(pty): encode keys and pastes as xterm does"
 - Create: `crates/avandar-tui-pty/src/queries.rs`, `crates/avandar-tui-pty/src/screen/scanner.rs`, `crates/avandar-tui-pty/src/screen/scanner/tests.rs`
 - Change: `crates/avandar-tui-pty/src/lib.rs`, `crates/avandar-tui-pty/src/screen.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `crates/avandar-tui-pty/src/lib.rs`, replace:
 
@@ -2240,13 +2240,13 @@ fn a_long_sequence_of_colors_is_whole() {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-pty`
 
 Expected: FAIL to compile, with ``unresolved import `queries::PaneColors` ``.
 
-- [ ] **Step 3: Write the scanner and the replies**
+- [x] **Step 3: Write the scanner and the replies**
 
 What the scanner holds back is what makes the rest simple: the emulator never
 sees half a character or half a sequence.
@@ -2604,13 +2604,13 @@ fn count_columns(character: char) -> usize {
 #[cfg(test)]
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-pty`
 
 Expected: PASS, 45 tests: 12 of `screen::scanner` and 3 of `queries` are new.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-pty/src

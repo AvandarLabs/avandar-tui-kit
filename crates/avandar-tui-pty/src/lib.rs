@@ -7,6 +7,9 @@ mod env;
 mod error;
 mod keys;
 mod paste;
+#[cfg_attr(not(test), expect(dead_code, reason = "a pane uses it"))]
+mod queries;
+#[cfg_attr(not(test), expect(dead_code, reason = "a pane uses it"))]
 mod screen;
 mod status;
 
@@ -14,5 +17,6 @@ pub use env::{DEFAULT_ENVIRONMENT_NAMES, DEFAULT_ENVIRONMENT_PREFIXES, PaneEnvir
 pub use error::PtyError;
 pub use keys::key_to_bytes;
 pub use paste::paste_to_bytes;
+pub use queries::PaneColors;
 pub use screen::{PaneCell, PaneModes, PaneScreen};
 pub use status::{PaneExit, PaneStatus};

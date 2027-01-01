@@ -1,5 +1,7 @@
 //! What a child has drawn.
 
+mod scanner;
+
 use std::fmt;
 
 use ratatui::{
