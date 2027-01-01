@@ -3,7 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use avandar_tui_document::{CommandLine, EditorCommand, Platform, RevealAction};
+use avandar_tui_document::{
+    CommandLine, DocumentError, EditorCommand, Opener, Platform, RevealAction, RevealOpener,
+    Target, TmuxWindowOpener,
+};
 
 fn tmux(arguments: &[&str]) -> CommandLine {
     CommandLine::new("tmux", arguments.iter().copied())
@@ -119,6 +122,35 @@ fn a_bare_name_is_revealed_in_the_working_directory() {
         reveal(Platform::Linux),
         RevealAction::OpenDirectory(PathBuf::from("."))
     );
+}
+
+#[test]
+fn a_name_like_an_address_is_revealed_as_a_path() {
+    let name = Path::new("mailto:a@b.com");
+    let expected = Path::new(".").join(name).into_os_string();
+    assert_eq!(
+        RevealAction::from_path(Platform::MacOs, name),
+        RevealAction::Run(CommandLine::new("open", ["-R".into(), expected]))
+    );
+}
+
+#[test]
+fn an_address_is_for_the_system_handler_only() {
+    let target = Target::Url("https://example.com".to_owned());
+    let tmux = TmuxWindowOpener::new(EditorCommand::new("vim"));
+    // Nothing is revealed on Windows yet.
+    let reveal_phrase = if cfg!(windows) {
+        "revealing a file on Windows"
+    } else {
+        "revealing an address"
+    };
+    for (opener, expected) in [
+        (&RevealOpener as &dyn Opener, reveal_phrase),
+        (&tmux, "opening an address in an editor"),
+    ] {
+        let error = opener.open(&target).unwrap_err();
+        assert!(matches!(error, DocumentError::Unsupported { what } if what == expected));
+    }
 }
 
 #[test]

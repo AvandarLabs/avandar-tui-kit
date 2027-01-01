@@ -3,8 +3,11 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use super::command_line::{CommandLine, path_to_argument};
+use super::command_line::{CommandLine, path_to_system_argument};
 use super::platform::Platform;
+use super::{Opener, SystemOpener};
+use crate::error::DocumentError;
+use crate::target::{PathTarget, Target};
 
 /// How a file is revealed. `Debug` shows the kind and no path.
 #[derive(Clone, PartialEq, Eq)]
@@ -19,7 +22,9 @@ impl RevealAction {
     /// How `platform` reveals `path`.
     ///
     /// Linux has no common way to select a file, so its directory is opened. A
-    /// directory without a parent is opened itself.
+    /// directory without a parent is opened itself. On macOS a relative path
+    /// gets `./` in front, because `open` would read a name such as
+    /// `mailto:a@b.com` as an address.
     #[must_use]
     pub fn from_path(platform: Platform, path: &Path) -> Self {
         let Some(parent) = path.parent() else {
@@ -27,7 +32,7 @@ impl RevealAction {
         };
         match platform {
             Platform::MacOs => {
-                let arguments = ["-R".into(), path_to_argument(path, b"-")];
+                let arguments = ["-R".into(), path_to_system_argument(path)];
                 Self::Run(CommandLine::new("open", arguments))
             }
             Platform::Windows => {
@@ -61,4 +66,32 @@ impl fmt::Debug for RevealAction {
 fn path_to_backslashes(path: &Path) -> PathBuf {
     path.to_str()
         .map_or_else(|| path.to_owned(), |path| path.replace('/', "\\").into())
+}
+
+/// Shows a file in the system's file manager. An address is unsupported.
+///
+/// On macOS the file is selected. On Linux its directory is opened. On Windows
+/// nothing is revealed yet, and every target is unsupported.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RevealOpener;
+
+impl Opener for RevealOpener {
+    fn open(&self, target: &Target) -> Result<(), DocumentError> {
+        if Platform::current() == Platform::Windows {
+            return Err(DocumentError::Unsupported {
+                what: "revealing a file on Windows",
+            });
+        }
+        let Target::Path(target) = target else {
+            return Err(DocumentError::Unsupported {
+                what: "revealing an address",
+            });
+        };
+        match RevealAction::from_path(Platform::current(), &target.path) {
+            RevealAction::OpenDirectory(path) => {
+                SystemOpener.open(&Target::Path(PathTarget { path, line: None }))
+            }
+            RevealAction::Run(command) => command.run(),
+        }
+    }
 }

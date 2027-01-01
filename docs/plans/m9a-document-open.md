@@ -4424,7 +4424,7 @@ git commit -m "feat(document): build the commands that open and reveal files"
 - Test: `tests/openers.rs`, `tests/command_runs.rs`, `tests/redaction.rs`,
   `tests/reveal_on_windows.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `crates/avandar-tui-document/tests/openers.rs`, replace:
 
@@ -4618,7 +4618,7 @@ with:
     RevealOpener.open(&target).unwrap();
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-document --test openers`
 
@@ -4626,7 +4626,7 @@ Expected: FAIL, does not compile: "unresolved imports
 `avandar_tui_document::Opener`, `avandar_tui_document::RevealOpener`,
 `avandar_tui_document::TmuxWindowOpener`".
 
-- [ ] **Step 3: Write the trait and the four openers**
+- [x] **Step 3: Write the trait and the four openers**
 
 The tests in `src/open/tests.rs` look at the commands of the `open` crate without
 running one: the target is one argument, or a variable on Windows, and never a part
@@ -5017,7 +5017,7 @@ pub use open::text_file::{is_probably_text, is_text_file};
 pub use open::{CommandOpener, Opener, SystemOpener};
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
@@ -5026,7 +5026,7 @@ Expected: PASS on macOS and Linux. New are 3 in the crate, 1 in
 the desktop. `Cargo.lock` has gained `open`, `is-docker`, `is-wsl` and `once_cell`:
 read its diff.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add Cargo.toml Cargo.lock crates/avandar-tui-document

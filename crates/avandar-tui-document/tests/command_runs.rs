@@ -4,7 +4,7 @@ use std::env;
 use std::error::Error;
 use std::ffi::OsString;
 
-use avandar_tui_document::{CommandLine, DocumentError};
+use avandar_tui_document::{CommandLine, CommandOpener, DocumentError, Opener, Target};
 
 /// This program, listing its tests or refusing an option it does not know.
 fn create_command(argument: &str) -> CommandLine {
@@ -36,4 +36,19 @@ fn a_program_that_does_not_exist_does_not_start() {
         .unwrap_err();
     assert!(error.source().is_some());
     assert!(matches!(error, DocumentError::Open { program: Some(name), .. } if name == program));
+}
+
+#[test]
+fn an_app_can_open_with_a_command_of_its_own() {
+    let opener = CommandOpener::new(|target: &Target| match target {
+        Target::Url(_) => create_command("--list"),
+        _ => create_command("--no-such-option"),
+    });
+    let url = Target::Url("https://example.com".to_owned());
+    opener.open(&url).unwrap();
+    let path = Target::from_token("a.rs", avandar_tui_document::PathStyle::Posix).unwrap();
+    assert!(matches!(
+        opener.open(&path),
+        Err(DocumentError::CommandFailed { .. })
+    ));
 }

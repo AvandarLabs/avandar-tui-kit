@@ -102,6 +102,13 @@ pub fn path_to_argument(path: &Path, option_starts: &[u8]) -> OsString {
     }
 }
 
+/// `path` as an argument that the system handler reads as a path: a relative
+/// one gets `./` in front, because a name such as `mailto:a@b.com` also is an
+/// address. Joining leaves an absolute path as it is.
+pub fn path_to_system_argument(path: &Path) -> OsString {
+    Path::new(".").join(path).into_os_string()
+}
+
 /// An argument as tmux reads it: a `;` at its end would start another tmux
 /// command. One that is not UTF-8 stays as it is.
 fn escape_final_semicolon(argument: OsString) -> OsString {

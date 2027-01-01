@@ -30,6 +30,7 @@ mouse = ["dep:ratatui-mouse"]
 [dependencies]
 avandar-tui-widgets.workspace = true
 crossterm.workspace = true
+open.workspace = true
 pulldown-cmark = { workspace = true, optional = true }
 ratatui.workspace = true
 ratatui-mouse = { workspace = true, optional = true }

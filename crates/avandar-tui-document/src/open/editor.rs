@@ -1,10 +1,13 @@
-//! Editors that run in a terminal.
+//! Editors that run in a terminal, and opening one in a new tmux window.
 
 use std::ffi::OsString;
 use std::fmt;
 use std::path::Path;
 
+use super::Opener;
 use super::command_line::{CommandLine, path_to_argument};
+use crate::error::DocumentError;
+use crate::target::Target;
 
 /// A terminal editor and its fixed arguments. `Debug` shows the program and
 /// the number of arguments.
@@ -86,5 +89,35 @@ impl fmt::Debug for EditorCommand {
             .field("program", &self.program)
             .field("num_arguments", &self.arguments.len())
             .finish_non_exhaustive()
+    }
+}
+
+/// Opens a file in an editor in a new tmux window. An address is unsupported.
+///
+/// The window starts in the app's own directory. For use inside tmux: the app
+/// checks that before it chooses this opener.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TmuxWindowOpener {
+    editor: EditorCommand,
+}
+
+impl TmuxWindowOpener {
+    /// Opens files with `editor`.
+    #[must_use]
+    pub const fn new(editor: EditorCommand) -> Self {
+        Self { editor }
+    }
+}
+
+impl Opener for TmuxWindowOpener {
+    fn open(&self, target: &Target) -> Result<(), DocumentError> {
+        match target {
+            Target::Url(_) => Err(DocumentError::Unsupported {
+                what: "opening an address in an editor",
+            }),
+            Target::Path(target) => {
+                CommandLine::from_tmux_window(&self.editor, &target.path, target.line).run()
+            }
+        }
     }
 }

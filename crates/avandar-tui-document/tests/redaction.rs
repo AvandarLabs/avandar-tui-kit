@@ -2,12 +2,14 @@
 
 mod common;
 
+use std::error::Error;
 use std::fmt::Debug;
 use std::path::Path;
 
 use avandar_tui_document::{
-    CommandLine, Document, DocumentMotion, DocumentOutcome, EditorCommand, LogSettings, LogState,
-    LogTail, PathStyle, Platform, RevealAction, TailSettings, Target,
+    CommandLine, CommandOpener, Document, DocumentMotion, DocumentOutcome, EditorCommand,
+    LogSettings, LogState, LogTail, Opener, PathStyle, Platform, RevealAction, TailSettings,
+    Target, TmuxWindowOpener,
 };
 use common::{create_view, dark_theme};
 use ratatui::layout::Size;
@@ -79,7 +81,23 @@ fn a_target_and_what_opens_it_show_no_path() {
     assert_no_marker(&editor);
     assert_no_marker(&editor.to_command_line(&path, Some(12)));
     assert_no_marker(&CommandLine::from_tmux_window(&editor, &path, Some(12)));
+    assert_no_marker(&TmuxWindowOpener::new(editor));
     for platform in [Platform::MacOs, Platform::Linux, Platform::Windows] {
         assert_no_marker(&RevealAction::from_path(platform, &path));
+    }
+}
+
+#[test]
+fn a_failed_launch_does_not_show_its_target() {
+    let opener = CommandOpener::new(|target: &Target| match target {
+        Target::Url(url) => CommandLine::new("no-such-program-anywhere", [url]),
+        _ => CommandLine::new("no-such-program-anywhere", [""]),
+    });
+    let target = Target::Url(format!("https://{MARKER}.example"));
+    let error = opener.open(&target).unwrap_err();
+    assert_no_marker(&error);
+    let cause = error.source().unwrap();
+    for shown in [error.to_string(), cause.to_string()] {
+        assert!(!shown.contains(MARKER), "{shown}");
     }
 }

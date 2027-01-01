@@ -1440,5 +1440,5 @@ behavior works.
 | Mouse events, arrow keys and copied families pass the Windows console | `m7-pty-render` | The child logs what the pty spec lists, and three exact copies come back |
 | Each reference adapter's flags and keys | `m8-agent-core` | Every cell of the adapter tables was read from that agent's current version |
 | A `.cmd` agent gets every argument, and a prompt arrives whole on Windows | `m8-agent-control` | The agent spec's points for each |
-| Explorer selects the file it is told to reveal | `m9a-document-open` | Shown on the hosted Windows runner, or revealing on Windows is held |
+| Explorer selects the file it is told to reveal | `m9a-document-open` | Shown on the hosted Windows runner, or revealing on Windows is held. It is held: [this run](https://github.com/AvandarLabs/avandar-tui-kit/actions/runs/53182189698) failed. |
 | The clean build cost of `style` for a charts-only app | `m12-form` | It is measured. If it is a real cost, `style` becomes its own crate, re-exported at the same path. |
