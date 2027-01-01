@@ -22,7 +22,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 # by default.
 [features]
 default = []
-charts = ["dep:avandar-tui-charts"]
+charts = ["dep:avandar-tui-charts", "widgets"]
 mouse = ["dep:ratatui-mouse"]
 tasks = ["dep:avandar-tui-tasks"]
 # Parts of `tasks` that bring a dependency of their own.

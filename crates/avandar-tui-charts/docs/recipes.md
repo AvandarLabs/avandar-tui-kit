@@ -16,7 +16,8 @@ example compiles and runs as a test.
 ## Big facts
 
 A few numbers at the top of a page. The label and the value are padded, so the
-notes line up, and the value is bold as well as colored.
+notes line up, and the value is bold as well as colored. The label width must
+exceed the longest label, because `pad_to_width` never cuts.
 
 ```rust
 use avandar_tui_charts::pad_to_width;
@@ -151,8 +152,11 @@ fn draw_walks(
     lines.extend((0..split.num_gap_rows).map(|_| Line::default()));
     lines.extend(match chart.fit(chart_size) {
         ChartFit::Fits => chart.to_lines(chart_size, theme),
+        ChartFit::NoData => vec![Line::raw("No numbers in this column.")],
+        ChartFit::TooSmall => vec![Line::raw("No room for the chart.")],
         _ => vec![Line::raw("No chart for this column.")],
     });
+    lines.truncate(usize::from(size.height));
     lines
 }
 
@@ -161,13 +165,18 @@ let days = [("Mon", [Some(3.0), Some(1.0)]), ("Tue", [Some(12.0), None])];
 let lines = draw_walks(&days, &mut DataTableState::new(), Size::new(40, 12), &theme);
 assert_eq!(lines.len(), 12);
 assert_eq!(lines[1].to_string(), "Mon  │   [3.0]      1.0");
+for height in 0..=12 {
+    let size = Size::new(40, height);
+    let lines = draw_walks(&days, &mut DataTableState::new(), size, &theme);
+    assert!(lines.len() <= usize::from(height), "{height}: {}", lines.len());
+}
 ```
 
 ## Trend report
 
-What a command prints. `WidthLimit::Natural` cuts nothing and leaves the app's
-text alone, so the output can be piped. Print the text of the lines, or turn
-their styles into escape codes when the output is a terminal.
+What a command prints to a file or a pipe. `WidthLimit::Natural` cuts nothing
+and passes the app's text through unchanged, so use it only there. For output to
+a terminal, pass `WidthLimit::Cells(width)` instead.
 
 ```rust
 use avandar_tui_charts::{BarChart, BarRow, build_sparkline, number_to_text};
@@ -186,7 +195,7 @@ fn write_report(days: &[(&str, Option<f64>)]) -> String {
         .map(|line| line.spans.iter().map(|span| span.content.as_ref()).collect())
         .collect();
 
-    let walked: Vec<f64> = values.iter().copied().flatten().collect();
+    let walked: Vec<f64> = values.iter().copied().flatten().filter(|km| km.is_finite()).collect();
     let num_days = u32::try_from(walked.len()).unwrap_or(u32::MAX);
     let average = (num_days > 0).then(|| walked.iter().sum::<f64>() / f64::from(num_days));
     rows.push(format!("Average: {} km", number_to_text(average, 1)));
@@ -196,6 +205,8 @@ fn write_report(days: &[(&str, Option<f64>)]) -> String {
 
 let report = write_report(&[("Mon", Some(3.0)), ("Tue", None), ("Wed", Some(6.0))]);
 assert!(report.ends_with("Average: 4.5 km\nTrend:   ▅ █"), "{report}");
+let report = write_report(&[("Mon", Some(3.0)), ("Tue", Some(f64::NAN)), ("Wed", Some(6.0))]);
+assert!(report.contains("Average: 4.5 km"), "{report}");
 assert!(write_report(&[("Mon\nTue", Some(3.0))]).contains("Mon\nTue"));
 ```
 

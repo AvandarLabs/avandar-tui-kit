@@ -14,10 +14,11 @@ pub struct TableChartSplit {
     pub num_chart_rows: u16,
 }
 
-/// Shares the rows of a panel. The chart keeps a third of the panel's height,
-/// at least 4 and at most 9 rows, or all but one of the free rows when there
-/// are fewer. The table takes what it needs of the rest, and the chart gets
-/// what is left over.
+/// Shares the rows of a panel. A panel of 10 or more rows first gives one row
+/// to a gap, if it has one free, and the rest is shared. The chart keeps a
+/// third of the panel's height, at least 4 and at most 9 rows, or all but one
+/// of the shared rows when there are fewer. The table takes what it needs of
+/// the rest, and the chart gets what is left over.
 ///
 /// `num_fixed_rows` is everything else in the panel: titles, table headers
 /// and hints. `num_body_lines` is what the table would show if it could: its
