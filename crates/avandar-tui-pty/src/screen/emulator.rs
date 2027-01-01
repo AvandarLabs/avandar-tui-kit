@@ -65,7 +65,9 @@ impl Emulator {
     /// Writes `text` below everything on the live screen, on rows of its own.
     ///
     /// The child's scroll region is lifted meanwhile: inside it, text would
-    /// overwrite the rows below the region or drop the ones it scrolls.
+    /// overwrite the rows below the region or drop the ones it scrolls. The
+    /// cursor ends no lower than the region, or the child's line feeds would
+    /// neither move it nor scroll.
     pub fn write_app_text(&mut self, text: &Text<'_>) {
         let child_style = self.parser.screen().attributes_formatted();
         let (top, bottom) = self.scroll_region();
@@ -73,6 +75,7 @@ impl Emulator {
         self.start_fresh_row();
         let pieces = OutputScanner::default().scan(text_to_output(text).as_bytes());
         self.apply(pieces);
+        self.scroll_cursor_up_to(bottom);
         self.set_scroll_region(top, bottom);
         self.parser.process(&child_style);
     }
@@ -229,16 +232,45 @@ impl Emulator {
         })
     }
 
+    /// With no scroll region set: scrolls the screen, into the history, until
+    /// the cursor's row is `row` or above.
+    fn scroll_cursor_up_to(&mut self, row: u16) {
+        let cursor = self.cursor();
+        let excess = cursor.y.saturating_sub(row);
+        if excess > 0 {
+            self.parser.process(format!("\x1b[{excess}S").as_bytes());
+            self.move_cursor(Position::new(cursor.x, row));
+        }
+    }
+
     /// The first and last row of the scroll region. The emulator does not tell,
-    /// so a copy of the screen is asked: in origin mode, positions stop at
-    /// the region's edges.
-    fn scroll_region(&self) -> (u16, u16) {
-        let mut copy = Self::new(SMALLEST_SIZE, 0);
-        *copy.parser.screen_mut() = self.parser.screen().clone();
-        copy.parser.process(b"\x1b[?6h");
-        let top = copy.cursor().y;
-        copy.parser.process(b"\x1b[65535;1H");
-        (top, copy.cursor().y)
+    /// so the cursor is sent up and down from each row until one is inside.
+    fn scroll_region(&mut self) -> (u16, u16) {
+        let full = (0, self.size().height - 1);
+        let (cursor_row, _) = self.parser.screen().cursor_position();
+        let region = (0..=full.1)
+            .map(|row| self.edges_from(row))
+            .find(|edges| *edges != full)
+            .unwrap_or(full);
+        self.move_to_row(cursor_row);
+        region
+    }
+
+    /// Where the cursor stops going up and going down from `row`: at the edges
+    /// of the region from inside it, at those of the screen from outside.
+    fn edges_from(&mut self, row: u16) -> (u16, u16) {
+        let [top, bottom] = [b"\x1b[65535A", b"\x1b[65535B"].map(|motion| {
+            self.move_to_row(row);
+            self.parser.process(motion);
+            self.parser.screen().cursor_position().0
+        });
+        (top, bottom)
+    }
+
+    /// Keeps the column, and pays no heed to origin mode.
+    fn move_to_row(&mut self, row: u16) {
+        let row = u32::from(row) + 1;
+        self.parser.process(format!("\x1b[{row}d").as_bytes());
     }
 
     /// Leaves the cursor, the origin mode and the saved cursor as they were.
