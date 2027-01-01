@@ -17,7 +17,8 @@ impl DocumentState {
         token_around(self.document.line_text(position.line)?, position.offset)
     }
 
-    /// The saved place, unless the last layout substituted another line.
+    /// The saved place while the character drawn under the cursor holds it,
+    /// or else the start of that character.
     fn token_position(&self) -> Option<DocumentPosition> {
         let saved = self.cursor()?;
         if self.layout_key.is_none() {
@@ -26,10 +27,11 @@ impl DocumentState {
         let cell = self.cursor_cell()?;
         let row = self.rows().get(cell.row)?;
         let line = row.document_line();
-        if line == saved.line {
+        let drawn = row.source_at(cell.column)?;
+        if line == saved.line && drawn.contains(&saved.offset) {
             return Some(saved);
         }
-        let offset = row.source_at(cell.column)?.start;
+        let offset = drawn.start;
         Some(DocumentPosition { line, offset })
     }
 

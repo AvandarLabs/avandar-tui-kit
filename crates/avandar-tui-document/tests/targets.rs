@@ -267,3 +267,47 @@ fn what_only_looks_like_an_address_is_left_out() {
         ["https://é.example"]
     );
 }
+
+/// The token after moving `num_right` at one width and laying out at another.
+fn token_after_resize(
+    document: Document,
+    first_width: u16,
+    num_right: u16,
+    width: u16,
+) -> Option<String> {
+    let mut state = create_view(document, first_width, 9);
+    if num_right > 0 {
+        let _ = state.apply(DocumentMotion::Right(num_right));
+    }
+    state.lay_out(ratatui::layout::Size::new(width, 9), &common::dark_theme());
+    state.token_under_cursor().map(str::to_owned)
+}
+
+#[test]
+fn a_resize_names_the_token_shown_under_the_cursor() {
+    let path = Some("src/main.rs".to_owned());
+    // Onto a space the wrap drops, and past the end of a line.
+    for (text, num_right) in [("see src/main.rs", 3), ("src/main.rs", 20)] {
+        let document = Document::from_text(text);
+        assert_eq!(
+            token_after_resize(document, 30, num_right, 11),
+            path,
+            "{text}"
+        );
+    }
+    let visible = Document::from_text("see src/main.rs");
+    assert_eq!(token_after_resize(visible, 30, 3, 30), None);
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn an_empty_first_field_names_the_token_shown_under_the_cursor() {
+    for width in [30, 8] {
+        let document = Document::from_markdown(
+            "| | src/main.rs |\n|-|-|",
+            avandar_tui_document::MarkdownSettings::default(),
+        );
+        let token = token_after_resize(document, width, 0, width);
+        assert_eq!(token.as_deref(), Some("src/main.rs"), "{width}");
+    }
+}
