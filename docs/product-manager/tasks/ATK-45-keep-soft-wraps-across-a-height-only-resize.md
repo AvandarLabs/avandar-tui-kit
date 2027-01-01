@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [bug]
 estimate: 3
 project: PROJ-1
-milestone:
+milestone: MS-7
 cycle:
 parent:
 github:
@@ -29,6 +29,7 @@ Reproduction: feed `ab` + U+4E2D into 4x4, grow to 4x5, feed `e`: actual "ab e",
 ## Acceptance criteria
 
 - [ ] Retained rows keep wrap flags and the pending end-of-line position on growth and on a shrink that cuts only blank rows.
+- [ ] Checked on both grids, shown and hidden, on growth and on a shrink that cuts only blank rows, for a full narrow row, a wide character that did not fit and the wrapped emoji cluster. A change of width still drops the flags.
 
 ## Notes
 
@@ -39,3 +40,4 @@ Reproduction: feed `ab` + U+4E2D into 4x4, grow to 4x5, feed `e`: actual "ab e",
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 placed in slice `m7-pty-render`, before its Task 1; check tightened.

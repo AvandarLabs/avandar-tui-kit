@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [bug]
 estimate: 3
 project: PROJ-1
-milestone:
+milestone: MS-7
 cycle:
 parent:
 github:
@@ -30,9 +30,14 @@ Who: anyone running a curses program with borders in a pane. Due before m7-pty-r
 
 Remedy: first one docs row per dropped sequence; then translate the 31 line-drawing characters in the scanner while ESC ( 0 is on (own state, tested table).
 
+`CSI Ps b` (repeat the last character) is dropped too, and that loses text: with the current ncurses `xterm-256color` description and the `C` locale, sixteen `a` arrive as one and a border of 28 as `lqk`.
+
 ## Acceptance criteria
 
 - [ ] `ESC ( 0 lqqk ESC ( B` gives the box characters, also when cut at every byte; a new child starts without it.
+- [ ] `CSI Ps b` repeats the last printed character in its current style, also while `ESC ( 0` is on and when cut at every byte.
+- [ ] Its count is cut to what the screen can hold, so a count of 65535 takes no noticeable time.
+- [ ] `CSI Z`, `CSI ? 7 l` and `CSI 3 J` have rows in the limits table of `docs/pty.md`; implementing them can wait.
 
 ## Notes
 
@@ -43,3 +48,4 @@ Remedy: first one docs row per dropped sequence; then translate the 31 line-draw
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 placed in slice `m7-pty-render`, before its Task 5; added `CSI Ps b`.

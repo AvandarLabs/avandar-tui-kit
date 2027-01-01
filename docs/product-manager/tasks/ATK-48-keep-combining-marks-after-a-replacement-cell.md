@@ -39,3 +39,4 @@ Reproduction: feed "a<U+FFFD><U+0301>b" into 8x3: live_text is "a<U+FFFD>b". Sam
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 for triage: `PaneCell::text` is a public `&str` into the emulator's cell, so the repair probably needs another type; cheapest before the first release.

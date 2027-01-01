@@ -1,7 +1,7 @@
 ---
 id: ATK-7
 title: Build and adopt avandar-tui-pty
-status: todo
+status: in-progress
 priority: medium
 assignee: jpsyx
 labels: [feature, terminal, release, adoption]
@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: [ATK-3, ATK-4]
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2027-01-01
 ---
 
 # ATK-7: Build and adopt avandar-tui-pty

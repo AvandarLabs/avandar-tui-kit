@@ -20,13 +20,12 @@ updated: 2027-01-01
 
 ## Description
 
-Found while reviewing slice `m7-pty-encoding`. In `Emulator::resize` and `keep_cursor_row` (`crates/avandar-tui-pty/src/screen/emulator.rs`), when rows scroll off the top because the pane got lower, a cursor saved with `ESC 7` stays at its old row, so `ESC 8` returns below the text it belonged to. A one-row scroll region also becomes the full screen. Not yet reproduced by a test.
+Found while reviewing slice `m7-pty-encoding`. In `Emulator::resize` and `keep_cursor_row` (`crates/avandar-tui-pty/src/screen/emulator.rs`), when rows scroll off the top because the pane got lower, a cursor saved with `ESC 7` stays at its old row, so `ESC 8` returns below the text it belonged to. Reproduction: in 10x6, print `r0` to `r5` with `ESC 7` after `r2`, shrink to 10x5, `ESC 8`, `X` gives `r3X`, expected `r2X`.
 
 ## Acceptance criteria
 
-- [ ] A test first saves, shrinks, restores and prints, and shows the fault.
+- [ ] A test of the reproduction above fails first.
 - [ ] The saved cursor moves up with its rows, clamped to the top.
-- [ ] A scroll region set by the child stays as narrow as the new height allows.
 
 ## Notes
 
@@ -37,3 +36,4 @@ Found while reviewing slice `m7-pty-encoding`. In `Emulator::resize` and `keep_c
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 kept only the saved cursor; the scroll region behaves as the library does.

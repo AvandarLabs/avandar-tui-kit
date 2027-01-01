@@ -215,8 +215,9 @@ request.
 
 A late release delays nothing but the switches. `m2-first-release` comes after
 the last toolkit slice in the plan, and if it is authorized sooner it runs
-between two waves, after `m6-tasks-reaping` and while no other slice has the
-manifests open. An early authorization cannot waive ATK-34.
+between two waves, after `m6-tasks-reaping` and `m7-pty-render` and while
+no other slice has the manifests open. An early authorization cannot waive
+ATK-34 or ATK-44.
 
 ## Shared interfaces and invariants
 
@@ -1083,7 +1084,7 @@ answered.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m5-charts-series` | The crate with `format`, `bar`, `sparkline`, `stripes` and `columns` | No plot, no tables. Not in the umbrella yet. | `m4-style` |
-| `m5-charts-tables` | Correct the average row and update the charts spec (ATK-42), then `plot` and `table`, the dashboard and version recipes, the umbrella's `charts` | Completes the crate | `m5-charts-series` |
+| `m5-charts-tables` | Apply the chart spec’s average row rule (ATK-42), then `plot` and `table`, the dashboard and version recipes, the umbrella's `charts` | Completes the crate | `m5-charts-series` |
 | `m5-huckleberry-text-charts` | Format helpers, trends, stripes and the receipt table | Pin the ATK-42 fix and verify the dashboard markers and legend against the measured glyphs. Piped output stays byte for byte the same. | `m5-charts-tables`, `m4-huckleberry-theme` |
 | `m5-huckleberry-plots` | The daily columns, the comparison line plot and the curve smoothing under it | Requires the ATK-42 correction in the pinned toolkit. Verify dots and scale together. The metric catalog stays. | `m5-huckleberry-text-charts`, `m5-charts-tables` |
 | `m5-huckleberry-data-table` | The browsable table with grouped headers | The metric catalog stays | `m5-huckleberry-plots` |
@@ -1103,8 +1104,8 @@ answered.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m7-pty-encoding` | The crate with `error`, `env`, `keys`, `paste`, `screen`, `queries`, `supervise` and the program lookup. Check replacement cells and resizes on both grids. | Pure tests without a child. Not in the umbrella yet. | `m4-style` |
-| `m7-pty-pane` | The Windows proofs first, then `pane` and `shutdown` with their threads, and a minimal `pane_lab` that proves input, resize, queries, tracked writes and cleanup in layers 3 to 7 | Only what the lab needs is drawn. Not in the umbrella yet. | `m7-pty-encoding`, `m3-term-labs` |
-| `m7-pty-render` | `render`, the `mouse` feature, the remaining `pane_lab` scenarios and the full matrix, the umbrella's `pty` and its `mouse` glue | Completes the crate | `m7-pty-pane` |
+| `m7-pty-pane` | Check error formatting before Task 3 (ATK-50), then the Windows proofs, `pane` and `shutdown` with their threads. Prove input, resize retries, cursor history, queries, tracked writes and cleanup in layers 3 to 7 with `pane_lab`. | Only what the lab needs is drawn. Not in the umbrella yet. | `m7-pty-encoding`, `m3-term-labs` |
+| `m7-pty-render` | Preserve wraps and distinguish hard breaks before `PaneSurface` (ATK-45, ATK-47). Add `render`, `mouse`, the remaining `pane_lab` scenarios and full matrix, then line drawing and repeat (ATK-44) before enabling `pty` and its `mouse` glue. | Completes the crate before any first release | `m7-pty-pane` |
 | `m7-dif-panes` | dif's agent pane and log pane are the toolkit's, bracketed paste is on and pastes are forwarded, and dif depends on the umbrella | Prompt typing stays until M8 | `m7-pty-render`, `m6-dif-watchers` |
 
 ### M8: `avandar-tui-agent`
@@ -1187,7 +1188,7 @@ umbrella's `mouse` glue they share.
 | --- | --- | --- | --- |
 | `brain-ratatui-030` | ratatui 0.30, crossterm 0.29, `tui-tree-widget` 0.24, `tui-term` 0.3 and `vt100` 0.16, in one change. Both manifests, `Cargo.toml` and `crates/brain-sync/Cargo.toml`, declare Rust 1.88. | No toolkit crate. The new versions draw an agent's faint text faint and keep the drawn cursor off rows of the history. A person sees nothing else change. | none |
 | `m13-brain-guard` | The guard, the panic hook, drawing on the controlling terminal. brain's present mouse setup, which leaves drags to the terminal, is a guard step of its own. | Fixes the missing restore after a crash. Bracketed paste stays off. | `brain-ratatui-030`, `m7-pty-render` |
-| `m13-brain-pane` | The pane with its environment, keys, paste, drawing, supervision and shutdown. The guard's bracketed paste step is turned on. | Keep the existing controller and preserve replacement cells and reply snapshots through a resize. | `m13-brain-guard` |
+| `m13-brain-pane` | The pane with its environment, keys, paste, drawing, supervision and shutdown. The guard's bracketed paste step is turned on. | Keep the existing controller and preserve replacement cells and reply snapshots through a resize. Check an immediate exit with observation delayed (BR-63) and the two-by-two minimum (BR-64). | `m13-brain-guard` |
 | `m13-brain-agent-input` | Input sequences, quoting, launch specs, adapters and resume evidence | Each active frontend keeps its stored key and launch rules. The three entries in `AgentKind::ALL` determine the set. Retired names stay retired. | `m13-brain-pane`, `m8-agent-control` |
 | `m13-brain-agent-control` | The controller, transport and registry | Two-phase launch with its checks stays possible | `m13-brain-agent-input` |
 | `m13-brain-style` | Roles, Oklab, wrapping, truncation and width math | Fixes width math | `m13-brain-agent-control` |
@@ -1206,7 +1207,7 @@ umbrella's `mouse` glue they share.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `roadmap-acceptance` | Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
-| `m2-first-release` | ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-34 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping` |
+| `m2-first-release` | ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-34 and ATK-44 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
 | `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
 | `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |
 | `brain-published-crates` | brain builds from one published version | The same. If `m13-brain-mouse` has started, this waits for it and builds on it. | `m2-first-release`, `m13-brain-cleanup` |

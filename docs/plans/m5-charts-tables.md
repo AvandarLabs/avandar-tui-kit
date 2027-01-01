@@ -46,7 +46,7 @@ cargo test --locked -p avandar-tui-charts --test parts -- --list
 ```
 
 Expected: one manifest line and every suite passes. Call the number of
-`parts` tests **B** (at least 50). Compare the later minimum counts with
+`parts` tests **B** (60 when the series landed). Compare the later minimum counts with
 this run. Keep the existing tests, including the average overlays,
 the cell drawing checks and both dependency checks.
 
@@ -54,7 +54,7 @@ the cell drawing checks and both dependency checks.
 
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
-| The private items under [Consumes](#consumes) are where `m5-charts-series` put them | `grep -nE "pub (const )?fn\|pub struct" crates/avandar-tui-charts/src/{cells,row,widget}.rs` | Change the `use` lines. Nothing else depends on where they are. |
+| The private items under [Consumes](#consumes) are where `m5-charts-series` put them | `grep -nE "pub(\(crate\))? (const )?fn\|pub struct" crates/avandar-tui-charts/src/{cells,row,widget}.rs` | Change the `use` lines. Nothing else depends on where they are. |
 | `find_unmeasured_glyph` covers U+252C, U+2510, U+253C, U+2524, U+2534 and U+2518 | Task 3 runs the test in `glyph.rs` | Draw U+2500 or U+2502 in its place, in `glyph.rs` and in the test's box, and change the [spec's table](../specs/avandar-tui-charts.md#glyphs) first. |
 | The root `README.md` has a crate table with a `ratatui-mouse` row | `grep -n "crates/ratatui-mouse/README.md) . .mouse" README.md` | Put the new row wherever the crates are listed. |
 | Every publishable crate is packaged together, with no list of names | `grep -n "publish --workspace" .github/workflows/ci.yml` and no `avandar-tui-widgets` in `release-plz.toml` | Add the crate to each list that names the others. |
@@ -183,7 +183,7 @@ pub use avandar_tui_charts as charts;
 
 | File | Create, change or delete | What it holds |
 | --- | --- | --- |
-| `docs/specs/avandar-tui-charts.md`, `crates/avandar-tui-charts/src/columns/grid.rs` | Change | Exact boundary rule and average row |
+| `crates/avandar-tui-charts/src/columns/grid.rs` | Change | Average row and integer comparisons |
 | `crates/avandar-tui-charts/src/plot/mod.rs` | Create | `LinePlot`, its series, markers, ticks and layout |
 | `.../src/plot/scale.rs`, `axis.rs`, `grid.rs`, `smooth.rs` | Create | Values to cells and the numbers beside the axis; the labels under it; strokes; `smooth_curve` |
 | `.../src/table/mod.rs` | Create | Re-exports |
@@ -209,35 +209,25 @@ pub use avandar_tui_charts as charts;
 - `DataTableState::apply` is the only code that writes the selection, and
   `record_size` never does.
 - The crate stays unpublished until Task 7, when everything is in it.
-- `README.md`, `Cargo.toml`, the umbrella's files and `docs/architecture.md` are
-  also changed by slices that run at the same time. When a rebase conflicts
-  there, keep the rows of both sides. For `Cargo.lock`, take the side of `main`
-  and run `cargo check -p avandar-tui-kit --features charts`.
+- Other slices also change `README.md`, `Cargo.toml`, the umbrella's files
+  and `docs/architecture.md`. When bringing in the latest `main`, keep
+  each crate's rows. For a lockfile conflict, start from `main`'s
+  `Cargo.lock` and run `cargo check -p avandar-tui-kit --features charts`.
+  Check the diff for the new chart dependency and unrelated upgrades.
 
 ## Tasks
 
 ### Task 0: Align the average with an equal bar (ATK-42)
 
-**Files:** `docs/specs/avandar-tui-charts.md` and, under
-`crates/avandar-tui-charts/`, `src/columns/grid.rs`,
-`tests/parts/main.rs` and new `tests/parts/average.rs`.
+**Files:** Under `crates/avandar-tui-charts/` change `src/columns/grid.rs`,
+`tests/parts/main.rs` and create `tests/parts/average.rs`.
 
-- [ ] **Step 1. Update the chart spec after the series slice has landed.**
-  Keep the formula in Columns. Add this sentence immediately after it.
-
-  > At an exact row boundary, floating-point rounding must leave the dots
-  > and their scale number on the top row filled by a bar of the same value.
-
-  Under “What a reader will notice”, change “Five” to “Six” and insert
-  this row **before** the plot axis row so the last change still describes
-  the sole piped exception. Add ATK-42 to the `m5-charts-tables` slice
-  and the Columns test row. Require this fix before `m5-huckleberry-plots`.
-
-  | Change | Slice | Test |
-  | --- | --- | --- |
-  | On the daily summary screen, dots and number move down one row where rounding put them above an equal bar. Piped output stays the same. | `m5-huckleberry-plots` | For 10, 8, 6, 8 on five plot rows, 10.0 is on the first and 8.0 beside the dots on the second. |
-
-  Preserve the dot contrast and the separate event and ruler rules.
+- [ ] **Step 1. Verify the boundary rule in the [chart spec](../specs/avandar-tui-charts.md#columns).**
+  Keep the floor formula and clamping. The dots and their number share
+  the top filled row of an equal bar at an exact boundary. The spec's
+  [six visible changes](../specs/avandar-tui-charts.md#what-a-reader-will-notice)
+  include the daily summary correction. Preserve the dot contrast and the
+  separate event and ruler rules. No piped bytes change for this fix.
 - [ ] **Step 2. Register `mod average;` in `tests/parts/main.rs`.**
   Put these tests in `tests/parts/average.rs`. Divisors 1, 10, 100 and
   7 exercise whole values, decimals and sums divided by seven.
@@ -263,6 +253,11 @@ fn average_dots_follow_exact_boundaries() {
     assert!(rows[0].trim_start().starts_with("10.0\u{2502}"));
     assert!(!rows[0].contains('\u{b7}'));
     assert_eq!(rows[1].trim_start(), format!("8.0\u{2502}{}", "\u{b7}".repeat(16)));
+    let chart = ColumnChart::new([10.0, 8.0, 6.0, 8.0].map(Some)).with_average(Some(8.0));
+    crate::support::check_part(
+        |size, theme| chart.to_lines(size, theme),
+        |theme| chart.to_widget(theme),
+    );
     for (peak, mean, height) in [(25, 7, 25), (10, 8, 5), (30, 21, 10), (49, 14, 7)] {
         for divisor in [1, 10, 100, 7] {
             for delta in [-1, 0, 1] {
@@ -283,17 +278,44 @@ fn check_row(peak: i32, scaled: i32, height: u16, divisor: i32) {
 }
 ```
 
-  Add a unit test beside `find_average_row`. For every `height` in
-  `1_u16..=30`, integer `peak` in `10_u32..=120` and `value` in
-  `0..=peak` compare all four scaled forms with the integer result
-  `((peak - value) * u32::from(height) / peak).min(u32::from(height - 1))`.
-  Include actual means of seven days with integer sums and unscaled
-  maxima. Keep negative, zero, above-maximum and one-row cases and check
-  the scale and dots in the widget as well as the line output.
+  Put this module beside `find_average_row` in `src/columns/grid.rs`.
+  Check both scaled pairs and actual seven-day sums against an unscaled
+  maximum. Use whole numbers for the expected row throughout.
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::find_average_row;
+
+    #[test]
+    fn average_rows_match_integer_arithmetic() {
+        for height in 1_u16..=30 {
+            for peak in 10_u32..=120 {
+                for divisor in [1_u32, 10, 100, 7] {
+                    for value in 0..=peak {
+                        let scale = f64::from(divisor);
+                        let expected = (peak - value) * u32::from(height) / peak;
+                        let row = find_average_row(f64::from(value) / scale, f64::from(peak) / scale, height);
+                        assert_eq!(u32::from(row), expected.min(u32::from(height - 1)));
+                    }
+                }
+                for sum in 0..=7 * peak {
+                    let expected = (7 * peak - sum) * u32::from(height) / (7 * peak);
+                    let row = find_average_row(f64::from(sum) / 7.0, f64::from(peak), height);
+                    assert_eq!(u32::from(row), expected.min(u32::from(height - 1)));
+                }
+            }
+        }
+        assert_eq!(find_average_row(-1.0, 10.0, 5), 4);
+        assert_eq!(find_average_row(12.0, 10.0, 5), 0);
+    }
+}
+```
 
 - [ ] **Step 3. Run `cargo test -p avandar-tui-charts --test parts average_dots_follow_exact_boundaries`.**
-  Confirm the misplaced dots obscure the maximum. Check the unit
-  comparison also fails before changing the formula's evaluation.
+  Confirm the misplaced dots obscure the maximum. Run
+  `cargo test -p avandar-tui-charts --lib average_rows_match_integer_arithmetic`
+  and require a row mismatch before changing the calculation.
 - [ ] **Step 4. Compute the distance from the bottom in `find_average_row`.**
   Bound the correction to floating-point error at the nearest integer.
   Preserve the floor rule everywhere else and use the existing clamp.
@@ -317,7 +339,7 @@ to_whole_cells(rows - top, height.saturating_sub(1))
   Require all tests, including at least B + 1 parts cases, to pass.
 
 ```sh
-git add docs/specs/avandar-tui-charts.md crates/avandar-tui-charts
+git add crates/avandar-tui-charts
 git commit -m "fix(charts): align the average with an equal bar at row boundaries"
 ```
 
@@ -4961,6 +4983,25 @@ ratatui and the `style` module of `avandar-tui-widgets`. The umbrella has it as
 In `docs/charts.md`, replace:
 
 ```markdown
+  agrees on its width, and what does not fit gives way in a fixed order: first
+  bars and strips get shorter, then a column goes, then the row is cut. A narrow
+```
+
+with:
+
+```markdown
+  agrees on its width. On a bar row the note is cut before the bars shorten.
+  Below four available cells the bars disappear, then the row itself is cut.
+  A strip shortens before losing a column. A narrow
+```
+
+Check this against `BarChart::measure` and `BarRow::to_line`. Only the
+label, figure and two spaces reserve cells before the bar width is set.
+The final cut includes the note. Keep `Natural` unchanged.
+
+In `docs/charts.md`, replace:
+
+```markdown
 | `ColumnChart` | As many as the height it is given | A size |
 ```
 
@@ -5123,8 +5164,15 @@ done.
 git add README.md docs/charts.md docs/architecture.md crates/avandar-tui-charts
 git commit -m "docs(charts): describe the plots and the tables"
 git push -u origin HEAD
-run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
-gh run watch "$run" --exit-status
+gh run list --commit "$(git rev-parse HEAD)" --event push --json databaseId,workflowName,headSha
+```
+
+Wait for the push run of the CI workflow on this exact head. If the list is
+empty, check for the run again. Confirm the workflow name in the CI file.
+
+```sh
+run=$(gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty') || exit 1
+test -n "$run" && gh run watch "$run" --exit-status
 ```
 
 Expected: every job succeeds on macOS, Linux and Windows, and the packaging step

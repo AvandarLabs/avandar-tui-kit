@@ -1,7 +1,9 @@
 //! An app with a look of its own keeps it when the terminal answers late, in
 //! the palette it was made for and in no other.
 
-mod support;
+mod support {
+    pub mod themes;
+}
 
 use std::collections::HashSet;
 
