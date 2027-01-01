@@ -37,3 +37,25 @@ fn job_settings_default_to_a_two_second_drop_wait() {
 
     assert_ne!(settings, JobSettings::default());
 }
+
+#[cfg(feature = "process")]
+#[test]
+fn a_child_has_limits_unless_told_otherwise() {
+    use avandar_tui_tasks::{OutputOverflow, ProcessInput, ProcessSettings, StreamMode};
+
+    let mut settings = ProcessSettings::default();
+    assert_eq!(settings.stdin, ProcessInput::Empty);
+    assert_eq!(settings.stdout, StreamMode::Capture);
+    assert_eq!(settings.stderr, StreamMode::Capture);
+    assert_eq!(settings.output_limit, 65_536);
+    assert_eq!(settings.overflow, OutputOverflow::Truncate);
+    assert_eq!(settings.line_limit, 8_192);
+    assert_eq!(settings.num_lines_kept, 1_000);
+    assert_eq!(settings.timeout, None);
+    assert_eq!(settings.stream_grace, Duration::from_secs(2));
+    assert_eq!(settings.cleanup_budget, Duration::from_secs(1));
+
+    settings.timeout = Some(SHORT);
+
+    assert_ne!(settings, ProcessSettings::default());
+}
