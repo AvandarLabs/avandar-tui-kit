@@ -335,7 +335,7 @@ def finish_interactive_clean_exit(
     if exit_outcome["exitCode"] != 0:
         raise DriverRuntimeError(
             f"Expected exit code 0 on Ctrl+C clean exit, got {exit_outcome['exitCode']}.",
-            "Verify Ctrl+C exits interactive capability_probe cleanly.",
+            "Verify Ctrl+C exits the interactive probe cleanly.",
         )
     records = read_all_jsonl_records(session.host_log_path)
     has_summary = any(record.get("kind") == "summary" and record.get("mode") == "interactive" for record in records)

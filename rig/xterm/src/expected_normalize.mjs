@@ -105,7 +105,7 @@ function normalizeIdentitySection(identityRecord) {
   requirePlainSection(
     identityRecord,
     'identity',
-    'Run capability_probe to completion so all batch sections are recorded.',
+    'Run the capability probe to completion so all batch sections are recorded.',
   );
   return {
     os: String(identityRecord.os ?? ''),
@@ -357,7 +357,7 @@ export function normalizeProbeReport(rawInput) {
   const primaryBackgroundRecord = sectionsMap.background_color;
   const cellSizeRecord = sectionsMap.cell_size;
   if (!isPlainObject(primaryBackgroundRecord) || !isPlainObject(cellSizeRecord)) {
-    const missingHint = 'Ensure capability_probe completed all automated batch sections.';
+    const missingHint = 'Ensure the capability probe completed all automated batch sections.';
     throw createInvalidInputError("Missing 'background_color' or 'cell_size' section in probe report.", missingHint);
   }
   const backgroundColorRecord =

@@ -1,4 +1,4 @@
-"""The fixed mouse_lab gesture behind each scenario, driven through LabInput."""
+"""The fixed mouse lab gesture behind each scenario, driven through LabInput."""
 from __future__ import annotations
 
 from driver.iterm_window import has_popup_menu_window, query_iterm_windows

@@ -47,7 +47,7 @@ print_usage_block() {
     "${COLOR_HEADING}Examples:${COLOR_RESET}" \
     "  just linux cargo test --workspace --all-features" \
     "  just linux just check" \
-    "  just linux ./rig/xterm/run-tmux.sh full capability_probe" \
+    "  just linux ./rig/xterm/run-tmux.sh full <program>" \
     "  ./rig/linux/run.sh --rebuild tmux -V"
 }
 

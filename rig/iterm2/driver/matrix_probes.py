@@ -1,4 +1,4 @@
-"""Milestone 0 matrix sweep (`just iterm2 capability_probe matrix`) for rows 1, 4-7, 9-13, 19-20."""
+"""Milestone 0 matrix sweep (the probe's `matrix` scenario) for rows 1, 4-7, 9-13, 19-20."""
 
 from __future__ import annotations
 

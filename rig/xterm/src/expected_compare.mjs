@@ -125,7 +125,7 @@ export function buildExpectedCompareHelpText(theme) {
     `  ${theme.bold}node rig/xterm/src/expected_compare.mjs${theme.reset} --normalize <input-report-or-->`,
     '',
     `${theme.heading}Purpose:${theme.reset}`,
-    '  Normalize capability_probe reports (JSON or JSONL) and verify exact capability parity against rig/expected/*.json.',
+    '  Normalize capability probe reports (JSON or JSONL) and verify exact capability parity against rig/expected/*.json.',
     '',
     `${theme.heading}Arguments:${theme.reset}`,
     `  ${theme.accent}<actual-report-or-->${theme.reset}   Path to live JSON/JSONL probe output, or '-' to read from stdin`,
@@ -142,7 +142,7 @@ export function buildExpectedCompareHelpText(theme) {
     '',
     `${theme.heading}Examples:${theme.reset}`,
     '  node rig/xterm/src/expected_compare.mjs target/ci-event-logs/macos/stdout-xterm.json rig/expected/xterm-macos.json',
-    '  ./rig/orca/run.sh capability_probe | node rig/xterm/src/expected_compare.mjs - rig/expected/orca.json',
+    '  ./rig/orca/run.sh <program> | node rig/xterm/src/expected_compare.mjs - rig/expected/orca.json',
     '  node rig/xterm/src/expected_compare.mjs --normalize target/windows-ci/latest-windows-xterm.json',
   ].join('\n');
 }

@@ -347,7 +347,7 @@ fn expected_baselines_preserve_empirical_terminal_invariants() {
 }
 
 #[test]
-fn ci_workflow_verifies_all_seven_ci_hosted_expected_baselines() {
+fn ci_workflow_runs_every_lab_in_all_seven_hosted_configurations() {
     let workspace_root = repository_root();
     for script_relative_path in [
         "rig/xterm/src/expected_compare.mjs",
@@ -360,16 +360,17 @@ fn ci_workflow_verifies_all_seven_ci_hosted_expected_baselines() {
 
     let workflow_contents =
         fs::read_to_string(workspace_root.join(".github/workflows/ci.yml")).unwrap();
-    for expected_ci_baseline in [
-        "rig/expected/xterm-linux.json",
-        "rig/expected/xterm-tmux-stock-linux.json",
-        "rig/expected/xterm-tmux-full-linux.json",
-        "rig/expected/xterm-macos.json",
-        "rig/expected/xterm-tmux-stock-macos.json",
-        "rig/expected/xterm-tmux-full-macos.json",
-        "rig/expected/xterm-windows.json",
+    // `run_labs.mjs` compares each report with the baseline its lab file names.
+    for (configuration, expected_count) in [
+        ("run_labs.mjs --log-dir", 3),
+        ("run_labs.mjs --tmux stock --log-dir", 2),
+        ("run_labs.mjs --tmux full --log-dir", 2),
     ] {
-        assert!(workflow_contents.contains(expected_ci_baseline));
+        assert_eq!(
+            workflow_contents.matches(configuration).count(),
+            expected_count,
+            "ci.yml: {configuration}"
+        );
     }
 }
 

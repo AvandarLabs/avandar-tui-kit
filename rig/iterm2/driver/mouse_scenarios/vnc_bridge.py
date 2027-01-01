@@ -1,4 +1,4 @@
-"""One persistent vncdotool connection for a whole mouse_lab session."""
+"""One persistent vncdotool connection for a whole mouse lab session."""
 from __future__ import annotations
 
 import json
