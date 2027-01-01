@@ -228,12 +228,14 @@ fn push_wrapped_cells(
     let num_cells = u16::try_from(num_cells).unwrap_or(u16::MAX);
     let mut column = 0;
     while column < num_cells {
-        let character = wrapped.source_at(column);
+        // Compare what the cells stand for, not where the wrapper saw them:
+        // each space of an expanded tab has its own prepared range.
+        let character = prepared.to_source(wrapped.source_at(column));
         let mut end = column + 1;
-        while end < num_cells && wrapped.source_at(end) == character {
+        while end < num_cells && prepared.to_source(wrapped.source_at(end)) == character {
             end += 1;
         }
-        match prepared.to_source(character) {
+        match character {
             Some(source) => builder.push_whole_cells(source, u32::from(end - column)),
             None => builder.push_added_cells(u32::from(end - column)),
         }
@@ -260,5 +262,33 @@ fn push_byte_cells(builder: &mut RowBuilder, prepared: &PreparedLine, range: Ran
             }
             PreparedSource::Added(num_bytes) => builder.push_added_cells(to_columns(num_bytes)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::row::DrawnText;
+
+    #[test]
+    fn a_tab_in_a_row_that_is_not_ascii_is_one_piece() {
+        let theme = Theme::from_palette(Palette::Dark);
+        let settings = DocumentSettings::default();
+        let rules = LayoutRules {
+            width: 20,
+            theme: &theme,
+            settings: &settings,
+        };
+        let rows = lay_out_line(&LogicalLine::from_plain_text("界\tx"), 0, rules);
+        let tabs: Vec<_> = rows[0]
+            .drawn_text()
+            .filter(|drawn| drawn.source == (3..4))
+            .collect();
+        let tab = DrawnText {
+            column: 2,
+            num_cells: 2,
+            source: 3..4,
+        };
+        assert_eq!(tabs, [tab]);
     }
 }
