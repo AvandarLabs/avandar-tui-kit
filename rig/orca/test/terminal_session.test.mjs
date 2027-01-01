@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { withOrcaSession } from '../labs/support/terminal_session.mjs';
+import { createOrcaDriver, withOrcaSession } from '../labs/support/terminal_session.mjs';
 
 function createRuntime(close, overrides = {}) {
   return {
@@ -63,4 +63,27 @@ test('a signal while a passed run closes its terminal still stops the run', asyn
   const { error } = await runFailingSession(t, runtime, async () => 'passed');
   assert.equal(error?.message, 'stopped by SIGTERM');
   assert.equal(error.isStop, true);
+});
+
+// Refuses '--tab' as Orca does once it has dropped the pane of an ended program.
+const STALE_TAB_ORCA = `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$0.calls"
+if [[ "$*" == *--tab* ]]; then printf 'terminal_handle_stale\\n' >&2; exit 1; fi
+printf '{"ok":true,"result":{}}\\n'
+`;
+
+test('a terminal whose pane is gone is closed without --tab', {
+  skip: process.platform === 'win32' && 'the mock orca is a shell script',
+}, async (t) => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'orca-stale-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const orcaBinary = path.join(directory, 'orca');
+  writeFileSync(orcaBinary, STALE_TAB_ORCA);
+  chmodSync(orcaBinary, 0o755);
+  const driver = createOrcaDriver({ orcaBinary, title: 'test', timeoutMs: 10_000 });
+  await driver.close('term_test');
+  assert.deepEqual(readFileSync(`${orcaBinary}.calls`, 'utf8').trim().split('\n'), [
+    'terminal close --terminal term_test --tab --json',
+    'terminal close --terminal term_test --json',
+  ]);
 });

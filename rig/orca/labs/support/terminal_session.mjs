@@ -73,7 +73,10 @@ export function createOrcaDriver({ orcaBinary, title, timeoutMs, abortSignal }) 
         ['wait', '--terminal', handle, '--for', 'exit', '--timeout-ms', String(timeoutMs)], timeoutMs * 2);
       assert.equal(wait?.satisfied, true, `the terminal did not exit within ${timeoutMs}ms`);
     },
-    close: (handle) => call(['close', '--terminal', handle, '--tab']),
+    // Orca can drop the pane of a program that has ended. '--tab' then finds
+    // none, while the terminal itself still has to be closed.
+    close: (handle) => call(['close', '--terminal', handle, '--tab'])
+      .catch(() => call(['close', '--terminal', handle])),
   };
 }
 
@@ -178,7 +181,7 @@ async function closeSession(driver, terminalHandle, { tmuxBinary }, socketName) 
     if (terminalHandle !== null) {
       await driver.close(terminalHandle).catch((error) => process.stderr.write(
         `\u26a0\ufe0f Could not close the Orca terminal '${terminalHandle}': ${error.message}\n`
-        + `  Close it with 'orca terminal close --terminal ${terminalHandle} --tab'.\n`));
+        + `  Close it with 'orca terminal close --terminal ${terminalHandle}'.\n`));
     }
   }
 }
