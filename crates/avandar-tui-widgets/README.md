@@ -44,7 +44,8 @@ were measured to be the same in iTerm2, xterm.js, tmux and the Windows console.
 The exceptions are flags, which the Windows console gives more cells, and
 letters whose mark has no one-character form (`q` with an acute accent, pointed
 Hebrew, Thai and Devanagari vowel signs): they stay as they are, and the
-Windows console may give the mark a cell of its own.
+Windows console may give the mark a cell of its own. Separate-letter Hangul
+and keycaps were not measured.
 Each wrapped row still knows which text every cell came from, so a copy gives
 the original back.
 
