@@ -6911,6 +6911,8 @@ const type = (keys, until = null) => ({ action: 'type', value: keys, until });
 /** Looks once the frame after a copy is shown, and at each clipboard named. */
 const lookAtCopy = (clipboards, key = 'c') => ({ ...createLookStep('copied', { last_event: `Char('${key}')` }), clipboards });
 const setVariables = (...assignments) => assignments.flatMap((assignment) => ['--environment', assignment]);
+/** Over SSH only the terminal is asked, so no tool of this machine is started. */
+const REMOTE_SESSION = setVariables('SSH_TTY=lab');
 ```
 
 In `rig/xterm/src/labs/term_lab/input_runs.mjs`, replace:
@@ -6947,9 +6949,6 @@ function nameClipboards({ terminal, tmux }, text) {
 }
 
 const COPY = createPressStep('c', { kind: 'clipboard' });
-/** Over SSH only the terminal is asked, so no tool of this machine is started. */
-const REMOTE_SESSION = setVariables('SSH_TTY=lab');
-
 function createCopyRun(name, configuration, overrides) {
   const form = findOsc52Form(configuration);
   const text = form === null ? null : COPIED_TEXTS.lines;
@@ -7045,6 +7044,37 @@ with:
   'clipboard-tools': listToolRuns,
 ```
 
+A paste that arrives as keys must not reach a clipboard tool. In
+`rig/xterm/src/labs/term_lab/input_runs.mjs`, replace:
+
+```js
+    createRun('paste', {
+      steps: [
+```
+
+with:
+
+```js
+    // Their texts have a c, which as a key would start a clipboard tool.
+    createRun('paste', {
+      args: REMOTE_SESSION,
+      steps: [
+```
+
+In `rig/xterm/src/labs/term_lab/input_runs.mjs`, replace:
+
+```js
+    createRun('paste-emoji', { steps: [paste('a crab 🦀 and its text'), FENCE, createPressStep('q')] }),
+```
+
+with:
+
+```js
+    createRun('paste-emoji', {
+      args: REMOTE_SESSION, steps: [paste('a crab 🦀 and its text'), FENCE, createPressStep('q')],
+    }),
+```
+
 In `rig/xterm/src/labs/term_lab/runs.mjs`, replace:
 
 ```js
@@ -7081,6 +7111,9 @@ In `takeStep`, pass `step.clipboards` as the third argument of
 if (step.clipboards && !matchesPattern(look.clipboards, step.clipboards)) return false;
 ```
 
+When a look never sees what it waited for, name `look.clipboards` beside the
+rows in the message.
+
 Keep `isFrameShown(look, records, step.drawn_for)`, the tmux 3.3 paste
 check and the final assertion on the last sample. Both conditions must
 hold in that sample. The saved evidence must pass `checkFrameSeen`
@@ -7096,12 +7129,20 @@ import { spawnSync } from 'node:child_process';
 const READ_COMMAND = '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false);'
   + ' [Console]::Out.Write((Get-Clipboard -Raw))';
 
-/** Returns the text on the Windows clipboard, with `\n` for a line break. */
-export function readSystemClipboard() {
-  const outcome = spawnSync('powershell.exe', ['-NoProfile', '-Command', READ_COMMAND], { encoding: 'utf8' });
-  if (outcome.status !== 0) {
-    throw new Error(`Get-Clipboard failed: ${outcome.error?.message ?? outcome.stderr}`);
-  }
+/** Longer than Windows PowerShell needs to start, and shorter than a look waits. */
+const READ_TIMEOUT_MS = 10_000;
+
+/**
+ * Returns the text on the Windows clipboard, with `\n` for a line break, or why
+ * it cannot be read. A look reads again until its text is there.
+ */
+export function readSystemClipboard({ spawn = spawnSync, environment = process.env } = {}) {
+  // Under PowerShell 7, its module path would keep 5.1 from loading Get-Clipboard.
+  const env = Object.fromEntries(
+    Object.entries(environment).filter(([name]) => name.toLowerCase() !== 'psmodulepath'));
+  const outcome = spawn('powershell.exe', ['-NoProfile', '-Command', READ_COMMAND],
+    { encoding: 'utf8', env, timeout: READ_TIMEOUT_MS });
+  if (outcome.status !== 0) return `unreadable: ${outcome.error?.message ?? outcome.stderr}`;
   return outcome.stdout.replaceAll('\r\n', '\n');
 }
 ```
@@ -7680,8 +7721,9 @@ with:
 Create `crates/avandar-tui-term/examples/term_lab/stub_tools.rs`:
 
 ```rust
-//! The laboratory in the place of the system's clipboard tools, so that no run
-//! touches the clipboard of the machine it runs on.
+//! The laboratory in the place of the system's clipboard tools, so that a run
+//! with them touches no clipboard. The `clipboard-tools` runs on Windows have no
+//! stand-ins and do write the real one.
 //!
 //! A supervisor puts copies of this program into a directory under the names of
 //! the tools, and starts its child with nothing else on `PATH`. A copy knows by

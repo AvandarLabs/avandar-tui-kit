@@ -35,6 +35,8 @@ const type = (keys, until = null) => ({ action: 'type', value: keys, until });
 /** Looks once the frame after a copy is shown, and at each clipboard named. */
 const lookAtCopy = (clipboards, key = 'c') => ({ ...createLookStep('copied', { last_event: `Char('${key}')` }), clipboards });
 const setVariables = (...assignments) => assignments.flatMap((assignment) => ['--environment', assignment]);
+/** Over SSH only the terminal is asked, so no tool of this machine is started. */
+const REMOTE_SESSION = setVariables('SSH_TTY=lab');
 
 /** With whole pastes off, every terminal types a paste. */
 const createPasteAsKeysRun = (name, text) => createRun(name, {
@@ -54,13 +56,17 @@ function listPasteRuns({ platform }) {
   // The Windows console takes seven characters at once, as a short paste does.
   const typeKeys = platform === 'windows' ? { ...type(TYPED_KEYS), action: 'paste' } : type(TYPED_KEYS);
   return [
+    // Their texts have a c, which as a key would start a clipboard tool.
     createRun('paste', {
+      args: REMOTE_SESSION,
       steps: [
         paste('one line'), paste('first line\nsecond line\n\nfourth line'), paste('é ñ 界 你好 ─ ü'),
         typeKeys, FENCE, createPressStep('q'),
       ],
     }),
-    createRun('paste-emoji', { steps: [paste('a crab 🦀 and its text'), FENCE, createPressStep('q')] }),
+    createRun('paste-emoji', {
+      args: REMOTE_SESSION, steps: [paste('a crab 🦀 and its text'), FENCE, createPressStep('q')],
+    }),
     // Where a paste arrives as keys, a busy machine may pause for longer than an app would wait.
     createRun('paste-long', { args: ['--paste-gap', '2000'], steps: [paste(LONG_TEXT), FENCE, createPressStep('q')] }),
     // Shorter on Linux, see PASTE_AS_KEYS_BEYOND_ONE_READ_RUN.
@@ -143,8 +149,6 @@ function nameClipboards({ terminal, tmux }, text) {
 }
 
 const COPY = createPressStep('c', { kind: 'clipboard' });
-/** Over SSH only the terminal is asked, so no tool of this machine is started. */
-const REMOTE_SESSION = setVariables('SSH_TTY=lab');
 
 function createCopyRun(name, configuration, overrides) {
   const form = findOsc52Form(configuration);

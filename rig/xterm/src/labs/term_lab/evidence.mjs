@@ -86,7 +86,7 @@ async function takeStep(session, run, step, looks) {
     };
     const look = await lookUntil(session, isExpected, step.clipboards);
     assert.ok(isExpected(look), `${run.name}: the look '${step.value}' never saw what it waited for, `
-      + `with the rows ${JSON.stringify(look.rows)}`);
+      + `with the rows ${JSON.stringify(look.rows)} and the clipboards ${JSON.stringify(look.clipboards)}`);
     looks[step.value] = look;
     return;
   }

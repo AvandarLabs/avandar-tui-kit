@@ -159,3 +159,11 @@ test('on Linux the paste that arrives as keys stays within one read, and the ful
   assert.equal(Buffer.byteLength(findText(PASTE_AS_KEYS_BEYOND_ONE_READ_RUN)), 4079);
   assert.ok(!Object.hasOwn(linux, PASTE_AS_KEYS_BEYOND_ONE_READ_RUN.name), 'no scenario lists it');
 });
+
+test('a paste with a c in it cannot reach a clipboard tool, should it arrive as keys', () => {
+  ['linux', 'macos', 'windows'].forEach((platform) => {
+    listRuns('paste', { ...DIRECT_CONFIGURATION, platform })
+      .filter((run) => run.steps.some(({ action, value }) => ['paste', 'type'].includes(action) && /c/i.test(value)))
+      .forEach((run) => assert.ok(run.args.includes('SSH_TTY=lab'), `${platform}: ${run.name}`));
+  });
+});

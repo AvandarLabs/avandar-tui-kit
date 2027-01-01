@@ -277,3 +277,10 @@ test('a copy needs its own frame and the complete clipboard', async () => {
     assert.throws(() => checkRun(options.scenarioName, run, evidence), /whole in 'copied'/);
   }
 });
+
+test('a look that never sees its clipboard says what it held', async () => {
+  const [options] = COPY_CASES;
+  await assert.rejects(drive(options.scenarioName, {
+    ...options, screen: getLastRows, readClipboards: async () => ({ terminal: 'half' }),
+  }), /and the clipboards \{"terminal":"half"\}/);
+});

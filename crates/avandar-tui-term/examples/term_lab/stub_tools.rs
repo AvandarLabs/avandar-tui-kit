@@ -1,5 +1,6 @@
-//! The laboratory in the place of the system's clipboard tools, so that no run
-//! touches the clipboard of the machine it runs on.
+//! The laboratory in the place of the system's clipboard tools, so that a run
+//! with them touches no clipboard. The `clipboard-tools` runs on Windows have no
+//! stand-ins and do write the real one.
 //!
 //! A supervisor puts copies of this program into a directory under the names of
 //! the tools, and starts its child with nothing else on `PATH`. A copy knows by
