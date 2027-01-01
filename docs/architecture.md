@@ -17,6 +17,7 @@ CHANGELOG.md            one changelog for the whole workspace
 justfile                one-command entry points for every check and test layer
 crates/
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
+├── avandar-tui-tasks/  background work on threads: tasks, watchers, debouncers, jobs
 └── ratatui-mouse/      reporting, selection, keyboard select mode, pane routing
 docs/
 ├── archive/            completed specs, moved from specs/ for reference
@@ -28,6 +29,7 @@ docs/
 ├── mouse.md            mouse integration, surfaces, routing, and laboratory contract
 ├── plans/              in-progress or queued implementation plans (deleted on completion)
 ├── specs/              unimplemented designs waiting to be built
+├── tasks.md            background work: which part for what, and the rules they share
 ├── terminals.md        the first-class terminals and platforms, and what each does
 ├── testing.md          the test layers, where each runs, and the rules for them
 ├── rules/              how code is written here
@@ -164,6 +166,21 @@ subjective release judgments are recorded in [testing](testing.md).
 | `crossterm` | Windows mouse console setup and restoration, and shared event types. |
 | `unicode-segmentation` | Grapheme boundaries for app-held-text selection. |
 | `vt100` | Borrowed emulator-backed surfaces behind feature `vt100`; no default feature. |
+
+## avandar-tui-tasks
+
+[Background work](tasks.md) for a UI that must never wait: a cancellable task,
+the last good reading, a watcher, two debouncers, job lanes with changes shown
+before they are saved, and input typed ahead. Every part is called by the app
+and returns values. The ones that need time to pass take an `Instant`, and the
+ones whose job is a thread say how many they start.
+
+`slot.rs` and `worker.rs` are private and hold the two things that are easy to
+get wrong: a value handed between threads without any of the app's code running
+under the lock, and a thread whose panic becomes a value.
+
+The crate uses the standard library alone. It is not published and not in the
+umbrella until it can also run child processes.
 
 ## Public READMEs and crate docs
 

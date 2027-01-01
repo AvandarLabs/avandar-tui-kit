@@ -1,6 +1,46 @@
 //! Background work for terminal apps, on plain threads.
+//!
+//! The app owns its event loop. It starts work, goes on drawing, and on each
+//! pass of the loop collects what is there. Nothing it calls on that path
+//! waits, and every way work can end arrives as a value.
+//!
+//! | To | Use |
+//! | --- | --- |
+//! | Run one check or read at a time, and cancel it | [`Task`] |
+//! | Keep showing the last good reading while a new one is on its way | [`LastGood`] |
+//! | Keep a value fresh on a thread | [`Watch`], read through [`LatestValue`] |
+//! | Hand a request from one thread to another, once | [`TakeOnce`] |
+//! | Act after events go quiet, or after a value holds still | [`Debouncer`], [`ValueDebouncer`] |
+//! | Queue changes that outlive their dialog, and show them early | [`JobLanes`], [`PendingChanges`] |
+//! | Keep what was typed before its question is ready | [`InputQueue`] |
+//!
+//! # What holds everywhere
+//!
+//! - Reading a result never waits.
+//! - Time is an argument, except in parts whose job is a thread. A part with a
+//!   `next_deadline` says when it wants to be called again.
+//! - Threads are named, and each part's docs say how many it starts: [`Task`]
+//!   one per start, [`Watch`] one, [`JobLanes`] one per running job.
+//! - Work and results are `Send + 'static`. The app's state stays on its own
+//!   thread.
+//! - Nothing of the app's runs under a lock.
+//! - `Debug` and `Display` never show text that came from somewhere else, such
+//!   as typed input or a panic's message. They show its length.
+//!
+//! # Panics in background work
+//!
+//! A panic becomes a [`TaskError`] or a [`WatchStatus`] after the panic hook
+//! has run, on the thread that panicked. A hook that gives the terminal back
+//! must therefore do so only for the thread that owns the terminal. In a build
+//! with `panic = "abort"` a panic ends the app, as it always does there. A
+//! second panic while the first is still unwinding ends it in any build.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
+
+/// Compiles the README's example.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;
 
 pub mod cancel;
 pub mod debounce;

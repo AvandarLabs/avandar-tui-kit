@@ -120,6 +120,12 @@ impl<T: Send + 'static> Task<T> {
 
     /// Cancels the work and forgets its result, without waiting. New work may
     /// start at once.
+    ///
+    /// A result that is ready and not collected is dropped by whichever side
+    /// lets go of it last, normally the thread that cancels or drops the task.
+    /// If its destructor panics there, the panic is swallowed, but the panic
+    /// hook has run on that thread. An app whose results can do that has a
+    /// hook that may give the terminal back there, and must set it up again.
     pub fn cancel(&mut self) {
         self.let_go();
     }

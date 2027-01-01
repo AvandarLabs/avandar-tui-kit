@@ -266,10 +266,12 @@ impl<T> Debug for Task<T>; // whether work is pending
   begins. Its result has nowhere to go, so an old answer can never be taken
   for a new one. Two runs can overlap: work that must not overlap with itself
   belongs in a [job lane](#jobs).
-- **Drop** cancels everything this task started, including work cancelled
-  earlier, and waits until those threads end or the drop wait is over. What is
-  left finishes unwatched. The wait gives a cancelled `run_process` time to
-  signal its child before the app exits. It proves nothing about that child.
+- **Drop** cancels pending work, and waits until every thread this task started
+  has ended, including those of work cancelled earlier, or the drop wait is
+  over. Work whose result was collected is over, so its token is left alone.
+  What is left finishes unwatched. The wait gives a cancelled `run_process`
+  time to signal its child before the app exits. It proves nothing about that
+  child.
 - `Default` is `new()`.
 
 ## `last_good`
@@ -607,10 +609,10 @@ impl<L, K, R, S> Debug for JobLanes<L, K, R, S>; // the two counts
   names it. Jobs in one lane start and settle in the order they were queued.
   Between lanes there is no order in time. `collect` looks at lanes in the
   order of `L`, so the app puts its changes before its previews.
-- **A worker that dies**, by a panic or a thread that would not start, is
-  called once more with the same request and `JobMode::Reconcile`. Nothing is
-  reported in between and the lane waits. If that one dies too, the job
-  settles with the error and the lane moves on.
+- **A worker that dies**, by a panic, a thread that would not start or a
+  request whose `Clone` panics, is called once more with the same request and
+  `JobMode::Reconcile`. Nothing is reported in between and the lane waits. If
+  that one dies too, the job settles with the error and the lane moves on.
 - **Ids outlive dialogs.** The app keeps what it needs under the id: the state
   of the dialog, the revision of the data it was looking at.
 - **Dropping** the lanes never starts what is queued. It waits up to
