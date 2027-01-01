@@ -230,7 +230,12 @@ impl Decision {
         let ended = match known.child {
             ChildState::Ended(status) => {
                 let grace = grace.get_or_insert_with(|| Deadline::after(now, self.stream_grace));
-                let is_over = !known.are_streams_open || grace.has_passed(now);
+                // A stream still open when the time was up counts as too long,
+                // however late this look comes.
+                let is_in_time = self
+                    .timeout
+                    .is_none_or(|(_, limit)| !limit.has_passed(now) || grace.0 < limit.0);
+                let is_over = !known.are_streams_open || (grace.has_passed(now) && is_in_time);
                 is_over.then_some(Outcome::Ended(status))
             }
             _ => None,
@@ -452,6 +457,50 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// A stream is open after the child's end at first. The first look after
+    /// that may come late, and must come to what an early one would have.
+    #[test]
+    fn a_late_look_does_not_change_what_a_run_came_to() {
+        let ended = ended().0;
+        let closed = Known {
+            cleanup: held().cleanup,
+            ..done()
+        };
+        // Timeout, grace, second look, what it finds, outcome. In ms.
+        for (timeout, grace, poll, known, expected) in [
+            (1990, 2000, 2005, held(), "timed out"),
+            (2000, 2000, 2000, held(), "timed out"),
+            (2000, 2000, 2005, held(), "timed out"),
+            (2003, 2000, 2005, held(), "ended"),
+            (60000, 2000, 2005, held(), "ended"),
+            (1990, 2000, 1995, held(), "timed out"),
+            (1990, 2000, 2005, closed, "ended"),
+        ] {
+            let now = Instant::now();
+            let timeout = Duration::from_millis(timeout);
+            let settings = ProcessSettings {
+                timeout: Some(timeout),
+                stream_grace: Duration::from_millis(grace),
+                ..ProcessSettings::default()
+            };
+            let mut decision = Decision::new(&settings, now);
+            let _ = decision.advance(held(), now);
+
+            let _ = decision.advance(known, now + Duration::from_millis(poll));
+
+            let expected = if expected == "ended" {
+                ended
+            } else {
+                Outcome::TimedOut(timeout)
+            };
+            assert!(
+                matches!(decision.stage, Stage::Ending { outcome, .. } if outcome == expected),
+                "{timeout:?}, {grace} ms grace, look at {poll} ms: {:?}",
+                decision.stage
+            );
+        }
     }
 
     #[test]
