@@ -1096,7 +1096,7 @@ check excludes lab and test directories so tests can name real examples.
 
 | Slice | Evidence required before the next slice starts |
 | --- | --- |
-| `m3-term-guard` | Start with the early-exit regression (ATK-25) and registry descriptions (ATK-33). Prove usage errors exit 2 on an interrupted diagnostic write and over several thousand loaded macOS runs (ATK-38). Before input work, explain and repair both color paths (ATK-30). Verify 20 loaded Orca tmux probes and 20 full tmux iTerm2 VM probes with answers. |
+| `m3-term-guard` | Start with the early-exit regression (ATK-25) and registry descriptions (ATK-33). Usage errors exiting 2 (ATK-38) is delivered and proven by `m6-tasks-process`. Before input work, explain and repair both color paths (ATK-30). Verify 20 loaded Orca tmux probes and 20 full tmux iTerm2 VM probes with answers. |
 | `m3-term-input` | Before the move, explain and repair the plain iTerm2 drag (ATK-32). Require 20 consecutive complete VM probes with press, drag and release. |
 
 Carry the regression tests and fixes through the move. Keep the measured
