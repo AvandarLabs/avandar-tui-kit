@@ -24,6 +24,14 @@ fn published_values_come_out() {
 }
 
 #[test]
+fn white_gives_each_cone_a_whole_response() {
+    for row in RGB_TO_CONES {
+        let sum: f64 = row.iter().sum();
+        assert!((sum - 1.0).abs() < 5e-10, "{row:?} sums to {sum}");
+    }
+}
+
+#[test]
 fn every_channel_value_survives_the_round_trip() {
     for channel in 0..=u8::MAX {
         for color in [
