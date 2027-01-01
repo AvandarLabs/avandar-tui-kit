@@ -130,7 +130,7 @@ impl PaneEnvironment {
     }
 
     /// The child's variables when the app has `parent`. Pure, sorted by name.
-    /// `spawn` calls it with the process's own environment.
+    /// Pass the app's own environment, such as `std::env::vars_os()`.
     #[must_use]
     pub fn resolve<I>(&self, parent: I) -> Vec<(OsString, OsString)>
     where

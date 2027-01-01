@@ -28,7 +28,7 @@ fn pass_through_cmd(line: &str) -> String {
 /// The arguments a Windows program reads from a command line.
 fn parse_arguments(line: &str) -> Vec<String> {
     let mut arguments = Vec::new();
-    let mut current: Option<String> = None;
+    let mut current_argument: Option<String> = None;
     let mut is_quoted = false;
     let mut num_backslashes = 0;
     let mut characters = line.chars().peekable();
@@ -45,24 +45,24 @@ fn parse_arguments(line: &str) -> Vec<String> {
         let is_escaped = num_backslashes % 2 == 1;
         num_backslashes = 0;
         if kept > 0 {
-            current
+            current_argument
                 .get_or_insert_default()
                 .extend(std::iter::repeat_n('\\', kept));
         }
         match character {
-            '"' if is_escaped => current.get_or_insert_default().push('"'),
+            '"' if is_escaped => current_argument.get_or_insert_default().push('"'),
             '"' if is_quoted && characters.next_if_eq(&'"').is_some() => {
-                current.get_or_insert_default().push('"');
+                current_argument.get_or_insert_default().push('"');
             }
             '"' => {
-                current.get_or_insert_default();
+                current_argument.get_or_insert_default();
                 is_quoted = !is_quoted;
             }
-            ' ' if !is_quoted => arguments.extend(current.take()),
-            _ => current.get_or_insert_default().push(character),
+            ' ' if !is_quoted => arguments.extend(current_argument.take()),
+            _ => current_argument.get_or_insert_default().push(character),
         }
     }
-    arguments.extend(current);
+    arguments.extend(current_argument);
     arguments
 }
 
@@ -125,6 +125,19 @@ fn the_length_is_counted_in_utf_16() {
     assert!(refusal(&"a".repeat(room + 1)).is_some_and(|what| what.contains("long")));
     assert_eq!(refusal(&"👨".repeat(room / 2)), None);
     assert!(refusal(&"👨".repeat(room / 2 + 1)).is_some());
+}
+
+#[cfg(windows)]
+#[test]
+fn text_that_is_not_unicode_is_refused() {
+    use std::os::windows::ffi::OsStringExt as _;
+
+    let argument = OsString::from_wide(&[0xd800]);
+
+    assert!(matches!(
+        build_command_line(Path::new(SCRIPT), &[argument]),
+        Err(PtyError::Unsupported { .. })
+    ));
 }
 
 #[cfg(unix)]

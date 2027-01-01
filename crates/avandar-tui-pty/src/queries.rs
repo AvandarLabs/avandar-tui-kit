@@ -49,14 +49,14 @@ impl Question {
                 u32::from(cursor.x) + 1
             ),
             Self::DeviceAttributes => "\x1b[?62;c".to_owned(),
-            Self::Foreground => color_reply(10, colors.foreground)?,
-            Self::Background => color_reply(11, colors.background)?,
+            Self::Foreground => build_color_reply(10, colors.foreground)?,
+            Self::Background => build_color_reply(11, colors.background)?,
         };
         Some(reply.into_bytes())
     }
 }
 
-fn color_reply(number: u8, color: Option<Color>) -> Option<String> {
+fn build_color_reply(number: u8, color: Option<Color>) -> Option<String> {
     let Some(Color::Rgb(red, green, blue)) = color else {
         return None;
     };

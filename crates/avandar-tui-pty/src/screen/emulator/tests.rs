@@ -52,7 +52,7 @@ fn text_is_one_line_per_row_without_trailing_blanks() {
 }
 
 #[test]
-fn reads_may_be_cut_anywhere() {
+fn a_read_cut_anywhere_draws_the_same_screen_and_asks_once() {
     let output = "a中\x1b[31mb\x1b]0;title\x07é\x1b[2;3H👨\u{200d}👩x\x1b[6n";
     let whole = fed(6, 4, output);
 
@@ -63,6 +63,11 @@ fn reads_may_be_cut_anywhere() {
         asked.extend(cut_emulator.feed(second));
 
         assert_eq!(cut_emulator.view().text(), whole.view().text(), "at {cut}");
+        assert_eq!(
+            cut_emulator.parser.screen().state_formatted(),
+            whole.parser.screen().state_formatted(),
+            "at {cut}"
+        );
         assert_eq!(asked.len(), 1, "at {cut}");
     }
 }
@@ -258,6 +263,10 @@ fn a_new_child_continues_below_with_nothing_left_of_the_modes() {
         emulator.parser.screen().mouse_protocol_mode(),
         vt100::MouseProtocolMode::None
     );
+    assert_eq!(emulator.scroll_region(), (0, 5));
+    // Only a left-over origin mode would put this below the first row.
+    emulator.feed(b"\x1b[2;3r\x1b[1;1H");
+    assert_eq!(emulator.view().cursor(), Some(Position::new(0, 0)));
 }
 
 #[test]
@@ -358,7 +367,7 @@ impl Numbers {
 }
 
 #[test]
-fn no_output_and_no_size_can_make_it_panic() {
+fn random_output_at_small_sizes_neither_panics_nor_shows_a_filler() {
     for seed in 1..=100 {
         let mut numbers = Numbers(seed);
         let mut emulator = Emulator::new(numbers.next_size(), 5);

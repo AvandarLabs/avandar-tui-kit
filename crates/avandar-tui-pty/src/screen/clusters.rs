@@ -84,8 +84,8 @@ fn find_in_line(rows: &[CellRow<'_>], first_row: usize, clusters: &mut Vec<Clust
     for (offset, cluster) in text.grapheme_indices(true) {
         let end = offset + cluster.len();
         let num_cells = remaining_starts.partition_point(|(start, _)| *start < end);
-        let (cells, after) = remaining_starts.split_at(num_cells);
-        remaining_starts = after;
+        let (cells, later_starts) = remaining_starts.split_at(num_cells);
+        remaining_starts = later_starts;
         if cells.len() > 1 {
             clusters.push(Cluster {
                 text: cluster.to_owned(),

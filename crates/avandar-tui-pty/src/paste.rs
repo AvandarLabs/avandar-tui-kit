@@ -22,8 +22,10 @@ pub fn paste_to_bytes(text: &str, modes: PaneModes) -> Vec<u8> {
     [PASTE_START, typed.as_bytes(), PASTE_END].concat()
 }
 
-/// Without the escape character no marker inside the text can work, so what is
-/// left of one arrives as harmless characters.
+/// `text` as typed characters: each line break is one `CR`, tabs stay and every
+/// other control character is removed. Without the escape character no marker
+/// inside the text can work, so what is left of one arrives as harmless
+/// characters.
 fn text_to_typed(text: &str) -> String {
     let mut typed = String::with_capacity(text.len());
     let mut characters = text.chars().peekable();

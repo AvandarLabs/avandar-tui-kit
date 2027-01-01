@@ -20,15 +20,17 @@ fn encode_key(key: &KeyEvent, modes: PaneModes, is_altgr_reported: bool) -> Opti
     if key.kind == KeyEventKind::Release || key.modifiers.intersects(app_modifiers) {
         return None;
     }
-    let held = key.modifiers;
-    let has_alt = held.contains(KeyModifiers::ALT);
+    let held_modifiers = key.modifiers;
+    let has_alt = held_modifiers.contains(KeyModifiers::ALT);
     match key.code {
-        KeyCode::Char(character) => encode_character(character, held, is_altgr_reported),
+        KeyCode::Char(character) => encode_character(character, held_modifiers, is_altgr_reported),
         KeyCode::Enter => Some(with_alt(has_alt, b"\r")),
-        KeyCode::Tab if held.contains(KeyModifiers::SHIFT) => Some(with_alt(has_alt, b"\x1b[Z")),
+        KeyCode::Tab if held_modifiers.contains(KeyModifiers::SHIFT) => {
+            Some(with_alt(has_alt, b"\x1b[Z"))
+        }
         KeyCode::Tab => Some(with_alt(has_alt, b"\t")),
         KeyCode::BackTab => Some(with_alt(has_alt, b"\x1b[Z")),
-        KeyCode::Backspace if held.contains(KeyModifiers::CONTROL) => {
+        KeyCode::Backspace if held_modifiers.contains(KeyModifiers::CONTROL) => {
             Some(with_alt(has_alt, b"\x08"))
         }
         KeyCode::Backspace => Some(with_alt(has_alt, b"\x7f")),
@@ -36,26 +38,29 @@ fn encode_key(key: &KeyEvent, modes: PaneModes, is_altgr_reported: bool) -> Opti
         KeyCode::Null => Some(vec![0]),
         code => {
             let shape = to_sequence_shape(code)?;
-            Some(shape.encode(modifier_parameter(held), modes.is_application_cursor))
+            Some(shape.encode(
+                to_modifier_parameter(held_modifiers),
+                modes.is_application_cursor,
+            ))
         }
     }
 }
 
 fn encode_character(
     character: char,
-    held: KeyModifiers,
+    held_modifiers: KeyModifiers,
     is_altgr_reported: bool,
 ) -> Option<Vec<u8>> {
-    let has_alt = held.contains(KeyModifiers::ALT);
-    let has_control = held.contains(KeyModifiers::CONTROL);
+    let has_alt = held_modifiers.contains(KeyModifiers::ALT);
+    let has_control = held_modifiers.contains(KeyModifiers::CONTROL);
     let is_shortcut_character = character.is_ascii_alphanumeric() || character == ' ';
     if is_altgr_reported && has_control && has_alt && !is_shortcut_character {
         return Some(character.to_string().into_bytes());
     }
     if has_control {
-        return Some(with_alt(has_alt, &[control_byte(character)?]));
+        return Some(with_alt(has_alt, &[to_control_byte(character)?]));
     }
-    let typed = if held.contains(KeyModifiers::SHIFT) {
+    let typed = if held_modifiers.contains(KeyModifiers::SHIFT) {
         character.to_ascii_uppercase()
     } else {
         character
@@ -65,7 +70,7 @@ fn encode_character(
 
 /// The byte of Control with `character`. The digits are here because crossterm
 /// reads bytes 28 to 31 as Control with `4` to `7`.
-const fn control_byte(character: char) -> Option<u8> {
+const fn to_control_byte(character: char) -> Option<u8> {
     Some(match character {
         'a'..='z' | 'A'..='Z' => character as u8 & 0x1f,
         ' ' | '@' | '2' => 0,
@@ -89,10 +94,10 @@ fn with_alt(has_alt: bool, bytes: &[u8]) -> Vec<u8> {
 }
 
 /// 1, plus 1 for Shift, 2 for Alt and 4 for Control.
-fn modifier_parameter(held: KeyModifiers) -> u8 {
-    1 + u8::from(held.contains(KeyModifiers::SHIFT))
-        + 2 * u8::from(held.contains(KeyModifiers::ALT))
-        + 4 * u8::from(held.contains(KeyModifiers::CONTROL))
+fn to_modifier_parameter(held_modifiers: KeyModifiers) -> u8 {
+    1 + u8::from(held_modifiers.contains(KeyModifiers::SHIFT))
+        + 2 * u8::from(held_modifiers.contains(KeyModifiers::ALT))
+        + 4 * u8::from(held_modifiers.contains(KeyModifiers::CONTROL))
 }
 
 /// The three shapes a key without a character has.

@@ -3,7 +3,7 @@ use std::io::Cursor;
 use super::*;
 
 #[test]
-fn the_extension_list_falls_back_to_the_usual_four() {
+fn the_extension_list_keeps_dotted_endings_or_falls_back_to_the_usual_four() {
     assert_eq!(
         split_path_extensions(None),
         [".COM", ".EXE", ".BAT", ".CMD"]

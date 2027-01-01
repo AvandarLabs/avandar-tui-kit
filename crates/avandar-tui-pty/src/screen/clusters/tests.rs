@@ -1,7 +1,7 @@
 use ratatui::layout::Size;
 
 use super::*;
-use crate::{PaneScreen as _, screen::emulator::Emulator};
+use crate::{PaneScreen, screen::emulator::Emulator};
 
 /// The row and column of each cell.
 type Places = Vec<(usize, u16)>;
@@ -30,14 +30,19 @@ fn find_after(columns: u16, output: &str) -> Vec<Cluster> {
     emulator.feed(output.as_bytes());
     let view = emulator.view();
     let rows: Vec<CellRow<'_>> = (0..6)
-        .map(|row| CellRow {
-            cells: (0..columns)
-                .filter_map(|column| view.cell(column, row))
-                .collect(),
-            is_wrapped: view.is_row_wrapped(row),
-        })
+        .map(|row| create_cell_row(&view, row, columns))
         .collect();
     find_clusters(&rows)
+}
+
+/// One row of `view`, as the cluster search reads it.
+fn create_cell_row(view: &impl PaneScreen, row: u16, columns: u16) -> CellRow<'_> {
+    CellRow {
+        cells: (0..columns)
+            .filter_map(|column| view.cell(column, row))
+            .collect(),
+        is_wrapped: view.is_row_wrapped(row),
+    }
 }
 
 #[test]
@@ -128,10 +133,7 @@ fn a_printed_space_in_the_last_column_ends_the_row() {
     let mut emulator = Emulator::new(Size::new(4, 6), 0);
     emulator.feed("a👨\u{200d} \r\n👩".as_bytes());
     let view = emulator.view();
-    let [first_row, second_row] = [0, 1].map(|row| CellRow {
-        cells: (0..4).filter_map(|column| view.cell(column, row)).collect(),
-        is_wrapped: view.is_row_wrapped(row),
-    });
+    let [first_row, second_row] = [0, 1].map(|row| create_cell_row(&view, row, 4));
 
     assert_eq!(first_row.cells[3].text, " ");
     assert!(!first_row.is_wrapped);

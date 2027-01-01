@@ -10,8 +10,10 @@ use super::{
     scanner::{FILLER, REPLACEMENT},
 };
 
-/// The two reserved cells have different meanings for a reader.
-fn visible_text(text: &str) -> &str {
+/// The text a reader sees in a cell that holds `text`: nothing for the filler
+/// left where a wide character did not fit, U+FFFD for the stand-in of a
+/// replacement character, and otherwise `text` itself.
+fn to_visible_text(text: &str) -> &str {
     if text.starts_with(FILLER) {
         ""
     } else if text.starts_with(REPLACEMENT) {
@@ -60,8 +62,8 @@ impl PaneScreen for ScreenView<'_> {
         } else {
             1
         };
-        let text = visible_text(cell.contents());
-        Some(PaneCell::new(text, cell_style(cell), columns))
+        let text = to_visible_text(cell.contents());
+        Some(PaneCell::new(text, to_cell_style(cell), columns))
     }
 
     fn cursor(&self) -> Option<Position> {
@@ -103,7 +105,7 @@ impl PaneScreen for ScreenView<'_> {
     }
 }
 
-fn cell_style(cell: &vt100::Cell) -> Style {
+fn to_cell_style(cell: &vt100::Cell) -> Style {
     let modifiers = [
         (cell.bold(), Modifier::BOLD),
         (cell.dim(), Modifier::DIM),

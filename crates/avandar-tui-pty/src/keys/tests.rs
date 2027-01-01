@@ -68,7 +68,7 @@ fn control_has_a_byte_for_these_characters_only() {
 }
 
 #[test]
-fn editing_keys_have_one_byte_or_two() {
+fn editing_keys_send_their_xterm_bytes() {
     let rows = [
         (KeyCode::Enter, NONE, "\r"),
         (KeyCode::Enter, SHIFT, "\r"),

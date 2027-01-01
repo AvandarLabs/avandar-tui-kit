@@ -72,8 +72,8 @@ pub(super) const CURRENT: PlatformVariables = if cfg!(windows) { WINDOWS } else 
 ///
 /// [`PaneEnvironment::cleared`]: super::PaneEnvironment::cleared
 pub const DEFAULT_ENVIRONMENT_NAMES: &[&str] = CURRENT.names;
-/// The prefixes it lets through: none, on every platform. An app adds its own
-/// with [`PaneEnvironment::with_allowed_prefixes`].
+/// The prefixes a cleared environment lets through: none, on every platform.
+/// An app adds its own with [`PaneEnvironment::with_allowed_prefixes`].
 ///
 /// [`PaneEnvironment::with_allowed_prefixes`]: super::PaneEnvironment::with_allowed_prefixes
 pub const DEFAULT_ENVIRONMENT_PREFIXES: &[&str] = CURRENT.prefixes;

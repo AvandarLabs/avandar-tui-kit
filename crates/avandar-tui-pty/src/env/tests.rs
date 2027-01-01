@@ -2,7 +2,7 @@ use super::*;
 
 const MARKER: &str = "zebra-marker";
 
-/// The spec's table for macOS and Linux, sorted.
+/// The names a child gets by default on macOS and Linux, sorted.
 const UNIX_NAMES: [&str; 20] = [
     "HOME",
     "LANG",
@@ -26,7 +26,7 @@ const UNIX_NAMES: [&str; 20] = [
     "USER",
 ];
 
-/// The spec's table for Windows, sorted without case.
+/// The names a child gets by default on Windows, sorted without case.
 const WINDOWS_NAMES: [&str; 10] = [
     "APPDATA",
     "COMSPEC",
@@ -259,27 +259,54 @@ fn the_public_lists_are_this_platforms() {
     assert!(DEFAULT_ENVIRONMENT_NAMES.contains(&"PATH"));
     assert_eq!(has_shell, cfg!(not(windows)));
     assert_eq!(DEFAULT_ENVIRONMENT_PREFIXES, [""; 0]);
+}
+
+#[test]
+fn the_default_environment_is_the_cleared_one() {
     assert_eq!(PaneEnvironment::default(), PaneEnvironment::cleared());
 }
 
 #[test]
 fn resolving_uses_the_list_of_this_platform() {
-    let resolved = PaneEnvironment::cleared().resolve(pairs(&[("PATH", "p"), ("OTHER", "o")]));
+    let parent = pairs(&[
+        ("OTHER", "o"),
+        ("PATH", "p"),
+        ("SHELL", "s"),
+        ("SYSTEMROOT", "r"),
+    ]);
 
+    let resolved = PaneEnvironment::cleared().resolve(parent);
+
+    let names: Vec<_> = resolved.iter().map(|(name, _)| name.clone()).collect();
+    let expected: &[&str] = if cfg!(windows) {
+        &["PATH", "SYSTEMROOT"]
+    } else {
+        &["PATH", "SHELL", "TERM"]
+    };
     assert!(resolved.contains(&(OsString::from("PATH"), OsString::from("p"))));
-    assert!(resolved.iter().all(|(name, _)| name != "OTHER"));
+    assert_eq!(names, expected);
 }
 
 #[test]
 fn debug_shows_counts_and_no_names_or_values() {
     let environment = PaneEnvironment::inherited()
         .with_allowed_names([MARKER])
-        .with_allowed_prefixes([MARKER])
-        .with_excluded_names([MARKER])
+        .with_allowed_prefixes([MARKER; 2])
+        .with_excluded_names([MARKER; 3])
+        .with_variable(MARKER, MARKER)
+        .with_variable(MARKER, MARKER)
+        .with_variable(MARKER, MARKER)
         .with_variable(MARKER, MARKER);
 
-    let shown = format!("{environment:?} {environment:#?}");
+    let shown = format!("{environment:?}");
 
-    assert!(!shown.contains(MARKER), "{shown}");
-    assert!(shown.contains("num_variables: 1"), "{shown}");
+    assert!(
+        !format!("{shown} {environment:#?}").contains(MARKER),
+        "{shown}"
+    );
+    assert_eq!(
+        shown,
+        "PaneEnvironment { is_inherited: true, num_allowed_names: 1, \
+         num_allowed_prefixes: 2, num_excluded_names: 3, num_variables: 4 }"
+    );
 }

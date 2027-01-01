@@ -48,6 +48,7 @@ pub struct Emulator {
 }
 
 impl Emulator {
+    /// A blank screen that keeps up to `scrollback_rows` rows of history.
     pub fn new(size: Size, scrollback_rows: usize) -> Self {
         let size = limit_size(size);
         Self {
@@ -108,11 +109,11 @@ impl Emulator {
     /// screen are dropped. A user who has scrolled back keeps their place.
     pub fn resize(&mut self, size: Size) -> bool {
         let size = limit_size(size);
-        let current = self.size();
-        if size == current {
+        let current_size = self.size();
+        if size == current_size {
             return false;
         }
-        if size.width < current.width || size.height < current.height {
+        if size.width < current_size.width || size.height < current_size.height {
             // Only the screen travels. Neither decoder state nor the scanner's
             // partial command may consume a byte of the repair.
             let mut scratch = Self::new(SMALLEST_SIZE, 0);
@@ -124,10 +125,12 @@ impl Emulator {
         true
     }
 
+    /// The size of the screen, for drawing and for fitting sequences to it.
     pub fn size(&self) -> Size {
         self.view().size()
     }
 
+    /// The modes the child has set, which decide the bytes of keys and pastes.
     pub fn modes(&self) -> PaneModes {
         self.view().modes()
     }
@@ -144,23 +147,30 @@ impl Emulator {
 
     /// Negative is toward the oldest row. Returns the rows moved.
     pub fn scroll_by(&mut self, rows: i32) -> i32 {
-        let before = self.parser.screen().scrollback();
+        let offset_before = self.parser.screen().scrollback();
         let distance = usize::try_from(rows.unsigned_abs()).unwrap_or(usize::MAX);
-        let wanted = if rows < 0 {
-            before.saturating_add(distance)
+        let wanted_offset = if rows < 0 {
+            offset_before.saturating_add(distance)
         } else {
-            before.saturating_sub(distance)
+            offset_before.saturating_sub(distance)
         };
-        self.parser.screen_mut().set_scrollback(wanted);
-        let after = self.parser.screen().scrollback();
-        let moved = i32::try_from(before.abs_diff(after)).unwrap_or(i32::MAX);
-        if after > before { -moved } else { moved }
+        self.parser.screen_mut().set_scrollback(wanted_offset);
+        let offset_after = self.parser.screen().scrollback();
+        let num_rows_moved =
+            i32::try_from(offset_before.abs_diff(offset_after)).unwrap_or(i32::MAX);
+        if offset_after > offset_before {
+            -num_rows_moved
+        } else {
+            num_rows_moved
+        }
     }
 
+    /// Takes the user to the oldest row of the history.
     pub fn scroll_to_start(&mut self) {
         self.parser.screen_mut().set_scrollback(usize::MAX);
     }
 
+    /// Takes the user back to the live screen.
     pub fn scroll_to_end(&mut self) {
         self.parser.screen_mut().set_scrollback(0);
     }
@@ -261,12 +271,12 @@ impl Emulator {
     /// The first and last row of the scroll region. The emulator does not tell,
     /// so the cursor is sent up and down from each row until one is inside.
     fn scroll_region(&mut self) -> (u16, u16) {
-        let full = (0, self.size().height - 1);
+        let full_region = (0, self.size().height - 1);
         let (cursor_row, _) = self.parser.screen().cursor_position();
-        let region = (0..=full.1)
+        let region = (0..=full_region.1)
             .map(|row| self.edges_from(row))
-            .find(|edges| *edges != full)
-            .unwrap_or(full);
+            .find(|edges| *edges != full_region)
+            .unwrap_or(full_region);
         self.move_to_row(cursor_row);
         region
     }
@@ -291,9 +301,9 @@ impl Emulator {
     /// Leaves the cursor, the origin mode and the saved cursor as they were.
     fn set_scroll_region(&mut self, top: u16, bottom: u16) {
         let cursor = self.cursor();
-        let (first, last) = (u32::from(top) + 1, u32::from(bottom) + 1);
+        let (first_row_number, last_row_number) = (u32::from(top) + 1, u32::from(bottom) + 1);
         self.parser
-            .process(format!("\x1b[{first};{last}r").as_bytes());
+            .process(format!("\x1b[{first_row_number};{last_row_number}r").as_bytes());
         self.move_cursor(cursor);
     }
 

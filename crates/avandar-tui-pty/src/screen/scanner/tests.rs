@@ -82,7 +82,7 @@ fn a_wide_character_is_a_piece_of_its_own() {
 }
 
 #[test]
-fn the_width_is_the_one_the_emulator_counts() {
+fn halfwidth_sound_marks_stay_narrow_and_replacements_use_the_stand_in() {
     assert_eq!(scan("ｶ\u{ff9e}\u{ff9f}"), [output("ｶ\u{ff9e}\u{ff9f}")]);
     assert_eq!(scan("a\u{17d8}b"), [output("a\u{fdd0}b")]);
     assert_eq!(scan("a\u{fffd}b"), [output("a\u{fdd0}b")]);
@@ -133,7 +133,7 @@ fn a_filler_from_a_child_is_dropped() {
 }
 
 #[test]
-fn invalid_bytes_become_replacement_characters_and_hide_nothing() {
+fn invalid_bytes_are_replaced_or_dropped_and_hide_nothing() {
     assert_eq!(scan_in_parts(&[b"a\xffb"]), [output("a\u{fdd0}b")]);
     assert_eq!(scan_in_parts(&[b"a\xe4\xb8b"]), [output("a\u{fdd0}b")]);
     assert_eq!(

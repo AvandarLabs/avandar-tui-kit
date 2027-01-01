@@ -46,7 +46,7 @@ fn a_size_is_never_too_small_for_the_emulator() {
 }
 
 #[test]
-fn a_narrower_screen_may_cut_a_wide_character_on_either_screen() {
+fn a_narrower_screen_empties_a_cut_wide_character_and_stays_usable() {
     for (enter, hide, show) in [
         ("", "", ""),
         ("\x1b[?47h", "", ""),
@@ -57,9 +57,9 @@ fn a_narrower_screen_may_cut_a_wide_character_on_either_screen() {
             for edit in ["\x1b[K", "x", "\x1b[P", "\x1b[X"] {
                 let mut pane = fed(8, 3, &format!("{enter}\x1b[1;3H{wide}{hide}"));
                 let width = if wide == "ｶﾞ中" { 5 } else { 3 };
-                let alternate = pane.view().is_alternate();
+                let was_alternate = pane.view().is_alternate();
                 assert!(pane.resize(Size::new(width, 3)));
-                assert_eq!(pane.view().is_alternate(), alternate);
+                assert_eq!(pane.view().is_alternate(), was_alternate);
                 pane.feed(show.as_bytes());
                 assert_eq!(pane.view().cell(width - 1, 0).unwrap().text, "");
                 pane.feed(format!("\x1b[1;{width}H{edit}\x1b[2;1Hok").as_bytes());
@@ -71,9 +71,9 @@ fn a_narrower_screen_may_cut_a_wide_character_on_either_screen() {
 
 #[test]
 fn a_shrink_keeps_a_split_command_and_origin_relative_positioning() {
-    for at_decoder in [false, true] {
+    for is_at_decoder in [false, true] {
         let mut pane = fed(8, 5, "ab中\x1b[2;4r\x1b[?6h\x1b[1;1H\x1b[1m");
-        if at_decoder {
+        if is_at_decoder {
             // Exercise the decoder independently of the scanner's holdback.
             pane.parser.process(b"\x1b[3");
         } else {
@@ -81,7 +81,7 @@ fn a_shrink_keeps_a_split_command_and_origin_relative_positioning() {
         }
         pane.resize(Size::new(3, 5));
         assert_eq!(pane.view().cursor(), Some(Position::new(0, 1)));
-        if at_decoder {
+        if is_at_decoder {
             pane.parser.process(b"1m");
         } else {
             pane.feed(b"1m");
