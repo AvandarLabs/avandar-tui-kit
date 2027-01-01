@@ -11,9 +11,9 @@ milestone: MS-2
 cycle:
 parent:
 github:
-blocked_by: [ATK-18, ATK-19, ATK-21]
+blocked_by: [ATK-18, ATK-19, ATK-21, ATK-34]
 created: 2026-11-21
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ATK-2: Publish the workspace to crates.io
@@ -44,3 +44,4 @@ crate.
 ### Log
 
 - 2026-11-21 created from roadmap Milestone 2.
+- 2027-01-01 ATK-34 must land before any first release.

@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: [ATK-3, ATK-7, ATK-8, ATK-9, ATK-11, ATK-12, ATK-13]
 created: 2026-11-21
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ATK-14: Adopt the toolkit in brain
@@ -48,3 +48,4 @@ milestones are complete.
 ### Log
 
 - 2026-11-21 created from roadmap Milestone 13.
+- 2027-01-01 ATK-34 gates only the background work (slice `m13-brain-background`).

@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [tech-debt, docs]
 estimate: 1
 project: PROJ-1
-milestone:
+milestone: MS-6
 cycle:
 parent:
 github:
@@ -35,3 +35,4 @@ The comment on `has_stream_left_open` in the spec's code block is out of date: t
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 taken into slice `m6-tasks-reaping`; the wording is approved.
