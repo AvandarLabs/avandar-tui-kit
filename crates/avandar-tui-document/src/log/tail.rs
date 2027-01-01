@@ -53,6 +53,7 @@ impl LogTail {
             path: path.to_owned(),
             source,
         };
+        // Checked before opening: opening a pipe blocks until it has a writer.
         if !fs::metadata(path).map_err(to_error)?.is_file() {
             return Err(DocumentError::NotAFile {
                 path: path.to_owned(),
@@ -63,8 +64,8 @@ impl LogTail {
     }
 
     /// The end of `bytes`. `has_earlier_content` says that they start in the
-    /// middle of a file, so a first partial line, or the rest of a broken
-    /// character, is dropped.
+    /// middle of a file, so a first partial line is dropped, unless it is the
+    /// only line. Then only the rest of a broken character is dropped.
     ///
     /// ```
     /// use avandar_tui_document::{LogTail, TailSettings};
@@ -108,6 +109,7 @@ impl fmt::Debug for LogTail {
 /// one, and whether more came earlier.
 fn read_end(path: &Path, max_bytes: u64) -> io::Result<(Vec<u8>, bool)> {
     let mut file = File::open(path)?;
+    // One extra byte, so that a cut exactly between two lines loses neither.
     let max_read = max_bytes.saturating_add(1);
     let start = file.metadata()?.len().saturating_sub(max_read);
     file.seek(SeekFrom::Start(start))?;

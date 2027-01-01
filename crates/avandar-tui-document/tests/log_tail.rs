@@ -73,6 +73,9 @@ fn a_cut_inside_a_line_drops_the_line() {
     }
     let tail = read_tail(b"rtial\none\n", true, &TailSettings::default());
     assert_eq!(tail, expected("one\n", true, false));
+    // The only line stays, although it is partial.
+    let tail = read_tail(b"rtial\n", true, &TailSettings::default());
+    assert_eq!(tail, expected("rtial\n", true, false));
 }
 
 #[test]
