@@ -183,6 +183,8 @@ fn cut_segment(start: PlotPoint, end: PlotPoint, x: f64) -> PlotPoint {
 impl LinePlot {
     /// Later series are drawn over earlier ones. The horizontal axis runs
     /// from 0 to `x_end`. An `x_end` that is missing or below 1 counts as 1.
+    /// A point past `x_end` is drawn in the last column, so end a longer series
+    /// with `with_cutoff(x_end)`.
     #[must_use]
     pub const fn new(series: Vec<PlotSeries>, x_end: f64) -> Self {
         Self {
