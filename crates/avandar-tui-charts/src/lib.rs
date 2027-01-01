@@ -27,6 +27,7 @@ pub mod columns;
 pub mod fit;
 pub mod format;
 mod glyph;
+pub mod plot;
 mod row;
 pub mod sparkline;
 pub mod stripes;
@@ -37,6 +38,7 @@ pub use bar::{BarChart, BarChartSettings, BarRow, build_bar};
 pub use columns::{ColumnChart, ColumnChartSettings, ColumnLabel};
 pub use fit::ChartFit;
 pub use format::{MISSING, number_to_text, pad_to_width, quantity_to_text, text_or_missing};
+pub use plot::{PlotPoint, smooth_curve};
 pub use sparkline::build_sparkline;
 pub use stripes::{
     StripeCell, StripeChart, StripeGlyph, StripeMark, StripeRow, StripeSettings, StripeSpan,
