@@ -180,8 +180,7 @@ async function main(argv) {
   } catch (error) {
     const report = `\u274c run_lab.mjs: ${error.message}\n  \u26a0\ufe0f ${error.recoveryHint ?? 'Read the output above.'}\n`;
     // A stopped run still has waits pending, which would keep Node alive.
-    if (error.isStop) return process.stderr.write(report, () => process.exit(1));
-    process.stderr.write(report);
+    process.stderr.write(report, () => { if (error.isStop) process.exit(1); });
     return error instanceof LabUsageError ? 2 : 1;
   }
 }

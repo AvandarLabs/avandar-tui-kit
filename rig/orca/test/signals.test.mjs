@@ -77,6 +77,7 @@ for (const [signalName, isForGroup] of [['SIGHUP', true], ['SIGTERM', false]]) {
       assert.match(readFileSync(path.join(run.directory, 'calls'), 'utf8'),
         /^terminal close --terminal term_mock_123 --tab --json$/m, run.stderrText);
       assert.doesNotMatch(run.stderrText, /Completed/);
+      assert.doesNotMatch(run.stderrText, /TypeError/);
     });
   }
 }

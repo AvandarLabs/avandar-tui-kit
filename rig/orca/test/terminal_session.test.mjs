@@ -13,8 +13,8 @@ function createRuntime(close, overrides = {}) {
   };
 }
 
-/** Runs a session that fails, and returns its error and what went to stderr. */
-async function runFailingSession(t, runtime) {
+/** Runs a session that fails unless `scenario` says otherwise, and returns its error and stderr. */
+async function runFailingSession(t, runtime, scenario = async () => { throw new Error('scenario failed'); }) {
   const directory = mkdtempSync(path.join(tmpdir(), 'orca-session-test-'));
   const outerRoot = process.env.TMPDIR;
   process.env.TMPDIR = directory;
@@ -24,7 +24,7 @@ async function runFailingSession(t, runtime) {
   });
   const written = [];
   const stderr = t.mock.method(process.stderr, 'write', (text) => written.push(text));
-  const error = await withOrcaSession(runtime, [], async () => { throw new Error('scenario failed'); })
+  const error = await withOrcaSession(runtime, [], scenario)
     .then(() => null, (caught) => caught);
   stderr.mock.restore();
   return { error, stderrText: written.join('') };
@@ -55,4 +55,12 @@ test('a tmux server that cannot be removed still has its terminal closed', {
   assert.equal(error.message, 'scenario failed');
   assert.deepEqual(closed, ['term_test']);
   assert.match(stderrText, /tmux server/);
+});
+
+test('a signal while a passed run closes its terminal still stops the run', async (t) => {
+  // Emitting the event runs the handlers at once, so the signal arrives during `close`.
+  const runtime = createRuntime(async () => { process.emit('SIGTERM', 'SIGTERM'); });
+  const { error } = await runFailingSession(t, runtime, async () => 'passed');
+  assert.equal(error?.message, 'stopped by SIGTERM');
+  assert.equal(error.isStop, true);
 });

@@ -199,14 +199,14 @@ export async function withOrcaSession(runtime, programArgs, runWithSession) {
   const driver = runtime.driver ?? createOrcaDriver(
     { ...runtime, title: `probe:${runtime.program}`, abortSignal: stopWatch.signal });
   let terminalHandle = null;
+  let result;
   try {
     terminalHandle = await driver.create(`${command}; exit`);
     // A signal during `create` waited for the handle, so the terminal can be closed.
     stopWatch.signal.throwIfAborted();
     const session = createSessionHandle(runtime, driver, terminalHandle, paths, socketName);
-    const result = await Promise.race([runWithSession(session), stopWatch.stopped]);
+    result = await Promise.race([runWithSession(session), stopWatch.stopped]);
     fs.rmSync(directory, { recursive: true, force: true });
-    return result;
   } catch (error) {
     const failure = stopWatch.signal.aborted ? stopWatch.signal.reason : error;
     failure.recoveryHint ??= `Inspect the preserved log in '${directory}', and Orca with 'orca status --json'.`;
@@ -215,6 +215,9 @@ export async function withOrcaSession(runtime, programArgs, runWithSession) {
     await closeSession(driver, terminalHandle, runtime, socketName);
     stopWatch.release();
   }
+  // A signal while a passed run was closing still stops the runner.
+  stopWatch.signal.throwIfAborted();
+  return result;
 }
 
 /** Runs a program to its own end and returns its records, which must include `ready`. */
