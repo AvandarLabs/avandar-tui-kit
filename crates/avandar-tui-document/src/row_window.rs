@@ -145,6 +145,11 @@ impl RowWindow {
             .saturating_sub(usize::from(self.size.height))
     }
 
+    /// Brings `row` into view by the smallest distance.
+    pub fn reveal_row(&mut self, row: usize) {
+        self.reveal_rows(row, row + 1);
+    }
+
     /// Brings `row` into view by the smallest distance, with the borders next
     /// to it when there is room.
     pub fn reveal_row_with_borders(&mut self, row: usize) {
@@ -162,6 +167,12 @@ impl RowWindow {
             start = row;
             end = row + 1;
         }
+        self.reveal_rows(start, end);
+    }
+
+    /// Brings `start..end`, which fits the view, into it.
+    fn reveal_rows(&mut self, start: usize, end: usize) {
+        let height = usize::from(self.size.height);
         if start < self.first.row {
             self.scroll_to_row(start);
         } else if end > self.first.row + height {

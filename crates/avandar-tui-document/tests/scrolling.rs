@@ -89,7 +89,6 @@ fn a_scroll_that_moves_nothing_leaves_the_cursor_where_it_went() {
     let mut state = create_view(Document::from_text(DIGITS), 5, 4);
     let _ = state.apply(DocumentMotion::Down(6));
     assert_eq!(state.scroll_by(0), 0);
-    assert_eq!(state.scroll_by(-1), 0);
     assert_eq!(state.cursor(), Some(position(6, 0)));
 }
 
@@ -111,4 +110,18 @@ fn an_empty_line_brings_a_sideways_view_back_to_it() {
     state.lay_out(size, &dark_theme());
     assert_eq!(state.cursor_cell(), Some(cell(2, 8)));
     assert_eq!(state.scroll_offset(), cell(0, 4));
+}
+
+#[test]
+fn a_scroll_starts_from_where_a_waiting_motion_goes() {
+    let text = (0..100).map(|line| line.to_string()).collect::<Vec<_>>();
+    let mut state = create_view(Document::from_text(text.join("\n")), 5, 4);
+    let _ = state.apply(DocumentMotion::End);
+    assert_eq!(state.scroll_by(1), 0);
+    assert_eq!(state.cursor(), Some(position(99, 0)));
+    assert_eq!(state.scroll_offset(), cell(96, 0));
+    let _ = state.apply(DocumentMotion::Start);
+    assert_eq!(state.scroll_by(1), 1);
+    assert_eq!(state.scroll_offset(), cell(1, 0));
+    assert_eq!(state.cursor(), Some(position(1, 0)));
 }

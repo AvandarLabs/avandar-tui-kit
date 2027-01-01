@@ -6,7 +6,7 @@ use ratatui::layout::Size;
 
 use super::Document;
 use super::row::{DocumentCell, DocumentRow};
-use super::source::{DocumentPosition, last_character_start, word_starts};
+use super::source::{DocumentPosition, last_character_start, snap_offset, word_starts};
 use crate::row_window::rows_of_line;
 
 /// A movement in a document. Counts of 0 move nothing.
@@ -112,7 +112,7 @@ enum Direction {
 impl CursorSpace<'_> {
     /// Where `motion` puts the cursor.
     pub fn land(self, cursor: Cursor, motion: DocumentMotion) -> Cursor {
-        let Some(cell) = cursor_cell(self.rows, cursor.position) else {
+        let Some(cell) = cursor_cell(self.rows, cursor.position, self.size.width) else {
             return cursor;
         };
         let height = self.size.height;
@@ -129,20 +129,20 @@ impl CursorSpace<'_> {
             DocumentMotion::PageUp => page(height, Direction::Up),
             DocumentMotion::PageDown => page(height, Direction::Down),
             DocumentMotion::Left(count) => self.land_left(cell, count),
-            DocumentMotion::Right(count) => self.land_right(cell, count),
+            DocumentMotion::Right(count) => self.land_right(cursor, cell, count),
             DocumentMotion::WordForward(count) => self.land_on_later_word(cursor, count),
             DocumentMotion::WordBack(count) => self.land_on_earlier_word(cursor, count),
             DocumentMotion::Start => self.land_near(0, Direction::Down, 0),
             DocumentMotion::End => self.land_near(self.rows.len() - 1, Direction::Up, 0),
-            DocumentMotion::RowStart => self.land_in_row(cell.row, 0),
-            DocumentMotion::RowEnd => self.land_in_row(cell.row, u32::MAX),
+            DocumentMotion::RowStart => self.land_in_row(cell.row, 0, Direction::Down),
+            DocumentMotion::RowEnd => self.land_in_row(cell.row, u32::MAX, Direction::Down),
         }
     }
 
     /// The cursor on the row nearest to its own among `first..end`, in the
     /// column the reader chose.
     pub fn carry_into(self, cursor: Cursor, first: usize, end: usize) -> Cursor {
-        let Some(cell) = cursor_cell(self.rows, cursor.position) else {
+        let Some(cell) = cursor_cell(self.rows, cursor.position, self.size.width) else {
             return cursor;
         };
         let (row, direction) = if cell.row < first {
@@ -174,7 +174,8 @@ impl CursorSpace<'_> {
                 .last(),
         };
         let column = cursor.chosen_column.unwrap_or(cell.column);
-        keep_column(self.land_in_row(row.unwrap_or(cell.row), column), column)
+        let row = row.unwrap_or(cell.row);
+        keep_column(self.land_in_row(row, column, direction), column)
     }
 
     /// `num_rows` rows on, borders included.
@@ -197,25 +198,40 @@ impl CursorSpace<'_> {
     /// The row with text nearest to `row`, looking in `direction` first.
     fn land_near(self, row: usize, direction: Direction, column: u32) -> Cursor {
         let row = find_text_row(self.rows, row, direction).unwrap_or(row);
-        self.land_in_row(row, column)
+        self.land_in_row(row, column, direction)
     }
 
     /// Cell ranges can end inside an original grapheme. Only the reader's
     /// position is rounded here. The row's source map stays exact.
     fn at_source(self, row: &DocumentRow, offset: usize, forward: bool) -> Cursor {
+        create_cursor(row, self.round(row, offset, forward))
+    }
+
+    fn round(self, row: &DocumentRow, offset: usize, forward: bool) -> usize {
         let text = self.document.line_text(row.document_line()).unwrap_or_default();
-        create_cursor(row, super::source::snap_offset(text, offset, forward))
+        snap_offset(text, offset, forward)
+    }
+
+    /// The place for a drawn `offset` of `row`: rounded back, or forward when
+    /// that would leave the row. A row that holds no start of a cluster is
+    /// passed in `direction`.
+    fn within_row(self, row: &DocumentRow, offset: usize, direction: Direction) -> Cursor {
+        let source = row.source_range();
+        let back = self.round(row, offset, false);
+        if back >= source.start {
+            return create_cursor(row, back);
+        }
+        let ahead = self.round(row, offset, true);
+        let is_passed_upward = ahead >= source.end && direction == Direction::Up;
+        create_cursor(row, if is_passed_upward { back } else { ahead })
     }
 
     /// The character of `row` at `column`, or the nearest one.
-    fn land_in_row(self, row: usize, column: u32) -> Cursor {
+    fn land_in_row(self, row: usize, column: u32, direction: Direction) -> Cursor {
         let row = &self.rows[row];
         let drawn = row.text_until(column).or_else(|| row.text_from(column));
-        self.at_source(
-            row,
-            drawn.map_or_else(|| row.source_range().start, |drawn| drawn.source.start),
-            false,
-        )
+        let offset = drawn.map_or_else(|| row.source_range().start, |drawn| drawn.source.start);
+        self.within_row(row, offset, direction)
     }
 
     fn land_left(self, cell: DocumentCell, count: u16) -> Cursor {
@@ -227,12 +243,12 @@ impl CursorSpace<'_> {
             .collect();
         let index = starts.len().saturating_sub(usize::from(count));
         starts.get(index).map_or_else(
-            || self.land_in_row(cell.row, cell.column),
+            || self.land_in_row(cell.row, cell.column, Direction::Down),
             |start| self.at_source(row, *start, false),
         )
     }
 
-    fn land_right(self, cell: DocumentCell, count: u16) -> Cursor {
+    fn land_right(self, cursor: Cursor, cell: DocumentCell, count: u16) -> Cursor {
         let row = &self.rows[cell.row];
         let mut num_left = count;
         let mut landed = None;
@@ -247,7 +263,10 @@ impl CursorSpace<'_> {
             landed = Some(row.next_start());
         }
         landed.map_or_else(
-            || self.land_in_row(cell.row, cell.column),
+            || Cursor {
+                chosen_column: None,
+                ..cursor
+            },
             |offset| self.at_source(row, offset, true),
         )
     }
@@ -259,42 +278,36 @@ impl CursorSpace<'_> {
     }
 
     fn land_on_later_word(self, cursor: Cursor, count: u16) -> Cursor {
-        let mut position = cursor.position;
-        for _ in 0..count {
-            let Some(word) = self.find_later_word(position) else {
-                position = self.last_character();
-                break;
-            };
-            position = word;
-        }
-        move_to(cursor, position)
+        let Some(index) = usize::from(count).checked_sub(1) else {
+            return cursor;
+        };
+        let from = cursor.position;
+        let word = (from.line..self.document.num_lines())
+            .flat_map(|line| self.words_of(line))
+            .filter(|word| *word > from)
+            .nth(index);
+        move_to(cursor, word.unwrap_or_else(|| self.last_character()))
     }
 
     fn land_on_earlier_word(self, cursor: Cursor, count: u16) -> Cursor {
-        let mut position = cursor.position;
-        for _ in 0..count {
-            position = self.find_earlier_word(position).unwrap_or_default();
-        }
-        move_to(cursor, position)
+        let Some(index) = usize::from(count).checked_sub(1) else {
+            return cursor;
+        };
+        let from = cursor.position;
+        let word = (0..=from.line)
+            .rev()
+            .flat_map(|line| self.words_of(line).rev())
+            .filter(|word| *word < from)
+            .nth(index);
+        move_to(cursor, word.unwrap_or_default())
     }
 
-    fn find_later_word(self, from: DocumentPosition) -> Option<DocumentPosition> {
-        (from.line..self.document.num_lines()).find_map(|line| {
-            word_starts(self.document.line_text(line)?)
-                .into_iter()
-                .map(|offset| DocumentPosition { line, offset })
-                .find(|word| *word > from)
-        })
-    }
-
-    fn find_earlier_word(self, from: DocumentPosition) -> Option<DocumentPosition> {
-        (0..=from.line).rev().find_map(|line| {
-            word_starts(self.document.line_text(line)?)
-                .into_iter()
-                .rev()
-                .map(|offset| DocumentPosition { line, offset })
-                .find(|word| *word < from)
-        })
+    /// Where the words of one line start. The line is read once.
+    fn words_of(self, line: usize) -> impl DoubleEndedIterator<Item = DocumentPosition> {
+        let text = self.document.line_text(line).unwrap_or_default();
+        word_starts(text)
+            .into_iter()
+            .map(move |offset| DocumentPosition { line, offset })
     }
 
     fn last_character(self) -> DocumentPosition {
@@ -308,8 +321,13 @@ impl CursorSpace<'_> {
 }
 
 /// The cell a cursor at `position` is drawn on. A place on whitespace that a
-/// wrap dropped is shown on the row after it.
-pub fn cursor_cell(rows: &[DocumentRow], position: DocumentPosition) -> Option<DocumentCell> {
+/// wrap dropped is shown on the row after it. Where a row fills the view of
+/// `width` cells, the place after its text is shown on its last character.
+pub fn cursor_cell(
+    rows: &[DocumentRow],
+    position: DocumentPosition,
+    width: u16,
+) -> Option<DocumentCell> {
     let line_rows = rows_of_line(rows, position.line);
     let mut found = None;
     for index in line_rows.clone() {
@@ -325,10 +343,15 @@ pub fn cursor_cell(rows: &[DocumentRow], position: DocumentPosition) -> Option<D
         Some(row) => row,
         None => find_text_row(rows, line_rows.start, Direction::Down)?,
     };
-    Some(DocumentCell {
-        row,
-        column: rows[row].cursor_column(position.offset),
-    })
+    let drawn_row = &rows[row];
+    let mut column = drawn_row.cursor_column(position.offset);
+    if column == drawn_row.num_cells() && column == u32::from(width) {
+        column = drawn_row
+            .drawn_text()
+            .last()
+            .map_or(column, |drawn| drawn.column);
+    }
+    Some(DocumentCell { row, column })
 }
 
 /// The nearest row that is no border, from `row` on in `direction`, or else

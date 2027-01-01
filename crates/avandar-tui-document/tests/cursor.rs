@@ -5,7 +5,9 @@ mod common;
 use avandar_tui_document::{
     Document, DocumentMotion, DocumentOutcome, DocumentSettings, DocumentState,
 };
-use common::{FAMILY, cell, create_view, create_view_without_cursor, dark_theme, position};
+use common::{
+    FAMILY, cell, create_view, create_view_without_cursor, dark_theme, lines_to_text, position,
+};
 use ratatui::layout::{Position, Rect, Size};
 use ratatui::text::Line;
 
@@ -156,4 +158,49 @@ fn an_empty_document_and_a_state_before_its_layout_have_no_cursor_cell() {
     assert_eq!(empty.scroll_by(1), 0);
     empty.scroll_to_end();
     assert_eq!(empty.cursor(), Some(position(0, 0)));
+}
+
+#[test]
+fn in_a_row_that_fills_the_view_the_end_is_shown_on_the_last_character() {
+    let size = Size::new(5, 1);
+    let mut state = create_view(Document::from_text("ab cd "), 5, 1);
+    apply(&mut state, DocumentMotion::WordForward(9));
+    state.lay_out(size, &dark_theme());
+    assert_eq!(state.cursor(), Some(position(0, 5)));
+    assert_eq!(state.cursor_cell(), Some(cell(0, 4)));
+    assert_eq!(state.scroll_offset(), cell(0, 0));
+    assert_eq!(lines_to_text(&state.to_lines(size, &dark_theme())), ["ab cd"]);
+
+    let mut narrowed = create_view(Document::from_text("abc"), 10, 1);
+    apply(&mut narrowed, DocumentMotion::Right(9));
+    let size = Size::new(3, 1);
+    narrowed.lay_out(size, &dark_theme());
+    assert_eq!(narrowed.cursor_cell(), Some(cell(0, 2)));
+    assert_eq!(narrowed.scroll_offset(), cell(0, 0));
+    apply(&mut narrowed, DocumentMotion::Right(1));
+    assert_eq!(narrowed.cursor(), Some(position(0, 3)));
+    narrowed.lay_out(Size::new(10, 1), &dark_theme());
+    assert_eq!(narrowed.cursor_cell(), Some(cell(0, 3)));
+}
+
+#[test]
+fn rows_that_start_inside_a_cluster_do_not_hold_it_back() {
+    // A zero width space makes the drawn flags pair up otherwise than the
+    // text's own, so the second row starts inside a cluster.
+    for (tail, expected) in [
+        ("x", [0, 1, 2, 2, 1, 0, 0]),
+        ("", [0, 1, 2, 2, 0, 0, 0]),
+    ] {
+        let text = format!("\u{1F1FA}\u{200B}\u{1F1F8}\u{1F1E8}{tail}\ny");
+        let mut state = create_view(Document::from_text(text), 2, 9);
+        let mut rows = vec![0];
+        for motion in [DocumentMotion::Down(1); 3]
+            .into_iter()
+            .chain([DocumentMotion::Up(1); 3])
+        {
+            apply(&mut state, motion);
+            rows.push(state.cursor_cell().unwrap().row);
+        }
+        assert_eq!(rows, expected, "tail {tail:?}");
+    }
 }

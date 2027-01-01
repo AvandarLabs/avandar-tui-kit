@@ -35,6 +35,9 @@ pub struct DocumentState {
     layout_key: Option<(u16, Theme)>,
     /// Whether the scroll position has yet to follow a motion.
     is_reveal_due: bool,
+    /// Whether that motion moved the cursor, which brings the borders next to
+    /// its row along.
+    is_border_reveal_due: bool,
     #[cfg(test)]
     num_layouts: usize,
     /// Copies made to lay out without keeping the result.
@@ -54,6 +57,7 @@ impl DocumentState {
             followed_column: None,
             layout_key: None,
             is_reveal_due: false,
+            is_border_reveal_due: false,
             #[cfg(test)]
             num_layouts: 0,
             #[cfg(test)]
@@ -104,19 +108,38 @@ impl DocumentState {
                 self.num_layouts += 1;
             }
         }
-        self.window.resize(size);
         if has_cells {
-            self.reveal();
+            self.settle(size);
+        } else {
+            self.window.resize(size);
+            self.is_reveal_due = false;
         }
-        self.is_reveal_due = false;
     }
 
-    /// Scrolls by the smallest distance that shows the cursor, and the
-    /// borders next to its row when there is room.
+    /// Puts the view of `size` where the cursor needs it.
+    fn settle(&mut self, size: Size) {
+        self.window.resize(size);
+        self.reveal();
+        self.is_reveal_due = false;
+        self.is_border_reveal_due = false;
+    }
+
+    fn move_cursor(&mut self, motion: DocumentMotion) {
+        self.cursor = self.cursor_space().land(self.cursor, motion);
+        self.is_reveal_due = true;
+        self.is_border_reveal_due = true;
+    }
+
+    /// Scrolls by the smallest distance that shows the cursor. After a cursor
+    /// motion the borders next to its row come too, when there is room.
     fn reveal(&mut self) {
         let cell = self.cursor_cell();
         if let Some(cell) = cell {
-            self.window.reveal_row_with_borders(cell.row);
+            if self.is_border_reveal_due {
+                self.window.reveal_row_with_borders(cell.row);
+            } else {
+                self.window.reveal_row(cell.row);
+            }
         }
         if let Some(column) = self.followed_column {
             self.window.reveal_columns(column, 1);
@@ -186,7 +209,7 @@ impl DocumentState {
     /// The cell the cursor is on in the last layout.
     #[must_use]
     pub fn cursor_cell(&self) -> Option<DocumentCell> {
-        cursor_cell(self.window.rows(), self.cursor()?)
+        cursor_cell(self.window.rows(), self.cursor()?, self.window.size().width)
     }
 
     /// Where to put the terminal's cursor when the view is drawn in `area`.
@@ -214,8 +237,7 @@ impl DocumentState {
         if !self.settings.has_cursor {
             return self.scroll_with(motion);
         }
-        self.cursor = self.cursor_space().land(self.cursor, motion);
-        self.is_reveal_due = true;
+        self.move_cursor(motion);
         DocumentOutcome::Consumed
     }
 
@@ -258,14 +280,23 @@ impl DocumentState {
 
     /// Scrolls by `rows`, negative toward the start, and returns the rows
     /// moved. A cursor that would leave the view moves to its nearest row.
+    /// A motion that waits for a layout is shown first, and not counted.
     pub fn scroll_by(&mut self, rows: i32) -> i32 {
-        let moved = self.window.scroll_by(rows);
-        if moved != 0 && self.settings.has_cursor {
-            let first = self.window.first().row;
-            let end = first + usize::from(self.window.size().height);
-            self.cursor = self.cursor_space().carry_into(self.cursor, first, end);
+        let size = self.window.size();
+        let has_cells = size.width > 0 && size.height > 0;
+        if self.is_reveal_due && has_cells {
+            self.settle(size);
         }
-        moved
+        let before = self.window.first().row;
+        if self.window.scroll_by(rows) != 0 && self.settings.has_cursor {
+            let first = self.window.first().row;
+            let end = first + usize::from(size.height);
+            self.cursor = self.cursor_space().carry_into(self.cursor, first, end);
+            self.settle(size);
+        }
+        let first = self.window.first().row;
+        let distance = i32::try_from(first.abs_diff(before)).unwrap_or(i32::MAX);
+        if first < before { -distance } else { distance }
     }
 
     /// Shows the first row, from its first column, with the cursor on it.
@@ -284,8 +315,7 @@ impl DocumentState {
         self.window.scroll_to_row(row);
         self.window.scroll_to_first_column();
         if self.settings.has_cursor {
-            self.cursor = self.cursor_space().land(self.cursor, motion);
-            self.is_reveal_due = true;
+            self.move_cursor(motion);
         }
     }
 
