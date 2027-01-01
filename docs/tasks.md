@@ -95,5 +95,6 @@ thread: copying its request, and dropping its request, target or lane name.
 
 Layers 1 and 2 of [testing.md](testing.md): the crate neither reads nor writes
 a terminal. No test sleeps. Threads meet through channels and tokens, and time
-is an `Instant` the test makes up. The slot's test has two producers and a
+is an `Instant` the test makes up. One lane test uses the real clock, to check
+that a drop waits at least its limit. The slot's test has two producers and a
 taker at full speed, and checks that no request is lost, doubled or split.
