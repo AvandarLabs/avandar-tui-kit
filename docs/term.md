@@ -106,9 +106,10 @@ asks, so an app that uses one draws its prompt again from scratch.
 ### A step of the app's own
 
 `with_app_step` adds a mode this crate does not have, as two plain functions. The
-first runs after every other step and can rely on them. The second runs before
-any is undone, but when it fails the other steps are still undone, and a later
-try runs without them. It must not need them. The second one:
+first runs after every other step and can rely on the ones the guard took. The
+second runs before any is undone, but when it fails the other steps are still
+undone. On a later try some or all of them may already be undone, so it must not
+need them. The second one:
 
 - may run twice, and after a first one that did not finish,
 - may run in the panic hook, where it must not panic and must not wait for a

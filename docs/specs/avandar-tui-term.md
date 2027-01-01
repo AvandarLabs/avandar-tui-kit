@@ -518,7 +518,7 @@ or `TerminalStep::Mouse`, never both.
 
 | # | Rule |
 | --- | --- |
-| A1 | Everything else is in force when `enter` runs, and still in force when `leave` runs. |
+| A1 | The guard calls `enter` last. On restore or rollback it calls `leave` before undoing the other steps. On a retry, some or all of those steps may already be undone, so `leave` must not need them. |
 | A2 | When `enter` fails, `leave` runs, then every other step is undone. The error is `TermError::Enter` with `TerminalStep::App`. |
 | A3 | When `leave` fails, the other steps are still undone. The failure is in `TermError::Restore`, and the next `restore` or the drop runs `leave` again. This, and a panic inside `leave`, are the two ways it runs twice. |
 | A4 | After a panic on the owning thread, the hook runs `leave` first, before the previous hook. There it must not panic, because Rust ends the process for a panic inside a hook, and must not wait for a lock the app may hold. |
@@ -1420,7 +1420,7 @@ middle of a frame leaves nothing after a repaint (`panic-background`).
 | Writes are not buffered | A buffer in `TerminalOutput` | Apps draw this way today, and one can add a `BufWriter` |
 | `crossterm_winapi` on Windows | `unsafe` calls, or no controlling terminal | It is already compiled there |
 | Runner tests move to `rig/checks` | Into this crate | They test the repository, and a published crate should not carry them |
-| The app's step is one pair of plain functions, taken last | Closures, or a place the app chooses | It runs in a panic hook, where captured state is a risk, and it may rely on everything else |
+| The app's step is one pair of plain functions, taken last | Closures, or a place the app chooses | `leave` can run in a panic hook, where captured state is a risk, and `enter` may rely on the other steps the guard took |
 | Only the paste step can change while the guard is held | Any step | It is the only one an app needs to change, and moving the screen or raw mode would break the order |
 | A tmux preference with two values, beside a plain list of routes | A list only | The one app with such a rule keeps it without rebuilding the rest of the table |
 

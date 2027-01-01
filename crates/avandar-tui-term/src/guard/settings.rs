@@ -123,9 +123,9 @@ impl TerminalSettings {
     }
 
     /// Adds [`TerminalStep::App`]: a mode this crate does not have, or one the
-    /// app sets its own way. It is taken last and undone first. A `leave` that
-    /// failed is tried again after the other steps were undone, so it must not
-    /// need them.
+    /// app sets its own way. It is taken last and undone first. When `leave`
+    /// is tried again, some or all of the other steps may already be undone, so
+    /// it must not need them.
     ///
     /// `leave` must be safe to run twice, and after an `enter` that did not
     /// finish. It also runs in a panic, where it must not panic itself and must
