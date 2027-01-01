@@ -92,5 +92,8 @@ export function checkNothingLeft(evidence) {
   const { terminalState } = looks.after;
   const seenSteps = configuration.platform === 'windows' ? { ...NOTHING_HELD, focus: null } : NOTHING_HELD;
   checkLook(evidence, 'after', seenSteps);
-  if (terminalState !== null) assert.equal(terminalState.mouseTrackingMode, 'none', 'mouse of the terminal');
+  if (terminalState === null) return;
+  // On Windows too: only the screen held during the run has not been measured there.
+  assert.equal(terminalState.activeBuffer, 'normal', 'screen of the terminal');
+  assert.equal(terminalState.mouseTrackingMode, 'none', 'mouse of the terminal');
 }

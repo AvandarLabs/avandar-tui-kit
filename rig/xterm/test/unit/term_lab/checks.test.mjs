@@ -81,3 +81,27 @@ test('the app step has to come last and to go first', () => {
   assert.throws(() => check([setup, enter, teardown, leave]), /undone in reverse/);
   assert.throws(() => check([setup, enter, leave, leave, teardown]), /halves of the app's step/);
 });
+
+/** A faultless clean run through ConPTY, by a terminal that answers no mode. */
+function createWindowsEvidence() {
+  const evidence = createEvidence(cleanRun);
+  evidence.configuration = { ...DIRECT_CONFIGURATION, platform: 'windows' };
+  evidence.measured.modes.bracketed_paste.after_enable = null;
+  for (const record of evidence.records) {
+    if (record.kind === 'terminal_state') record.modes = {};
+  }
+  findKind(evidence, 'guard', 'entered').skipped_steps = [
+    { step: 'paste', reason: 'unsupported' },
+    { step: 'focus', reason: 'always-on' },
+    { step: 'keyboard-flags', reason: 'unsupported' },
+  ];
+  Object.assign(evidence.looks.entered.terminalState, { bracketedPasteMode: false, mouseTrackingMode: 'any' });
+  return evidence;
+}
+
+test('on Windows the terminal has to be back on its normal screen after the exit', () => {
+  checkRun('exit-clean', cleanRun, createWindowsEvidence());
+  const evidence = createWindowsEvidence();
+  evidence.looks.after.terminalState.activeBuffer = 'alternate';
+  assert.throws(() => checkRun('exit-clean', cleanRun, evidence), /^AssertionError.*exit-clean: screen of the terminal/s);
+});

@@ -53,10 +53,10 @@ function checkEveryRun(run, evidence) {
   assert.equal(ofKind(records, 'line_after_exit')[0].text, TEXTS.afterExit, 'what the shell reads afterwards');
 }
 
-/** The last frame was on the screen when the lab was looked at. */
+/** The look shows a frame the lab logged. Which one was current then is not recorded. */
 function checkFrameSeen({ records, looks }, name) {
   const frames = ofKind(records, 'frame').map((record) => record.rows);
-  assert.ok(frames.some((frameRows) => isShown(looks[name], { frameRows })), `the frame is whole in '${name}'`);
+  assert.ok(frames.some((frameRows) => isShown(looks[name], { frameRows })), `a logged frame is whole in '${name}'`);
 }
 
 function checkSetupFails(run, { records }) {
