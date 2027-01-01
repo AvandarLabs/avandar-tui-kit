@@ -11,7 +11,7 @@ milestone: MS-3
 cycle:
 parent:
 github:
-blocked_by: []
+blocked_by: [ATK-68, ATK-72]
 created: 2026-12-31
 updated: 2027-01-01
 ---
@@ -24,9 +24,21 @@ Found while building slice `m3-lab-files`. In live Orca under tmux, a background
 
 ## Acceptance criteria
 
-- [ ] The cause is found, and at least 20 repeated probe runs under tmux in Orca with parallel load, and in iTerm2 full tmux, all get answers.
+- [ ] The Orca OSC 11 and the iTerm2 OSC 4 failure mechanisms are each demonstrated, with a deterministic regression test that failed before its repair.
+- [ ] On one clean repaired revision, 20 probe runs under tmux in Orca with parallel load and 20 in iTerm2 full tmux all get answers.
+- [ ] The repairs are in the base of `m3-term-input`, which this task blocks.
+
+The full [completion bar and procedure](../../tmux-color-answers.md) are in the docs.
 
 ## Notes
+
+### Findings (2027-01-01)
+
+- **Orca, one loss demonstrated and repaired:** tmux 3.8 drops a pane's OSC 11 query while the attached terminal has not reported its background color, and never answers later. Shown with a fake terminal and by holding Orca's answer: 12 of 12 probes unanswered before the fix, answered after. A gate in the rig (`7f84eaa`) fixes that loss.
+- **Orca, the link to the recorded misses is inferred:** 670 runs without the fix never missed, and no original failing report exists. A probe timeout after the gate passes means another cause.
+- **Orca, unexplained:** six loaded runs without the fix, in two bursts, ended "exited without recording an exit status". Cause unknown.
+- **iTerm2, not demonstrated:** 74 headless full tmux clipboard sessions passed. Four of them lost six palette queries, three before and three after the clipboard operation. Five replies came after tmux's 500 ms request expiry (582 to 1251 ms) and were dropped, and the sixth was cancelled by a previous late reply. The runner's second question recovered every time. A fake terminal that answers every query after 700 ms reproduces the recorded error text.
+- **The series of 20 and 20 runs was not run.**
 
 ### Pointers (as of 2026-12-31)
 
@@ -36,5 +48,6 @@ Found while building slice `m3-lab-files`. In live Orca under tmux, a background
 
 - 2026-12-31 created.
 - 2026-12-31 must be fixed before slice `m3-term-input` starts.
-- 2026-12-31 fixed in slice `m3-term-guard`, before input work.
+- 2026-12-31 taken into slice `m3-term-guard`. Not completed there: see the next entry.
 - 2027-01-01 stays open after `m3-term-guard`: neither failure cause is shown well enough. It must close before `m3-term-input` starts, with both failures reproduced by tests and repaired, then 20 of 20 Orca and 20 of 20 iTerm2 full tmux probes with replies.
+- 2027-01-01 findings recorded above. The procedure moved to [`docs/tmux-color-answers.md`](../../tmux-color-answers.md).

@@ -20,6 +20,7 @@ import { toShellQuoted } from '../../../xterm/src/shell_quote.mjs';
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..',
 );
+const COLOR_GATE_PATH = fileURLToPath(new URL('color_gate.mjs', import.meta.url));
 
 /**
  * Returns what `binary` printed. It runs in a process group of its own, so a
@@ -115,9 +116,20 @@ async function waitForRecords({ logPath, exitPath, timeoutMs }, selectValue, des
   return found.value;
 }
 
-function buildProgramCommand({ binaryPath, programArgs }, { logPath, exitPath }) {
-  const program = [binaryPath, '--log', logPath, ...programArgs].map(toShellQuoted).join(' ');
-  return `${program}; printf '%s\\n' "$?" > ${toShellQuoted(exitPath)}`;
+/**
+ * The command that holds a tmux pane's program back until tmux can answer color
+ * queries (`color_gate.mjs`). It is empty without tmux.
+ */
+function buildColorGatePrefix({ tmuxMode, timeoutMs }, logPath) {
+  if (tmuxMode === null) return '';
+  // Half of the run's own wait, so a gate that fails is still reported.
+  const gate = [process.execPath, COLOR_GATE_PATH, String(Math.ceil(timeoutMs / 2))].map(toShellQuoted).join(' ');
+  return `${gate} 2>${toShellQuoted(path.join(path.dirname(logPath), 'color_gate.log'))} && `;
+}
+
+function buildProgramCommand(runtime, programArgs, { logPath, exitPath }) {
+  const program = [runtime.binaryPath, '--log', logPath, ...programArgs].map(toShellQuoted).join(' ');
+  return `${buildColorGatePrefix(runtime, logPath)}${program}; printf '%s\\n' "$?" > ${toShellQuoted(exitPath)}`;
 }
 
 function wrapInTmux(programCommand, { tmuxBinary, tmuxMode }, socketName) {
@@ -231,7 +243,7 @@ export async function withOrcaSession(runtime, programArgs, runWithSession) {
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'tuikit-orca.'));
   const paths = { logPath: path.join(directory, 'probe.jsonl'), exitPath: path.join(directory, 'exit_code') };
   const socketName = runtime.tmuxMode === null ? null : `tuikit-orca-${process.pid}-${Date.now().toString(36)}`;
-  const programCommand = buildProgramCommand({ binaryPath: runtime.binaryPath, programArgs }, paths);
+  const programCommand = buildProgramCommand(runtime, programArgs, paths);
   const command = socketName === null ? programCommand : wrapInTmux(programCommand, runtime, socketName);
   const stopWatch = watchStopSignals();
   const driver = runtime.driver ?? createOrcaDriver(

@@ -20,11 +20,12 @@
 `m3-term-input` and the cause, regression test and 20 consecutive
 complete direct iTerm2 VM passes recorded with the task. Set `ATK32_FIX`
 to the landed fix revision and check `git merge-base --is-ancestor "$ATK32_FIX" HEAD`.
-Confirm the ATK-68 reply tests, ATK-72 exit regression and ATK-30
-color checks still pass. Keep the separate evidence for five overlapping
-quartets in Orca and 20 serial VM runs, including both palette fences. Stop on missing evidence or
-a recurrence. Carry any probe-side fixes and regression tests into the
-example or their replacement modules before deleting the old files.
+Confirm ATK-30 is closed, and that the ATK-68 reply tests, ATK-72 exit
+regression and ATK-30 color checks still pass. Keep the separate evidence
+for five overlapping quartets in Orca and 20 serial VM runs, including
+both palette fences. Stop on missing evidence or a recurrence. Carry any
+probe-side fixes and regression tests into the example or their replacement
+modules before deleting the old files.
 
 Follow the [toolkit checks](README.md#toolkit-checks) first, including the lab setup and the Python check for iTerm2.
 

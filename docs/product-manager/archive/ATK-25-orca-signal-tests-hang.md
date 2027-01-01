@@ -1,7 +1,7 @@
 ---
 id: ATK-25
 title: Make the Orca signal tests fail fast when run.sh stops early
-status: backlog
+status: done
 priority: medium
 assignee: jpsyx
 labels: [bug, testing]
@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: []
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ATK-25: Make the Orca signal tests fail fast when run.sh stops early
@@ -24,7 +24,7 @@ Found while building slice `m3-lab-files`. When `run.sh` stops before calling Or
 
 ## Acceptance criteria
 
-- [ ] The broken copy exits non-zero within seconds, and the intact copy passes all four tests.
+- [x] The broken copy exits non-zero within seconds, and the intact copy passes all four tests.
 
 ## Notes
 
@@ -38,3 +38,4 @@ Found while building slice `m3-lab-files`. When `run.sh` stops before calling Or
 - 2026-12-31 raised to medium: an invalid lab file in `rig/xterm/src/labs` also hangs the tests. Best fixed before slice `m3-term-guard`.
 - 2026-12-31 recommended before slice `m3-term-guard`.
 - 2026-12-31 taken into slice `m3-term-guard`.
+- 2027-01-01 landed with slice `m3-term-guard` on main at d5502fd.

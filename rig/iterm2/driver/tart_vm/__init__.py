@@ -6,6 +6,7 @@ Finding the host tools themselves lives in `driver.tart_vm.host_tools`.
 from __future__ import annotations
 
 import atexit
+import base64
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 import fcntl
@@ -336,10 +337,11 @@ class TartVmSession:
         return self.exec_guest("LANG=en_US.UTF-8 pbpaste", timeout_seconds=10.0).stdout
 
     def write_guest_clipboard(self, content: str) -> None:
-        """Writes UTF-8 `content` into the macOS guest pasteboard via a shared file."""
-        clipboard_file = self.shared_dir / "_guest_clipboard_payload.txt"
-        clipboard_file.write_text(content, encoding="utf-8")
-        self.exec_guest(f'LANG=en_US.UTF-8 pbcopy < "{GUEST_SHARED_ROOT}/_guest_clipboard_payload.txt"', 10.0)
+        """Writes UTF-8 `content` into the macOS guest pasteboard."""
+        # Inside the command: the guest can still see a shared file's old content
+        # after the host has rewritten it, and would paste that.
+        encoded_content = base64.b64encode(content.encode("utf-8")).decode("ascii")
+        self.exec_guest(f"printf %s '{encoded_content}' | base64 -d | LANG=en_US.UTF-8 pbcopy", 10.0)
 
     def _stop_active_vm(self) -> None:
         did_tart_stop = False

@@ -339,5 +339,27 @@ class TeardownAndPointerAssertionTests(unittest.TestCase):
             vm.stop()
 
 
+class GuestClipboardTests(unittest.TestCase):
+    def test_the_text_travels_in_the_command_and_not_through_the_shared_folder(self) -> None:
+        # The guest can still see the old content of a shared file the host has rewritten.
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            (base / "shared").mkdir()
+            pbcopy = base / "pbcopy"
+            pbcopy.write_text(f"#!/bin/sh\ncat > '{base}/clipboard'\n", encoding="utf-8")
+            pbcopy.chmod(0o755)
+            vm = TartVmSession(tart_bin="tart", vm_name="vm", env={})
+            vm.shared_dir = base / "shared"
+            for text in ("typed 'after' $HOME é界\n", ""):
+                with mock.patch.object(vm, "exec_guest") as exec_guest:
+                    vm.write_guest_clipboard(text)
+                subprocess.run(
+                    ["/bin/sh", "-c", exec_guest.call_args.args[0]],
+                    check=True, env={"PATH": f"{base}:/usr/bin:/bin"},
+                )
+                self.assertEqual((base / "clipboard").read_text(encoding="utf-8"), text)
+            self.assertEqual(list((base / "shared").iterdir()), [])
+
+
 if __name__ == "__main__":
     unittest.main()

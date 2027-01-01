@@ -1066,12 +1066,13 @@ The release itself is under [Releases](#releases), after the engineering.
 `m3-term-guard` needs `m4-style` because both record measurements in
 `docs/terminals.md`. Start the guard slice with ATK-25 and ATK-33.
 ATK-38 landed with `m6-tasks-process`. Preserve the runner's slow-reader
-and concurrent-child regressions. Guard can land with ATK-30 open.
-Before any input work, follow the independent prerequisite in the
-`m3-term-input` plan. Land ATK-68 and ATK-72 before or with ATK-30.
-Prove both losses with failing regressions and repeat the unchanged
-full tmux comparisons on the repaired revision. Require five groups of
-four overlapping Orca sessions and 20 serial iTerm2 VM runs with all
+and concurrent-child regressions. ATK-30 stays open after the guard slice
+and blocks `m3-term-input`. Before any input work, follow the independent
+prerequisite in the `m3-term-input` plan. Land ATK-68 and ATK-72 before or
+with ATK-30. Prove both losses with failing regressions and meet the
+[completion bar](../tmux-color-answers.md#completion-bar): repeat the
+unchanged full tmux comparisons on the repaired revision, with five groups
+of four overlapping Orca sessions and 20 serial iTerm2 VM runs with all
 replies, including both clipboard fences. Input must resolve ATK-32
 before `m3-term-labs` starts. The [terminal spec](avandar-tui-term.md#preconditions-for-the-probe-move)
 defines the required evidence. A recurrence during width measurement
@@ -1403,6 +1404,11 @@ The [process proofs](avandar-tui-tasks.md#process-proofs) landed with
 `m6-tasks-process`, including the Windows job and the macOS survivor.
 Keep their regressions green through the separate abandonment checks.
 
+The two proofs of `m3-term-guard` landed with it and passed on CI on Windows,
+macOS and Linux: raw mode holds, and text outside ASCII is whole, while drawing
+goes to `CONOUT$`, and text another thread prints during a frame leaves nothing
+behind after the next repaint.
+
 Designs that a measurement can still change. Each is the first task of its
 slice, so a surprise arrives before the code that depends on it. A proof has a
 criterion. If the first design misses it, the slice changes the design and
@@ -1412,8 +1418,6 @@ behavior works.
 
 | Proof | Slice | It has passed when |
 | --- | --- | --- |
-| crossterm's raw mode holds, and text outside ASCII is whole, while drawing goes to `CONOUT$` | `m3-term-guard` | The lab's scenario passes on the Windows runner |
-| Text another thread prints during a frame leaves nothing behind | `m3-term-guard` | The screen is clean after the next repaint, in every configuration |
 | Long, multi-line and non-ASCII pastes on Windows. One short line arrived as one burst in M0. | `m3-term-input` | Each arrives as one paste, whole |
 | `clip.exe` reads UTF-16 without a mark | `m3-term-input` | Text outside ASCII, down to one character, comes back whole |
 | An abandoned Unix run with an unavailable process list releases its keeper and ended child under the narrow exception | `m6-tasks-reaping` | Repeated runs leave no retained keeper or child. An owner can still retry, contrary evidence prevents release, and no abandoned run reports success on this evidence. |

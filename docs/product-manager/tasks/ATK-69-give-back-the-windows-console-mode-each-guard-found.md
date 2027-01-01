@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [bug]
 estimate: 3
 project: PROJ-1
-milestone:
+milestone: MS-3
 cycle:
 parent:
 github:

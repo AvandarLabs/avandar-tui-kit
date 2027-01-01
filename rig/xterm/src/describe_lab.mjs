@@ -32,7 +32,9 @@ Streams:
 
 /**
  * Returns `{ package, features, defaultScenario }` for `programName`, from the
- * same lab files the harness reads. The Orca and iTerm2 drivers build from it.
+ * same lab files the harness reads: the JSON this command prints. The Orca and
+ * iTerm2 drivers build with `--cargo-args` instead, which calls
+ * `buildCargoExampleArgs`.
  */
 export function createLabDescription(labs, programName) {
   const lab = findLab(labs, programName);

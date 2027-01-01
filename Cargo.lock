@@ -81,6 +81,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "avandar-tui-term"
+version = "0.1.0"
+dependencies = [
+ "crossterm",
+ "crossterm_winapi",
+ "ratatui",
+ "ratatui-mouse",
+ "rustix",
+ "serde_json",
+]
+
+[[package]]
 name = "avandar-tui-widgets"
 version = "0.1.0"
 dependencies = [

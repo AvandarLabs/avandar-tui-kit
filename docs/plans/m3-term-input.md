@@ -16,11 +16,13 @@
 
 ## Before you start
 
-**MS-3 prerequisite, before input work.** Wait for `m3-term-guard` to land.
-The guard may finish with ATK-30 open. Keep this plan on hold for input
-until the separate repair below has landed and its evidence is verified.
-Use the [toolkit checks](README.md#toolkit-checks) on each prepared
-base, including the lab setup and the Python check.
+**Hard gate (MS-3), before input work.** Wait for `m3-term-guard` to land.
+ATK-30 stays open after it and blocks this slice: only one cause in Orca
+is repaired. Keep this plan on hold for input until the separate repair
+below has landed and its evidence meets the
+[completion bar](../tmux-color-answers.md#completion-bar). Use the
+[toolkit checks](README.md#toolkit-checks) on each prepared base,
+including the lab setup and the Python check.
 
 ### Complete the color proof before Task 1
 
@@ -32,14 +34,10 @@ to this prerequisite and include ATK-68 and ATK-72. Preserve all
 landed guard behavior. Retain ATK-32 as the gate before moving the probe.
 Check the color wording again in Task 6.
 
-Use [Task 11a at the reviewed base](https://github.com/AvandarLabs/avandar-tui-kit/blob/f11dfb316f25636c2fd51f9cdee763adeb171f99/docs/plans/m3-term-guard.md#task-11a-restore-reliable-color-answers-before-input-work-atk-30).
-Read the commands, including the four build directories and separate VM
-runs, directly from this repository even after the plan has gone.
-
-```sh
-git show f11dfb316f25636c2fd51f9cdee763adeb171f99:docs/plans/m3-term-guard.md |
-  sed -n '/^### Task 11a:/,/^### Task 12:/p'
-```
+Task 11a is [the procedure](../tmux-color-answers.md#the-procedure), with
+its commands, the four build directories and the separate VM runs. It
+stays in the repository after the guard plan has gone. Start from
+[what is known](../tmux-color-answers.md#what-is-known).
 
 - [ ] **Prove the runner and reply checks before relying on them.**
 

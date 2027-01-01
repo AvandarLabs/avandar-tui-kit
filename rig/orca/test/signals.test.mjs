@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, watch, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -35,7 +34,7 @@ function startHeldRun(context, heldCall) {
   writeExecutable(path.join(directory, 'bin', 'orca'), MOCK_ORCA);
   writeExecutable(path.join(directory, 'bin', 'cargo'), '#!/usr/bin/env bash\n');
   writeExecutable(path.join(directory, 'target', 'debug', 'examples', 'capability_probe'), '#!/usr/bin/env bash\n');
-  for (const name of ['started', 'release']) assert.equal(spawnSync('mkfifo', [path.join(directory, name)]).status, 0);
+  assert.equal(spawnSync('mkfifo', [path.join(directory, 'release')]).status, 0);
   // Opened for both ends, so writing never blocks, whether or not the mock
   // still reads.
   const release = openSync(path.join(directory, 'release'), 'r+');
@@ -70,13 +69,36 @@ function startHeldRun(context, heldCall) {
   return run;
 }
 
+// Resolves when the mock has written `started`, and rejects when the runner
+// stops first.
+function waitForHeldCall(run, context) {
+  return new Promise((resolve, reject) => {
+    const marker = path.join(run.directory, 'started');
+    const check = () => {
+      if (existsSync(marker)) {
+        watcher.close();
+        resolve();
+      }
+    };
+    const watcher = watch(run.directory, check);
+    context.after(() => watcher.close());
+    watcher.once('error', reject);
+    run.child.once('error', reject);
+    run.closed.then(() => {
+      watcher.close();
+      reject(new Error(`Runner stopped before the held call: ${run.stderrText}`));
+    });
+    check();
+  });
+}
+
 // SIGHUP reaches the whole group, as when a terminal closes. SIGTERM reaches
 // the runner alone.
 for (const [signalName, isForGroup] of [['SIGHUP', true], ['SIGTERM', false]]) {
   for (const heldCall of ['create', 'wait']) {
     test(`${signalName} during ${heldCall} closes the Orca terminal`, { skip, timeout: 60_000 }, async (context) => {
       const run = startHeldRun(context, heldCall);
-      await readFile(path.join(run.directory, 'started'), 'utf8');
+      await waitForHeldCall(run, context);
       process.kill(isForGroup ? -run.child.pid : run.child.pid, signalName);
       await run.reported(new RegExp(`stopping on ${signalName}`));
       if (heldCall === 'create') run.release();

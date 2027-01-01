@@ -93,7 +93,13 @@ wrong one by accident would clear someone's screen.
 typed or pasted text, a panic's message or the value of an environment
 variable. Those types write their own `Debug`, with counts, lengths and names
 instead, and each has a test that formats it with a marker inside and looks for
-the marker. No error in this crate carries such text either. crossterm's own
+the marker. The crate adds no typed or pasted text, panic message or
+environment value to errors. An app's writer or step can supply its own error
+text. `Debug` can show it, `source()` exposes the cause (the first failure for
+restore), and `SkipReason::Refused` retains the writer's message for a refused
+keyboard push. `TermError`'s own `Display` omits the cause text. Apps must keep
+private text out of errors they supply, including when a logger prints the
+source chain. crossterm's own
 `Event` does show a paste, so an app does not log what `next_event` returns.
 
 ## `error`
@@ -251,9 +257,8 @@ impl Write for TerminalOutput { /* writes go straight through */ }
   `crossterm_winapi` instead, and keeps a character split across two writes
   until the rest arrives. A write of bytes that can never be UTF-8 is an
   `InvalidData` error.
-- That raw mode holds while drawing goes to `CONOUT$` is a
-  [pending proof](#pending-proofs) of `m3-term-guard`, which does not land
-  without it.
+- Raw mode holds while drawing goes to `CONOUT$`:
+  `m3-term-guard` [proved it](#pending-proofs).
 
 ## `keyboard`
 
@@ -384,7 +389,7 @@ impl TerminalGuard {
     /// # Errors
     ///
     /// - [`TermError::NoTerminal`] when `choice` is not a terminal.
-    /// - [`TermError::AlreadyActive`] while another guard holds steps.
+    /// - [`TermError::AlreadyActive`] while another guard is held (entered or resumed, and not restored since).
     /// - [`TermError::Enter`] when a step fails.
     pub fn enter(choice: ScreenChoice, settings: &TerminalSettings) -> Result<Self, TermError>;
 
@@ -457,8 +462,21 @@ impl Drop for TerminalGuard { /* restores, and ignores failures */ }
   halfway is still undone. The exceptions are the keyboard flags, where an
   extra pop would take an entry that belongs to someone else, and the mouse on
   Windows, where turning it off without turning it on is an error.
+- **The guard counts a keyboard push or pop when the writer accepts the whole
+  sequence.** It still tries to flush. A failure confined to that flush leaves
+  one pop due for an accepted push and no retry due for an accepted pop, because
+  otherwise a buffered writer could leave a setting behind or pop someone else's
+  entry. A later operation can report its own error, but the flush failure may
+  never surface. `report()` can list flags still in the writer's buffer. The
+  public push and pop functions still report flush errors. A refused push gets
+  no pop. A failed pop write is retried only on its original screen.
 - **A failed restore leaves its steps in force.** Another `restore`, or the
-  drop, tries them again. `resume` does not take a step twice.
+  drop, tries them again. `resume` does not take a step twice. The exception is
+  the keyboard flags: once the alternate screen was left, a failed pop is
+  reported and not tried again, because it would take an entry from the main
+  screen's stack. On Windows, raw mode is undone again whenever the mouse is
+  turned off or the app's `leave` runs after raw mode was undone, because
+  either may write back a console mode saved while raw.
 
 ### Rules
 
@@ -470,7 +488,7 @@ impl Drop for TerminalGuard { /* restores, and ignores failures */ }
 | G4 | A step the platform lacks is skipped and listed: `KeyboardFlags` and `Paste` on Windows as `Unsupported`, `Focus` there as `AlwaysOn`. |
 | G5 | Inline settings never write mode 1049 and never move the cursor. |
 | G6 | An app that ends with `std::process::exit` calls `restore()` first, because nothing is dropped. |
-| G7 | `set_paste_enabled(true)` writes mode 2004 at once and adds the step to `report()`. While the guard is restored it writes nothing, and `resume` takes the step. Asking for what is already so writes nothing. On Windows it lists the step as skipped. |
+| G7 | `set_paste_enabled(true)` writes mode 2004 at once and adds the step to `report()`. While the guard is restored it writes nothing, and `resume` takes the step. Asking for what is already so writes nothing. A guard with no other step, entered or resumed and not restored since, counts as held: pastes turn on at once, and `restore` shows the cursor. On Windows it lists the step as skipped. |
 
 ### The app's own step
 
@@ -500,7 +518,7 @@ or `TerminalStep::Mouse`, never both.
 
 | # | Rule |
 | --- | --- |
-| A1 | Everything else is in force when `enter` runs, and still in force when `leave` runs. |
+| A1 | The guard calls `enter` last. On restore or rollback it calls `leave` before undoing the other steps. On a retry, some or all of those steps may already be undone, so `leave` must not need them. |
 | A2 | When `enter` fails, `leave` runs, then every other step is undone. The error is `TermError::Enter` with `TerminalStep::App`. |
 | A3 | When `leave` fails, the other steps are still undone. The failure is in `TermError::Restore`, and the next `restore` or the drop runs `leave` again. This, and a panic inside `leave`, are the two ways it runs twice. |
 | A4 | After a panic on the owning thread, the hook runs `leave` first, before the previous hook. There it must not panic, because Rust ends the process for a panic inside a hook, and must not wait for a lock the app may hold. |
@@ -552,8 +570,9 @@ impl Display for BackgroundPanic { /* ... */ }
 /// kept.
 pub const MAX_BACKGROUND_PANICS: usize = 16;
 
-/// Takes the background panics so far, oldest first. When it is not empty the
-/// frame has foreign text in it: repaint with `terminal.resize(area)`.
+/// Takes the background panics so far, in the order they were queued. When it
+/// is not empty the frame has foreign text in it: repaint with
+/// `terminal.resize(area)`.
 /// Works after the guard is gone too.
 pub fn take_background_panics() -> Vec<BackgroundPanic>;
 ```
@@ -565,10 +584,20 @@ The guard records its thread in `enter` and in `resume`.
 | Guard | Panicking thread | The hook |
 | --- | --- | --- |
 | active | the owner | Restores, then calls the previous hook. The message lands on the normal screen. |
-| active | any other | Keeps a `BackgroundPanic`, then calls the previous hook. Writes nothing to the terminal itself. |
+| active | any other | Calls the previous hook, then keeps a `BackgroundPanic`. Writes nothing to the terminal itself. |
 | none active | any | Calls the previous hook. |
 
 The previous hook runs exactly once in every row.
+
+- **The notice comes after the text.** Ownership is decided at the moment of the
+  panic. On a background thread, call the previous hook once without a crate
+  lock and queue the notice after it returns, even if the guard was restored
+  meanwhile. An earlier notice could trigger the only repaint before the hook
+  finished printing. A slow hook delays its own notice; a hook that never
+  returns leaves none. `take_background_panics()` returns records in queue
+  order; concurrent hooks can return and enqueue in different orders. Keep at
+  most 16 records and always chain the hook. An owner panic still restores
+  before chaining. With no guard, only the previous hook runs.
 
 - **A background panic's message.** The previous hook runs at once, so with
   Rust's default hook the text goes to stderr and, when that is the terminal
@@ -1091,7 +1120,7 @@ check excludes lab and test directories so tests can name real examples.
 
 | Slice | Evidence required before the next slice starts |
 | --- | --- |
-| `m3-term-guard` | Start with the early-exit regression (ATK-25) and registry descriptions (ATK-33). Prove usage errors exit 2 on an interrupted diagnostic write and over several thousand loaded macOS runs (ATK-38). Before input work, explain and repair both color paths (ATK-30). Verify 20 loaded Orca tmux probes and 20 full tmux iTerm2 VM probes with answers. |
+| `m3-term-guard` | Start with the early-exit regression (ATK-25) and registry descriptions (ATK-33). Usage errors exiting 2 (ATK-38) is delivered and proven by `m6-tasks-process`. ATK-30 is still open and blocks `m3-term-input`: before input work, land ATK-68 and ATK-72 before or with it, explain and repair both color paths, and verify 20 loaded Orca tmux probes and 20 full tmux iTerm2 VM probes with answers ([completion bar](../tmux-color-answers.md#completion-bar)). |
 | `m3-term-input` | Before the move, explain and repair the plain iTerm2 drag (ATK-32). Require 20 consecutive complete VM probes with press, drag and release. |
 
 Carry the regression tests and fixes through the move. Keep the measured
@@ -1240,7 +1269,7 @@ the file in `rig/expected` and `terminals.md` then change together, on purpose.
 | 1 | `input/tests.rs` over a scripted source and clock: I1 to I8, one case each; held events come first; a wait that spans skipped releases; pastes turned on while running | input |
 | 1 | `colors/tests.rs`: every ending, digit count and split; B1 to B5; an Esc alone comes back within 50 ms; luminance of black, white, `#757575` (dark) and `#767676` (light) | input |
 | 1 | `clipboard/tests.rs`: every row of both tables for every host and both preferences; exact OSC 52 bytes; the limit, and one byte more with nothing written; OSC 52 is never `Confirmed`; a stub tool that is missing, fails, reads nothing or never ends | input |
-| 1 | A marker in every type and error that touches text, formatted with `Debug` and `Display`: `KeyOrPaste`, `InputReader`, `BackgroundListener`, `BackgroundPanic`, `TerminalEnvironment`, `TermError`, `ClipboardReport`, `ClipboardError` | the type's own |
+| 1 | A marker in every type and error that touches text, formatted with `Debug` and `Display`: `KeyOrPaste`, `InputReader`, `BackgroundListener`, `BackgroundPanic`, `TerminalEnvironment`, `ClipboardReport`, `ClipboardError`; `TermError` with `Display` only | the type's own |
 | 1 | Every settings struct built from `Default` in a test outside the crate | the type's own |
 | 1 | Umbrella `tests/palette_agreement.rs`: `is_dark` agrees with `Theme::from_background` | labs |
 | 1 | The harness's own tests for the registry, `run_labs` and the two bridge additions, and `rig/checks` | `m3-lab-files` |
@@ -1257,6 +1286,8 @@ because the hook belongs to the whole process:
   undone, the previous hook once, one record with name, place and text. A
   `String`, a `&str` and another payload all work.
 - Seventeen background panics: sixteen records and seventeen chained calls.
+- An app that looks while the previous hook is still printing is told nothing,
+  and is told after it.
 - The guard is entered on one thread and the interface panics on another:
   without a claim, a record and then a restore by the drop. With a claim, a
   restore before the previous hook, and a panic on the first thread is then a
@@ -1346,6 +1377,10 @@ to the ones an app supports today.
 - A tmux session started locally and later attached over SSH still looks
   local, so a tool on the first machine gets the text.
 - Two processes that share one terminal do not know of each other.
+- On Windows, use raw mode from the guard or have the app manage it around the
+  guard. crossterm saves the console input mode the first time mouse capture
+  starts in the process; if it saved a raw mode, a later mouse-only guard can
+  leave echo and line input off.
 - On macOS and Linux, a key that arrives in the same moment as a new window size
   is read together with the next key. crossterm 0.29 hands over the size and
   looks at the keys again only when another one comes.
@@ -1356,10 +1391,13 @@ Each is proved in the slice named, before it lands. One that does not hold is
 fixed and proved again, or that one requirement is held until this spec is
 changed for it. A note in the docs never stands in for a proof.
 
+`m3-term-guard` landed its two proofs, and both passed on CI on Windows, macOS
+and Linux: raw mode holds, and characters outside ASCII are whole, while
+drawing goes to `CONOUT$` (`redirected`), and text from another thread in the
+middle of a frame leaves nothing after a repaint (`panic-background`).
+
 | What | Proved in | First thing to try if it does not hold |
 | --- | --- | --- |
-| Raw mode holds, and characters outside ASCII are whole, while drawing goes to `CONOUT$` | `m3-term-guard`, `redirected` on the Windows runner | Set the console's output mode on the handle that draws |
-| Text from another thread in the middle of a frame leaves nothing after a repaint | `m3-term-guard`, `panic-background` | Leave and enter the alternate screen as part of the repaint |
 | Many lines, long text and text outside ASCII arrive on Windows as I4 to I7 say | `m3-term-input`, `paste` on the Windows runner | Record the events that arrive, and correct the rule that misreads them |
 | `clip.exe` reads UTF-16 with no mark, down to one character | `m3-term-input`, `clipboard-tools` on the Windows runner | Write a byte order mark first |
 
@@ -1382,7 +1420,7 @@ changed for it. A note in the docs never stands in for a proof.
 | Writes are not buffered | A buffer in `TerminalOutput` | Apps draw this way today, and one can add a `BufWriter` |
 | `crossterm_winapi` on Windows | `unsafe` calls, or no controlling terminal | It is already compiled there |
 | Runner tests move to `rig/checks` | Into this crate | They test the repository, and a published crate should not carry them |
-| The app's step is one pair of plain functions, taken last | Closures, or a place the app chooses | It runs in a panic hook, where captured state is a risk, and it may rely on everything else |
+| The app's step is one pair of plain functions, taken last | Closures, or a place the app chooses | `leave` can run in a panic hook, where captured state is a risk, and `enter` may rely on the other steps the guard took |
 | Only the paste step can change while the guard is held | Any step | It is the only one an app needs to change, and moving the screen or raw mode would break the order |
 | A tmux preference with two values, beside a plain list of routes | A list only | The one app with such a rule keeps it without rebuilding the rest of the table |
 

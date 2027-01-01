@@ -541,10 +541,13 @@ probe migration change the rig in that order.
 
 - `m3-term-guard` begins with ATK-25 and ATK-33. Keep the runner's usage
   status and complete diagnostics under load (ATK-38, delivered with
-  `m6-tasks-process`).
-- After guard lands, the prerequisite in `m3-term-input` requires ATK-68
-  and ATK-72 before or with ATK-30. Before any input work, reproduce and
-  repair both lost replies. Match unchanged full tmux baselines in five
+  `m6-tasks-process`). ATK-30 stays open after this slice: only one cause
+  in Orca is repaired.
+- ATK-30 blocks `m3-term-input`. After guard lands, the prerequisite in
+  `m3-term-input` requires ATK-68 and ATK-72 before or with ATK-30. Before
+  any input work, meet the
+  [completion bar](tmux-color-answers.md#completion-bar): reproduce and
+  repair both lost replies, then match unchanged full tmux baselines in five
   groups of four overlapping Orca probes and 20 serial iTerm2 VM probes.
   Require background replies and both fences around the clipboard write.
 - `m3-term-input` resolves ATK-32 before the probe moves. Require a

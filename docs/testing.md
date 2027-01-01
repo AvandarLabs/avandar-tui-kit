@@ -40,7 +40,7 @@ in `rig/`.
 | 2 | Cross-target lint | Windows and Linux code type-checks and lints before it leaves a Mac | `cargo clippy --target` for the Windows and Linux targets | No: CI builds natively |
 | 3 | xterm.js harness | A real xterm.js, at the version Orca ships, gets real mouse and key events and the program receives the right bytes | Node and a headless browser, on macOS, Linux and Windows | Yes, on all three |
 | 4 | tmux in the xterm.js harness | The same, through tmux with its stock and its full configuration | macOS and Linux | Yes, on both |
-| 5 | Orca | The capability probe gives the expected answers in a live Orca terminal | Anywhere Orca runs, through Orca's command line | No: it needs Orca |
+| 5 | Orca | The capability probe and `term_lab` give the expected answers in a live Orca terminal | Anywhere Orca runs, through Orca's command line | No: it needs Orca |
 | 6 | iTerm2 in a virtual machine | A real iTerm2 gets real pointer and keyboard events, alone and through tmux | A macOS virtual machine on an Apple Silicon Mac | No: it needs nested virtualization |
 | 7 | Windows on CI runners | The Windows build behaves, through the real pseudo-console | GitHub's hosted Windows runners | Yes: CI is the only place it runs |
 
@@ -367,6 +367,13 @@ focus), runs one scenario of the lab alone or inside a private `tmux` server
 `rig/checks/tests/expected_baselines.rs` asserts that `rig/expected/orca.json`'s
 `xtversion` matches `@xterm/xterm` in `rig/xterm/package.json`.
 
+Under `tmux`, the program starts only once `tmux` answers a background color
+query (`rig/orca/labs/support/color_gate.mjs`). `tmux` answers a pane from what
+Orca told the attached client, and drops a query that arrives before then: it
+sends no reply, not even a late one. `tmux 3.3` never asks for the colors, so
+there is nothing to wait for. A probe that gets no color after this wait has
+another cause: [what is known](tmux-color-answers.md) about it is still open.
+
 Proved: `capability_probe` ran in live Orca `1.4.258`, alone and inside `tmux
 3.8`, reported `xterm.js(6.0.0)`, and matched both baselines.
 
@@ -383,12 +390,20 @@ the log directory named on stderr.
 
 `--interactive` runs any program, leaves its input to an external controller
 and returns every record of its log after it exits. The keyboard scenario uses
-a direct Orca terminal; private tmux sessions remain available with
-`--interactive`. The capability probe has one scenario, `batch`. No Orca
-desktop pointer, focus control, pointer scenarios, or scroll-preference
+a direct Orca terminal; for `mouse_lab`, private tmux sessions are available
+only with `--interactive`. The capability probe has one scenario, `batch`. No
+Orca desktop pointer, focus control, pointer scenarios, or scroll-preference
 measurement is used or claimed by this layer.
 
+`just orca term_lab` runs the scenarios of [`term_lab`](term.md) alone, and
+`--tmux stock` or `--tmux full` runs them inside a private `tmux` server. Its
+driver sends text only, so no pointer, focus change or modified key is asked
+of it.
+
 ```sh
+just orca term_lab
+just orca --tmux stock term_lab
+just orca --tmux full term_lab
 just orca mouse_lab -- --query-modes
 just orca mouse_lab --interactive -- --query-modes
 node --test "rig/orca/test/*.test.mjs"
@@ -471,6 +486,16 @@ answers fails the probe with that reason instead of a clipboard that did not
 change. `tmux -CC` runs are not fenced: tmux draws nothing for a control client
 and forwards no query through it. `test_outer_terminal_fence_unit.py` runs the
 real PTY runner against a scripted terminal.
+
+A lab with two processes that write one log, as a supervised lab and its child do,
+needs `should_relay_log=True` in its `SessionLaunchSpec`. It is off by default.
+The lab then logs to the guest's own disk and the PTY runner alone writes the copy
+in the shared folder. Without it the VM's shared folder lost appends when a
+supervised lab and its child wrote one log. That was measured with `term_lab`, and
+the exact trigger is unknown.
+
+Text for the guest's clipboard does not go through the shared folder either: 11 of
+30 writes were stale when it did, and 0 of 45 since.
 
 `expected_compare.mjs` verifies that output against the four iTerm2
 baselines in `rig/expected/`: `iterm2.json` (no `--tmux` flag),

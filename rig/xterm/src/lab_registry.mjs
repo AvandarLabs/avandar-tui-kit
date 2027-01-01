@@ -101,8 +101,8 @@ const CI_PLATFORMS = Object.freeze({
   full: ['linux', 'macos'],
 });
 
-// CI skips a configuration its scenario cannot run in, so one that no CI job
-// can run would be dropped without a word.
+// CI logs and skips a configuration its scenario cannot run in. One that no CI
+// job can run must still fail validation, since skipping it fails nothing.
 function checkCiConfigurations(descriptor, fail) {
   const { scenario, tmux: tmuxConfigurations } = descriptor.ci;
   tmuxConfigurations.forEach((tmux) => {

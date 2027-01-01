@@ -1,7 +1,7 @@
 ---
 id: ATK-33
 title: Correct two comments in the lab registry that overstate the code
-status: backlog
+status: done
 priority: low
 assignee: jpsyx
 labels: [docs]
@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: []
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ATK-33: Correct two comments in the lab registry that overstate the code
@@ -24,7 +24,7 @@ Two comments added by slice `m3-lab-files` overstate what the code does. No beha
 
 ## Acceptance criteria
 
-- [ ] Both comments describe what the code does.
+- [x] Both comments describe what the code does.
 
 ## Notes
 
@@ -36,3 +36,4 @@ Two comments added by slice `m3-lab-files` overstate what the code does. No beha
 
 - 2026-12-31 created.
 - 2026-12-31 taken into slice `m3-term-guard`.
+- 2027-01-01 landed with slice `m3-term-guard` on main at d5502fd.
