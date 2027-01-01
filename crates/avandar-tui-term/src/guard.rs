@@ -2,9 +2,11 @@
 //!
 //! ```no_run
 //! use avandar_tui_term::guard::{TerminalGuard, TerminalSettings};
+//! use avandar_tui_term::panic::install_panic_hook;
 //! use avandar_tui_term::screen::ScreenChoice;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! install_panic_hook();
 //! let mut guard = TerminalGuard::enter(ScreenChoice::Stdout, &TerminalSettings::full_screen())?;
 //! // The app draws and reads keys here.
 //! guard.restore()?;
@@ -13,9 +15,10 @@
 //! # }
 //! ```
 //!
-//! Dropping the guard restores too. Calling `restore` is how an app learns that
-//! something could not be undone. An app that ends with [`std::process::exit`]
-//! has to call it, because nothing is dropped then.
+//! Dropping the guard restores too, and so does the panic hook. Calling
+//! `restore` is how an app learns that something could not be undone. An app
+//! that ends with [`std::process::exit`] has to call it, because nothing is
+//! dropped then.
 //!
 //! **Around a child program:** `restore`, run it, `resume`, then ratatui's
 //! `Terminal::resize` with the current size, which repaints everything.
@@ -27,7 +30,7 @@ use std::io::Write;
 use crate::error::TermError;
 use crate::screen::{ScreenChoice, TerminalOutput};
 
-mod active;
+pub(crate) mod active;
 mod operations;
 mod plan;
 #[cfg(test)]
@@ -79,8 +82,8 @@ pub struct GuardReport {
     pub skipped_steps: Vec<SkippedStep>,
 }
 
-/// Holds the terminal, and gives it back on [`restore`](Self::restore) and on
-/// drop. `Send`, so an app may hold it on any thread.
+/// Holds the terminal, and gives it back on [`restore`](Self::restore), on
+/// drop, and from the panic hook. `Send`, so an app may hold it on any thread.
 ///
 /// One guard holds steps in a process at a time. One that was restored does not
 /// count, so a prompt may enter its own while a session is restored.
@@ -92,7 +95,8 @@ pub struct TerminalGuard {
 }
 
 impl TerminalGuard {
-    /// Opens `choice` and takes every step in `settings`.
+    /// Opens `choice` and takes every step in `settings`. The calling thread
+    /// becomes the one whose panic restores the terminal.
     ///
     /// # Errors
     ///
@@ -112,7 +116,8 @@ impl TerminalGuard {
     }
 
     /// The same over a writer the app made. It is not checked for being a
-    /// terminal.
+    /// terminal. The panic hook writes to it too, so it must not panic or wait
+    /// for a lock the app may hold while drawing.
     ///
     /// # Errors
     ///
@@ -163,8 +168,9 @@ impl TerminalGuard {
         }
     }
 
-    /// Takes the same steps again after `restore`. Does nothing while they are in
-    /// force.
+    /// Takes the same steps again after `restore`, or after the panic hook
+    /// restored for a panic the app caught. Does nothing while they are in
+    /// force. The calling thread becomes the owner, as in `enter`.
     ///
     /// # Errors
     ///

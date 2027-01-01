@@ -1,11 +1,18 @@
-//! The sessions of every guard in the process, of which at most one holds steps.
+//! What the guards, the panic hook and every thread share.
+//!
+//! There are two locks. Terminal writes and the app's own step run under the
+//! first, so the hook only tries it. Nothing slow and no app code runs under
+//! the second, so a thread that panics can always tell whose terminal it is.
+//!
+//! Of the sessions under the first, at most one holds steps.
 
 use std::panic::resume_unwind;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::thread;
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::thread::{self, ThreadId};
 
 use super::session::Session;
 use crate::error::{StepFailure, TermError};
+use crate::panic::{BackgroundPanic, MAX_BACKGROUND_PANICS};
 
 /// Names one guard's session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,9 +24,20 @@ struct Sessions {
     entries: Vec<(SessionId, Session)>,
 }
 
+struct Ownership {
+    /// The thread whose panic restores the terminal, while a guard holds it.
+    owner: Option<ThreadId>,
+    background_panics: Vec<BackgroundPanic>,
+}
+
 static SESSIONS: Mutex<Sessions> = Mutex::new(Sessions {
     last_id: 0,
     entries: Vec::new(),
+});
+
+static OWNERSHIP: Mutex<Ownership> = Mutex::new(Ownership {
+    owner: None,
+    background_panics: Vec::new(),
 });
 
 /// A writer that panicked poisons the lock, and the drop that follows still has
@@ -47,6 +65,11 @@ pub(super) fn remove_session(session_id: SessionId) {
         .iter()
         .position(|(entry_id, _)| *entry_id == session_id);
     let removed_session = position.map(|index| sessions.entries.swap_remove(index));
+    // A drop may leave a session with steps that failed. Nothing undoes them
+    // later, so only the sessions that are left keep an owner.
+    if !sessions.entries.iter().any(|(_, session)| session.is_held()) {
+        set_owner(None);
+    }
     // The app's writer is dropped after the lock is free.
     drop(sessions);
     drop(removed_session);
@@ -69,7 +92,8 @@ pub(super) fn with_session<T>(
         .map(|(_, session)| use_session(session))
 }
 
-/// Takes the session's steps. Does nothing when they are in force.
+/// Takes the session's steps and makes this thread the owner. Writes nothing
+/// when they are in force.
 pub(super) fn take_steps(session_id: SessionId) -> Result<(), TermError> {
     let mut sessions = lock(&SESSIONS);
     let is_held_elsewhere = sessions
@@ -87,21 +111,80 @@ pub(super) fn take_steps(session_id: SessionId) -> Result<(), TermError> {
 }
 
 fn take_session_steps(session: &mut Session) -> Result<(), TermError> {
+    set_owner(Some(thread::current().id()));
     if session.is_complete() {
         session.mark_cursor_due();
         return Ok(());
     }
-    session.take_steps()
+    let result = session.take_steps();
+    clear_owner_unless_held(session);
+    result
 }
 
 /// Undoes the session's steps and returns what could not be undone.
 pub(super) fn undo_steps(session_id: SessionId) -> Vec<StepFailure> {
     with_session(session_id, |session| {
-        if session.is_held() {
-            session.undo_steps()
-        } else {
-            Vec::new()
+        if !session.is_held() {
+            return Vec::new();
         }
+        let failures = session.undo_steps();
+        clear_owner_unless_held(session);
+        failures
     })
     .unwrap_or_default()
+}
+
+/// Undoes the steps of whichever guard holds them, for the panic hook. Does
+/// nothing when a guard is at work: its drop follows and does it.
+pub fn try_undo_active_steps() {
+    let mut sessions = match SESSIONS.try_lock() {
+        Ok(sessions) => sessions,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => return,
+    };
+    for (_, session) in &mut sessions.entries {
+        if session.is_held() {
+            let _ = session.undo_steps();
+            clear_owner_unless_held(session);
+        }
+    }
+}
+
+/// The thread whose panic restores the terminal, or `None` with no guard
+/// active.
+pub fn find_owner() -> Option<ThreadId> {
+    lock(&OWNERSHIP).owner
+}
+
+/// Makes `thread_id` the owner if a guard is active, and says whether one is.
+pub fn claim_ownership(thread_id: ThreadId) -> bool {
+    let mut ownership = lock(&OWNERSHIP);
+    let is_guard_active = ownership.owner.is_some();
+    if is_guard_active {
+        ownership.owner = Some(thread_id);
+    }
+    is_guard_active
+}
+
+/// Keeps a background panic until it is taken, up to the limit.
+pub fn keep_background_panic(background_panic: BackgroundPanic) {
+    let mut ownership = lock(&OWNERSHIP);
+    if ownership.background_panics.len() < MAX_BACKGROUND_PANICS {
+        ownership.background_panics.push(background_panic);
+    }
+}
+
+/// Takes the background panics kept so far, oldest first.
+pub fn take_background_panics() -> Vec<BackgroundPanic> {
+    std::mem::take(&mut lock(&OWNERSHIP).background_panics)
+}
+
+fn set_owner(owner: Option<ThreadId>) {
+    lock(&OWNERSHIP).owner = owner;
+}
+
+fn clear_owner_unless_held(session: &Session) {
+    if !session.is_held() {
+        set_owner(None);
+    }
 }
