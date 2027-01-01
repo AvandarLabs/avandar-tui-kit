@@ -63,6 +63,13 @@
 //! the run came to, the processes stay owned, and [`Process::kill`] tries
 //! again.
 //!
+//! Some systems never show that list: Linux with `/proc` mounted so that it
+//! hides other users' processes (`hidepid=2`), and macOS inside a sandbox that
+//! may not start `/bin/ps`. There every run takes the whole budget and ends as
+//! [`ProcessError::CleanupIncomplete`] with [`ProcessesLeft::Unknown`], with
+//! its output inside. Each one keeps a thread and its ended child until the
+//! app exits.
+//!
 //! An app must not collect children it did not start and must not ignore
 //! `SIGCHLD`. Either loses the child.
 //!

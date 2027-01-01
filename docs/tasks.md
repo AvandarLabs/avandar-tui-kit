@@ -134,6 +134,12 @@ run. It says what is left and carries what the run came to. The keeper goes on,
 down to once a second, and `kill` starts over with a whole budget. After a drop
 the keeper goes on in the same way, as a reaper nobody waits for.
 
+Some systems never show that list: Linux with `/proc` mounted so that it hides
+other users' processes (`hidepid=2`), and macOS inside a sandbox that may not
+start `/bin/ps`. There every run takes the whole budget and ends as
+`CleanupIncomplete` with `ProcessesLeft::Unknown`, with its output inside. Each
+one keeps a thread and its ended child until the app exits.
+
 A child that should outlive the app is not for this crate. The docs of the
 `process` module show how to start one.
 
