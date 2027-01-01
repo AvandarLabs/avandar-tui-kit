@@ -19,6 +19,12 @@ use crate::{
     widget::{ChartWidget, draw_lines},
 };
 
+#[cfg(test)]
+thread_local! {
+    /// The rows boxed on this thread, for the tests.
+    pub static BOXED_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What labels a value in the stacked form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StackedLabels {
@@ -86,20 +92,19 @@ impl RecordTable {
     /// the clusters terminals disagree on. A width of zero gives no lines.
     #[must_use]
     pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>> {
+        if width == WidthLimit::Cells(0) {
+            return Vec::new();
+        }
         let drawn = self.to_drawn(width);
-        let boxed = drawn.draw_box();
-        let rows = match width {
-            WidthLimit::Cells(0) => return Vec::new(),
-            WidthLimit::Cells(width)
-                if boxed
-                    .iter()
-                    .any(|(text, _)| cell_width(text) > usize::from(width)) =>
-            {
-                return drawn.draw_stack(width, theme);
-            }
-            WidthLimit::Cells(_) | WidthLimit::Natural => boxed,
-        };
-        rows.iter()
+        let widths = drawn.measure_widths();
+        if let WidthLimit::Cells(width) = width
+            && !drawn.is_box_fitting(&widths, width)
+        {
+            return drawn.draw_stack(width, theme);
+        }
+        drawn
+            .draw_box(&widths)
+            .iter()
             .map(|(text, role)| create_line(text, *role, theme))
             .collect()
     }
@@ -130,13 +135,30 @@ impl RecordTable {
         }
     }
 
-    fn draw_box(&self) -> Vec<(String, Role)> {
-        let widths: Vec<usize> = (0..self.headers.len())
+    fn measure_widths(&self) -> Vec<usize> {
+        (0..self.headers.len())
             .map(|column| {
                 let cells = self.rows.iter().filter_map(|row| row.get(column));
                 measure_column(cells.chain([&self.headers[column]]).map(String::as_str), 0)
             })
-            .collect();
+            .collect()
+    }
+
+    /// Whether every line of the box is within `limit` cells. The border is as
+    /// wide as every row, so no row has to be built to tell.
+    fn is_box_fitting(&self, widths: &[usize], limit: u16) -> bool {
+        let border = build_border(widths, BOX_TOP);
+        [
+            Some(border.as_str()),
+            self.title.as_deref(),
+            self.find_empty_text(),
+        ]
+        .into_iter()
+        .flatten()
+        .all(|text| cell_width(text) <= usize::from(limit))
+    }
+
+    fn draw_box(&self, widths: &[usize]) -> Vec<(String, Role)> {
         let mut lines = Vec::new();
         if let Some(title) = &self.title {
             lines.extend([
@@ -144,15 +166,19 @@ impl RecordTable {
                 (String::new(), Role::Heading),
             ]);
         }
-        lines.push((build_border(&widths, BOX_TOP), Role::Muted));
-        lines.push((build_row(&self.headers, &widths), Role::Accent));
-        lines.push((build_border(&widths, BOX_MIDDLE), Role::Muted));
+        lines.push((build_border(widths, BOX_TOP), Role::Muted));
+        lines.push((build_row(&self.headers, widths), Role::Accent));
+        lines.push((build_border(widths, BOX_MIDDLE), Role::Muted));
         lines.extend(
             self.rows
                 .iter()
-                .map(|row| (build_row(row, &widths), Role::Value)),
+                .map(|row| {
+                    #[cfg(test)]
+                    BOXED_ROWS.set(BOXED_ROWS.get() + 1);
+                    (build_row(row, widths), Role::Value)
+                }),
         );
-        lines.push((build_border(&widths, BOX_BOTTOM), Role::Muted));
+        lines.push((build_border(widths, BOX_BOTTOM), Role::Muted));
         lines.extend(
             self.find_empty_text()
                 .map(|text| (text.to_owned(), Role::Muted)),
