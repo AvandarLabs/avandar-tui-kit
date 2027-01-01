@@ -10,6 +10,7 @@ use ratatui::layout::Size;
 use ratatui::text::Line;
 
 mod lines;
+pub mod tail;
 pub mod view;
 
 #[cfg(test)]

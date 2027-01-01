@@ -5,7 +5,8 @@ mod common;
 use std::fmt::Debug;
 
 use avandar_tui_document::{
-    Document, DocumentMotion, DocumentOutcome, LogSettings, LogState, PathStyle, Target,
+    Document, DocumentMotion, DocumentOutcome, LogSettings, LogState, LogTail, PathStyle,
+    TailSettings, Target,
 };
 use common::{create_view, dark_theme};
 use ratatui::layout::Size;
@@ -56,6 +57,8 @@ fn a_log_shows_no_text() {
     assert_no_marker(&log.to_widget_mut(&dark_theme()));
     #[cfg(feature = "mouse")]
     assert_no_marker(&log.to_surface_mut());
+    let settings = TailSettings::default();
+    assert_no_marker(&LogTail::from_bytes(MARKER.as_bytes(), false, &settings));
 }
 
 #[test]

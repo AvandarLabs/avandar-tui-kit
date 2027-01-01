@@ -67,6 +67,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod document;
+mod error;
 mod log;
 #[cfg(feature = "markdown")]
 mod markdown;
@@ -80,6 +81,8 @@ pub use document::{
     Document, DocumentCell, DocumentMotion, DocumentOutcome, DocumentPosition, DocumentRow,
     DocumentSettings, DocumentState, DocumentView, LineOverflow,
 };
+pub use error::DocumentError;
+pub use log::tail::{LogTail, TailSettings};
 pub use log::view::LogView;
 pub use log::{LogOutcome, LogSettings, LogState};
 #[cfg(feature = "markdown")]

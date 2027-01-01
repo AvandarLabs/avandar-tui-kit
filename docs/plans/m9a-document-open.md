@@ -3044,7 +3044,7 @@ git commit -m "feat(document): select log lines and keep table columns in whole 
 - Test: `tests/log_tail.rs`, `tests/errors.rs`, `tests/settings.rs`,
   `tests/redaction.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `crates/avandar-tui-document/tests/log_tail.rs`:
 
@@ -3317,7 +3317,7 @@ with:
     assert_no_marker(&LogTail::from_bytes(MARKER.as_bytes(), false, &settings));
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-document --test log_tail`
 
@@ -3325,7 +3325,7 @@ Expected: FAIL, does not compile: "unresolved imports
 `avandar_tui_document::DocumentError`, `avandar_tui_document::LogTail`,
 `avandar_tui_document::TailSettings`".
 
-- [ ] **Step 3: Write the errors and the tail**
+- [x] **Step 3: Write the errors and the tail**
 
 `read` takes one byte more than the limit. That byte says whether the first line is
 whole, so a cut that falls exactly between two lines loses neither. The metadata is
@@ -3601,14 +3601,14 @@ pub use error::DocumentError;
 pub use log::tail::{LogTail, TailSettings};
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
 Expected: PASS. New are 7 in `log_tail`, 1 in `errors`, 1 in
 `settings` and 1 doc test.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-document

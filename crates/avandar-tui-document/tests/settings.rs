@@ -1,6 +1,6 @@
 //! Settings are made from their defaults, from outside the crate.
 
-use avandar_tui_document::{DocumentSettings, LineOverflow, LogSettings};
+use avandar_tui_document::{DocumentSettings, LineOverflow, LogSettings, TailSettings};
 
 #[test]
 fn document_settings_have_defaults_and_take_every_value() {
@@ -31,4 +31,13 @@ fn log_settings_can_be_changed_field_by_field() {
     settings.max_lines = 5;
     settings.overflow = LineOverflow::Scroll;
     assert_ne!(settings, LogSettings::default());
+}
+
+#[test]
+fn tail_settings_can_be_changed_field_by_field() {
+    let mut settings = TailSettings::default();
+    assert_eq!((settings.max_bytes, settings.max_lines), (262_144, 2_000));
+    settings.max_bytes = 100;
+    settings.max_lines = 5;
+    assert_ne!(settings, TailSettings::default());
 }
