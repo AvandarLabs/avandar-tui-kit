@@ -89,16 +89,15 @@ impl AsyncProcess {
             sender,
             has_news: NotifyOnDrop(Arc::clone(&has_news)),
         };
-        supervisor.give(move || {
+        let drive_run = move || {
             driver.run();
             drop(is_running);
-        });
-        // A runtime that has shut down discarded the task at once. The tie is
-        // then dropped here, which ends the child.
-        drop(hand_over.send(RuntimeTie {
+        };
+        let tie = RuntimeTie {
             cancel: cancel.clone(),
             run_ended,
-        }));
+        };
+        release_tied(&hand_over, tie, || supervisor.give(drive_run));
         Ok(Self {
             board,
             cancel,
@@ -213,6 +212,16 @@ fn start_supervision(
     Ok((supervisor, hand_over))
 }
 
+/// Releases the driver, once the runtime's task has its tie.
+fn release_tied(hand_over: &mpsc::Sender<RuntimeTie>, tie: RuntimeTie, release: impl FnOnce()) {
+    // A runtime that has shut down discarded the task at once. The run is then
+    // cancelled before the driver can decide anything.
+    let sent = hand_over.send(tie).inspect_err(|error| error.0.cancel.cancel());
+    release();
+    // Dropped last, because dropping a tie waits for the end of the run.
+    drop(sent);
+}
+
 struct NotifyOnDrop(Arc<Notify>);
 
 impl Drop for NotifyOnDrop {
@@ -223,8 +232,48 @@ impl Drop for NotifyOnDrop {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
-    use crate::{asynchronous::testing::on_both_runtimes, worker::refusal};
+    use crate::{
+        asynchronous::testing::{LONG, on_both_runtimes},
+        process::common::{Listener, fixture},
+        worker::refusal,
+    };
+
+    #[test]
+    fn a_run_whose_task_was_discarded_is_cancelled_before_its_driver_goes() {
+        let listener = Listener::new();
+        // It holds, so only the crate ends it.
+        let command = fixture(&["hold", &listener.address(), "child"]);
+        let mut settings = ProcessSettings::default();
+        settings.timeout = Some(Duration::ZERO);
+        settings.cleanup_budget = LONG;
+        let cancel = CancelToken::new();
+        let (sender, mut result) = oneshot::channel();
+        let (is_running, run_ended) = mpsc::channel();
+        let driver = Driver {
+            process: Process::spawn(command, settings, Instant::now()).unwrap(),
+            cancel: cancel.clone(),
+            sender,
+            has_news: NotifyOnDrop(Arc::new(Notify::new())),
+        };
+        // What a runtime that has shut down leaves: nobody takes the tie.
+        let (hand_over, handed_over) = mpsc::channel();
+        drop(handed_over);
+
+        // The driver runs to its end at the moment it is released.
+        release_tied(&hand_over, RuntimeTie { cancel, run_ended }, || {
+            driver.run();
+            drop(is_running);
+        });
+
+        let result = result.try_recv().expect("the run has no result");
+        assert!(
+            matches!(result, Err(ProcessError::Cancelled)),
+            "not {result:?}"
+        );
+    }
 
     #[test]
     fn a_thread_that_would_not_start_leaves_no_child() {

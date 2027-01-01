@@ -127,7 +127,7 @@ pub(crate) mod streams;
 
 #[cfg(test)]
 #[path = "../../tests/common/mod.rs"]
-mod common;
+pub(crate) mod common;
 
 use std::{
     fmt, io,
