@@ -23,6 +23,8 @@ pub struct Entry {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Listing {
     pub entries: Vec<Entry>,
+    /// Processes that are there, and whose entry was not read this time.
+    pub unread: Vec<i32>,
     /// Why some are missing. `None` when everybody is there.
     pub gap: Option<ListEvidence>,
 }
@@ -32,6 +34,7 @@ impl Listing {
     pub const fn without_entries(gap: ListEvidence) -> Self {
         Self {
             entries: Vec::new(),
+            unread: Vec::new(),
             gap: Some(gap),
         }
     }
@@ -47,9 +50,16 @@ impl Listing {
     /// Something is missing. That the app lacks access is the reason only when
     /// it is the one reason.
     pub fn add_gap(&mut self, gap: ListEvidence) {
-        if self.gap != Some(ListEvidence::Inconsistent) {
-            self.gap = Some(gap);
+        self.gap = self.gap.max(Some(gap));
+    }
+
+    /// The entry of `process` is missing, for this reason.
+    #[cfg(any(not(target_os = "macos"), test))]
+    pub fn add_unread(&mut self, process: i32, gap: ListEvidence) {
+        if gap == ListEvidence::Unread {
+            self.unread.push(process);
         }
+        self.add_gap(gap);
     }
 }
 
@@ -59,15 +69,17 @@ impl Listing {
 /// and misses it is wrong, and nothing in it counts. One with a gap may miss the
 /// child as it misses others, so a survivor that it does show counts. Showing
 /// others, but neither the child nor a survivor, stays inconsistent: nothing
-/// tells that the gap is why.
+/// tells that the gap is why, unless it was the child's own entry that was not
+/// read.
 pub fn who_is_left(listing: &Listing, child: i32) -> Left {
     let mut members = listing.entries.iter().filter(|entry| entry.group == child);
     let has_child = members.clone().any(|entry| entry.id == child);
+    let is_child_listed = has_child || listing.unread.contains(&child);
     match listing.gap {
         None if !has_child => Left::Unclear(ListEvidence::Inconsistent),
         _ if members.any(|entry| !entry.has_ended) => Left::Somebody,
         None => Left::Nobody,
-        Some(gap) if has_child || listing.entries.is_empty() => Left::Unclear(gap),
+        Some(gap) if is_child_listed || listing.entries.is_empty() => Left::Unclear(gap),
         Some(_) => Left::Unclear(ListEvidence::Inconsistent),
     }
 }
@@ -83,12 +95,32 @@ pub fn discount_early_list(left: Left, is_macos: bool, has_reached_somebody: boo
     }
 }
 
+/// Whether something was not read for a reason that lies in the moment, such as
+/// too many open files. That it is refused, does not exist or is no text is
+/// what the system says about the thing itself.
+#[cfg(any(not(target_os = "macos"), test))]
+pub fn may_pass(error: &io::Error) -> bool {
+    use io::ErrorKind::{InvalidData, NotFound, PermissionDenied};
+
+    !matches!(error.kind(), InvalidData | NotFound | PermissionDenied)
+}
+
 /// Why the system gave no list at all. One that is refused or does not exist is
-/// out of reach. Anything else, such as too many open files, may pass.
+/// out of reach. Otherwise nothing was read that could be wrong.
 pub fn explain_missing_list(error: &io::Error) -> ListEvidence {
     match error.kind() {
         io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound => ListEvidence::Unavailable,
-        _ => ListEvidence::Inconsistent,
+        _ => ListEvidence::Unread,
+    }
+}
+
+/// Why a list broke off. The app had access to it until then.
+#[cfg(any(not(target_os = "macos"), test))]
+pub fn explain_cut_list(error: &io::Error) -> ListEvidence {
+    if may_pass(error) {
+        ListEvidence::Unread
+    } else {
+        ListEvidence::Inconsistent
     }
 }
 

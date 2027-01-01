@@ -51,15 +51,22 @@ pub enum Left {
 }
 
 /// Why the list of processes does not say who is left. Only the keeper tells
-/// the two apart: to the app both are `ProcessesLeft::Unknown`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// these apart: to the app all are `ProcessesLeft::Unknown`.
+///
+/// When there is more than one reason, the last of them in this order counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ListEvidence {
     /// The system is known to keep the list, or some of it, from the app.
     /// Nothing that was seen speaks against an empty group.
     #[cfg(any(unix, test))]
     Unavailable,
-    /// The list is not what it should be, or why it could not be read is not
-    /// known for sure.
+    /// The list, or some of it, was not read this time, as when too many files
+    /// are open. That speaks neither for nor against an empty group, and does
+    /// not show that the app lacks access.
+    #[cfg(any(unix, test))]
+    Unread,
+    /// What was read is not what it should be, or nothing accounts for what the
+    /// system refused.
     Inconsistent,
 }
 
@@ -70,6 +77,9 @@ impl ListEvidence {
         match self {
             #[cfg(any(unix, test))]
             Self::Unavailable => true,
+            #[cfg(any(unix, test))]
+            Self::Unread | Self::Inconsistent => false,
+            #[cfg(not(any(unix, test)))]
             Self::Inconsistent => false,
         }
     }

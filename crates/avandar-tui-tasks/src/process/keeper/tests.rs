@@ -20,6 +20,7 @@ const ALIVE: ChildState = ChildState::Alive;
 pub const UNKNOWN: ChildState = ChildState::Unknown;
 pub const LOST: ChildState = ChildState::Lost;
 pub const UNAVAILABLE: Left = Left::Unclear(ListEvidence::Unavailable);
+pub const UNREAD: Left = Left::Unclear(ListEvidence::Unread);
 pub const INCONSISTENT: Left = Left::Unclear(ListEvidence::Inconsistent);
 
 /// What the keeper does for a pass that has to signal, for the second
@@ -66,7 +67,7 @@ fn a_signal_two_looks_and_the_collection_come_in_that_order() {
 
 #[test]
 fn one_clean_look_is_not_enough() {
-    for in_between in [Left::Somebody, UNAVAILABLE, INCONSISTENT] {
+    for in_between in [Left::Somebody, UNAVAILABLE, UNREAD, INCONSISTENT] {
         let answers = [Left::Nobody, in_between, Left::Nobody];
         let fake = FakeGroup::new(&[create_ended_child()], &answers);
 
@@ -248,6 +249,7 @@ fn what_is_left_is_told_by_the_last_look() {
             UNAVAILABLE,
             Some(ProcessesLeft::Unknown),
         ),
+        (create_ended_child(), UNREAD, Some(ProcessesLeft::Unknown)),
         (
             create_ended_child(),
             INCONSISTENT,

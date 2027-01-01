@@ -2,7 +2,7 @@
 
 use std::io;
 
-use super::ListEvidence;
+use super::{ListEvidence, table::may_pass};
 
 /// What `/proc` shows the app of the processes of other users.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,12 +11,28 @@ pub enum Mount {
     Open,
     /// That they are there. Reading the entry of one fails.
     Refusing,
+    /// That they are there. Whether reading the entry of one fails depends on
+    /// something that was not read this time.
+    MaybeRefusing,
     /// Nothing. They are not even listed.
     Hiding,
     /// `/proc` is not mounted.
     Absent,
     /// The system did not say, or said something that is not known here.
     Untold,
+    /// What the system says was not read this time.
+    Unread,
+}
+
+/// Whether the app is in the one group that a mount hides nothing from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Exemption {
+    Exempt,
+    Restricted,
+    /// The system did not say.
+    Untold,
+    /// What the system says was not read this time.
+    Unread,
 }
 
 /// Reads `/proc/self/mounts`, where the last entry for a place counts. `groups`
@@ -31,6 +47,7 @@ pub fn read_mount(
         // Not every mount point has a name in UTF-8.
         Ok(mounts) => String::from_utf8_lossy(mounts),
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Mount::Absent,
+        Err(error) if may_pass(error) => return Mount::Unread,
         Err(_) => return Mount::Untold,
     };
     let mut lines = mounts.lines().rev();
@@ -41,17 +58,22 @@ pub fn read_mount(
         let mut options = mount.split([' ', ',']);
         options.find_map(|option| option.strip_prefix(name))
     };
-    let is_exempt = || is_in_group(find("gid=").unwrap_or("0"), groups, group_map);
+    let find_exemption = || find_exemption(find("gid=").unwrap_or("0"), groups, group_map);
     // Linux before 5.8 writes the numbers.
     match find("hidepid=") {
-        Some("1" | "noaccess") if is_exempt() == Some(false) => Mount::Refusing,
-        // `noaccess` lists everybody. To an app that may be exempt it does not
-        // account for an entry that cannot be read.
-        None | Some("0" | "off" | "1" | "noaccess") => Mount::Open,
-        Some("2" | "invisible") => match is_exempt() {
-            Some(true) => Mount::Open,
-            Some(false) => Mount::Hiding,
-            None => Mount::Untold,
+        None | Some("0" | "off") => Mount::Open,
+        Some("1" | "noaccess") => match find_exemption() {
+            Exemption::Restricted => Mount::Refusing,
+            Exemption::Unread => Mount::MaybeRefusing,
+            // Everybody is listed. To an app that may be exempt the mount does
+            // not account for an entry that cannot be read.
+            Exemption::Exempt | Exemption::Untold => Mount::Open,
+        },
+        Some("2" | "invisible") => match find_exemption() {
+            Exemption::Exempt => Mount::Open,
+            Exemption::Restricted => Mount::Hiding,
+            Exemption::Untold => Mount::Untold,
+            Exemption::Unread => Mount::Unread,
         },
         // It exempts no group.
         Some("ptraceable") => Mount::Hiding,
@@ -60,26 +82,33 @@ pub fn read_mount(
 }
 
 /// Whether one of `groups` is `exempt`, the group that a mount hides nothing
-/// from. `None` when that cannot be told.
+/// from.
 ///
 /// The mount names the group by its number outside of every user namespace. In
 /// one that renumbers groups the app's own numbers say nothing, and that never
 /// changes. What the mount hides is then refused as evidence for good, which is
 /// a restriction, and an abandoned run must not wait for it to end. So the
 /// answer is no there.
-fn is_in_group(
+fn find_exemption(
     exempt: &str,
     groups: Option<&[u32]>,
     group_map: Result<&str, &io::Error>,
-) -> Option<bool> {
-    let groups = groups?;
+) -> Exemption {
+    let Some(groups) = groups else {
+        return Exemption::Untold;
+    };
     let is_renumbered = match group_map {
         Ok(group_map) => !group_map.split_whitespace().eq(["0", "0", "4294967295"]),
         // A kernel without user namespaces has no map, and renumbers nothing.
         Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-        Err(_) => return None,
+        Err(error) if may_pass(error) => return Exemption::Unread,
+        Err(_) => return Exemption::Untold,
     };
-    Some(!is_renumbered && groups.iter().any(|group| group.to_string() == exempt))
+    if !is_renumbered && groups.iter().any(|group| group.to_string() == exempt) {
+        Exemption::Exempt
+    } else {
+        Exemption::Restricted
+    }
 }
 
 /// What a list from `/proc` misses, judged by its first process. `first_owner`
@@ -97,26 +126,31 @@ pub fn find_gap(
     match first_owner {
         Ok(owner) if owner != user || user == 0 => None,
         Ok(_) => match mount() {
-            Mount::Open | Mount::Refusing => None,
+            Mount::Open | Mount::Refusing | Mount::MaybeRefusing => None,
             Mount::Hiding => Some(ListEvidence::Unavailable),
             Mount::Absent | Mount::Untold => Some(ListEvidence::Inconsistent),
+            Mount::Unread => Some(ListEvidence::Unread),
         },
         Err(error) => Some(explain_unread_entry(error, mount())),
     }
 }
 
-/// Why the entry of a process that exists could not be read. The failure alone
-/// does not show that the app lacks access: the mount has to account for it.
+/// Why the entry of a process that exists could not be read. That it is refused
+/// or hidden does not alone show that the app lacks access: the mount has to
+/// account for it.
 pub fn explain_unread_entry(error: &io::Error, mount: Mount) -> ListEvidence {
-    let is_accounted_for = match error.kind() {
-        io::ErrorKind::NotFound => matches!(mount, Mount::Hiding | Mount::Absent),
-        io::ErrorKind::PermissionDenied => matches!(mount, Mount::Refusing | Mount::Hiding),
-        _ => false,
-    };
-    if is_accounted_for {
-        ListEvidence::Unavailable
-    } else {
-        ListEvidence::Inconsistent
+    use io::ErrorKind::{NotFound, PermissionDenied};
+
+    if may_pass(error) {
+        return ListEvidence::Unread;
+    }
+    match (error.kind(), mount) {
+        (NotFound, Mount::Hiding | Mount::Absent)
+        | (PermissionDenied, Mount::Refusing | Mount::Hiding) => ListEvidence::Unavailable,
+        // The mount might account for it, and was not read either.
+        (NotFound, Mount::Unread)
+        | (PermissionDenied, Mount::MaybeRefusing | Mount::Unread) => ListEvidence::Unread,
+        _ => ListEvidence::Inconsistent,
     }
 }
 

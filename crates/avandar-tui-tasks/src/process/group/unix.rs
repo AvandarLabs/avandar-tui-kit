@@ -16,7 +16,7 @@ use rustix::{
 };
 
 use super::{
-    Group, Left, ListEvidence, Look, SignalOutcome, Started, signal,
+    Group, Left, Look, SignalOutcome, Started, signal,
     table::{self, Listing},
 };
 
@@ -145,6 +145,8 @@ fn list_processes() -> Listing {
 fn list_with(ps: &str) -> Listing {
     use std::process::Stdio;
 
+    use super::ListEvidence;
+
     let ps = spawn_alone(
         Command::new(ps)
             .args(["-A", "-o", "pid=,pgid=,stat="])
@@ -157,16 +159,18 @@ fn list_with(ps: &str) -> Listing {
         Ok(ps) => ps,
         Err(error) => return Listing::without_entries(table::explain_missing_list(&error)),
     };
-    // It ran, so what goes wrong from here on may have any reason.
+    // It ran, so what goes wrong from here on is no lack of access.
     let Ok(output) = ps.wait_with_output() else {
-        return Listing::without_entries(ListEvidence::Inconsistent);
+        return Listing::without_entries(ListEvidence::Unread);
     };
     let mut listing = Listing::default();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         listing.add(table::read_entry_from_ps(line));
     }
+    // What it wrote is judged above, and its failure says only that there may be
+    // more.
     if !output.status.success() {
-        listing.add_gap(ListEvidence::Inconsistent);
+        listing.add_gap(ListEvidence::Unread);
     }
     listing
 }
@@ -186,22 +190,28 @@ fn list_processes() -> Listing {
     let first_owner = first.as_ref().map(|first| first.uid());
     let mount = LazyCell::new(read_mount);
     let mut listing = Listing {
-        entries: Vec::new(),
         gap: mount::find_gap(first_owner, geteuid().as_raw(), || *mount),
+        ..Listing::default()
     };
     for directory in directories {
-        let Ok(directory) = directory else {
-            listing.add_gap(ListEvidence::Inconsistent);
-            break;
+        let directory = match directory {
+            Ok(directory) => directory,
+            Err(error) => {
+                listing.add_gap(table::explain_cut_list(&error));
+                break;
+            }
         };
+        // Every other name in there is a word.
         let name = directory.file_name();
-        if !name.as_encoded_bytes().iter().all(u8::is_ascii_digit) {
+        let Some(process) = name.to_str().and_then(|name| name.parse().ok()) else {
             continue;
-        }
+        };
         match fs::read(directory.path().join("stat")) {
             Ok(stat) => listing.add(table::read_entry_from_stat(&String::from_utf8_lossy(&stat))),
             Err(error) if table::is_already_collected(&error, Errno::SRCH.raw_os_error()) => {}
-            Err(error) => listing.add_gap(mount::explain_unread_entry(&error, *mount)),
+            Err(error) => {
+                listing.add_unread(process, mount::explain_unread_entry(&error, *mount));
+            }
         }
     }
     listing

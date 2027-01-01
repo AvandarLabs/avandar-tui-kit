@@ -43,7 +43,8 @@ pub struct CleanupEvidence {
     ///
     /// Neither a later refusal nor a missing list takes that back. Only two
     /// clean looks in a row do, and they end the run the ordinary way, so there
-    /// is nothing here that clears it.
+    /// is nothing here that clears it. A list that was not read this time says
+    /// nothing at all, so it is not one of these.
     is_contradicted: bool,
 }
 
@@ -96,6 +97,7 @@ mod tests {
     use crate::process::decision::Order;
 
     const HIDDEN: Finding = Finding::Ended(Left::Unclear(ListEvidence::Unavailable));
+    const UNREAD: Finding = Finding::Ended(Left::Unclear(ListEvidence::Unread));
     const INCONSISTENT: Finding = Finding::Ended(Left::Unclear(ListEvidence::Inconsistent));
     const SOMEBODY: Finding = Finding::Ended(Left::Somebody);
     const NOBODY: Finding = Finding::Ended(Left::Nobody);
@@ -133,6 +135,13 @@ mod tests {
             (&[INCONSISTENT, HIDDEN, HIDDEN], false),
             (&[SOMEBODY, NOBODY, HIDDEN], false),
             (&[INCONSISTENT, NOBODY, HIDDEN], false),
+            // A list that was not read says nothing, neither now nor later.
+            (&[UNREAD], false),
+            (&[HIDDEN, UNREAD], false),
+            (&[UNREAD, HIDDEN], true),
+            (&[UNREAD, UNREAD, HIDDEN], true),
+            (&[SOMEBODY, UNREAD, HIDDEN], false),
+            (&[INCONSISTENT, UNREAD, HIDDEN], false),
         ] {
             assert_eq!(may_release_after(findings), expected, "{findings:?}");
         }

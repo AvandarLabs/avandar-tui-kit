@@ -202,8 +202,9 @@ came to, `group/table.rs` reads the system's list of processes,
 `group/mount.rs` says what the way `/proc` is mounted keeps from that list, and
 `group/signal.rs` says what the answer to a signal counts for. An unclear answer
 about who is left carries its reason inside the crate: the app has no access to
-the list, or the list is not what it should be. Both are `Unknown` to the app.
-The files under `group/` are the only ones with platform branches. On Unix they
+the list, the list was not read this time, or what was read is not what it
+should be. All are `Unknown` to the app, and only the last one speaks against an
+empty group. The files under `group/` are the only ones with platform branches. On Unix they
 use `rustix`, and on Windows `process-wrap`, so neither is compiled where the
 other is, and no type of them is public.
 

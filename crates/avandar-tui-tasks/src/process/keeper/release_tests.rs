@@ -5,8 +5,8 @@
 
 use super::{
     tests::{
-        COLLECT, INCONSISTENT, LOOK_AGAIN, LOST, SIGNAL, UNAVAILABLE, UNKNOWN, create_board,
-        create_ended_child,
+        COLLECT, INCONSISTENT, LOOK_AGAIN, LOST, SIGNAL, UNAVAILABLE, UNKNOWN, UNREAD,
+        create_board, create_ended_child,
     },
     *,
 };
@@ -118,6 +118,28 @@ fn a_list_that_is_gone_or_one_clean_look_settles_nothing() {
         assert_eq!(board.known().cleanup, Cleanup::Gone);
         let calls = [&SIGNAL.repeat(2)[..], &LOOK_AGAIN, &SIGNAL, &LOOK_AGAIN, &COLLECT];
         assert_eq!(fake.calls(), calls.concat());
+    }
+}
+
+#[test]
+fn a_list_that_was_not_read_once_does_not_keep_the_child() {
+    for num_failed in 1..=2 {
+        let lists = [&[UNREAD].repeat(num_failed)[..], &[UNAVAILABLE, Left::Nobody]].concat();
+        assert_released(
+            &FakeGroup::new(&[create_ended_child()], &lists),
+            num_failed + 1,
+        );
+    }
+}
+
+#[test]
+fn a_list_that_was_not_read_is_never_a_reason_to_let_go() {
+    let lists = [UNREAD, UNREAD, UNREAD, Left::Nobody];
+    assert_proved(&FakeGroup::new(&[create_ended_child()], &lists), 3);
+
+    for contrary in [Left::Somebody, INCONSISTENT] {
+        let lists = [contrary, UNREAD, UNAVAILABLE, Left::Nobody];
+        assert_proved(&FakeGroup::new(&[create_ended_child()], &lists), 3);
     }
 }
 

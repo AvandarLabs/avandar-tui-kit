@@ -6,6 +6,7 @@ use super::{
 };
 
 const UNAVAILABLE: Left = Left::Unclear(ListEvidence::Unavailable);
+const UNREAD: Left = Left::Unclear(ListEvidence::Unread);
 const INCONSISTENT: Left = Left::Unclear(ListEvidence::Inconsistent);
 
 #[test]
@@ -14,8 +15,8 @@ fn only_a_ps_that_may_not_start_or_does_not_exist_is_a_lack_of_access() {
         // The system refuses to start a file that is no program.
         ("/etc/hosts", UNAVAILABLE),
         ("/var/empty/ps", UNAVAILABLE),
-        // Starts, and fails.
-        ("/usr/bin/false", INCONSISTENT),
+        // Starts, and fails before it writes a list.
+        ("/usr/bin/false", UNREAD),
         // Starts, and writes its arguments in place of a list.
         ("/bin/echo", INCONSISTENT),
     ] {

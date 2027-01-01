@@ -1,10 +1,19 @@
 //! How the options of a mount are read, and what they account for.
 
-use io::ErrorKind::{NotFound, PermissionDenied};
+use io::ErrorKind::{InvalidData, NotFound, OutOfMemory, PermissionDenied};
 
-use super::*;
+use super::{super::table::tests::TOO_MANY_OPEN_FILES, *};
 
 const APP: u32 = 1500;
+const MOUNTS: [Mount; 7] = [
+    Mount::Open,
+    Mount::Refusing,
+    Mount::MaybeRefusing,
+    Mount::Hiding,
+    Mount::Absent,
+    Mount::Unread,
+    Mount::Untold,
+];
 /// `/proc/self/gid_map` outside of any user namespace.
 pub const ALL_GROUPS: &str = "         0          0 4294967295\n";
 
@@ -20,6 +29,12 @@ pub fn build_mounts(options: &str) -> String {
          proc /proc/sys proc ro,nosuid,nodev,noexec,relatime 0 0\n\
          tmpfs /proc/kcore tmpfs rw,nosuid,size=65536k,mode=755 0 0\n"
     )
+}
+
+/// Failures to read that the next attempt may not meet.
+fn create_passing_failures() -> [io::Error; 2] {
+    let too_many_open_files = io::Error::from_raw_os_error(TOO_MANY_OPEN_FILES);
+    [too_many_open_files, OutOfMemory.into()]
 }
 
 /// Whether a list is evidence for an app whose user also owns process 1.
@@ -75,6 +90,8 @@ fn a_first_process_of_the_app_leaves_it_to_the_mount() {
     for (mount, gap) in [
         (Mount::Open, None),
         (Mount::Refusing, None),
+        (Mount::MaybeRefusing, None),
+        (Mount::Unread, Some(ListEvidence::Unread)),
         (Mount::Hiding, Some(ListEvidence::Unavailable)),
         (Mount::Absent, Some(ListEvidence::Inconsistent)),
         (Mount::Untold, Some(ListEvidence::Inconsistent)),
@@ -85,21 +102,26 @@ fn a_first_process_of_the_app_leaves_it_to_the_mount() {
 
 #[test]
 fn an_entry_that_cannot_be_read_needs_a_mount_that_accounts_for_it() {
-    let mounts = [
-        Mount::Open,
-        Mount::Refusing,
-        Mount::Hiding,
-        Mount::Absent,
-        Mount::Untold,
-    ];
-    for (kind, accounting) in [
-        (NotFound, &[Mount::Hiding, Mount::Absent][..]),
-        (PermissionDenied, &[Mount::Refusing, Mount::Hiding]),
-        (io::ErrorKind::Other, &[]),
+    // What accounts for it, and what was itself not read and might have.
+    for (kind, accounting, unread) in [
+        (
+            NotFound,
+            &[Mount::Hiding, Mount::Absent][..],
+            &[Mount::Unread][..],
+        ),
+        (
+            PermissionDenied,
+            &[Mount::Refusing, Mount::Hiding],
+            &[Mount::Unread, Mount::MaybeRefusing],
+        ),
+        // It was read, and is no text.
+        (InvalidData, &[], &[]),
     ] {
-        for mount in mounts {
+        for mount in MOUNTS {
             let evidence = if accounting.contains(&mount) {
                 ListEvidence::Unavailable
+            } else if unread.contains(&mount) {
+                ListEvidence::Unread
             } else {
                 ListEvidence::Inconsistent
             };
@@ -109,6 +131,18 @@ fn an_entry_that_cannot_be_read_needs_a_mount_that_accounts_for_it() {
             assert_eq!(explain_unread_entry(&error, mount), evidence, "{context}");
             let gap = find_gap(Err(&error), APP, || mount);
             assert_eq!(gap, Some(evidence), "{context}");
+        }
+    }
+}
+
+#[test]
+fn an_entry_that_was_not_read_this_time_says_nothing_under_any_mount() {
+    for mount in MOUNTS {
+        for error in create_passing_failures() {
+            let evidence = explain_unread_entry(&error, mount);
+            assert_eq!(evidence, ListEvidence::Unread, "{error} {mount:?}");
+            let gap = find_gap(Err(&error), APP, || mount);
+            assert_eq!(gap, Some(ListEvidence::Unread), "{error} {mount:?}");
         }
     }
 }
@@ -160,6 +194,25 @@ fn an_exemption_that_cannot_be_told_leaves_the_restriction_open() {
 }
 
 #[test]
+fn a_group_map_that_was_not_read_this_time_leaves_open_what_depends_on_it() {
+    for (options, expected) in [
+        ("", Mount::Open),
+        (",hidepid=noaccess", Mount::MaybeRefusing),
+        (",hidepid=1", Mount::MaybeRefusing),
+        (",hidepid=invisible", Mount::Unread),
+        (",hidepid=2", Mount::Unread),
+        (",hidepid=ptraceable", Mount::Hiding),
+        (",hidepid=everything", Mount::Untold),
+    ] {
+        let mounts = build_mounts(options);
+        for error in create_passing_failures() {
+            let mount = read_mount(Ok(mounts.as_bytes()), Some(&[APP]), Err(&error));
+            assert_eq!(mount, expected, "{options} {error}");
+        }
+    }
+}
+
+#[test]
 fn a_system_without_a_group_map_keeps_the_numbers_of_all_groups() {
     let missing = io::Error::from(NotFound);
     let rows: [(&str, &[u32], Mount); 5] = [
@@ -185,7 +238,10 @@ fn mounts_that_cannot_be_read_are_not_a_restriction() {
 
     assert_eq!(read(NotFound), Mount::Absent);
     assert_eq!(read(PermissionDenied), Mount::Untold);
-    assert_eq!(read(io::ErrorKind::Other), Mount::Untold);
+    for error in create_passing_failures() {
+        let mount = read_mount(Err(&error), Some(&[APP]), Ok(ALL_GROUPS));
+        assert_eq!(mount, Mount::Unread, "{error}");
+    }
     let empty = read_mount(Ok(b""), Some(&[APP]), Ok(ALL_GROUPS));
     assert_eq!(empty, Mount::Untold);
 }

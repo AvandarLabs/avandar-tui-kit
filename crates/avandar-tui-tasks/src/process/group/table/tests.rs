@@ -7,7 +7,19 @@ const CHILD: i32 = 4242;
 const CHILD_IN_PS: &str = " 4242  4242 Z   \n";
 
 const UNAVAILABLE: Left = Left::Unclear(ListEvidence::Unavailable);
+const UNREAD: Left = Left::Unclear(ListEvidence::Unread);
 const INCONSISTENT: Left = Left::Unclear(ListEvidence::Inconsistent);
+
+/// Every reason for a gap.
+const GAPS: [ListEvidence; 3] = [
+    ListEvidence::Unavailable,
+    ListEvidence::Unread,
+    ListEvidence::Inconsistent,
+];
+
+/// The number Unix has for it. Like there, no kind of error stands for the 24
+/// of Windows.
+pub const TOO_MANY_OPEN_FILES: i32 = 24;
 
 fn create_listing(entries: impl Iterator<Item = Option<Entry>>) -> Listing {
     let mut listing = Listing::default();
@@ -110,7 +122,7 @@ fn a_list_without_the_child_is_unclear() {
 
 #[test]
 fn the_one_thing_missing_from_a_list_is_why_it_is_unclear() {
-    for gap in [ListEvidence::Unavailable, ListEvidence::Inconsistent] {
+    for gap in GAPS {
         assert_eq!(left_with_gap(CHILD_IN_PS, gap), Left::Unclear(gap));
         // No list at all does not have to show the child.
         assert_eq!(left_with_gap("", gap), Left::Unclear(gap));
@@ -123,7 +135,7 @@ fn the_one_thing_missing_from_a_list_is_why_it_is_unclear() {
 fn a_survivor_counts_in_a_list_that_misses_others() {
     const SURVIVOR: &str = " 4243  4242 S   \n";
 
-    for gap in [ListEvidence::Unavailable, ListEvidence::Inconsistent] {
+    for gap in GAPS {
         let with_child = format!("{CHILD_IN_PS}{SURVIVOR}");
         assert_eq!(left_with_gap(&with_child, gap), Left::Somebody);
         assert_eq!(left_with_gap(SURVIVOR, gap), Left::Somebody);
@@ -133,13 +145,17 @@ fn a_survivor_counts_in_a_list_that_misses_others() {
 }
 
 #[test]
-fn a_lack_of_access_does_not_outweigh_anything_else_that_is_wrong() {
-    use ListEvidence::{Inconsistent, Unavailable};
+fn the_reason_that_says_the_least_for_an_empty_group_outweighs_the_others() {
+    use ListEvidence::{Inconsistent, Unavailable, Unread};
 
     for (gaps, expected) in [
         ([Unavailable, Unavailable], Unavailable),
         ([Unavailable, Inconsistent], Inconsistent),
         ([Inconsistent, Unavailable], Inconsistent),
+        ([Unavailable, Unread], Unread),
+        ([Unread, Unavailable], Unread),
+        ([Unread, Inconsistent], Inconsistent),
+        ([Inconsistent, Unread], Inconsistent),
     ] {
         let mut listing = Listing::default();
         for gap in gaps {
@@ -148,26 +164,56 @@ fn a_lack_of_access_does_not_outweigh_anything_else_that_is_wrong() {
         assert_eq!(listing.gap, Some(expected), "{gaps:?}");
     }
     let malformed = format!("{CHILD_IN_PS} 4243\n");
-    assert_eq!(left_with_gap(&malformed, Unavailable), INCONSISTENT);
-}
-
-#[test]
-fn only_a_list_that_is_refused_or_does_not_exist_is_unavailable() {
-    for (kind, expected) in [
-        (io::ErrorKind::PermissionDenied, UNAVAILABLE),
-        (io::ErrorKind::NotFound, UNAVAILABLE),
-        (io::ErrorKind::WouldBlock, INCONSISTENT),
-        (io::ErrorKind::OutOfMemory, INCONSISTENT),
-        (io::ErrorKind::Other, INCONSISTENT),
-    ] {
-        let listing = Listing::without_entries(explain_missing_list(&kind.into()));
-        assert_eq!(who_is_left(&listing, CHILD), expected, "{kind}");
+    for gap in GAPS {
+        assert_eq!(left_with_gap(&malformed, gap), INCONSISTENT);
     }
 }
 
 #[test]
+fn only_a_list_that_is_refused_or_does_not_exist_is_unavailable() {
+    for (error, expected) in [
+        (io::ErrorKind::PermissionDenied.into(), UNAVAILABLE),
+        (io::ErrorKind::NotFound.into(), UNAVAILABLE),
+        (io::ErrorKind::WouldBlock.into(), UNREAD),
+        (io::ErrorKind::OutOfMemory.into(), UNREAD),
+        (io::Error::from_raw_os_error(TOO_MANY_OPEN_FILES), UNREAD),
+    ] {
+        let listing = Listing::without_entries(explain_missing_list(&error));
+        assert_eq!(who_is_left(&listing, CHILD), expected, "{error}");
+    }
+}
+
+#[test]
+fn a_list_that_breaks_off_is_no_lack_of_access() {
+    for (error, expected) in [
+        (io::ErrorKind::PermissionDenied.into(), INCONSISTENT),
+        (io::ErrorKind::NotFound.into(), INCONSISTENT),
+        (io::ErrorKind::OutOfMemory.into(), UNREAD),
+        (io::Error::from_raw_os_error(TOO_MANY_OPEN_FILES), UNREAD),
+    ] {
+        let gap = explain_cut_list(&error);
+        assert_eq!(left_with_gap(CHILD_IN_PS, gap), expected, "{error}");
+    }
+}
+
+#[test]
+fn a_child_whose_entry_could_not_be_read_this_time_is_not_missing() {
+    let find_left = |process, gap| {
+        let mut listing = create_listing("  977   977 S+  \n".lines().map(read_entry_from_ps));
+        listing.add_unread(process, gap);
+        who_is_left(&listing, CHILD)
+    };
+
+    assert_eq!(find_left(CHILD, ListEvidence::Unread), UNREAD);
+    assert_eq!(find_left(CHILD, ListEvidence::Inconsistent), INCONSISTENT);
+    // The child can always be read when the app has access to anything.
+    assert_eq!(find_left(CHILD, ListEvidence::Unavailable), INCONSISTENT);
+    assert_eq!(find_left(CHILD + 1, ListEvidence::Unread), INCONSISTENT);
+}
+
+#[test]
 fn only_macos_doubts_an_empty_group_after_a_signal_that_reached_somebody() {
-    for left in [Left::Nobody, Left::Somebody, UNAVAILABLE, INCONSISTENT] {
+    for left in [Left::Nobody, Left::Somebody, UNAVAILABLE, UNREAD, INCONSISTENT] {
         for (is_macos, has_reached_somebody) in
             [(false, false), (false, true), (true, false), (true, true)]
         {

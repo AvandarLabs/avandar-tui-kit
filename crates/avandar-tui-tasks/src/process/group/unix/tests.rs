@@ -16,6 +16,7 @@ use super::{
 
 const CHILD: i32 = 4242;
 const UNAVAILABLE: Left = Left::Unclear(ListEvidence::Unavailable);
+const UNREAD: Left = Left::Unclear(ListEvidence::Unread);
 const INCONSISTENT: Left = Left::Unclear(ListEvidence::Inconsistent);
 
 /// Options of a mount that lists everybody, and of one that hides others.
@@ -53,6 +54,11 @@ fn create_child() -> String {
 /// The entry of something the child started, which lives on in its group.
 fn create_survivor() -> String {
     build_stat(4243, "fixture", 'S', CHILD, 1)
+}
+
+/// How a read fails while too many files are open.
+fn create_passing_kind() -> io::ErrorKind {
+    io::Error::from(Errno::MFILE).kind()
 }
 
 /// Who the lister says is left of the child's group.
@@ -146,7 +152,7 @@ fn a_system_without_proc_or_that_refuses_to_list_it_gives_no_access() {
     for (kind, expected) in [
         (io::ErrorKind::NotFound, UNAVAILABLE),
         (io::ErrorKind::PermissionDenied, UNAVAILABLE),
-        (io::ErrorKind::Other, INCONSISTENT),
+        (create_passing_kind(), UNREAD),
     ] {
         let proc = create_proc("", &[create_first(), create_child()]);
         let left = find_left(proc.with_failure("/proc", kind));
@@ -162,7 +168,7 @@ fn an_entry_that_cannot_be_read_needs_a_mount_that_refuses_it() {
         (REFUSING, io::ErrorKind::PermissionDenied, UNAVAILABLE),
         (EXEMPT, io::ErrorKind::PermissionDenied, INCONSISTENT),
         ("", io::ErrorKind::PermissionDenied, INCONSISTENT),
-        (REFUSING, io::ErrorKind::Other, INCONSISTENT),
+        (REFUSING, create_passing_kind(), UNREAD),
         // It was collected while the list was read.
         (REFUSING, io::ErrorKind::NotFound, Left::Nobody),
     ] {
@@ -170,6 +176,62 @@ fn an_entry_that_cannot_be_read_needs_a_mount_that_refuses_it() {
         let left = find_left(proc.with_failure("/proc/977/stat", kind));
         assert_eq!(left, expected, "{options} {kind}");
     }
+}
+
+#[test]
+fn a_read_that_fails_this_time_is_no_doubt_and_no_lack_of_access() {
+    let create = || create_proc(HIDING, &[create_first(), create_child()]);
+    assert_eq!(find_left(create()), UNAVAILABLE);
+
+    for file in [
+        "/proc",
+        "/proc/1/stat",
+        "/proc/4242/stat",
+        "/proc/977/stat",
+        "/proc/self/mounts",
+        "/proc/self/gid_map",
+    ] {
+        let proc = create().with_failure(file, create_passing_kind());
+        assert_eq!(find_left(proc), UNREAD, "{file}");
+    }
+
+    let mut nothing_opens = create();
+    for text in nothing_opens.files.values_mut() {
+        *text = Err(create_passing_kind());
+    }
+    assert_eq!(find_left(nothing_opens), UNREAD);
+}
+
+#[test]
+fn a_read_that_fails_this_time_hides_nothing_that_was_read() {
+    let fail = |proc: FakeProc| proc.with_failure("/proc/977/stat", create_passing_kind());
+
+    let with_survivor = [create_first(), create_child(), create_survivor()];
+    assert_eq!(find_left(fail(create_proc("", &with_survivor))), Left::Somebody);
+    let without_child = [create_first()];
+    assert_eq!(find_left(fail(create_proc("", &without_child))), INCONSISTENT);
+    let malformed = [create_first(), create_child(), "978 (fixture) S".to_owned()];
+    assert_eq!(find_left(fail(create_proc("", &malformed))), INCONSISTENT);
+}
+
+#[test]
+fn a_first_process_that_is_no_text_is_inconsistent() {
+    let proc = create_proc(HIDING, &[create_first(), create_child()]);
+    let proc = proc.with_failure("/proc/1/stat", io::ErrorKind::InvalidData);
+
+    assert_eq!(find_left(proc), INCONSISTENT);
+}
+
+#[test]
+fn a_group_map_that_was_not_read_this_time_matters_only_for_what_is_refused() {
+    let create = || {
+        let proc = create_proc(REFUSING, &[create_first(), create_child()]);
+        proc.with_failure("/proc/self/gid_map", create_passing_kind())
+    };
+    assert_eq!(find_left(create()), Left::Nobody);
+
+    let refused = create().with_failure("/proc/977/stat", io::ErrorKind::PermissionDenied);
+    assert_eq!(find_left(refused), UNREAD);
 }
 
 #[test]
