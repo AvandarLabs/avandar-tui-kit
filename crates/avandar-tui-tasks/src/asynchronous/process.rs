@@ -88,6 +88,8 @@ impl AsyncProcess {
             cancel: cancel.clone(),
             sender,
             has_news: NotifyOnDrop(Arc::clone(&has_news)),
+            #[cfg(test)]
+            after_look: None,
         };
         let drive_run = move || {
             driver.run();
@@ -163,11 +165,18 @@ struct Driver {
     cancel: CancelToken,
     sender: oneshot::Sender<Result<ProcessOutput, ProcessError>>,
     has_news: NotifyOnDrop,
+    /// What a test does after every look at the run.
+    #[cfg(test)]
+    after_look: Option<Box<dyn Fn() + Send>>,
 }
 
 impl Driver {
     fn run(mut self) {
         let result = drive(&mut self.process, &self.cancel, true, || {
+            #[cfg(test)]
+            if let Some(after_look) = &self.after_look {
+                after_look();
+            }
             self.has_news.0.notify_one();
         });
         drop(self.sender.send(result));
@@ -234,12 +243,18 @@ impl Drop for NotifyOnDrop {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{
+        sync::atomic::{AtomicU32, Ordering},
+        time::Duration,
+    };
 
     use super::*;
     use crate::{
         asynchronous::testing::{LONG, on_both_runtimes},
-        process::common::{Listener, create_fixture_command},
+        process::{
+            common::{Listener, create_fixture_command},
+            tests::{count_looks_of_a_cancelled_run, start_with_an_open_stream},
+        },
         worker::refusal,
     };
 
@@ -261,6 +276,7 @@ mod tests {
             cancel: cancel.clone(),
             sender,
             has_news: NotifyOnDrop(Arc::new(Notify::new())),
+            after_look: None,
         };
         // What a runtime that has shut down leaves: nobody takes the tie.
         let (hand_over, handed_over) = mpsc::channel();
@@ -277,6 +293,38 @@ mod tests {
             matches!(result, Err(ProcessError::Cancelled)),
             "not {result:?}"
         );
+    }
+
+    #[test]
+    fn abandoned_async_run_skips_extra_stream_wait() {
+        let (process, after_look) = start_with_an_open_stream();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let (sender, mut result) = oneshot::channel();
+        let num_looks = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&num_looks);
+        let driver = Driver {
+            process,
+            cancel,
+            sender,
+            has_news: NotifyOnDrop(Arc::new(Notify::new())),
+            after_look: Some(Box::new(move || {
+                after_look(counter.fetch_add(1, Ordering::Relaxed) + 1);
+            })),
+        };
+
+        driver.run();
+
+        let result = result.try_recv().expect("the run has no result");
+        assert!(
+            matches!(result, Err(ProcessError::Cancelled)),
+            "not {result:?}"
+        );
+        // As many as under an owner that is gone, and fewer than under one that
+        // is still there.
+        let num_looks = num_looks.load(Ordering::Relaxed);
+        assert_eq!(num_looks, count_looks_of_a_cancelled_run(true));
+        assert!(num_looks < count_looks_of_a_cancelled_run(false));
     }
 
     #[test]

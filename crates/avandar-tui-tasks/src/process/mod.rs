@@ -368,4 +368,4 @@ fn to_stdio(mode: StreamMode) -> Stdio {
     }
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
