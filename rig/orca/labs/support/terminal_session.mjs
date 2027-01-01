@@ -1,4 +1,6 @@
-/** One program in an unfocused Orca terminal, alone or in a private tmux server. */
+/**
+ * One program in an unfocused Orca terminal, alone or in a private tmux server.
+ */
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -13,16 +15,16 @@ import {
   readJsonLines,
   waitForLogRecords,
 } from '../../../xterm/src/ready_waiter.mjs';
+import { toShellQuoted } from '../../../xterm/src/shell_quote.mjs';
 
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..',
 );
 
-const quote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
-
 /**
  * Returns what `binary` printed. It runs in a process group of its own, so a
- * signal for the runner's group cannot cut off a call that opens or closes a terminal.
+ * signal for the runner's group cannot cut off a call that opens or closes a
+ * terminal.
  */
 function runInOwnGroup(binary, binaryArgs, { timeoutMs, abortSignal }) {
   return new Promise((resolve, reject) => {
@@ -31,9 +33,9 @@ function runInOwnGroup(binary, binaryArgs, { timeoutMs, abortSignal }) {
       timeout: timeoutMs, signal: abortSignal,
     });
     const output = { stdout: '', stderr: '' };
-    for (const streamName of ['stdout', 'stderr']) {
+    ['stdout', 'stderr'].forEach((streamName) => {
       child[streamName].setEncoding('utf8').on('data', (text) => { output[streamName] += text; });
-    }
+    });
     child.on('error', reject);
     child.on('close', (status) => {
       if (status === 0) resolve(output.stdout);
@@ -44,7 +46,8 @@ function runInOwnGroup(binary, binaryArgs, { timeoutMs, abortSignal }) {
 
 /**
  * Talks to one Orca command line, which is asked for JSON every time.
- * `abortSignal` cuts off every call except the two that open and close a terminal.
+ * `abortSignal` cuts off every call except the two that open and close a
+ * terminal.
  */
 export function createOrcaDriver({ orcaBinary, title, timeoutMs, abortSignal }) {
   const call = async (callArgs, callTimeoutMs = timeoutMs) => {
@@ -81,18 +84,24 @@ export function createOrcaDriver({ orcaBinary, title, timeoutMs, abortSignal }) 
   };
 }
 
-/** Reads the log: every line once the program has ended, and only whole lines before. */
+/**
+ * Reads the log: every line once the program has ended, and only whole lines
+ * before.
+ */
 function readLog({ logPath, exitPath }) {
   const hasEnded = fs.existsSync(exitPath) && fs.existsSync(logPath);
   return hasEnded ? readJsonLines(logPath) : readCompleteJsonLines(logPath);
 }
 
-/** Waits for a value from the log, and fails at once when the program has ended. */
+/**
+ * Waits for a value from the log, and fails at once when the program has ended.
+ */
 async function waitForRecords({ logPath, exitPath, timeoutMs }, selectValue, description) {
   const found = await waitForLogRecords(logPath, (records) => {
     const value = selectValue(records) ?? null;
     if (value !== null) return { value };
-    // Read again: the program may have written its last records just before it ended.
+    // Read again: the program may have written its last records just before it
+    // ended.
     if (!fs.existsSync(exitPath)) return null;
     // A throw here would count as 'not yet' until the wait timed out.
     try {
@@ -107,21 +116,21 @@ async function waitForRecords({ logPath, exitPath, timeoutMs }, selectValue, des
 }
 
 function buildProgramCommand({ binaryPath, programArgs }, { logPath, exitPath }) {
-  const program = [binaryPath, '--log', logPath, ...programArgs].map(quote).join(' ');
-  return `${program}; printf '%s\\n' "$?" > ${quote(exitPath)}`;
+  const program = [binaryPath, '--log', logPath, ...programArgs].map(toShellQuoted).join(' ');
+  return `${program}; printf '%s\\n' "$?" > ${toShellQuoted(exitPath)}`;
 }
 
 function wrapInTmux(programCommand, { tmuxBinary, tmuxMode }, socketName) {
   const configPath = path.join(REPOSITORY_ROOT, 'rig', 'tmux', `${tmuxMode}.conf`);
-  return ['TMUX=', quote(tmuxBinary), '-L', quote(socketName), '-f', quote(configPath),
-    'new-session', quote(programCommand)].join(' ');
+  return ['TMUX=', toShellQuoted(tmuxBinary), '-L', toShellQuoted(socketName), '-f', toShellQuoted(configPath),
+    'new-session', toShellQuoted(programCommand)].join(' ');
 }
 
 function killTmuxServer(tmuxBinary, socketName) {
   spawnSync(tmuxBinary, ['-L', socketName, 'kill-server'], { stdio: 'ignore' });
-  for (const root of new Set(['/tmp', process.env.TMUX_TMPDIR, process.env.TMPDIR].filter(Boolean))) {
+  new Set(['/tmp', process.env.TMUX_TMPDIR, process.env.TMPDIR].filter(Boolean)).forEach((root) => {
     fs.rmSync(path.join(root, `tmux-${process.getuid()}`, socketName), { force: true });
-  }
+  });
 }
 
 function createSessionHandle(runtime, driver, terminalHandle, paths, socketName) {
@@ -130,21 +139,28 @@ function createSessionHandle(runtime, driver, terminalHandle, paths, socketName)
     ...paths,
     /** Returns every record the program logged so far; see `readLog`. */
     readRecords: () => readLog(paths),
-    /** Waits until `selectValue(records)` returns something other than nothing, and returns it. */
+    /**
+     * Waits until `selectValue(records)` returns something other than nothing,
+     * and returns it.
+     */
     waitForRecords: (selectValue, description) => waitForRecords(waitOptions, selectValue, description),
     /** Waits until the program wrote its ready record and its sentinel file. */
     waitForReady: () => waitForRecords(waitOptions, (records) => (
       fs.existsSync(buildReadySentinelPath(paths.logPath)) && records.some((record) => record.kind === 'ready')
         ? records : null), 'readiness'),
     send: (text) => driver.send(terminalHandle, text),
-    /** Returns each visible row: tmux's copy of the pane, or what Orca renders. */
+    /**
+     * Returns each visible row: tmux's copy of the pane, or what Orca renders.
+     */
     async getScreenRows() {
       if (socketName === null) return driver.readRows(terminalHandle);
       const screenText = execFileSync(runtime.tmuxBinary,
         ['-L', socketName, 'capture-pane', '-p', '-t', ':'], { encoding: 'utf8' });
       return screenText.replace(/\n$/, '').split('\n');
     },
-    /** Waits for the end of the terminal and returns the program's exit status. */
+    /**
+     * Waits for the end of the terminal and returns the program's exit status.
+     */
     async waitForExit() {
       await driver.waitExit(terminalHandle);
       assert.ok(fs.existsSync(paths.exitPath), 'the program exited without recording an exit status');
@@ -153,7 +169,9 @@ function createSessionHandle(runtime, driver, terminalHandle, paths, socketName)
   };
 }
 
-/** Why a run ended that was told to stop. `isStop` lets the caller exit at once. */
+/**
+ * Why a run ended that was told to stop. `isStop` lets the caller exit at once.
+ */
 class StoppedError extends Error {
   constructor(signalName) {
     super(`stopped by ${signalName}`);
@@ -185,7 +203,10 @@ function watchStopSignals() {
   };
 }
 
-/** Removes the tmux server and closes the terminal. A failure of either is only reported. */
+/**
+ * Removes the tmux server and closes the terminal. A failure of either is only
+ * reported.
+ */
 async function closeSession(driver, terminalHandle, { tmuxBinary }, socketName) {
   try {
     if (socketName !== null) killTmuxServer(tmuxBinary, socketName);
@@ -202,9 +223,9 @@ async function closeSession(driver, terminalHandle, { tmuxBinary }, socketName) 
 
 /**
  * Runs `runtime.binaryPath` with a managed log and `programArgs` in a new Orca
- * terminal and passes the session to `runWithSession`. The terminal and tmux are
- * closed also when a signal stops the runner. The log stays on disk only after a
- * failure, which names it.
+ * terminal and passes the session to `runWithSession`. The terminal and tmux
+ * are closed also when a signal stops the runner. The log stays on disk only
+ * after a failure, which names it.
  */
 export async function withOrcaSession(runtime, programArgs, runWithSession) {
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'tuikit-orca.'));
@@ -219,7 +240,8 @@ export async function withOrcaSession(runtime, programArgs, runWithSession) {
   let result;
   try {
     terminalHandle = await driver.create(`${command}; exit`);
-    // A signal during `create` waited for the handle, so the terminal can be closed.
+    // A signal during `create` waited for the handle, so the terminal can be
+    // closed.
     stopWatch.signal.throwIfAborted();
     const session = createSessionHandle(runtime, driver, terminalHandle, paths, socketName);
     result = await Promise.race([runWithSession(session), stopWatch.stopped]);
@@ -237,7 +259,10 @@ export async function withOrcaSession(runtime, programArgs, runWithSession) {
   return result;
 }
 
-/** Runs a program to its own end and returns its records, which must include `ready`. */
+/**
+ * Runs a program to its own end and returns its records, which must include
+ * `ready`.
+ */
 export function runToExit(runtime, programArgs) {
   return withOrcaSession(runtime, programArgs, async (session) => {
     assert.equal(await session.waitForExit(), 0, 'exit status of the program');

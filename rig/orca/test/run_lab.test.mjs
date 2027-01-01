@@ -21,10 +21,11 @@ test('every lab file is listed with its default and its scenarios', async () => 
   assert.match(labList, /^ {2}capability_probe: .*\(default: 'batch'\)$/m);
   assert.match(labList, /^ {2}mouse_lab: .*\(default: 'keyboard'\)$/m);
   assert.match(labList, /^ {4}keyboard +X1 and X13.*\(only tmux none\)$/m);
+  assert.match(labList, /^ {4}batch +Every section that needs no input\./m);
   assert.equal(runCli('list').stdout, labList);
 });
 
-test('a scenario is selected by name, by default, and as all in file order', async () => {
+test('a scenario is selected by name, by default, and as all for its tmux configuration', async () => {
   const keyboard = await selectScenario('mouse_lab', 'keyboard', 'none');
   assert.equal(await selectScenario('mouse_lab', '', 'none'), keyboard);
   assert.deepEqual((await selectScenario('mouse_lab', 'all', 'none')).tmux, ['none']);
@@ -33,10 +34,12 @@ test('a scenario is selected by name, by default, and as all in file order', asy
 
 test('passthrough needs no lab file, and every other scenario does', async () => {
   assert.ok((await selectScenario('custom_example', 'passthrough', 'stock')).tmux.includes('stock'));
-  const refused = runCli('check', 'custom_example', '', 'none');
-  assert.equal(refused.status, 2);
-  assert.equal(refused.stdout, '');
-  assert.match(refused.stderr, /\u274c .*'custom_example' has no lab file for Orca\.\n {2}\u26a0\ufe0f .*rig\/orca\/labs\/custom_example\.mjs/);
+  for (const scenario of ['', 'all', 'batch']) {
+    const refused = runCli('check', 'custom_example', scenario, 'none');
+    assert.equal(refused.status, 2, scenario);
+    assert.equal(refused.stdout, '');
+    assert.match(refused.stderr, /\u274c .*'custom_example' has no lab file for Orca\.\n {2}\u26a0\ufe0f .*rig\/orca\/labs\/custom_example\.mjs/);
+  }
 });
 
 test('a scenario that is unknown or does not apply is refused before any work', () => {
@@ -64,9 +67,9 @@ test('help wins over other arguments, and missing arguments fail without work', 
   }
 });
 
-test("a help flag among the program's own arguments is the program's", (t) => {
+test("a help flag among the program's own arguments is the program's", (context) => {
   // A failed run keeps its log directory, so give it one this test removes.
-  const env = { ...process.env, TMPDIR: createLabDirectory(t, {}) };
+  const env = { ...process.env, TMPDIR: createLabDirectory(context, {}) };
   for (const helpFlag of ['--help', '-h']) {
     const run = spawnSync(process.execPath, [SCRIPT_PATH, 'run', 'custom_example', 'passthrough', 'none', '1000',
       '/no/orca', '', '/no/binary', helpFlag], { encoding: 'utf8', env });
@@ -76,8 +79,8 @@ test("a help flag among the program's own arguments is the program's", (t) => {
   }
 });
 
-test('a path through a symlink does the same work as the real path', (t) => {
-  const directory = createLabDirectory(t, {});
+test('a path through a symlink does the same work as the real path', (context) => {
+  const directory = createLabDirectory(context, {});
   const linked = path.join(directory, 'linked-rig');
   symlinkSync(RIG_DIRECTORY, linked, 'junction');
   const env = { ...process.env, TMPDIR: directory };
@@ -93,16 +96,23 @@ test('a path through a symlink does the same work as the real path', (t) => {
 
 test('the help list names the options each program takes', async () => {
   const labList = await formatLabList();
-  for (const option of ['--osc52 <token>', '--osc52-form <auto|plain|tmux|both>', '--push-kitty',
-    '--query-modes', '--settings <json>', '--osc52 tuikit-orca-osc52-probe']) {
-    assert.ok(labList.includes(option), `missing ${option} in:\n${labList}`);
+  const [probeList, mouseList] = labList.split(/^(?=  mouse_lab:)/m);
+  for (const [programList, options] of [
+    [probeList, ['--osc52 <token>', '--osc52-form <auto|plain|tmux|both>', '--push-kitty',
+      '--osc52 tuikit-orca-osc52-probe']],
+    [mouseList, ['--query-modes', '--settings <json>']],
+  ]) {
+    for (const option of options) {
+      assert.ok(programList.includes(option), `missing ${option} in:\n${programList}`);
+    }
   }
 });
 
-test('labs are listed and described with no package of the xterm.js harness installed', (t) => {
-  // A copy outside the repository, so no node_modules directory can be found from it.
+test('labs are listed and described with no package of the xterm.js harness installed', (context) => {
+  // A copy outside the repository, so no node_modules directory can be found
+  // from it.
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'tuikit-no-packages-')));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
   for (const directory of ['orca', path.join('xterm', 'src')]) {
     cpSync(path.join(RIG_DIRECTORY, directory), path.join(root, 'rig', directory), { recursive: true });
   }
@@ -118,15 +128,15 @@ test('labs are listed and described with no package of the xterm.js harness inst
   assert.match(runCopy(path.join('orca', 'run_lab.mjs'), 'list'), /mouse_lab: /);
 });
 
-function createLabDirectory(t, files) {
+function createLabDirectory(context, files) {
   const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'tuikit-orca-labs-')));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(directory, name), source);
   return directory;
 }
 
-test('all runs what applies in file order, and keys each result by its scenario', async (t) => {
-  const directory = createLabDirectory(t, { 'ordered.mjs': `
+test('all runs what applies in file order, and keys each result by its scenario', async (context) => {
+  const directory = createLabDirectory(context, { 'ordered.mjs': `
     const scenario = (name, isInAll, tmux) => ({ summary: name, isInAll, tmux, run: async (runtime) => {
       runtime.calls.push(name);
       return [{ name }];
@@ -146,7 +156,7 @@ test('all runs what applies in file order, and keys each result by its scenario'
   assert.deepEqual(result, { scenario: 'all', second: [{ name: 'second' }], first: [{ name: 'first' }] });
 });
 
-test('a lab file that cannot be loaded or lacks a field is named', async (t) => {
+test('a lab file that cannot be loaded or lacks a field is named', async (context) => {
   const lab = (fields) => `export default { summary: 's', defaultScenario: 'one', scenarios: {
     one: { summary: 's', isInAll: true, tmux: ['none'], run() {} } }, ${fields} };`;
   const broken = {
@@ -158,18 +168,18 @@ test('a lab file that cannot be loaded or lacks a field is named', async (t) => 
     run: lab("scenarios: { one: { summary: 's', isInAll: true, tmux: ['none'] } }"),
   };
   for (const [name, source] of Object.entries(broken)) {
-    const directory = createLabDirectory(t, { [`${name}.mjs`]: source });
+    const directory = createLabDirectory(context, { [`${name}.mjs`]: source });
     const namesFile = new RegExp(`rig/orca/labs/${name}\\.mjs`);
     await assert.rejects(selectScenario(name, '', 'none', directory), namesFile, name);
     await assert.rejects(formatLabList(directory), namesFile, name);
   }
 });
 
-test('a scenario field that is missing or invalid is named with its scenario', async (t) => {
+test('a scenario field that is missing or invalid is named with its scenario', async (context) => {
   const entry = (fields) => `{ summary: 's', isInAll: true, tmux: ['stock'], run: async () => [], ${fields} }`;
   const lab = (second) => `export default { summary: 's', defaultScenario: 'one', scenarios: {
     one: ${entry('')}, two: ${second} } };`;
-  const directory = createLabDirectory(t, { 'valid.mjs': lab(entry('')) });
+  const directory = createLabDirectory(context, { 'valid.mjs': lab(entry('')) });
   const all = await selectScenario('valid', 'all', 'stock', directory);
   assert.deepEqual(Object.keys(await all.run({})), ['scenario', 'one', 'two']);
   const broken = [['summary', 'summary: 3'], ['isInAll', 'isInAll: 1'], ['tmux', "tmux: ['stcok']"],
@@ -184,8 +194,8 @@ test('a scenario field that is missing or invalid is named with its scenario', a
 
 test('a broken lab file leaves help and usage errors of run.sh working', {
   skip: process.platform === 'win32' && 'run.sh needs bash and Unix paths',
-}, (t) => {
-  const directory = createLabDirectory(t, {});
+}, (context) => {
+  const directory = createLabDirectory(context, {});
   for (const copied of ['orca', path.join('xterm', 'src')]) {
     cpSync(path.join(RIG_DIRECTORY, copied), path.join(directory, 'rig', copied), { recursive: true });
   }

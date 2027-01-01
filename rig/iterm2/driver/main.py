@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 from driver import DEFAULT_VM_NAME
+from driver import REPOSITORY_ROOT
 from driver.cli_args import (
     CliUsageError,
     DriverError,
@@ -34,9 +35,6 @@ from driver.vnc_input import VncController
 # Directory containing the `driver` Python package.
 DRIVER_DIRECTORY = Path(__file__).resolve().parent
 
-# Repository root resolved two levels above `rig/iterm2/driver`.
-REPOSITORY_ROOT = DRIVER_DIRECTORY.parents[2]
-
 
 def log_progress(theme: Mapping[str, str], message: str) -> None:
     """Writes a progress status line to stderr."""
@@ -57,23 +55,20 @@ def log_error_with_hint(theme: Mapping[str, str], message: str, recovery_hint: s
     sys.stderr.flush()
 
 
-def _read_cargo_scope(program_name: str, environment: Mapping[str, str]) -> list[str]:
-    """Asks the xterm.js harness's lab files which package and features build a program."""
+def _read_cargo_arguments(program_name: str, environment: Mapping[str, str]) -> list[str]:
+    """Asks the xterm.js harness's lab files for the `cargo` arguments that build a program."""
     describe_script = REPOSITORY_ROOT / "rig" / "xterm" / "src" / "describe_lab.mjs"
     completed = subprocess.run(
-        [resolve_host_binary("node", environment), str(describe_script), program_name],
+        [resolve_host_binary("node", environment), str(describe_script), program_name, "--cargo-args"],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=dict(environment), text=True, check=False,
     )
-    if completed.returncode != 0:
+    cargo_arguments = completed.stdout.splitlines()
+    if completed.returncode != 0 or not cargo_arguments:
         raise DriverRuntimeError(
             f"Could not read how to build '{program_name}'.",
             "Read the error above: correct the lab file it names, or use Node 22 or later, then retry.",
         )
-    description = json.loads(completed.stdout)
-    if description["package"] is None:
-        return ["--workspace"]
-    features = ["--features", ",".join(description["features"])] if description["features"] else []
-    return ["-p", description["package"], *features]
+    return cargo_arguments
 
 
 def _build_workspace_example(
@@ -86,11 +81,11 @@ def _build_workspace_example(
             f"Workspace Cargo.toml not found at '{manifest_path}'.",
             "Run this script from an intact avandar-tui-kit checkout.",
         )
-    cargo_scope = _read_cargo_scope(program_name, environment)
+    cargo_arguments = _read_cargo_arguments(program_name, environment)
     log_progress(theme, f"Building workspace example '{program_name}'...")
     try:
         completed = subprocess.run(
-            [cargo_binary, "build", "--manifest-path", str(manifest_path), *cargo_scope, "--example", program_name],
+            [cargo_binary, *cargo_arguments],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             env=dict(environment),

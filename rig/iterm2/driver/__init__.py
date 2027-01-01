@@ -1,5 +1,10 @@
 """Layer 6 headless Tart + VNC driver package for iTerm2, tmux, and tmux -CC."""
 
+from pathlib import Path
+
+# Root of the repository, three directories above `rig/iterm2/driver`.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+
 # Default prepared Tart macOS VM name for Layer 6 probes.
 DEFAULT_VM_NAME = "tuikit-macos"
 
@@ -21,4 +26,5 @@ __all__ = [
     "DEFAULT_COLUMNS",
     "DEFAULT_ROWS",
     "DEFAULT_VM_NAME",
+    "REPOSITORY_ROOT",
 ]

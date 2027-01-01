@@ -1,14 +1,16 @@
-/** `--help` text of the xterm.js and tmux harness, listing every lab it found. */
+/**
+ * `--help` text of the xterm.js and tmux harness, listing every lab it found.
+ */
 
 import { PLATFORM_NAMES, TMUX_CONFIGURATIONS } from './lab_registry.mjs';
 
 const NAME_COLUMN_WIDTH = 22;
 
-function formatRow(theme, name, description, indent = '  ') {
+function buildHelpRow(theme, name, description, indent = '  ') {
   return `${indent}${theme.accent}${name}${theme.reset}${' '.repeat(Math.max(1, NAME_COLUMN_WIDTH - indent.length + 2 - name.length))}${description}`;
 }
 
-function describeLimits(scenario) {
+function buildLimitsNote(scenario) {
   const limits = [
     [scenario.platforms, PLATFORM_NAMES, ''],
     [scenario.tmux, TMUX_CONFIGURATIONS, 'tmux '],
@@ -17,12 +19,12 @@ function describeLimits(scenario) {
   return limits.length > 0 ? ` (only ${limits.join('; ')})` : '';
 }
 
-function formatLab(theme, lab) {
+function buildLabHelpLines(theme, lab) {
   return [
     '',
     `  ${theme.bold}${lab.name}${theme.reset}: ${lab.summary} (default: '${lab.defaultScenario}')`,
     ...Object.entries(lab.scenarios).map(([scenarioName, scenario]) =>
-      formatRow(theme, scenarioName, `${scenario.summary}${describeLimits(scenario)}`, '    ')),
+      buildHelpRow(theme, scenarioName, `${scenario.summary}${buildLimitsNote(scenario)}`, '    ')),
   ];
 }
 
@@ -42,7 +44,7 @@ function createModeHelp(isTmux) {
       };
 }
 
-function formatExamples([justCommand, scriptPath], isTmux, labs) {
+function buildExampleLines([justCommand, scriptPath], isTmux, labs) {
   return labs.flatMap((lab) => {
     const [firstScenario] = Object.keys(lab.scenarios);
     const configuration = isTmux ? 'full ' : '';
@@ -67,23 +69,23 @@ export function buildHarnessHelpText(theme, labs, { isTmux = false } = {}) {
     '', heading('Purpose'), purpose,
     '', heading('Arguments'),
     ...(isTmux
-      ? [formatRow(theme, '<stock|full>', 'Private tmux config profile (rig/tmux/stock.conf or rig/tmux/full.conf)')]
+      ? [buildHelpRow(theme, '<stock|full>', 'Private tmux config profile (rig/tmux/stock.conf or rig/tmux/full.conf)')]
       : []),
-    formatRow(theme, '<program>', 'A lab listed below, or any other Cargo example of the workspace'),
-    formatRow(theme, '[scenario]', "Scenario name (default: the lab's own, 'passthrough' for a program with no lab)"),
+    buildHelpRow(theme, '<program>', 'A lab listed below, or any other Cargo example of the workspace'),
+    buildHelpRow(theme, '[scenario]', "Scenario name (default: the lab's own, 'passthrough' for a program with no lab)"),
     '', heading('Scenarios'),
-    formatRow(theme, 'all', 'Run every scenario of a lab that applies here, one after another'),
-    formatRow(theme, 'passthrough', 'Run any <program> with --log managed by the harness'),
-    ...labs.flatMap((lab) => formatLab(theme, lab)),
+    buildHelpRow(theme, 'all', 'Run every scenario of a lab that applies here, one after another'),
+    buildHelpRow(theme, 'passthrough', 'Run any <program> with --log managed by the harness'),
+    ...labs.flatMap((lab) => buildLabHelpLines(theme, lab)),
     '', heading('Options'),
-    formatRow(theme, '-h, --help', 'Show this help text on stdout and exit 0'),
-    formatRow(theme, '--timeout-ms <ms>', "Bounded per-condition timeout in milliseconds (default: the lab's own)"),
-    formatRow(theme, '--', 'Forward all remaining arguments verbatim to <program>'),
+    buildHelpRow(theme, '-h, --help', 'Show this help text on stdout and exit 0'),
+    buildHelpRow(theme, '--timeout-ms <ms>', "Bounded per-condition timeout in milliseconds (default: the lab's own)"),
+    buildHelpRow(theme, '--', 'Forward all remaining arguments verbatim to <program>'),
     `  ${theme.muted}(Note: --log <path> is managed automatically by the harness and must not be passed manually.)${theme.reset}`,
     '', heading('Streams'),
     '  stdout                 Single machine-parseable JSON report object',
     '  stderr                 Build/scenario progress, warnings, errors, and final status summary',
     '', heading('Examples'),
-    ...formatExamples(commands, isTmux, labs),
+    ...buildExampleLines(commands, isTmux, labs),
   ].join('\n');
 }

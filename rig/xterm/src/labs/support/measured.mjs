@@ -1,12 +1,12 @@
-/** The answers each terminal configuration was measured to give, from `rig/expected`. */
+/**
+ * The answers each terminal configuration was measured to give, from
+ * `rig/expected`.
+ */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..',
-);
+import { REPOSITORY_ROOT } from '../../repository_root.mjs';
 
 /**
  * Returns the repository-relative path of the measured answers for a
@@ -21,7 +21,10 @@ export function buildMeasuredPath({ terminal = 'xterm', platform, tmux = 'none' 
   return fs.existsSync(path.join(REPOSITORY_ROOT, relativePath)) ? relativePath : null;
 }
 
-/** Reads the measured answers for `configuration`, failing where none were recorded. */
+/**
+ * Reads the measured answers for `configuration`, failing where none were
+ * recorded.
+ */
 export function readMeasured(configuration) {
   const relativePath = buildMeasuredPath(configuration);
   if (relativePath === null) {

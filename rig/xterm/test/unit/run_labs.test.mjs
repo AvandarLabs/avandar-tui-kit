@@ -56,7 +56,9 @@ test('runLabs keeps every report, runs the rest after a failure, and names each 
       { name: 'crashed', problems: ['spawn failed'] },
       { name: 'passing', problems: [] },
     ]);
-    assert.ok(fs.existsSync(path.join(logDirectory, 'passing', 'report.json')));
+    for (const name of Object.keys(outcomes)) {
+      assert.ok(fs.existsSync(path.join(logDirectory, name, 'report.json')), name);
+    }
   });
 });
 
@@ -132,7 +134,7 @@ test('runLabs fails a lab that exits 0 without a report of the run it was asked 
   });
 });
 
-test('runLabsCli says what it skipped and compared, and ends with one mark per lab', async () => {
+test('runLabsCli says what it skipped and compared, and ends with one mark per lab it ran', async () => {
   await withTempDirectory('tuikit-run-lines-', async (logDirectory) => {
     let stderrText = '';
     const labs = [
@@ -160,7 +162,8 @@ test('runLabsCli says what it skipped and compared, and ends with one mark per l
   });
 });
 
-// RIG_XTERM_PROGRAM_BIN stops each real run at its build step: no Cargo, browser or tmux.
+// RIG_XTERM_PROGRAM_BIN stops each real run at its build step: no Cargo,
+// browser or tmux.
 test('runLabProcess runs the harness of the tmux mode and logs into the lab directory', async (context) => {
   const lab = (await loadLabs()).find((candidate) =>
     [null, 'full'].every((tmuxMode) => selectCiLabs([candidate], createConfiguration(tmuxMode)).length === 1));

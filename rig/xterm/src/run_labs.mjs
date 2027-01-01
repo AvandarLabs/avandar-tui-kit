@@ -1,8 +1,3 @@
-/**
- * Runs the `ci` entry of every laboratory that applies to this platform, one
- * after another, keeps each log and report, and compares recorded baselines.
- */
-
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,12 +5,12 @@ import { fileURLToPath } from 'node:url';
 
 import { CliUsageError, hasHelpFlagBeforeDoubleDash, VALID_TMUX_CONFIGS } from './args.mjs';
 import { compareReportAgainstExpected } from './expected_compare.mjs';
-import { createCliTheme, isDirectCliExecution } from './harness.mjs';
+import { createCliTheme, isDirectCliExecution, writeErrorWithHint } from './harness.mjs';
 import { canRunScenario, createConfiguration, loadLabs } from './lab_registry.mjs';
+import { REPOSITORY_ROOT } from './repository_root.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
 const SOURCE_DIRECTORY = path.dirname(MODULE_FILE_PATH);
-const REPOSITORY_ROOT = path.resolve(SOURCE_DIRECTORY, '..', '..', '..');
 
 const HELP_TEXT = `Usage:
   node rig/xterm/src/run_labs.mjs [--tmux <stock|full>] --log-dir <dir>
@@ -40,17 +35,19 @@ Examples:
 
 /** Parses the command line into `{ tmuxMode, logDirectory }`. */
 export function parseRunLabsArgs(argv) {
-  const options = new Map();
-  for (let index = 0; index < argv.length; index += 2) {
-    const [optionName, optionValue] = [argv[index], argv[index + 1]];
-    if (!['--tmux', '--log-dir'].includes(optionName) || options.has(optionName)) {
+  const optionPairs = Array.from(
+    { length: Math.ceil(argv.length / 2) },
+    (_, pairIndex) => [argv[pairIndex * 2], argv[pairIndex * 2 + 1]],
+  );
+  const options = optionPairs.reduce((parsedOptions, [optionName, optionValue]) => {
+    if (!['--tmux', '--log-dir'].includes(optionName) || parsedOptions.has(optionName)) {
       throw new CliUsageError(`Unexpected argument '${optionName}'.`, "Run with '--help' to see the options.");
     }
     if (!optionValue || optionValue.startsWith('--')) {
       throw new CliUsageError(`Option '${optionName}' requires a value.`, "Run with '--help' to see the options.");
     }
-    options.set(optionName, optionValue);
-  }
+    return parsedOptions.set(optionName, optionValue);
+  }, new Map());
   const tmuxMode = options.get('--tmux') ?? null;
   if (tmuxMode !== null && !VALID_TMUX_CONFIGS.includes(tmuxMode)) {
     throw new CliUsageError(`Invalid tmux configuration '${tmuxMode}'.`, "Pass '--tmux stock' or '--tmux full'.");
@@ -61,7 +58,7 @@ export function parseRunLabsArgs(argv) {
   return { tmuxMode, logDirectory: path.resolve(options.get('--log-dir')) };
 }
 
-function describeSkipReason(lab, { platform, tmux }) {
+function buildSkipReason(lab, { platform, tmux }) {
   if (!lab.ci.tmux.includes(tmux)) {
     return `ci.tmux does not list '${tmux}'`;
   }
@@ -70,9 +67,12 @@ function describeSkipReason(lab, { platform, tmux }) {
     : `scenario '${lab.ci.scenario}' does not apply to ${platform} with tmux '${tmux}'`;
 }
 
-/** Lists the labs whose `ci` entry applies to a `{ platform, tmux }` configuration. */
+/**
+ * Lists the labs whose `ci` entry applies to a `{ platform, tmux }`
+ * configuration.
+ */
 export function selectCiLabs(labs, configuration) {
-  return labs.filter((lab) => describeSkipReason(lab, configuration) === null);
+  return labs.filter((lab) => buildSkipReason(lab, configuration) === null);
 }
 
 /**
@@ -80,8 +80,9 @@ export function selectCiLabs(labs, configuration) {
  * resolves to the exit status, which is `null` when a signal ended it.
  */
 export function runLabProcess({ lab, tmuxMode, labLogDirectory, reportPath }) {
-  const script = tmuxMode === null ? ['harness.mjs'] : ['tmux_session.mjs', tmuxMode];
-  const [scriptName, ...configurationArgs] = script;
+  const [scriptName, ...configurationArgs] = tmuxMode === null
+    ? ['harness.mjs']
+    : ['tmux_session.mjs', tmuxMode];
   const reportFile = fs.openSync(reportPath, 'w');
   const child = spawn(
     process.execPath,
@@ -158,8 +159,10 @@ async function runLab(lab, { tmuxMode, logDirectory, configuration, runProcess, 
 }
 
 /**
- * Runs every selected lab in turn and returns `[{ name, problems }]`, one entry
- * per lab. A lab that throws is a problem of that lab, and the rest still run.
+ * Runs the `ci` entry of every laboratory that applies to this platform, one
+ * after another, keeping each log and report and comparing recorded baselines.
+ * Returns `[{ name, problems }]`, one entry per lab. A lab that throws is a
+ * problem of that lab, and the rest still run.
  */
 export async function runLabs({
   labs, tmuxMode, logDirectory, configuration = createConfiguration(tmuxMode),
@@ -167,7 +170,7 @@ export async function runLabs({
 }) {
   const results = [];
   for (const lab of labs) {
-    const skipReason = describeSkipReason(lab, configuration);
+    const skipReason = buildSkipReason(lab, configuration);
     if (skipReason !== null) {
       log(`==> skipped ${lab.name}: ${skipReason}`);
       continue;
@@ -196,15 +199,16 @@ export async function runLabsCli({
     if (results.length === 0) {
       throw new Error('No lab applies to this platform and configuration.');
     }
-    for (const { name, problems } of results) {
+    results.forEach(({ name, problems }) => {
       const isPassed = problems.length === 0;
       log(`${isPassed ? theme.success : theme.error}${isPassed ? '\u2705' : '\u274c'} ${name}${theme.reset}`);
       problems.forEach((problem) => log(`  ${problem}`));
-    }
+    });
     return results.every(({ problems }) => problems.length === 0) ? 0 : 1;
   } catch (caughtError) {
-    log(`${theme.error}\u274c run_labs.mjs: ${caughtError.message}${theme.reset}`);
-    log(`  ${theme.warn}\u26a0\ufe0f ${caughtError.recoveryHint ?? 'Read the output above.'}${theme.reset}`);
+    writeErrorWithHint(
+      theme, 'run_labs.mjs', caughtError.message, caughtError.recoveryHint ?? 'Read the output above.', stderr,
+    );
     return caughtError instanceof CliUsageError ? 2 : 1;
   }
 }

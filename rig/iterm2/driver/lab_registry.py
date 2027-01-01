@@ -26,6 +26,7 @@ EVERY_TMUX_MODE: tuple[str | None, ...] = (None, "stock", "full", "cc-stock", "c
 # Runs any program to its own end, and needs no lab module.
 PASSTHROUGH_SCENARIO = "passthrough"
 
+# A lab's scenario: takes the runtime context and returns a JSON-ready report.
 Scenario = Callable[..., dict[str, object]]
 
 

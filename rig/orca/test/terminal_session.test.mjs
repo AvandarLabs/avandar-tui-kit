@@ -13,59 +13,64 @@ function createRuntime(close, overrides = {}) {
   };
 }
 
-/** Runs a session that fails unless `scenario` says otherwise, and returns its error and stderr. */
-async function runFailingSession(t, runtime, scenario = async () => { throw new Error('scenario failed'); }) {
+/**
+ * Runs a session that fails unless `scenario` says otherwise, and returns its
+ * error and stderr.
+ */
+async function runFailingSession(context, runtime, scenario = async () => { throw new Error('scenario failed'); }) {
   const directory = mkdtempSync(path.join(tmpdir(), 'orca-session-test-'));
   const outerRoot = process.env.TMPDIR;
   process.env.TMPDIR = directory;
-  t.after(() => {
+  context.after(() => {
     if (outerRoot === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = outerRoot;
     rmSync(directory, { recursive: true, force: true });
   });
   const written = [];
-  const stderr = t.mock.method(process.stderr, 'write', (text) => written.push(text));
+  const stderr = context.mock.method(process.stderr, 'write', (text) => written.push(text));
   const error = await withOrcaSession(runtime, [], scenario)
     .then(() => null, (caught) => caught);
   stderr.mock.restore();
   return { error, stderrText: written.join('') };
 }
 
-test('a terminal that cannot be closed is named on stderr, and the first error is kept', async (t) => {
+test('a terminal that cannot be closed is named on stderr, and the first error is kept', async (context) => {
   const runtime = createRuntime(async () => { throw new Error('close refused'); });
-  const { error, stderrText } = await runFailingSession(t, runtime);
+  const { error, stderrText } = await runFailingSession(context, runtime);
   assert.equal(error.message, 'scenario failed');
   assert.match(stderrText, /term_test.*close refused/);
 });
 
 test('a tmux server that cannot be removed still has its terminal closed', {
   skip: process.platform === 'win32' && 'tmux sockets are removed on Unix only',
-}, async (t) => {
+}, async (context) => {
   const closed = [];
   const socketRoot = mkdtempSync(path.join(tmpdir(), 'orca-socket-test-'));
   // A file where tmux keeps its sockets makes removing one fail.
   writeFileSync(path.join(socketRoot, `tmux-${process.getuid()}`), '');
   const outerRoot = process.env.TMUX_TMPDIR;
   process.env.TMUX_TMPDIR = socketRoot;
-  t.after(() => {
+  context.after(() => {
     if (outerRoot === undefined) delete process.env.TMUX_TMPDIR; else process.env.TMUX_TMPDIR = outerRoot;
     rmSync(socketRoot, { recursive: true, force: true });
   });
   const runtime = createRuntime(async (handle) => closed.push(handle), { tmuxMode: 'stock', tmuxBinary: '/usr/bin/false' });
-  const { error, stderrText } = await runFailingSession(t, runtime);
+  const { error, stderrText } = await runFailingSession(context, runtime);
   assert.equal(error.message, 'scenario failed');
   assert.deepEqual(closed, ['term_test']);
   assert.match(stderrText, /tmux server/);
 });
 
-test('a signal while a passed run closes its terminal still stops the run', async (t) => {
-  // Emitting the event runs the handlers at once, so the signal arrives during `close`.
+test('a signal while a passed run closes its terminal still stops the run', async (context) => {
+  // Emitting the event runs the handlers at once, so the signal arrives during
+  // `close`.
   const runtime = createRuntime(async () => { process.emit('SIGTERM', 'SIGTERM'); });
-  const { error } = await runFailingSession(t, runtime, async () => 'passed');
+  const { error } = await runFailingSession(context, runtime, async () => 'passed');
   assert.equal(error?.message, 'stopped by SIGTERM');
   assert.equal(error.isStop, true);
 });
 
-// Refuses '--tab' as Orca does once it has dropped the pane of an ended program.
+// Refuses '--tab' as Orca does once it has dropped the pane of an ended
+// program.
 const STALE_TAB_ORCA = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$0.calls"
 if [[ "$*" == *--tab* ]]; then printf 'terminal_handle_stale\\n' >&2; exit 1; fi
@@ -74,9 +79,9 @@ printf '{"ok":true,"result":{}}\\n'
 
 test('a terminal whose pane is gone is closed without --tab', {
   skip: process.platform === 'win32' && 'the mock orca is a shell script',
-}, async (t) => {
+}, async (context) => {
   const directory = mkdtempSync(path.join(tmpdir(), 'orca-stale-test-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
   const orcaBinary = path.join(directory, 'orca');
   writeFileSync(orcaBinary, STALE_TAB_ORCA);
   chmodSync(orcaBinary, 0o755);
@@ -88,7 +93,10 @@ test('a terminal whose pane is gone is closed without --tab', {
   ]);
 });
 
-/** A runtime whose program logs `logText` with its ready sentinel, and then ends if `hasEnded`. */
+/**
+ * A runtime whose program logs `logText` with its ready sentinel, and then ends
+ * if `hasEnded`.
+ */
 function createLoggingRuntime(logText, { hasEnded = true } = {}) {
   const files = {};
   const create = async (command) => {
@@ -104,7 +112,7 @@ function createLoggingRuntime(logText, { hasEnded = true } = {}) {
 const UNFINISHED_LOG = '{"kind":"ready"}\n{"kind":"summary"}';
 const findSummary = (records) => records.find((record) => record.kind === 'summary');
 
-test('a last record without a newline is read only once the program has ended', async (t) => {
+test('a last record without a newline is read only once the program has ended', async (context) => {
   for (const logText of [UNFINISHED_LOG, `${UNFINISHED_LOG}\n`]) {
     assert.equal((await runToExit(createLoggingRuntime(logText).runtime, [])).length, 2);
     const ended = createLoggingRuntime(logText).runtime;
@@ -119,10 +127,10 @@ test('a last record without a newline is read only once the program has ended', 
   });
 });
 
-test('a malformed last record fails the run and keeps the log', async (t) => {
+test('a malformed last record fails the run and keeps the log', async (context) => {
   for (const scenario of [undefined, (session) => session.waitForRecords(findSummary, 'summary')]) {
     const { files, runtime } = createLoggingRuntime('{"kind":"ready"}\n{"kind":');
-    t.after(() => rmSync(path.dirname(files.log), { recursive: true, force: true }));
+    context.after(() => rmSync(path.dirname(files.log), { recursive: true, force: true }));
     const run = scenario ? withOrcaSession(runtime, [], scenario) : runToExit(runtime, []);
     await assert.rejects(run, { name: 'SyntaxError' });
     assert.ok(existsSync(files.log), 'the log is gone');

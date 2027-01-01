@@ -22,7 +22,10 @@ function readCommandPaths(command) {
   return { logPath, exitPath };
 }
 
-/** A terminal that behaves like the laboratory, or fails in the way `failure` names. */
+/**
+ * A terminal that behaves like the laboratory, or fails in the way `failure`
+ * names.
+ */
 function createFakeDriver(calls, failure) {
   let paths = null;
   const record = (value) => appendFileSync(paths.logPath, `${JSON.stringify(value)}\n`);
@@ -99,11 +102,13 @@ test('lab waits for readiness and Copy, sends keys only, validates X1/X13, close
   });
 });
 
+const FAILURE_MESSAGES = { send: /send failed/, exit: /exit status of the lab/, 'no-copy': /exited before Copy/ };
+
 for (const failure of ['send', 'exit', 'no-copy']) {
   test(`lab closes its terminal and keeps its log on ${failure} failure`, async () => {
     await withTemporaryRoot(async (directory) => {
       await assert.rejects(runFixture(failure), (error) => {
-        assert.match(error.message, /send failed|exit status|exited before/);
+        assert.match(error.message, FAILURE_MESSAGES[failure]);
         assert.equal(error.calls.at(-1).type, 'close');
         assert.ok(error.recoveryHint.includes(directory));
         return true;

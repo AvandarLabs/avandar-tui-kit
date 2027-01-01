@@ -1,5 +1,3 @@
-/** The capability probe: what a terminal answers, delivers and gives back. */
-
 import { executeBatchScenario } from './capability_probe/batch.mjs';
 import { executeInteractiveScenario } from './capability_probe/interactive.mjs';
 import { executeOsc52Scenario } from './capability_probe/osc52.mjs';
@@ -12,6 +10,7 @@ const EVERYWHERE = Object.freeze({
   platforms: ['linux', 'macos', 'windows'],
 });
 
+/** The capability probe: what a terminal answers, delivers and gives back. */
 export default Object.freeze({
   package: 'rig-probe',
   features: [],

@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { isPlainObject } from './plain_object.mjs';
+
 /** Directory whose `.mjs` files each describe one laboratory. */
 export const LABS_DIRECTORY = path.join(path.dirname(fileURLToPath(import.meta.url)), 'labs');
 
@@ -51,10 +53,6 @@ function createLabImportError(filePath, cause) {
   );
 }
 
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function isText(value) {
   return typeof value === 'string' && value.length > 0;
 }
@@ -63,14 +61,15 @@ function isTextList(value) {
   return Array.isArray(value) && value.every(isText);
 }
 
-function isSubset(value, allowedValues) {
+/** Checks whether `value` is a non-empty list holding only `allowedValues`. */
+export function isSubset(value, allowedValues) {
   return isTextList(value) && value.length > 0 && value.every((item) => allowedValues.includes(item));
 }
 
 function rejectUnknownFields(record, allowedFields, fieldPrefix, fail) {
-  for (const fieldName of Object.keys(record)) {
-    if (!allowedFields.includes(fieldName)) fail(`${fieldPrefix}${fieldName}`, 'is not a known field');
-  }
+  Object.keys(record)
+    .filter((fieldName) => !allowedFields.includes(fieldName))
+    .forEach((fieldName) => fail(`${fieldPrefix}${fieldName}`, 'is not a known field'));
 }
 
 function checkScenario(scenarioName, scenario, fail) {
@@ -106,10 +105,10 @@ const CI_PLATFORMS = Object.freeze({
 // can run would be dropped without a word.
 function checkCiConfigurations(descriptor, fail) {
   const { scenario, tmux: tmuxConfigurations } = descriptor.ci;
-  for (const tmux of tmuxConfigurations) {
+  tmuxConfigurations.forEach((tmux) => {
     const isRunnable = CI_PLATFORMS[tmux].some((platform) => canRunScenario(descriptor, scenario, { platform, tmux }));
     if (!isRunnable) fail('ci.tmux', `lists '${tmux}', where '${scenario}' runs in no CI job`);
-  }
+  });
 }
 
 function checkDescriptor(descriptor, fail) {
@@ -124,9 +123,8 @@ function checkDescriptor(descriptor, fail) {
   if (!isPlainObject(descriptor.scenarios) || Object.keys(descriptor.scenarios).length === 0) {
     fail('scenarios', 'must have at least one scenario');
   }
-  for (const [scenarioName, scenario] of Object.entries(descriptor.scenarios)) {
-    checkScenario(scenarioName, scenario, fail);
-  }
+  Object.entries(descriptor.scenarios)
+    .forEach(([scenarioName, scenario]) => checkScenario(scenarioName, scenario, fail));
   checkScenarioReference(descriptor.defaultScenario, descriptor.scenarios, 'defaultScenario', fail);
   if (!isPlainObject(descriptor.ci)) fail('ci', 'must be an object');
   rejectUnknownFields(descriptor.ci, ['scenario', 'tmux'], 'ci.', fail);
@@ -156,17 +154,22 @@ async function readLabFile(filePath) {
   });
 }
 
+/** Lists the `.mjs` files directly inside a lab `directory`, sorted by name. */
+export function listLabFileNames(directory) {
+  return fs
+    .readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.mjs'))
+    .map((entry) => entry.name)
+    .sort();
+}
+
 /**
  * Imports every `<program>.mjs` directly inside `directory`, checks it, and
  * returns the labs sorted by name. Subdirectories hold a lab's own scenario
  * files and the shared `support/`, and are not read as labs.
  */
 export async function loadLabs(directory = LABS_DIRECTORY) {
-  const fileNames = fs
-    .readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.mjs'))
-    .map((entry) => entry.name)
-    .sort();
+  const fileNames = listLabFileNames(directory);
   const labs = [];
   for (const fileName of fileNames) labs.push(await readLabFile(path.join(directory, fileName)));
   return Object.freeze(labs);
@@ -177,25 +180,35 @@ export function findLab(labs, programName) {
   return labs.find((lab) => lab.name === programName) ?? null;
 }
 
-/** Names where a scenario runs: `{ platform, tmux }` with the registry's words. */
+/**
+ * Names where a scenario runs: `{ platform, tmux }` with the registry's words.
+ */
 export function createConfiguration(tmuxMode = null, nodePlatform = process.platform) {
   const platform = { darwin: 'macos', win32: 'windows' }[nodePlatform] ?? 'linux';
   return Object.freeze({ platform, tmux: tmuxMode ?? 'none' });
 }
 
-/** Checks whether `scenario` applies to a `{ platform, tmux }` configuration. */
+/**
+ * Checks whether `scenario` applies to a `{ platform, tmux }` configuration.
+ */
 export function isScenarioApplicable(scenario, { platform, tmux }) {
   return scenario.platforms.includes(platform) && scenario.tmux.includes(tmux);
 }
 
-/** Lists the `[name, scenario]` pairs `all` runs in a configuration, in file order. */
+/**
+ * Lists the `[name, scenario]` pairs `all` runs in a configuration, in file
+ * order.
+ */
 export function listScenariosInAll(lab, configuration) {
   return Object.entries(lab.scenarios).filter(
     ([, scenario]) => scenario.isInAll && isScenarioApplicable(scenario, configuration),
   );
 }
 
-/** Checks whether `scenarioName`, or something `all` runs, applies to a configuration. */
+/**
+ * Checks whether `scenarioName`, or something `all` runs, applies to a
+ * configuration.
+ */
 export function canRunScenario(lab, scenarioName, configuration) {
   return scenarioName === 'all'
     ? listScenariosInAll(lab, configuration).length > 0

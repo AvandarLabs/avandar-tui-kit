@@ -1,4 +1,6 @@
-/** tmux versions whose measured behavior differs enough to change an assertion. */
+/**
+ * tmux versions whose measured behavior differs enough to change an assertion.
+ */
 
 /**
  * Checks whether `tmuxVersion` identifies a `tmux 3.3` server (`tmux 3.3`,

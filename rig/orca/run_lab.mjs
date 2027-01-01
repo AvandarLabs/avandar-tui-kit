@@ -1,10 +1,12 @@
-/** Finds the Orca scenarios of a program in `labs/<program>.mjs` and runs one. */
+/**
+ * Finds the Orca scenarios of a program in `labs/<program>.mjs` and runs one.
+ */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { TMUX_CONFIGURATIONS } from '../xterm/src/lab_registry.mjs';
+import { isSubset, listLabFileNames, TMUX_CONFIGURATIONS } from '../xterm/src/lab_registry.mjs';
 import { runToExit } from './labs/support/terminal_session.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
@@ -51,10 +53,7 @@ class LabUsageError extends Error {
 }
 
 function listProgramNames(directory) {
-  return fs.readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.mjs'))
-    .map((entry) => path.basename(entry.name, '.mjs'))
-    .sort();
+  return listLabFileNames(directory).map((fileName) => path.basename(fileName, '.mjs')).sort();
 }
 
 async function readLab(program, directory) {
@@ -80,14 +79,17 @@ function createLabFileError(program, problem) {
     { recoveryHint: 'Correct that lab file, then retry.' });
 }
 
-/** Returns the first field of `lab` that is missing or of the wrong kind, or null. */
+/**
+ * Returns the first field of `lab` that is missing or of the wrong kind, or
+ * null.
+ */
 function findBadField(lab) {
   if (typeof lab?.summary !== 'string') return 'summary';
   if (typeof lab.scenarios !== 'object' || lab.scenarios === null) return 'scenarios';
-  for (const [scenarioName, scenario] of Object.entries(lab.scenarios)) {
-    const badField = findBadScenarioField(scenario);
-    if (badField !== null) return `scenarios.${scenarioName}.${badField}`;
-  }
+  const badScenario = Object.entries(lab.scenarios)
+    .map(([scenarioName, scenario]) => ({ scenarioName, badField: findBadScenarioField(scenario) }))
+    .find(({ badField }) => badField !== null);
+  if (badScenario !== undefined) return `scenarios.${badScenario.scenarioName}.${badScenario.badField}`;
   const isKnownDefault = lab.defaultScenario === 'all' || Object.hasOwn(lab.scenarios, lab.defaultScenario);
   return isKnownDefault ? null : 'defaultScenario';
 }
@@ -95,25 +97,23 @@ function findBadField(lab) {
 function findBadScenarioField(scenario) {
   if (typeof scenario?.summary !== 'string') return 'summary';
   if (typeof scenario.isInAll !== 'boolean') return 'isInAll';
-  const isTmuxSubset = Array.isArray(scenario.tmux) && scenario.tmux.length > 0
-    && scenario.tmux.every((tmuxName) => TMUX_CONFIGURATIONS.includes(tmuxName));
-  if (!isTmuxSubset) return 'tmux';
+  if (!isSubset(scenario.tmux, TMUX_CONFIGURATIONS)) return 'tmux';
   return typeof scenario.run === 'function' ? null : 'run';
 }
 
 const passthrough = Object.freeze({
-  tmux: ['none', 'stock', 'full'],
+  tmux: TMUX_CONFIGURATIONS,
   run: (runtime) => runToExit(runtime, runtime.programArgs),
 });
 
 function createAllScenario(lab, tmuxName) {
-  const applicable = Object.entries(lab.scenarios)
+  const applicableScenarios = Object.entries(lab.scenarios)
     .filter(([, scenario]) => scenario.isInAll && scenario.tmux.includes(tmuxName));
   return {
-    tmux: applicable.length > 0 ? [tmuxName] : [],
+    tmux: applicableScenarios.length > 0 ? [tmuxName] : [],
     async run(runtime) {
       const results = { scenario: 'all' };
-      for (const [scenarioName, scenario] of applicable) results[scenarioName] = await scenario.run(runtime);
+      for (const [scenarioName, scenario] of applicableScenarios) results[scenarioName] = await scenario.run(runtime);
       return results;
     },
   };
@@ -121,7 +121,8 @@ function createAllScenario(lab, tmuxName) {
 
 /**
  * Returns the scenario `run.sh` asked for, or throws an error with a
- * `recoveryHint` when the program has none of that name, or none for `tmuxName`.
+ * `recoveryHint` when the program has none of that name, or none for
+ * `tmuxName`.
  */
 export async function selectScenario(program, scenarioName, tmuxName, directory = LABS_DIRECTORY) {
   if (scenarioName === 'passthrough') return passthrough;
@@ -151,7 +152,7 @@ export async function formatLabList(directory = LABS_DIRECTORY) {
     const lab = await readLab(program, directory);
     lines.push(`  ${program}: ${lab.summary} (default: '${lab.defaultScenario}')`);
     for (const [scenarioName, scenario] of Object.entries(lab.scenarios)) {
-      const limits = scenario.tmux.length < 3 ? ` (only tmux ${scenario.tmux.join(', ')})` : '';
+      const limits = scenario.tmux.length < TMUX_CONFIGURATIONS.length ? ` (only tmux ${scenario.tmux.join(', ')})` : '';
       lines.push(`    ${scenarioName.padEnd(21)}${scenario.summary}${limits}`);
     }
   }
@@ -160,7 +161,7 @@ export async function formatLabList(directory = LABS_DIRECTORY) {
 
 async function runCommand([command, program, scenarioName, tmuxName, ...rest]) {
   if (command === 'list') return process.stdout.write(await formatLabList());
-  if (!['check', 'run'].includes(command) || !['none', 'stock', 'full'].includes(tmuxName)) {
+  if (!['check', 'run'].includes(command) || !TMUX_CONFIGURATIONS.includes(tmuxName)) {
     throw new LabUsageError('Missing or invalid arguments.', "Run 'just orca --help' for the public command.");
   }
   const scenario = await selectScenario(program, scenarioName, tmuxName);
@@ -195,7 +196,8 @@ async function main(argv) {
 }
 
 // Node loads a module by its real path, while argv[1] can go through a symlink.
-// The harness has the same check, but it needs packages this script runs without.
+// The harness has the same check, but it needs packages this script runs
+// without.
 if (process.argv[1] && fs.existsSync(process.argv[1])
   && fs.realpathSync(process.argv[1]) === fs.realpathSync(MODULE_FILE_PATH)) {
   // The terminal that showed stderr may be gone by the time the run is stopped.

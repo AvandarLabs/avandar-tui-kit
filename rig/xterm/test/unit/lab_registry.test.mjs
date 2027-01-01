@@ -85,8 +85,8 @@ test('loadLabs names the file and the field of a descriptor it cannot use', asyn
   }
 });
 
-test('all lists what applies to a configuration in file order', () => {
-  const lab = createSampleLab('sample_lab', {
+function createLimitedLab() {
+  return createSampleLab('sample_lab', {
     scenarios: {
       zulu: createSampleScenario(),
       alone: createSampleScenario({ isInAll: false }),
@@ -94,9 +94,17 @@ test('all lists what applies to a configuration in file order', () => {
       alpha: createSampleScenario({ tmux: ['none'] }),
     },
   });
+}
+
+test('all lists what applies to a configuration in file order', () => {
+  const lab = createLimitedLab();
   const listNames = (configuration) => listScenariosInAll(lab, configuration).map(([name]) => name);
   assert.deepEqual(listNames({ platform: 'linux', tmux: 'none' }), ['zulu', 'unixOnly', 'alpha']);
   assert.deepEqual(listNames({ platform: 'windows', tmux: 'full' }), ['zulu']);
+});
+
+test('canRunScenario judges a named scenario by its own limits, and all by what it would run', () => {
+  const lab = createLimitedLab();
   assert.equal(canRunScenario(lab, 'alone', { platform: 'linux', tmux: 'full' }), true);
   assert.equal(canRunScenario(lab, 'alpha', { platform: 'linux', tmux: 'full' }), false);
   assert.equal(canRunScenario({ ...lab, scenarios: { alpha: lab.scenarios.alpha } }, 'all',
@@ -114,8 +122,13 @@ test('the labs of this repository load and keep every scenario they had', async 
   const probe = findLab(labs, 'capability_probe');
   assert.deepEqual(Object.keys(probe.scenarios), ['batch', 'osc52', 'interactive', 'panic']);
   assert.equal(probe.defaultScenario, 'all');
-  assert.equal(probe.baselineFor({ platform: 'macos', tmux: 'none' }), 'rig/expected/xterm-macos.json');
-  assert.equal(probe.baselineFor({ platform: 'linux', tmux: 'full' }), 'rig/expected/xterm-tmux-full-linux.json');
+  for (const [platform, tmux, suffix] of [
+    ['linux', 'none', 'linux'], ['linux', 'stock', 'tmux-stock-linux'], ['linux', 'full', 'tmux-full-linux'],
+    ['macos', 'none', 'macos'], ['macos', 'stock', 'tmux-stock-macos'], ['macos', 'full', 'tmux-full-macos'],
+    ['windows', 'none', 'windows'],
+  ]) {
+    assert.equal(probe.baselineFor({ platform, tmux }), `rig/expected/xterm-${suffix}.json`);
+  }
   const mouse = findLab(labs, 'mouse_lab');
   assert.deepEqual(Object.keys(mouse.scenarios),
     ['mouse', ...Array.from({ length: 14 }, (_, index) => `x${index + 1}`)]);

@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rig_checks::repository_root;
+use rig_checks::{TOOL_OUTPUT_DIRECTORIES, is_skipped_file, repository_root};
 
 /// Where each driver looks for the file of a laboratory.
 const LAB_DIRECTORIES: &[&str] = &[
@@ -26,23 +26,9 @@ const SCANNED_PATHS: &[&str] = &[
     "scripts",
 ];
 
-/// Lab files name their laboratory, and tests may use one as a sample. The
-/// rest holds what tools leave behind, as in `m0_docs_invariants.rs`.
-const SKIPPED_DIRECTORIES: &[&str] = &[
-    "labs",
-    "test",
-    "tests",
-    "node_modules",
-    "__pycache__",
-    "target",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".ruff_cache",
-];
-
-/// Compiled files, images and editor swap files, and the macOS folder file.
-const SKIPPED_FILE_EXTENSIONS: &[&str] = &["pyc", "pyo", "png", "swp"];
-const SKIPPED_FILE_NAME: &str = ".DS_Store";
+/// Lab files name their laboratory, and tests may use one as a sample. What
+/// tools leave behind is skipped besides.
+const LAB_AND_TEST_DIRECTORIES: &[&str] = &["labs", "test", "tests"];
 
 fn read_lab_names() -> Vec<String> {
     let mut lab_names: Vec<String> = LAB_DIRECTORIES
@@ -67,16 +53,6 @@ fn list_entries(directory: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn is_skipped_file(path: &Path) -> bool {
-    path.file_name()
-        .is_some_and(|name| name == SKIPPED_FILE_NAME)
-        || path.extension().is_some_and(|extension| {
-            SKIPPED_FILE_EXTENSIONS
-                .iter()
-                .any(|skipped| extension.eq_ignore_ascii_case(skipped))
-        })
-}
-
 fn collect_files(path: PathBuf, files: &mut Vec<PathBuf>) {
     if !path.is_dir() {
         if !is_skipped_file(&path) {
@@ -87,7 +63,9 @@ fn collect_files(path: PathBuf, files: &mut Vec<PathBuf>) {
     let is_skipped = path
         .file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| SKIPPED_DIRECTORIES.contains(&name));
+        .is_some_and(|name| {
+            LAB_AND_TEST_DIRECTORIES.contains(&name) || TOOL_OUTPUT_DIRECTORIES.contains(&name)
+        });
     if !is_skipped {
         for entry in list_entries(&path) {
             collect_files(entry, files);

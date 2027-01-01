@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import shlex
 
+from driver import REPOSITORY_ROOT
 from driver.iterm_window import GuestItermSession
 from driver.tart_vm import TartVmSession
 
-# Repository root, five directories above this file's directory.
-REPOSITORY_ROOT = Path(__file__).resolve().parents[5]
-
+# tmux inside the Tart guest, used to read a pane's rows.
 GUEST_TMUX_BINARY = "/opt/homebrew/bin/tmux"
 
 

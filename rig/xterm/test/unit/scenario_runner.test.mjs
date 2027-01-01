@@ -6,22 +6,27 @@ import { createSampleLab, createSampleScenario } from '../fixtures/sample_lab.mj
 
 const RUNTIME = Object.freeze({ program: 'sample_lab', programPath: '/bin/sample_lab', tmuxMode: 'full' });
 
-function createRecordingLab(names, limits = {}) {
+function createRecordingLab(scenarioNames, overridesByScenarioName = {}) {
   const runs = [];
-  const scenarios = Object.fromEntries(names.map((name) => [name, createSampleScenario({
+  const events = [];
+  const scenarios = Object.fromEntries(scenarioNames.map((name) => [name, createSampleScenario({
     run: async (runtime) => {
       runs.push([name, runtime.configuration.tmux]);
+      events.push(`start:${name}`);
+      await new Promise((resolve) => setImmediate(resolve));
+      events.push(`end:${name}`);
       return { scenario: name };
     },
-    ...limits[name],
+    ...overridesByScenarioName[name],
   })]));
-  return { lab: createSampleLab('sample_lab', { scenarios }), runs };
+  return { lab: createSampleLab('sample_lab', { scenarios }), runs, events };
 }
 
 test('all runs what applies one after another and reports each result by name', async () => {
-  const { lab, runs } = createRecordingLab(['zulu', 'skipped', 'alpha'], { skipped: { tmux: ['none'] } });
+  const { lab, runs, events } = createRecordingLab(['zulu', 'skipped', 'alpha'], { skipped: { tmux: ['none'] } });
   const report = await runScenario('all', RUNTIME, lab);
   assert.deepEqual(runs, [['zulu', 'full'], ['alpha', 'full']]);
+  assert.deepEqual(events, ['start:zulu', 'end:zulu', 'start:alpha', 'end:alpha']);
   assert.deepEqual([report.layer, report.program, report.tmuxConfig, report.scenario], [4, 'sample_lab', 'full', 'all']);
   assert.deepEqual([report.zulu, report.alpha], [{ scenario: 'zulu' }, { scenario: 'alpha' }]);
   assert.equal('skipped' in report, false);
@@ -32,7 +37,7 @@ test('all fails instead of passing with nothing to run', async () => {
   await assert.rejects(runScenario('all', RUNTIME, lab), /no scenario of 'sample_lab' applies here/);
 });
 
-test('one scenario runs alone, and a program with no lab has passthrough only', async () => {
+test('one scenario runs alone, and an unknown scenario or all without a lab is refused', async () => {
   const { lab, runs } = createRecordingLab(['zulu', 'alpha']);
   assert.equal((await runScenario('alpha', RUNTIME, lab)).scenario, 'alpha');
   assert.deepEqual(runs, [['alpha', 'full']]);

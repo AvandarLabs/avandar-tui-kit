@@ -15,7 +15,7 @@ from driver.lab_registry import (
 )
 
 # Supported private tmux configuration modes accepted by `--tmux`.
-VALID_TMUX_MODES: tuple[str, ...] = ("stock", "full", "cc-stock", "cc-full")
+VALID_TMUX_MODES: tuple[str, ...] = tuple(mode for mode in EVERY_TMUX_MODE if mode is not None)
 
 # Default bounded per-phase condition timeout in milliseconds.
 DEFAULT_TIMEOUT_MS = 45000

@@ -36,7 +36,8 @@ async function runPanicInSession(sessionContext) {
   );
   assert.equal(terminalStateAfterPanic.mouseTrackingMode, 'none');
   assert.equal(terminalStateAfterPanic.bracketedPasteMode, false);
-  // Windows ConPTY owns outer DECSET 1004 (`?1004h`) until `ClosePseudoConsole` (`dispose()`).
+  // Windows ConPTY owns outer DECSET 1004 (`?1004h`) until `ClosePseudoConsole`
+  // (`dispose()`).
   assert.equal(terminalStateAfterPanic.sendFocusMode, process.platform === 'win32');
 
   return {
@@ -48,7 +49,9 @@ async function runPanicInSession(sessionContext) {
   };
 }
 
-/** Triggers the F12 test panic and returns the terminal state before and after. */
+/**
+ * Triggers the F12 test panic and returns the terminal state before and after.
+ */
 export async function executePanicScenario(runtime) {
   return withManagedSession(runtime, [], runPanicInSession, 'panic');
 }

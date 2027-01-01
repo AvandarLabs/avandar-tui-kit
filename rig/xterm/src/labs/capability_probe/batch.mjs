@@ -1,4 +1,6 @@
-/** Runs every probe section that needs no input, and checks the modes after it. */
+/**
+ * Runs every probe section that needs no input, and checks the modes after it.
+ */
 
 import assert from 'node:assert/strict';
 

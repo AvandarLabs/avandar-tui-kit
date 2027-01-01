@@ -204,7 +204,8 @@ function sendChunkOverBridge(bridgeState, chunk) {
   return sequenceNumber;
 }
 
-// The packages are imported where a session starts, so a lab can be described without them.
+// The packages are imported where a session starts, so a lab can be described
+// without them.
 async function launchChromiumPage(bridgeState, bridgeUrl, { headless, timeoutMs, executablePath }) {
   const { chromium } = await import('playwright');
   const readyPromise = waitForTerminalReadySignal(bridgeState, timeoutMs);
@@ -240,6 +241,47 @@ async function teardownBridgeResources(bridgeState, httpServer, socketServer) {
   await bridgeState.diagnostics.run('http-close', () => closeHttpServer(httpServer));
 }
 
+// Plain methods only: spreading would freeze a getter's value.
+function createPageMethods(bridgeState) {
+  return {
+    async getTerminalState(timeoutMs = 5000) {
+      await flushPendingTerminalWrites(bridgeState, timeoutMs);
+      return bridgeState.page.evaluate(() => window.__getTerminalState());
+    },
+    /**
+     * Returns the text of each visible row, top to bottom, without trailing
+     * blanks.
+     */
+    async getScreenRows(timeoutMs = 5000) {
+      await flushPendingTerminalWrites(bridgeState, timeoutMs);
+      const rowTexts = await bridgeState.page.evaluate(() => window.__getScreenRows());
+      // Blanks a program wrote are kept by xterm.js and dropped by tmux's
+      // capture-pane.
+      return rowTexts.map((rowText) => rowText.replace(/ +$/, ''));
+    },
+    /**
+     * Delays every later answer to the background color query; 0 answers at
+     * once again.
+     */
+    holdBackgroundReply: (milliseconds) =>
+      bridgeState.page.evaluate((value) => window.__holdBackgroundReply(value), milliseconds),
+    /**
+     * Waits until one screen row contains `expectedText`; `timeoutMs` 0 never
+     * times out.
+     */
+    async waitForScreenText(expectedText, timeoutMs = 5000) {
+      await bridgeState.page.waitForFunction(
+        (text) => window.__hasScreenText(text), expectedText, { timeout: timeoutMs },
+      );
+    },
+    clearOsc52Payloads: () => bridgeState.page.evaluate(() => window.__clearOsc52Payloads()),
+    pasteText: (textToPaste) =>
+      bridgeState.page.evaluate((value) => window.__pasteText(value), textToPaste),
+    blurTerminal: () => bridgeState.page.evaluate(() => window.__blurTerminal()),
+    focusTerminal: () => bridgeState.page.evaluate(() => window.__focusTerminal()),
+  };
+}
+
 function createBridgeController(bridgeState, httpServer, socketServer, port, cols, rows) {
   const bridgeUrl = `http://127.0.0.1:${port}/?cols=${cols}&rows=${rows}`;
   return {
@@ -269,31 +311,7 @@ function createBridgeController(bridgeState, httpServer, socketServer, port, col
       bridgeState.inputListeners.add(listener);
       return () => bridgeState.inputListeners.delete(listener);
     },
-    async getTerminalState(timeoutMs = 5000) {
-      await flushPendingTerminalWrites(bridgeState, timeoutMs);
-      return bridgeState.page.evaluate(() => window.__getTerminalState());
-    },
-    /** Returns the text of each visible row, top to bottom, without trailing blanks. */
-    async getScreenRows(timeoutMs = 5000) {
-      await flushPendingTerminalWrites(bridgeState, timeoutMs);
-      const rowTexts = await bridgeState.page.evaluate(() => window.__getScreenRows());
-      // Blanks a program wrote are kept by xterm.js and dropped by tmux's capture-pane.
-      return rowTexts.map((rowText) => rowText.replace(/ +$/, ''));
-    },
-    /** Delays every later answer to the background color query; 0 answers at once again. */
-    holdBackgroundReply: (milliseconds) =>
-      bridgeState.page.evaluate((value) => window.__holdBackgroundReply(value), milliseconds),
-    /** Waits until one screen row contains `expectedText`; `timeoutMs` 0 never times out. */
-    async waitForScreenText(expectedText, timeoutMs = 5000) {
-      await bridgeState.page.waitForFunction(
-        (text) => window.__hasScreenText(text), expectedText, { timeout: timeoutMs },
-      );
-    },
-    clearOsc52Payloads: () => bridgeState.page.evaluate(() => window.__clearOsc52Payloads()),
-    pasteText: (textToPaste) =>
-      bridgeState.page.evaluate((value) => window.__pasteText(value), textToPaste),
-    blurTerminal: () => bridgeState.page.evaluate(() => window.__blurTerminal()),
-    focusTerminal: () => bridgeState.page.evaluate(() => window.__focusTerminal()),
+    ...createPageMethods(bridgeState),
     close: () => teardownBridgeResources(bridgeState, httpServer, socketServer),
   };
 }

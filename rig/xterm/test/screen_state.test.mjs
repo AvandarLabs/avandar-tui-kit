@@ -125,7 +125,10 @@ test('a pane query fails once the program and its pane are gone',
     }
   });
 
-/** A directory linking the only programs a session needs from `PATH`: the keeper session runs `cat`. */
+/**
+ * A directory linking the only programs a session needs from `PATH`: the keeper
+ * session runs `cat`.
+ */
 function createToolDirectory() {
   const toolDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tuikit-tools-'));
   for (const toolName of ['tmux', 'mv', 'cat']) {

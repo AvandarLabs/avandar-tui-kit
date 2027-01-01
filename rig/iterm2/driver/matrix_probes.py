@@ -1,4 +1,4 @@
-"""Milestone 0 matrix sweep (the probe's `matrix` scenario) for rows 1, 4-7, 9-13, 19-20."""
+"""The matrix sweep (the probe's `matrix` scenario) for rows 1, 4-7, 9-13, 19-20."""
 
 from __future__ import annotations
 
@@ -237,7 +237,7 @@ def _measure_tmux_osc52_with_outer_clipboard_on(
 
 
 def run_iterm2_matrix(context: ScenarioRuntimeContext) -> dict[str, object]:
-    """Runs the full Milestone 0 iTerm2 matrix. The driver restores the guest defaults afterward."""
+    """Runs the full iTerm2 matrix. The driver restores the guest defaults afterward."""
     row_1 = measure_row_1_wheel_direction(context)
     row_4 = measure_row_4_native_selection(context)
     rows_5_6 = measure_rows_5_and_6_keys(context)

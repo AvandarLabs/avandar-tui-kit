@@ -6,9 +6,9 @@ import { createSampleLab } from '../fixtures/sample_lab.mjs';
 
 async function runCli(argv) {
   const output = { stdout: '', stderr: '' };
-  const collect = (name) => ({ write: (text) => { output[name] += text; } });
+  const createCollectingStream = (streamName) => ({ write: (text) => { output[streamName] += text; } });
   const labs = [createSampleLab('sample_lab', { features: ['one', 'two'], defaultScenario: 'first' })];
-  const status = await runDescribeLabCli({ argv, labs, stdout: collect('stdout'), stderr: collect('stderr') });
+  const status = await runDescribeLabCli({ argv, labs, stdout: createCollectingStream('stdout'), stderr: createCollectingStream('stderr') });
   return { status, ...output };
 }
 
@@ -30,12 +30,18 @@ test('describe_lab prints the Cargo arguments of the build one per line', async 
   assert.deepEqual(unknown.slice(3), ['--workspace', '--example', 'other_example']);
 });
 
-test('describe_lab refuses anything but one program', async () => {
+test('describe_lab refuses anything but one plain program name', async () => {
   for (const argv of [[], ['one', 'two'], ['--unknown'], [''], ['two words'], ['../lab'], ['lab.mjs']]) {
     const refused = await runCli(argv);
     assert.equal(refused.status, 2);
     assert.equal(refused.stdout, '');
     assert.match(refused.stderr, /\u274c .*\n {2}\u26a0\ufe0f /);
   }
-  assert.match((await runCli(['--help'])).stdout, /^Usage:/);
+});
+
+test('describe_lab --help prints the usage on stdout and exits 0', async () => {
+  const help = await runCli(['--help']);
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /^Usage:/);
+  assert.equal(help.stderr, '');
 });

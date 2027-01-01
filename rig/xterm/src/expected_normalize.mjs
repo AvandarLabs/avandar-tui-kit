@@ -1,3 +1,5 @@
+import { isPlainObject } from './plain_object.mjs';
+
 /**
  * Pure report normalizer converting raw JSON and JSONL capability probe outputs
  * across terminal runners into a host-portable capability baseline object.
@@ -78,10 +80,6 @@ function parseTextInput(rawText) {
     }
     return parseJsonLines(rawText);
   }
-}
-
-function isPlainObject(candidateValue) {
-  return candidateValue !== null && typeof candidateValue === 'object' && !Array.isArray(candidateValue);
 }
 
 function requirePlainSection(sectionValue, sectionName, recoveryHint = 'Verify probe output.') {

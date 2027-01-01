@@ -28,23 +28,30 @@ setup_theme() {
   fi
 }
 
-# Prints every lab with its scenarios, or only the names when they cannot be read.
-print_labs() {
+# Prints the name of every lab file, one a line.
+list_lab_names() {
   local lab_path lab_name
-  if command -v node >/dev/null 2>&1 && node "$script_directory/run_lab.mjs" list; then return; fi
   for lab_path in "$script_directory"/labs/*.mjs; do
-    lab_name="${lab_path##*/}"; printf '  %s\n' "${lab_name%.mjs}"
+    lab_name="${lab_path##*/}"; printf '%s\n' "${lab_name%.mjs}"
   done
 }
 
+# Prints every lab with its scenarios, or only the names when they cannot be read.
+print_labs() {
+  local lab_name
+  if command -v node >/dev/null 2>&1 && node "$script_directory/run_lab.mjs" list; then return; fi
+  while IFS= read -r lab_name; do
+    printf '  %s\n' "$lab_name"
+  done < <(list_lab_names)
+}
+
 print_examples() {
-  local lab_path lab_name
-  for lab_path in "$script_directory"/labs/*.mjs; do
-    lab_name="${lab_path##*/}"; lab_name="${lab_name%.mjs}"
+  local lab_name
+  while IFS= read -r lab_name; do
     printf '  just orca %s\n' "$lab_name"
     printf '  just orca --tmux full %s --interactive\n' "$lab_name"
     printf '  ./rig/orca/run.sh %s --timeout-ms 30000\n' "$lab_name"
-  done
+  done < <(list_lab_names)
 }
 
 print_usage_block() {

@@ -1,5 +1,3 @@
-/** The capability probe in live Orca: what the terminal answers. */
-
 import { runToExit } from './support/terminal_session.mjs';
 
 // The probe's own option, which it takes once.
@@ -11,6 +9,7 @@ async function runBatch(runtime) {
   return records.filter((record) => ['section', 'summary'].includes(record.kind));
 }
 
+/** The capability probe in live Orca: what the terminal answers. */
 export default Object.freeze({
   summary: 'What the terminal answers. Options: --osc52 <token>, --osc52-form <auto|plain|tmux|both>, --push-kitty',
   defaultScenario: 'batch',

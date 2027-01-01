@@ -1,14 +1,10 @@
-/**
- * Prints how to build a program, so the Orca and iTerm2 drivers read the same
- * descriptor files as this harness and keep no list of their own.
- */
-
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CliUsageError, hasHelpFlagBeforeDoubleDash } from './args.mjs';
 import {
   buildCargoExampleArgs, createCliTheme, isDirectCliExecution, VALID_PROGRAM_NAME_PATTERN,
+  writeErrorWithHint,
 } from './harness.mjs';
 import { findLab, loadLabs } from './lab_registry.mjs';
 
@@ -34,8 +30,11 @@ Streams:
   stderr                 Errors and recovery hints
 `;
 
-/** Returns `{ package, features, defaultScenario }` for `programName`. */
-export function describeLab(labs, programName) {
+/**
+ * Returns `{ package, features, defaultScenario }` for `programName`, from the
+ * same lab files the harness reads. The Orca and iTerm2 drivers build from it.
+ */
+export function createLabDescription(labs, programName) {
   const lab = findLab(labs, programName);
   return {
     package: lab?.package ?? null,
@@ -74,13 +73,14 @@ export async function runDescribeLabCli({
     const knownLabs = labs ?? (await loadLabs());
     const output = shouldPrintCargoArgs
       ? buildCargoExampleArgs(programName, MANIFEST_PATH, findLab(knownLabs, programName)).join('\n')
-      : JSON.stringify(describeLab(knownLabs, programName));
+      : JSON.stringify(createLabDescription(knownLabs, programName));
     stdout.write(`${output}\n`);
     return 0;
   } catch (caughtError) {
     const theme = createCliTheme(stderr);
-    stderr.write(`${theme.error}\u274c describe_lab.mjs: ${caughtError.message}${theme.reset}\n`);
-    stderr.write(`  ${theme.warn}\u26a0\ufe0f ${caughtError.recoveryHint ?? 'Run it with --help.'}${theme.reset}\n`);
+    writeErrorWithHint(
+      theme, 'describe_lab.mjs', caughtError.message, caughtError.recoveryHint ?? 'Run it with --help.', stderr,
+    );
     return caughtError instanceof CliUsageError ? 2 : 1;
   }
 }

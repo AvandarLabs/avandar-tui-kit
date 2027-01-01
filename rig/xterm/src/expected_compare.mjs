@@ -10,16 +10,11 @@ import { fileURLToPath } from 'node:url';
 import { CliUsageError, hasHelpFlagBeforeDoubleDash } from './args.mjs';
 import { normalizeProbeReport } from './expected_normalize.mjs';
 import { createCliTheme, isDirectCliExecution } from './harness.mjs';
+import { isPlainObject } from './plain_object.mjs';
 
 export { normalizeProbeReport } from './expected_normalize.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
-
-function isPlainObject(candidateValue) {
-  return (
-    candidateValue !== null && typeof candidateValue === 'object' && !Array.isArray(candidateValue)
-  );
-}
 
 function appendValueDiff(diffs, pathLabel, expectedValue, actualValue) {
   diffs.push(

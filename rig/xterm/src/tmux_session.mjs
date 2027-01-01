@@ -18,6 +18,7 @@ import {
   releaseSettledPane,
   writePaneWrapperScript,
 } from './tmux_pane_gate.mjs';
+import { toShellQuoted } from './shell_quote.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
 const MODULE_DIRECTORY = path.dirname(MODULE_FILE_PATH);
@@ -130,7 +131,7 @@ export function resolveTmuxConfigPath(tmuxMode) {
 }
 
 function buildPosixShellCommand(tokens) {
-  return tokens.map((token) => `'${String(token).replaceAll("'", "'\\''")}'`).join(' ');
+  return tokens.map(toShellQuoted).join(' ');
 }
 
 function startDetachedKeeperSession({ socketName, configPath, cols, rows, sanitizedEnv }) {
@@ -250,7 +251,10 @@ function createTmuxSessionHandle({
     captureScreenRows() {
       return captureScreenRows(socketName, sanitizedEnv);
     },
-    /** Returns which modes the pane has on, for a tmux that answers no mode query. */
+    /**
+     * Returns which modes the pane has on, for a tmux that answers no mode
+     * query.
+     */
     readPaneFlags() {
       return readPaneFlags(socketName, sanitizedEnv);
     },

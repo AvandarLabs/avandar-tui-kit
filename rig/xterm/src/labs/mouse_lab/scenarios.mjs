@@ -4,13 +4,14 @@ import { movePointerAcrossCells } from '../../cell_coords.mjs';
 import { assertMouseGesture, assertMouseHover, assertMouseModeReplies, assertMouseSetup } from './assertions.mjs';
 import { readCompleteJsonLines, readJsonLines, waitForProbeReady } from '../../ready_waiter.mjs';
 import { runMouseFencedStep, runMouseGesture } from './fixtures.mjs';
+import { SCENARIO_SUMMARIES } from './scenario_summaries.mjs';
 import { SETUP_SEQUENCE, TEARDOWN_SEQUENCE } from './sequences.mjs';
 import { withManagedSession } from '../support/managed_session.mjs';
 
 export { runMouseFencedStep } from './fixtures.mjs';
 
 // Every lab scenario name except the `mouse` aggregate that runs them all.
-const LAB_SCENARIOS = Array.from({ length: 14 }, (_, index) => `x${index + 1}`);
+const LAB_SCENARIOS = Object.keys(SCENARIO_SUMMARIES).filter((scenarioName) => scenarioName !== 'mouse');
 
 async function waitForMouseReady(context) {
   await waitForProbeReady(context.logPath, context.timeoutMs, context.session.exitPromise);

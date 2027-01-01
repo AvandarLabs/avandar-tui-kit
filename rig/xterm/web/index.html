@@ -136,6 +136,11 @@
           };
         };
         window.__terminalState = window.__getTerminalState;
+        installScreenHelpers(terminal);
+        installControlHelpers(terminal);
+      }
+
+      function installScreenHelpers(terminal) {
         window.__getNativeSelection = () => terminal.getSelection();
         window.__getActiveBufferLine = (rowIndex) =>
           terminal.buffer.active.getLine(rowIndex)?.translateToString(true) ?? '';
@@ -147,6 +152,9 @@
         };
         window.__hasScreenText = (expectedText) =>
           window.__getScreenRows().some((rowText) => rowText.includes(expectedText));
+      }
+
+      function installControlHelpers(terminal) {
         window.__backgroundReplyDelayMs = 0;
         window.__holdBackgroundReply = (milliseconds) => {
           window.__backgroundReplyDelayMs = milliseconds;

@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 const RUN_SCRIPT = fileURLToPath(new URL('../run.sh', import.meta.url));
 const skip = process.platform === 'win32' && 'Windows has no POSIX signals, process groups or FIFOs';
 
-// Holds the call named by HELD_CALL until the test writes to the 'release' FIFO.
+// Holds the call named by HELD_CALL until the test writes to the 'release'
+// FIFO.
 const MOCK_ORCA = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$MOCK_DIRECTORY/calls"
 if [ "$2" = "$HELD_CALL" ]; then
@@ -29,13 +30,14 @@ function writeExecutable(filePath, contents) {
   chmodSync(filePath, 0o755);
 }
 
-function startHeldRun(t, heldCall) {
+function startHeldRun(context, heldCall) {
   const directory = mkdtempSync(path.join(tmpdir(), 'orca-signal-test-'));
   writeExecutable(path.join(directory, 'bin', 'orca'), MOCK_ORCA);
   writeExecutable(path.join(directory, 'bin', 'cargo'), '#!/usr/bin/env bash\n');
   writeExecutable(path.join(directory, 'target', 'debug', 'examples', 'capability_probe'), '#!/usr/bin/env bash\n');
   for (const name of ['started', 'release']) assert.equal(spawnSync('mkfifo', [path.join(directory, name)]).status, 0);
-  // Opened for both ends, so writing never blocks, whether or not the mock still reads.
+  // Opened for both ends, so writing never blocks, whether or not the mock
+  // still reads.
   const release = openSync(path.join(directory, 'release'), 'r+');
   const environment = {
     ...process.env, PATH: `${path.join(directory, 'bin')}:${process.env.PATH}`, TMPDIR: directory,
@@ -49,26 +51,31 @@ function startHeldRun(t, heldCall) {
   const run = { child, directory, stderrText: '' };
   run.closed = new Promise((resolve) => child.on('close', resolve));
   run.reported = (pattern) => new Promise((resolve) => {
-    const check = () => { if (pattern.test(run.stderrText)) resolve(); };
-    child.stderr.on('data', check);
+    const resolveIfReported = () => { if (pattern.test(run.stderrText)) resolve(); };
+    child.stderr.on('data', resolveIfReported);
     child.on('close', resolve);
-    check();
+    resolveIfReported();
   });
   child.stderr.on('data', (chunk) => { run.stderrText += chunk; });
   run.release = () => writeSync(release, 'go\n');
-  t.after(() => {
-    try { process.kill(-child.pid, 'SIGKILL'); } catch { /* Nothing is left of the group. */ }
+  context.after(() => {
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      // Nothing is left of the group.
+    }
     closeSync(release);
     rmSync(directory, { recursive: true, force: true });
   });
   return run;
 }
 
-// SIGHUP reaches the whole group, as when a terminal closes. SIGTERM reaches the runner alone.
+// SIGHUP reaches the whole group, as when a terminal closes. SIGTERM reaches
+// the runner alone.
 for (const [signalName, isForGroup] of [['SIGHUP', true], ['SIGTERM', false]]) {
   for (const heldCall of ['create', 'wait']) {
-    test(`${signalName} during ${heldCall} closes the Orca terminal`, { skip, timeout: 60_000 }, async (t) => {
-      const run = startHeldRun(t, heldCall);
+    test(`${signalName} during ${heldCall} closes the Orca terminal`, { skip, timeout: 60_000 }, async (context) => {
+      const run = startHeldRun(context, heldCall);
       await readFile(path.join(run.directory, 'started'), 'utf8');
       process.kill(isForGroup ? -run.child.pid : run.child.pid, signalName);
       await run.reported(new RegExp(`stopping on ${signalName}`));

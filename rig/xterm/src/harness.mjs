@@ -13,10 +13,10 @@ import { buildHarnessHelpText } from './harness_help.mjs';
 import { findLab, loadLabs } from './lab_registry.mjs';
 import { archiveHarnessError, archiveHarnessReport, createLifecycleDiagnostics } from './log_archive.mjs';
 import { runScenario } from './scenario_runner.mjs';
+import { REPOSITORY_ROOT } from './repository_root.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
 const MODULE_DIRECTORY = path.dirname(MODULE_FILE_PATH);
-const REPOSITORY_ROOT = path.resolve(MODULE_DIRECTORY, '..', '..', '..');
 /** Program names a driver builds: a Cargo example name, with no path in it. */
 export const VALID_PROGRAM_NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -58,9 +58,13 @@ function logSuccess(theme, messageText) {
   process.stderr.write(`${theme.success}\u2705 ${messageText}${theme.reset}\n`);
 }
 
-function writeErrorWithHint(theme, scriptName, errorMessage, recoveryHint) {
-  process.stderr.write(`${theme.error}\u274c ${scriptName}: ${errorMessage}${theme.reset}\n`);
-  process.stderr.write(`  ${theme.warn}\u26a0\ufe0f ${recoveryHint}${theme.reset}\n`);
+/**
+ * Writes a failure and how to recover from it, in two lines. Every rig command
+ * line reports its errors this way.
+ */
+export function writeErrorWithHint(theme, scriptName, errorMessage, recoveryHint, stream = process.stderr) {
+  stream.write(`${theme.error}\u274c ${scriptName}: ${errorMessage}${theme.reset}\n`);
+  stream.write(`  ${theme.warn}\u26a0\ufe0f ${recoveryHint}${theme.reset}\n`);
 }
 
 function validateProgramAndExtraArgs(parsedArgs) {
@@ -205,6 +209,10 @@ function createHarnessDiagnostics(parsedArgs, observeProcessLifecycle) {
   return diagnostics;
 }
 
+function announceScenario(theme, { scenario, program }, layerNumber, modeSuffix) {
+  logProgress(theme, `Running Layer ${layerNumber} xterm.js scenario '${scenario}' for '${program}'${modeSuffix}...`);
+}
+
 /**
  * Parses CLI flags, builds `<program>`, executes the requested scenario, writes
  * the JSON report to `stdout`, and returns the numeric CLI exit status.
@@ -233,10 +241,7 @@ export async function runHarnessCliMain({
     const programPath = diagnostics.runSync('build', () => ensureCompiledProgramBinary(parsedArgs.program, lab, stderrTheme));
     const layerNumber = parsedArgs.tmuxConfig === null ? 3 : 4;
     const modeSuffix = parsedArgs.tmuxConfig ? ` [tmux=${parsedArgs.tmuxConfig}]` : '';
-    logProgress(
-      stderrTheme,
-      `Running Layer ${layerNumber} xterm.js scenario '${parsedArgs.scenario}' for '${parsedArgs.program}'${modeSuffix}...`,
-    );
+    announceScenario(stderrTheme, parsedArgs, layerNumber, modeSuffix);
     const report = await executeAndArchiveScenario({
       parsedArgs,
       lab,

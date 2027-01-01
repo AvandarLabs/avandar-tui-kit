@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rig_checks::repository_root;
+use rig_checks::{TOOL_OUTPUT_DIRECTORIES, is_skipped_file, repository_root};
 
 const EXPECTED_BASELINE_FILES: &[&str] = &[
     "iterm2-tmux-cc.json",
@@ -35,8 +35,6 @@ const TOUCHED_FILES_WITHOUT_EM_DASH: &[&str] = &[
 const RIG_SLEEP_SCAN_TARGETS: &str = "rig/iterm2 rig/linux rig/orca rig/probe/examples \
     rig/probe/src rig/checks/src rig/tmux rig/windows rig/xterm/src rig/xterm/web rig/xterm/run.sh \
     rig/xterm/run-tmux.sh";
-
-const SKIPPED_FILE_EXTENSIONS: &[&str] = &["pyc", "pyo", "png", "swp"];
 
 fn read_repo_file(relative_path: &str) -> String {
     let full_path = repository_root().join(relative_path);
@@ -75,22 +73,7 @@ fn is_skipped_dir(path: &Path) -> bool {
     let Some(dir_name) = path.file_name().and_then(OsStr::to_str) else {
         return false;
     };
-    matches!(
-        dir_name,
-        "node_modules" | "__pycache__" | "target" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache"
-    )
-}
-
-fn is_skipped_file(path: &Path) -> bool {
-    let Some(file_name) = path.file_name().and_then(OsStr::to_str) else {
-        return false;
-    };
-    file_name == ".DS_Store"
-        || Path::new(file_name).extension().is_some_and(|extension| {
-            SKIPPED_FILE_EXTENSIONS
-                .iter()
-                .any(|skipped_extension| extension.eq_ignore_ascii_case(skipped_extension))
-        })
+    TOOL_OUTPUT_DIRECTORIES.contains(&dir_name)
 }
 
 fn collect_rig_source_files(target_path: &Path, collected_paths: &mut Vec<PathBuf>) {

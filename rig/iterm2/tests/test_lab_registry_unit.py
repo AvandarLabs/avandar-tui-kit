@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import json
 from pathlib import Path
 import sys
 import tempfile
@@ -75,13 +74,13 @@ class SampleLabTests(unittest.TestCase):
 
     def test_a_missing_or_invalid_required_field_is_named_before_any_work(self) -> None:
         module = sys.modules["driver.labs.sample_lab"]
-        function = module.SCENARIOS["first"]
+        sample_scenario = module.SCENARIOS["first"]
         cases = (
             ("DEFAULT_SCENARIO", {"DEFAULT_SCENARIO": None}),
             ("SCENARIOS", {"SCENARIOS": None}),
             ("DEFAULT_SCENARIO", {"DEFAULT_SCENARIO": "misspelt"}),
             ("DEFAULT_SCENARIO", {"IN_ALL": ()}),
-            ("SCENARIOS['first']", {"SCENARIOS": {"first": None, "second": function}}),
+            ("SCENARIOS['first']", {"SCENARIOS": {"first": None, "second": sample_scenario}}),
         )
         for field, values in cases:
             for argv in (["--help"], [], ["sample_lab"]):
@@ -145,12 +144,15 @@ class RepositoryLabTests(unittest.TestCase):
             self.assertRegex(help_text, rf"(?m)^ +{name}\b")
 
     def test_a_program_that_is_no_lab_builds_from_the_whole_workspace(self) -> None:
-        description = mock.Mock(returncode=0, stdout=json.dumps({"package": None, "features": []}))
+        description = mock.Mock(returncode=0, stdout="build\n--workspace\n--example\ncustom_example\n")
         with (
             mock.patch("driver.main.resolve_host_binary", return_value="node"),
             mock.patch("driver.main.subprocess.run", return_value=description),
         ):
-            self.assertEqual(main._read_cargo_scope("custom_example", {}), ["--workspace"])
+            self.assertEqual(
+                main._read_cargo_arguments("custom_example", {}),
+                ["build", "--workspace", "--example", "custom_example"],
+            )
 
     def test_measured_answers_are_read_for_every_mode(self) -> None:
         for tmux_mode in lab_registry.EVERY_TMUX_MODE:
