@@ -12,8 +12,12 @@ export async function runTermScenario(driver, scenarioName) {
   const { configuration, measured } = driver;
   const reports = [];
   for (const run of listRuns(scenarioName, configuration)) {
-    const evidence = await driver.runLab(run, (session) => collectEvidence(session, run));
-    checkRun(scenarioName, run, { ...evidence, configuration, measured });
+    // Checked inside the session: a driver keeps the log of a session that failed.
+    const evidence = await driver.runLab(run, async (session) => {
+      const collected = await collectEvidence(session, run);
+      checkRun(scenarioName, run, { ...collected, configuration, measured });
+      return collected;
+    });
     reports.push({ run: run.name, exitCode: evidence.exitCode, numRecords: evidence.records.length });
   }
   return { scenario: scenarioName, runs: reports };

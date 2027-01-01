@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 
 import {
@@ -89,4 +90,18 @@ test('a screen that is not there yet is looked at again', async () => {
     tmuxMode: null, timeoutMs: 10_000, driver,
   });
   assert.equal(report.runs[0].exitCode, 0);
+});
+
+test('a run that fails its checks keeps its log and says where it is', async () => {
+  const calls = [];
+  const error = await runScenario('exit-clean', calls, { ...LINE_AFTER_EXIT, text: 'more than was typed' })
+    .then(() => assert.fail('the run passed'), (caught) => caught);
+  const { logPath } = readCommandPaths(calls[0][1]);
+  assert.ok(existsSync(logPath), 'the log of the failed run is kept');
+  assert.ok(error.recoveryHint.includes(path.dirname(logPath)), error.recoveryHint);
+  assert.deepEqual(calls.at(-1), ['close']);
+  rmSync(path.dirname(logPath), { recursive: true });
+  const passed = [];
+  await runScenario('exit-clean', passed);
+  assert.ok(!existsSync(readCommandPaths(passed[0][1]).logPath), 'a run that passes leaves nothing');
 });
