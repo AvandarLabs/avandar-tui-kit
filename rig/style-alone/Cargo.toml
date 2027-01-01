@@ -1,0 +1,22 @@
+[package]
+name = "style-alone"
+description = "Compiles the widgets crate's style module without the rest of that crate."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[lib]
+# The examples in the style files name the widgets crate.
+doctest = false
+
+[dependencies]
+ratatui.workspace = true
+unicode-segmentation.workspace = true
+
+[lints]
+workspace = true

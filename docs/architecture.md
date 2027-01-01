@@ -43,6 +43,7 @@ rig/
 ├── linux/              Linux floor container (Rust 1.88, Node, Chromium, tmux 3.3a)
 ├── orca/               Layer 5 unfocused live Orca terminal runner
 ├── probe/              unpublished capability_probe crate (moves to avandar-tui-term in M3)
+├── style-alone/        unpublished crate that compiles the widgets style module alone
 ├── tmux/               stock and full tmux server configurations
 ├── width-samples.json  every text the probe measures, for tests and scripts
 ├── windows/            Layer 7 CI Windows log and artifact fetcher
@@ -193,8 +194,9 @@ The [widgets building block](widgets.md) has one family so far. `style` is the
 shared home of theme roles, cell width, wrapping, fitting and the list of
 measured glyphs. The charts, document and pty crates depend on this crate for
 `style` alone, so it imports nothing from the rest of the crate, and without
-features the crate stays at three dependencies. Both are checked, by
-`tests/style_isolation.rs` and `./scripts/ci/check-features.sh`.
+features the crate stays at three dependencies. Both are checked: the first by
+`rig/style-alone`, which compiles the module alone, and the second by
+`./scripts/ci/check-features.sh`.
 
 `style/portable.rs` holds the rules for text that terminals measure
 differently, and turns a line into the clusters it draws, each with its source.

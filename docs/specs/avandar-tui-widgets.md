@@ -877,12 +877,11 @@ configurations. Rule P2 for families rests on it.
 
 ## The isolation test
 
-`tests/style_isolation.rs` reads every file under `src/style/` and fails, with
-the file and the line, when one names `crate::` followed by anything but
-`style`, or `super::` that leaves the folder. It strips comments first. A
-second assertion checks that `src/style/` names no crate but `ratatui`,
-`unicode_segmentation` and `std` (and the `rustfmt` attribute), so the directory
-can move out whole.
+`rig/style-alone`, an unpublished workspace member, mounts
+`src/style/mod.rs` by `#[path]` as its `style` module and depends on `ratatui`
+and `unicode-segmentation` alone. A style file, its unit tests included, that
+names anything else of this crate or another crate does not compile there, and
+the error gives the file and the line. So the directory can move out whole.
 
 `scripts/ci/check-features.sh` gains one line: `cargo tree` for the crate with
 no features lists `ratatui`, `crossterm` and `unicode-segmentation` as its only
@@ -4161,7 +4160,7 @@ change to this spec. A note about the failure is not a pass.
 | Wrap | At widths 0 to 30, over every way to split the corpus into two spans: no row over the width, no rows at 0, ranges in order that cover the line with the dropped whitespace, and `wrap_line`, `wrap_ranges` and `wrapped_height` in agreement. |
 | Cells and source | For every pair of cells, on one row and across rows, the slice of the source is exact: dropped whitespace, zero-width clusters at the start, middle and end of a row, rewritten and split clusters. `source_at` then `column_of` comes back to the first column of the cluster. Columns past the end. |
 | Fit | Styles across a cut. Column widths: sums, one wide column, more columns than cells. |
-| Isolation, glyphs | The two test files named in [Style](#style) |
+| Isolation, glyphs | `rig/style-alone` and `tests/measured_glyphs.rs`, named in [Style](#style) |
 | Layout | Frame, drawer and columns at every size from 0. Focus by side after a swap. Tab ids to exhaustion with a source started near its end. Closing the active, first, last and only tab. A strip one cell too narrow. A flash that ends by key and by time, `next_deadline` in each state. |
 | Line editor | Every key in the table, at both ends, over wide and joined clusters. A cursor never inside a cluster, over random edits with a fixed seed. The view at widths 1 to 10. AltGr. |
 | Motions | Every built-in binding, letters in both cases, Shift reported or not. Later bindings win. Counts at 0, 9999 and beyond, `0` first and later, `gg`, an operator through `take_count`. |

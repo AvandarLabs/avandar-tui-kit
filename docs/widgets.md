@@ -22,8 +22,8 @@ feature. This page is the crate's guide: a chapter per family of modules.
 ## Style
 
 `style` is what the charts, document and pty crates share with this one. It
-imports nothing from the rest of the crate, which `tests/style_isolation.rs`
-checks, so it could move to a crate of its own.
+imports nothing from the rest of the crate, which `rig/style-alone` checks by
+compiling it alone, so it could move to a crate of its own.
 
 | Module | What it has |
 | --- | --- |
