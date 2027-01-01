@@ -11,10 +11,17 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::precompose::compose;
 use super::width::cluster_width;
 
-const JOINER: char = '\u{200D}';
+mod count_bytes_read;
+mod rewrite;
+mod rules;
+mod settle;
+mod stand_in;
+
+pub(super) use rewrite::rewrite;
+#[cfg(test)]
+pub(super) use rules::cluster_to_portable;
 
 /// One cluster as it is drawn, and the source it stands for.
 pub(super) struct PortableCluster<'a> {
@@ -60,14 +67,6 @@ impl<'a> JoinedLine<'a> {
         Self { text, span_ends }
     }
 
-    /// The style of the span that holds the byte at `offset`.
-    pub fn style_at(&self, offset: usize) -> Style {
-        let index = self.span_ends.partition_point(|(end, _)| *end <= offset);
-        self.span_ends
-            .get(index)
-            .map_or_else(Style::new, |(_, style)| *style)
-    }
-
     /// What is drawn of the line when no cluster may be wider than `max_width`.
     pub fn clusters(&self, max_width: usize) -> Vec<PortableCluster<'_>> {
         portable_clusters(&self.text, max_width)
@@ -76,8 +75,24 @@ impl<'a> JoinedLine<'a> {
     /// `clusters` in the styles of their spans. Neighbors with equal styles
     /// are one span.
     pub fn to_spans(&self, clusters: &[PortableCluster<'_>]) -> Vec<Span<'static>> {
+        // The clusters are in order, so the span of each is found by walking
+        // on from the span of the one before it.
+        let mut index = clusters.first().map_or(0, |first| {
+            self.span_ends
+                .partition_point(|(end, _)| *end <= first.style_offset)
+        });
         clusters.iter().fold(Vec::new(), |mut spans, cluster| {
-            let style = self.style_at(cluster.style_offset);
+            while self
+                .span_ends
+                .get(index)
+                .is_some_and(|(end, _)| *end <= cluster.style_offset)
+            {
+                index += 1;
+            }
+            let style = self
+                .span_ends
+                .get(index)
+                .map_or_else(Style::new, |(_, style)| *style);
             push_text(&mut spans, &cluster.text, style);
             spans
         })
@@ -105,151 +120,57 @@ pub(super) const fn create_line_like(
     }
 }
 
-/// What is drawn of `text`, in order. A cluster that takes no cells, or more
-/// than `max_width`, draws nothing.
+/// What is drawn of `text`, in order: every grapheme of the drawn text as one
+/// cluster. A cluster that takes more than `max_width` cells draws nothing,
+/// and what it kept apart is joined as the drawn text has it.
 pub(super) fn portable_clusters(text: &str, max_width: usize) -> Vec<PortableCluster<'_>> {
-    let mut clusters = Vec::new();
-    // Whether something was rewritten or left out just before. Its two sides
-    // may now belong together, as may a rewritten cluster and the one before.
-    let mut is_at_seam = false;
-    for (start, cluster) in text.grapheme_indices(true) {
-        let drawn = cluster_to_portable(cluster);
-        let is_rewritten = drawn != cluster;
-        let whole_cluster = PortableCluster {
-            width: cluster_width(&drawn),
-            text: drawn,
-            source: start..start + cluster.len(),
-            overwide_start: None,
-            style_offset: start,
-        };
-        let whole_cluster = if is_at_seam || is_rewritten {
-            join_to_last(&mut clusters, whole_cluster)
-        } else {
-            whole_cluster
-        };
-        let is_drawn = push_cluster(&mut clusters, whole_cluster, max_width);
-        is_at_seam = is_rewritten || !is_drawn;
-    }
+    let rewritten = rewrite(text);
+    let drawn = rewritten.as_ref().map_or(text, |draft| &draft.text);
+    let is_too_wide = drawn
+        .graphemes(true)
+        .any(|cluster| cluster_width(cluster) > max_width);
+    let mut clusters = match rewritten {
+        _ if is_too_wide => {
+            let draft = rewritten.unwrap_or_else(|| rewrite::Draft::from_text(text));
+            settle::leave_out_overwide(draft, max_width)
+        }
+        Some(draft) => draft.into_clusters().map(create_cluster).collect(),
+        None => text
+            .grapheme_indices(true)
+            .map(|(start, cluster)| PortableCluster {
+                width: cluster_width(cluster),
+                text: Cow::Borrowed(cluster),
+                source: start..start,
+                overwide_start: None,
+                style_offset: start,
+            })
+            .collect(),
+    };
+    close_sources(&mut clusters, text.len());
     clusters
 }
 
-/// `cluster`, or the last of `clusters` and `cluster` as one when they are one
-/// cluster now that nothing is between them.
-fn join_to_last<'a>(
-    clusters: &mut Vec<PortableCluster<'a>>,
-    cluster: PortableCluster<'a>,
-) -> PortableCluster<'a> {
-    let Some(last) = clusters.last() else {
-        return cluster;
-    };
-    let concatenated_text = format!("{}{}", last.text, cluster.text);
-    if concatenated_text.graphemes(true).nth(1).is_some() {
-        return cluster;
+/// A rewritten cluster, its source still without an end.
+fn create_cluster(draft: rewrite::Draft) -> PortableCluster<'static> {
+    let origin = draft.origins[0];
+    PortableCluster {
+        width: cluster_width(&draft.text),
+        text: Cow::Owned(draft.text),
+        source: origin.source_start..origin.source_start,
+        overwide_start: None,
+        style_offset: origin.style_offset,
     }
-    let text = cluster_to_portable(&concatenated_text).into_owned();
-    // Nothing drawn was added, so what is too wide still follows the drawn text.
-    let overwide_start = last.overwide_start.filter(|_| cluster.text.is_empty());
-    let joined = PortableCluster {
-        width: cluster_width(&text),
-        text: Cow::Owned(text),
-        source: last.source.start..cluster.source.end,
-        overwide_start,
-        style_offset: last.style_offset,
-    };
-    clusters.pop();
-    joined
 }
 
-/// Adds `cluster`, or gives its source to the one before it when it draws
-/// nothing. Returns whether it is drawn.
-fn push_cluster<'a>(
-    clusters: &mut Vec<PortableCluster<'a>>,
-    mut cluster: PortableCluster<'a>,
-    max_width: usize,
-) -> bool {
-    let is_drawn = (1..=max_width).contains(&cluster.width);
-    match clusters.last_mut() {
-        Some(last) if !is_drawn => {
-            if cluster.width > max_width {
-                last.overwide_start.get_or_insert(cluster.source.start);
-            }
-            last.source.end = cluster.source.end;
-        }
-        None if is_drawn => cluster.source.start = 0,
-        _ => {}
+/// Ends each source where the next one starts. So what draws nothing is part of
+/// the cluster before it, and what stands at the start part of the first one.
+fn close_sources(clusters: &mut [PortableCluster<'_>], text_len: usize) {
+    let mut end = text_len;
+    for cluster in clusters.iter_mut().rev() {
+        cluster.source.end = end;
+        end = cluster.source.start;
     }
-    if is_drawn {
-        clusters.push(cluster);
+    if let Some(first) = clusters.first_mut() {
+        first.source.start = 0;
     }
-    is_drawn
-}
-
-/// One cluster rewritten so that terminals agree on its width. Empty when it
-/// takes no cells.
-pub(super) fn cluster_to_portable(cluster: &str) -> Cow<'_, str> {
-    let cluster = cluster.trim_start_matches(is_variation_selector);
-    let Some(first) = cluster.chars().next() else {
-        return Cow::Borrowed("");
-    };
-    if cluster.contains(char::is_control) {
-        return Cow::Borrowed(" ");
-    }
-    if is_emoji(first) && cluster.contains(JOINER) {
-        let unjoined = cluster.replace(JOINER, "");
-        // Still one cluster, so its joiners joined nothing.
-        if unjoined.graphemes(true).nth(1).is_none() {
-            return Cow::Owned(cluster_to_portable(&unjoined).into_owned());
-        }
-        return Cow::Borrowed(&cluster[..first.len_utf8()]);
-    }
-    let is_dropped = |character: char| {
-        is_variation_selector(character)
-            || (is_emoji(first) && !is_skin_tone(first) && is_skin_tone(character))
-    };
-    let text = if cluster.contains(is_dropped) {
-        Cow::Owned(cluster.replace(is_dropped, ""))
-    } else {
-        Cow::Borrowed(cluster)
-    };
-    if cluster_width(&text) == 0 {
-        return Cow::Borrowed("");
-    }
-    join_marks(&text).map_or(text, Cow::Owned)
-}
-
-/// `text` with its first letter and the marks after it as one character, as
-/// far as there is one. `None` when there is none.
-fn join_marks(text: &str) -> Option<String> {
-    let mut rest = text.chars();
-    let first = rest.next()?;
-    let mut letter = first;
-    while let Some(joined) = rest.clone().next().and_then(|mark| compose(letter, mark)) {
-        letter = joined;
-        rest.next();
-    }
-    (letter != first).then(|| format!("{letter}{}", rest.as_str()))
-}
-
-/// Whether a cluster that starts with this character is an emoji. Letters are
-/// left out: Indic scripts use the same joiner to shape them.
-const fn is_emoji(first: char) -> bool {
-    matches!(
-        first,
-        '\u{A9}'
-            | '\u{AE}'
-            | '\u{2190}'..='\u{2BFF}'
-            | '\u{3030}'
-            | '\u{303D}'
-            | '\u{3297}'
-            | '\u{3299}'
-            | '\u{1F000}'..='\u{1FAFF}'
-    )
-}
-
-const fn is_variation_selector(character: char) -> bool {
-    matches!(character, '\u{FE0E}' | '\u{FE0F}')
-}
-
-const fn is_skin_tone(character: char) -> bool {
-    matches!(character, '\u{1F3FB}'..='\u{1F3FF}')
 }

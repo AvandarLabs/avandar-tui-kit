@@ -244,7 +244,8 @@ fn find_row(clusters: &[PortableCluster<'_>], start: usize, width: usize) -> Row
     }
 }
 
-/// The first cluster from `start` on that does not fit in `width` cells.
+/// The first cluster after the one at `start` that does not fit in `width`
+/// cells. So a row takes at least one cluster, and wrapping always ends.
 fn find_overflow(clusters: &[PortableCluster<'_>], start: usize, width: usize) -> usize {
     let mut num_used_cells = 0;
     clusters[start..]
@@ -253,7 +254,7 @@ fn find_overflow(clusters: &[PortableCluster<'_>], start: usize, width: usize) -
             num_used_cells += cluster.width;
             num_used_cells > width
         })
-        .map_or(clusters.len(), |position| start + position)
+        .map_or(clusters.len(), |position| start + position.max(1))
 }
 
 fn count_leading_spaces(clusters: &[PortableCluster<'_>]) -> usize {

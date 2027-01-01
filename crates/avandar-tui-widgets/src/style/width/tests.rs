@@ -154,6 +154,18 @@ fn what_draws_nothing_at_the_start_gives_no_style_away() {
 }
 
 #[test]
+fn a_cluster_takes_no_style_from_a_selector_it_starts_with() {
+    let line = Line::from(vec![
+        Span::raw("\u{FE0F}").red(),
+        Span::raw("\u{FF9E}").blue(),
+    ]);
+    assert_eq!(
+        line_to_portable(&line).spans,
+        [Span::raw("\u{FF9E}").blue()]
+    );
+}
+
+#[test]
 fn a_line_keeps_its_own_style_and_alignment() {
     let line = Line::from("a\tb").centered().yellow();
     let portable = line_to_portable(&line);

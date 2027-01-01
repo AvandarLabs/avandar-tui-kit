@@ -15,7 +15,7 @@ use ratatui::buffer::CellWidth;
 use ratatui::text::Line;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::portable::{JoinedLine, cluster_to_portable, create_line_like, portable_clusters};
+use super::portable::{JoinedLine, create_line_like, rewrite};
 
 #[cfg(test)]
 mod tests;
@@ -42,15 +42,10 @@ pub fn cell_width(text: &str) -> usize {
 #[must_use]
 pub fn text_to_portable(text: &str) -> Cow<'_, str> {
     let is_plain = text.bytes().all(|byte| matches!(byte, b' '..=b'~'));
-    if is_plain
-        || text
-            .graphemes(true)
-            .all(|cluster| cluster_to_portable(cluster) == cluster)
-    {
+    if is_plain {
         return Cow::Borrowed(text);
     }
-    let clusters = portable_clusters(text, usize::MAX);
-    Cow::Owned(clusters.iter().map(|cluster| &*cluster.text).collect())
+    rewrite(text).map_or(Cow::Borrowed(text), |draft| Cow::Owned(draft.text))
 }
 
 /// `line` made portable as one text. A cluster split between spans is one

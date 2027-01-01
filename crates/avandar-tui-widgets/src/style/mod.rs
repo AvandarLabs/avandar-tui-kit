@@ -14,6 +14,8 @@ pub mod oklab;
 mod palette;
 mod portable;
 mod precompose;
+#[cfg(test)]
+mod testing;
 pub mod theme;
 pub mod width;
 pub mod wrap;

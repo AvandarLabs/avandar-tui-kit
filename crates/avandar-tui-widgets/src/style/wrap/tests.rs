@@ -5,7 +5,11 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::*;
 use crate::style::corpus::{CLUSTERS, LINES};
-use crate::style::width::{cell_width, text_to_portable};
+use crate::style::testing::{reference_drawn, tag_text};
+use crate::style::width::{cell_width, line_to_portable, text_to_portable};
+use crate::style::{truncate_line, truncate_to_width};
+
+mod differential;
 
 fn wrap_text(text: &str, width: u16) -> Vec<WrappedRow> {
     wrap_line_to_rows(&Line::from(Span::raw(text)), width)
@@ -99,14 +103,13 @@ fn check_rows(text: &str, rows: &[WrappedRow], width: u16) {
         let drawn = row.line().to_string();
         let source = row.source_range();
         assert!(cell_width(&drawn) <= usize::from(width), "{text:?} {width}");
-        // Beside whitespace, only what is wider than the row is left out.
-        for cluster in text_to_portable(&text[position..source.start]).graphemes(true) {
-            let is_space = cluster.chars().all(char::is_whitespace);
-            assert!(
-                is_space || cell_width(cluster) > usize::from(width),
-                "{text:?} {width}"
-            );
-        }
+        // Beside whitespace, only what is wider than the row is left out, by
+        // itself or once it is joined to what else is left out.
+        let left_out = reference_drawn(&text[position..source.start], usize::from(width));
+        assert!(
+            left_out.chars().all(char::is_whitespace),
+            "{text:?} {width} left out {left_out:?}"
+        );
         assert!(source.end <= row.next_start());
         position = source.end;
         check_cells(row, &drawn);
@@ -335,4 +338,88 @@ fn what_is_too_wide_beside_a_dropped_space_is_dropped_with_it() {
     }
     // A space at the end of the line is dropped too.
     assert_eq!(wrap_text("a\u{6F22} ", 1)[0].source_range(), 0..1);
+}
+
+const FLAG_TEXT: &str = "\u{1F1FA}\u{200B}\u{1F1F8}\u{1F1E8}x";
+const FLAG: &str = "\u{1F1FA}\u{1F1F8}";
+
+fn flag_lines() -> [Line<'static>; 2] {
+    [
+        Line::from(FLAG_TEXT),
+        Line::from(vec![FLAG_TEXT[..7].red(), FLAG_TEXT[7..].blue()]),
+    ]
+}
+
+#[test]
+fn drawn_flag_owns_one_range() {
+    for line in flag_lines() {
+        let rows = wrap_line_to_rows(&line, 4);
+        let row = &rows[0];
+        assert_eq!(row.source_at(0), 0..11);
+        assert_eq!(row.source_at(1), 0..11);
+        assert_eq!(row.column_of(7), 0);
+        assert_eq!(row.source_at(2), 11..15);
+        assert_eq!(row.column_of(11), 2);
+        assert_eq!(row.line().to_string(), format!("{FLAG}\u{1F1E8}x"));
+    }
+}
+
+#[test]
+fn the_drawn_flag_is_cut_whole() {
+    for line in flag_lines() {
+        assert_eq!(truncate_to_width(FLAG_TEXT, 3), format!("{FLAG}\u{2026}"));
+        assert_eq!(
+            truncate_line(&line, 3).to_string(),
+            format!("{FLAG}\u{2026}")
+        );
+    }
+}
+
+#[test]
+fn a_flag_stays_whole_and_keeps_its_first_style() {
+    let [_, split] = flag_lines();
+    let rows = wrap_line(&split, 2);
+    assert_eq!(rows[0], Line::from(FLAG.red()));
+    assert_eq!(
+        wrap_line(&split, 4)[0].spans,
+        [FLAG.red(), "\u{1F1E8}x".blue()]
+    );
+}
+
+#[test]
+fn arabic_letters_each_own_their_bytes() {
+    let one = Line::from(vec!["\u{644}\u{627}".red(), "X".blue()]);
+    let two = Line::from(vec!["\u{644}".red(), "\u{627}".red(), "X".blue()]);
+    for line in [one, two] {
+        let rows = wrap_line_to_rows(&line, 3);
+        let row = &rows[0];
+        for (column, source) in [(0, 0..2), (1, 2..4), (2, 4..5)] {
+            assert_eq!(row.source_at(column), source);
+            assert_eq!(row.column_of(source.start), column);
+        }
+    }
+}
+
+#[test]
+fn a_long_tag_cluster_too_wide_for_a_row_is_left_out() {
+    let tags = "\u{E0061}\u{E0062}\u{E0063}".repeat(3);
+    assert_eq!(drawn_rows(&tag_text(&tags), 10), ["b"]);
+}
+
+#[test]
+fn a_long_tag_cluster_that_fits_a_row_is_drawn() {
+    let text = tag_text(&"\u{E0061}".repeat(4));
+    // The x and its sound marks are too wide, so the man joins what is before.
+    let too_wide = format!("x{}", "\u{FF9E}".repeat(20));
+    let cluster = text.replace(&too_wide, "").replace('b', "");
+    assert_eq!(drawn_rows(&text, 10), [cluster.as_str(), "b"]);
+    assert_eq!(drawn_rows(&text, 11), [format!("{cluster}b")]);
+}
+
+/// Were a cluster wider than the row to reach the rows, each would still take
+/// one, so that wrapping ends.
+#[test]
+fn a_row_takes_at_least_one_cluster() {
+    let clusters = crate::style::portable::portable_clusters("\u{6F22}a", usize::MAX);
+    assert_eq!(find_overflow(&clusters, 0, 1), 1);
 }
