@@ -355,15 +355,24 @@ fn whole_records_keep_an_empty_first_column() {
     for width in [8, 14, 60] {
         let mut state = markdown(table, width);
         for (index, expected) in ["\tone", "\ttwo", "\tend"].into_iter().enumerate() {
-            let row = state.rows().iter()
-                .position(|row| row.document_line() == index + 1).unwrap();
+            let row = state
+                .rows()
+                .iter()
+                .position(|row| row.document_line() == index + 1)
+                .unwrap();
             let mut surface = state.to_surface_mut();
             let range = surface.line_at(i64::try_from(row).unwrap());
             assert_eq!(surface.text(range), expected, "at {width}, record {index}");
             let backward = ContentRange::new(range.end, range.start);
             assert_eq!(surface.text(backward), expected);
-            let cell_of = |point: ContentPoint| (usize::try_from(point.line).unwrap(), point.column);
-            assert_drag(&mut state, cell_of(range.start), cell_of(range.end), expected);
+            let cell_of =
+                |point: ContentPoint| (usize::try_from(point.line).unwrap(), point.column);
+            assert_drag(
+                &mut state,
+                cell_of(range.start),
+                cell_of(range.end),
+                expected,
+            );
         }
     }
     let mut grid = markdown(table, 60);
@@ -391,7 +400,12 @@ fn only_a_selected_source_header_is_copied() {
         assert_eq!(surface.text(first), "a.rs\tdone");
         for width in [8, 30] {
             let mut crossed = markdown(&format!("intro\n\n{table}"), width);
-            assert_drag(&mut crossed, (0, 0), END, &format!("intro\n\nFile\tStatus\n{records}"));
+            assert_drag(
+                &mut crossed,
+                (0, 0),
+                END,
+                &format!("intro\n\nFile\tStatus\n{records}"),
+            );
         }
     }
     for width in [8, 30] {

@@ -48,7 +48,12 @@ impl DocumentState {
     /// Whether the selected cells include this record from the first column
     /// of its first row of cells through the last cell of its last one.
     /// Borders and spacers around them do not count.
-    pub(super) fn covers_record(&self, start: DocumentCell, end: DocumentCell, line: usize) -> bool {
+    pub(super) fn covers_record(
+        &self,
+        start: DocumentCell,
+        end: DocumentCell,
+        line: usize,
+    ) -> bool {
         use crate::document::logical_line::LineKind;
         use crate::row_window::rows_of_line;
 

@@ -226,7 +226,10 @@ impl DocumentState {
         if positions.start.offset > 0
             && self.covers_record(first.min(last), first.max(last), positions.start.line)
         {
-            let start = DocumentPosition { line: positions.start.line, offset: 0 };
+            let start = DocumentPosition {
+                line: positions.start.line,
+                offset: 0,
+            };
             return start..positions.end;
         }
         positions

@@ -171,7 +171,10 @@ fn the_cursor_finds_a_token_that_two_rows_share() {
 #[test]
 fn the_logical_cursor_names_a_target_before_layout() {
     let document = Document::from_text("src/main.rs:12");
-    let state = avandar_tui_document::DocumentState::new(document, avandar_tui_document::DocumentSettings::default());
+    let state = avandar_tui_document::DocumentState::new(
+        document,
+        avandar_tui_document::DocumentSettings::default(),
+    );
     assert_eq!(state.cursor(), Some(common::position(0, 0)));
     assert_eq!(state.cursor_cell(), None);
     assert_eq!(state.token_under_cursor(), Some("src/main.rs:12"));
@@ -192,17 +195,26 @@ fn a_view_without_a_cursor_has_no_token() {
 #[test]
 fn a_hidden_header_does_not_open_its_file() {
     let table = "| src/hidden.rs | B |\n|-|-|\n| src/shown.rs | x |";
-    let document = Document::from_markdown(table, avandar_tui_document::MarkdownSettings::default());
+    let document =
+        Document::from_markdown(table, avandar_tui_document::MarkdownSettings::default());
     let mut state = create_view(document, 40, 10);
     let saved = state.cursor();
-    for (width, path) in [(40, "src/hidden.rs"), (8, "src/shown.rs"), (40, "src/hidden.rs")] {
+    for (width, path) in [
+        (40, "src/hidden.rs"),
+        (8, "src/shown.rs"),
+        (40, "src/hidden.rs"),
+    ] {
         state.lay_out(ratatui::layout::Size::new(width, 10), &common::dark_theme());
         assert_eq!(state.cursor(), saved);
         assert_eq!(state.token_under_cursor(), Some(path));
-        assert_eq!(state.target_under_cursor(PathStyle::Posix), Some(path_target(path, None)));
+        assert_eq!(
+            state.target_under_cursor(PathStyle::Posix),
+            Some(path_target(path, None))
+        );
     }
     let empty = "| src/hidden.rs | B |\n|-|-|\n| | |";
-    let document = Document::from_markdown(empty, avandar_tui_document::MarkdownSettings::default());
+    let document =
+        Document::from_markdown(empty, avandar_tui_document::MarkdownSettings::default());
     let state = create_view(document, 8, 10);
     assert_eq!(state.target_under_cursor(PathStyle::Posix), None);
 }
