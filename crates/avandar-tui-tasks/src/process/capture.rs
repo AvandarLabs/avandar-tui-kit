@@ -9,6 +9,7 @@ pub struct Capture {
 }
 
 impl Capture {
+    /// Keeps at most `limit` bytes.
     pub const fn new(limit: usize) -> Self {
         Self {
             bytes: Vec::new(),
@@ -19,9 +20,9 @@ impl Capture {
 
     /// Keeps what fits of `chunk`.
     pub fn push(&mut self, chunk: &[u8]) {
-        let kept = chunk.len().min(self.limit - self.bytes.len());
-        self.bytes.extend_from_slice(&chunk[..kept]);
-        self.is_truncated |= kept < chunk.len();
+        let num_kept_bytes = chunk.len().min(self.limit - self.bytes.len());
+        self.bytes.extend_from_slice(&chunk[..num_kept_bytes]);
+        self.is_truncated |= num_kept_bytes < chunk.len();
     }
 
     /// Whether anything was dropped.
@@ -29,6 +30,7 @@ impl Capture {
         self.is_truncated
     }
 
+    /// The bytes that were kept.
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
@@ -43,6 +45,7 @@ pub struct LineSplitter {
 }
 
 impl LineSplitter {
+    /// Keeps at most `limit` bytes of each line.
     pub const fn new(limit: usize) -> Self {
         Self {
             line: Vec::new(),
@@ -56,12 +59,12 @@ impl LineSplitter {
         let mut lines = Vec::new();
         let mut parts = chunk.split(|byte| *byte == b'\n');
         // What stands behind the last line ending starts the next line.
-        let start_of_next = parts.next_back().unwrap_or_default();
+        let start_of_next_line = parts.next_back().unwrap_or_default();
         for part in parts {
             self.extend(part);
             lines.push(self.take_line());
         }
-        self.extend(start_of_next);
+        self.extend(start_of_next_line);
         lines
     }
 
@@ -72,9 +75,9 @@ impl LineSplitter {
     }
 
     fn extend(&mut self, part: &[u8]) {
-        let kept = part.len().min(self.limit - self.line.len());
-        self.line.extend_from_slice(&part[..kept]);
-        self.is_cut |= kept < part.len();
+        let num_kept_bytes = part.len().min(self.limit - self.line.len());
+        self.line.extend_from_slice(&part[..num_kept_bytes]);
+        self.is_cut |= num_kept_bytes < part.len();
     }
 
     fn take_line(&mut self) -> String {

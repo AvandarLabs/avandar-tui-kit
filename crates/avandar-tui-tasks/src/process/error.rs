@@ -71,7 +71,7 @@ pub enum ProcessError {
     NoRuntime,
 }
 
-const fn stream_name(stream: ProcessStream) -> &'static str {
+const fn stream_to_name(stream: ProcessStream) -> &'static str {
     match stream {
         ProcessStream::Stdout => "standard output",
         ProcessStream::Stderr => "standard error",
@@ -91,7 +91,7 @@ impl fmt::Display for ProcessError {
             Self::Read { stream, source } => write!(
                 formatter,
                 "Could not read the child process's {}: {source}",
-                stream_name(*stream)
+                stream_to_name(*stream)
             ),
             Self::TimedOut { timeout } => {
                 write!(formatter, "The child process ran longer than {timeout:?}")
@@ -99,7 +99,7 @@ impl fmt::Display for ProcessError {
             Self::OutputLimitExceeded { stream, limit } => write!(
                 formatter,
                 "The child process wrote more than {limit} bytes to its {}",
-                stream_name(*stream)
+                stream_to_name(*stream)
             ),
             Self::Cancelled => formatter.write_str("The child process was cancelled"),
             Self::Lost => formatter

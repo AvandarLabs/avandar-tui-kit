@@ -189,6 +189,7 @@ impl Decision {
         self.is_abandoned = true;
     }
 
+    /// What the keeper has to do at this stage.
     pub const fn order(&self) -> Order {
         match self.stage {
             Stage::Watching { .. } => Order::Watch,
@@ -303,9 +304,9 @@ impl Decision {
 
 /// What went wrong counts more than a child that ended by itself. Of two
 /// things that went wrong the first counts.
-const fn replace_a_normal_end(outcome: &mut Outcome, other: Outcome) {
+const fn replace_a_normal_end(outcome: &mut Outcome, replacement: Outcome) {
     if matches!(outcome, Outcome::Ended(_)) {
-        *outcome = other;
+        *outcome = replacement;
     }
 }
 
@@ -339,37 +340,37 @@ mod tests {
     const TOO_MUCH: Outcome = Outcome::LimitExceeded(ProcessStream::Stdout);
 
     /// A normal end, as an outcome and as what is known of the child.
-    fn ended() -> (Outcome, ChildState) {
+    fn create_normal_end() -> (Outcome, ChildState) {
         let status = ExitStatus::default();
         (Outcome::Ended(status), ChildState::Ended(status))
     }
 
     /// The child ended, and something it started holds a stream.
-    fn held() -> Known {
+    fn create_held_known() -> Known {
         Known {
-            child: ended().1,
+            child: create_normal_end().1,
             cleanup: Cleanup::Left(ProcessesLeft::Descendants),
             ..ALIVE
         }
     }
 
     /// The child ended and so did its streams.
-    fn done() -> Known {
+    fn create_done_known() -> Known {
         Known {
             are_streams_open: false,
-            ..held()
+            ..create_held_known()
         }
     }
 
     /// Everything is gone and collected.
-    fn gone() -> Known {
+    fn create_gone_known() -> Known {
         Known {
             cleanup: Cleanup::Gone,
-            ..done()
+            ..create_done_known()
         }
     }
 
-    fn start() -> (Decision, Instant) {
+    fn create_run() -> (Decision, Instant) {
         let now = Instant::now();
         let settings = ProcessSettings {
             timeout: Some(TIMEOUT),
@@ -380,10 +381,9 @@ mod tests {
         (Decision::new(&settings, now), now)
     }
 
-    /// A run that comes to `outcome` right after its start and is being
-    /// ended.
-    fn start_ending(outcome: Outcome) -> (Decision, Instant) {
-        let (mut decision, now) = start();
+    /// A run that comes to `outcome` right after its start and is being ended.
+    fn create_ending_run(outcome: Outcome) -> (Decision, Instant) {
+        let (mut decision, now) = create_run();
         decision.stage = Stage::Ending {
             outcome,
             budget: Deadline::after(now, BUDGET),
@@ -392,12 +392,12 @@ mod tests {
     }
 
     /// What is known all the time, how long, and what the run came to.
-    fn end_rows() -> [(Known, Duration, Option<Outcome>); 12] {
+    fn build_end_rows() -> [(Known, Duration, Option<Outcome>); 12] {
         let trouble = Known {
             trouble: Some(TOO_MUCH),
             ..ALIVE
         };
-        let ended = ended().0;
+        let ended = create_normal_end().0;
         let quiet = Known {
             are_streams_open: false,
             ..ALIVE
@@ -411,9 +411,9 @@ mod tests {
             (ALIVE, TIMEOUT, Some(Outcome::TimedOut(TIMEOUT))),
             (UNKNOWN, ALMOST_BUDGET, None),
             (UNKNOWN, BUDGET, Some(Outcome::NoAnswer)),
-            (held(), ALMOST_GRACE, None),
-            (held(), GRACE, Some(ended)),
-            (done(), Duration::ZERO, Some(ended)),
+            (create_held_known(), ALMOST_GRACE, None),
+            (create_held_known(), GRACE, Some(ended)),
+            (create_done_known(), Duration::ZERO, Some(ended)),
             (trouble, Duration::ZERO, Some(TOO_MUCH)),
             (quiet, ALMOST_TIMEOUT, None),
             (quiet, TIMEOUT, Some(Outcome::TimedOut(TIMEOUT))),
@@ -424,8 +424,8 @@ mod tests {
 
     #[test]
     fn what_is_known_decides_when_a_run_is_over() {
-        for (known, duration, expected) in end_rows() {
-            let (mut decision, now) = start();
+        for (known, duration, expected) in build_end_rows() {
+            let (mut decision, now) = create_run();
             let _ = decision.advance(known, now);
             let step = decision.advance(known, now + duration);
 
@@ -445,11 +445,11 @@ mod tests {
     /// The timeout comes while the grace after the child's end still runs.
     #[test]
     fn a_timeout_counts_while_the_grace_still_runs() {
-        let (mut decision, now) = start();
+        let (mut decision, now) = create_run();
         let _ = decision.advance(ALIVE, now);
-        let _ = decision.advance(held(), now + ALMOST_TIMEOUT);
+        let _ = decision.advance(create_held_known(), now + ALMOST_TIMEOUT);
         assert_eq!(decision.order(), Order::Watch);
-        let _ = decision.advance(held(), now + TIMEOUT);
+        let _ = decision.advance(create_held_known(), now + TIMEOUT);
         assert!(matches!(
             decision.stage,
             Stage::Ending {
@@ -463,19 +463,19 @@ mod tests {
     /// that may come late, and must come to what an early one would have.
     #[test]
     fn a_late_look_does_not_change_what_a_run_came_to() {
-        let ended = ended().0;
+        let ended = create_normal_end().0;
         let closed = Known {
-            cleanup: held().cleanup,
-            ..done()
+            cleanup: create_held_known().cleanup,
+            ..create_done_known()
         };
         // Timeout, grace, second look, what it finds, outcome. In ms.
         for (timeout, grace, poll, known, expected) in [
-            (1990, 2000, 2005, held(), "timed out"),
-            (2000, 2000, 2000, held(), "timed out"),
-            (2000, 2000, 2005, held(), "timed out"),
-            (2003, 2000, 2005, held(), "ended"),
-            (60000, 2000, 2005, held(), "ended"),
-            (1990, 2000, 1995, held(), "timed out"),
+            (1990, 2000, 2005, create_held_known(), "timed out"),
+            (2000, 2000, 2000, create_held_known(), "timed out"),
+            (2000, 2000, 2005, create_held_known(), "timed out"),
+            (2003, 2000, 2005, create_held_known(), "ended"),
+            (60000, 2000, 2005, create_held_known(), "ended"),
+            (1990, 2000, 1995, create_held_known(), "timed out"),
             (1990, 2000, 2005, closed, "ended"),
         ] {
             let now = Instant::now();
@@ -486,7 +486,7 @@ mod tests {
                 ..ProcessSettings::default()
             };
             let mut decision = Decision::new(&settings, now);
-            let _ = decision.advance(held(), now);
+            let _ = decision.advance(create_held_known(), now);
 
             let _ = decision.advance(known, now + Duration::from_millis(poll));
 
@@ -508,13 +508,19 @@ mod tests {
         let late = TIMEOUT + GRACE;
         let trouble = Some(TOO_MUCH);
         for (known, expected) in [
-            (Known { trouble, ..done() }, TOO_MUCH),
-            (done(), ended().0),
+            (
+                Known {
+                    trouble,
+                    ..create_done_known()
+                },
+                TOO_MUCH,
+            ),
+            (create_done_known(), create_normal_end().0),
             (UNKNOWN, Outcome::TimedOut(TIMEOUT)),
         ] {
-            let (mut decision, now) = start();
+            let (mut decision, now) = create_run();
             let _ = decision.advance(known, now + late);
-            let step = decision.advance(gone(), now + late);
+            let step = decision.advance(create_gone_known(), now + late);
 
             assert_eq!(step, Step::Finished(expected), "{known:?}");
         }
@@ -522,20 +528,20 @@ mod tests {
 
     #[test]
     fn the_grace_begins_at_the_childs_end() {
-        let (mut decision, now) = start();
+        let (mut decision, now) = create_run();
         let _ = decision.advance(ALIVE, now + GRACE);
         assert_eq!(decision.next_deadline(), Some(now + TIMEOUT));
 
-        let _ = decision.advance(held(), now + GRACE);
+        let _ = decision.advance(create_held_known(), now + GRACE);
 
         assert_eq!(decision.next_deadline(), Some(now + GRACE + GRACE));
-        let _ = decision.advance(held(), now + GRACE + GRACE);
+        let _ = decision.advance(create_held_known(), now + GRACE + GRACE);
         assert_eq!(decision.order(), Order::End);
     }
 
     #[test]
     fn a_clear_answer_in_between_starts_the_wait_for_one_again() {
-        let (mut decision, now) = start();
+        let (mut decision, now) = create_run();
         let _ = decision.advance(UNKNOWN, now);
         assert_eq!(decision.next_deadline(), Some(now + BUDGET));
         let _ = decision.advance(ALIVE, now + ALMOST_BUDGET);
@@ -549,32 +555,39 @@ mod tests {
 
     #[test]
     fn a_run_is_finished_once_and_only_on_evidence() {
-        for outcome in [ended().0, Outcome::Cancelled, Outcome::TimedOut(TIMEOUT)] {
-            let (mut decision, now) = start_ending(outcome);
-            assert_eq!(decision.advance(done(), now), Step::Running);
+        for outcome in [
+            create_normal_end().0,
+            Outcome::Cancelled,
+            Outcome::TimedOut(TIMEOUT),
+        ] {
+            let (mut decision, now) = create_ending_run(outcome);
+            assert_eq!(decision.advance(create_done_known(), now), Step::Running);
 
-            assert_eq!(decision.advance(gone(), now), Step::Finished(outcome));
-            assert_eq!(decision.advance(gone(), now), Step::Settled);
+            assert_eq!(
+                decision.advance(create_gone_known(), now),
+                Step::Finished(outcome)
+            );
+            assert_eq!(decision.advance(create_gone_known(), now), Step::Settled);
             assert_eq!(decision.next_deadline(), None);
         }
     }
 
     #[test]
     fn evidence_counts_even_when_the_budget_is_over() {
-        let (mut decision, now) = start_ending(ended().0);
+        let (mut decision, now) = create_ending_run(create_normal_end().0);
 
-        let step = decision.advance(gone(), now + BUDGET);
+        let step = decision.advance(create_gone_known(), now + BUDGET);
 
-        assert_eq!(step, Step::Finished(ended().0));
+        assert_eq!(step, Step::Finished(create_normal_end().0));
     }
 
     #[test]
     fn a_stream_held_by_something_that_left_gets_one_more_second() {
         let left_open = Known {
             are_streams_open: true,
-            ..gone()
+            ..create_gone_known()
         };
-        let (mut decision, now) = start_ending(ended().0);
+        let (mut decision, now) = create_ending_run(create_normal_end().0);
         assert_eq!(decision.advance(left_open, now), Step::Running);
         assert_eq!(decision.next_deadline(), Some(now + DRAIN_TIME));
         let step = decision.advance(left_open, now + ALMOST_DRAIN_TIME);
@@ -582,16 +595,16 @@ mod tests {
 
         let step = decision.advance(left_open, now + DRAIN_TIME);
 
-        assert_eq!(step, Step::Finished(ended().0));
+        assert_eq!(step, Step::Finished(create_normal_end().0));
     }
 
     #[test]
     fn a_run_nobody_owns_does_not_wait_for_an_open_stream() {
         let left_open = Known {
             are_streams_open: true,
-            ..gone()
+            ..create_gone_known()
         };
-        let (mut decision, now) = start_ending(Outcome::Cancelled);
+        let (mut decision, now) = create_ending_run(Outcome::Cancelled);
         decision.abandon();
 
         let step = decision.advance(left_open, now);
@@ -602,40 +615,49 @@ mod tests {
     #[test]
     fn trouble_and_a_kill_replace_a_normal_end_and_nothing_else() {
         for (before, expected) in [
-            (ended().0, TOO_MUCH),
+            (create_normal_end().0, TOO_MUCH),
             (Outcome::Cancelled, Outcome::Cancelled),
             (Outcome::NoAnswer, Outcome::NoAnswer),
         ] {
-            let (mut decision, now) = start_ending(before);
+            let (mut decision, now) = create_ending_run(before);
             let trouble = Some(TOO_MUCH);
-            let _ = decision.advance(Known { trouble, ..done() }, now);
+            let _ = decision.advance(
+                Known {
+                    trouble,
+                    ..create_done_known()
+                },
+                now,
+            );
             decision.kill(now);
 
-            assert_eq!(decision.advance(gone(), now), Step::Finished(expected));
+            assert_eq!(
+                decision.advance(create_gone_known(), now),
+                Step::Finished(expected)
+            );
         }
-        let (mut decision, now) = start_ending(ended().0);
+        let (mut decision, now) = create_ending_run(create_normal_end().0);
         decision.kill(now);
-        let step = decision.advance(gone(), now);
+        let step = decision.advance(create_gone_known(), now);
         assert_eq!(step, Step::Finished(Outcome::Cancelled));
     }
 
     #[test]
     fn of_a_timeout_and_a_kill_the_first_counts() {
-        let (mut decision, now) = start();
+        let (mut decision, now) = create_run();
         let _ = decision.advance(ALIVE, now + TIMEOUT);
         decision.kill(now + TIMEOUT);
-        let step = decision.advance(gone(), now + TIMEOUT);
+        let step = decision.advance(create_gone_known(), now + TIMEOUT);
         assert_eq!(step, Step::Finished(Outcome::TimedOut(TIMEOUT)));
 
-        let (mut decision, now) = start();
+        let (mut decision, now) = create_run();
         decision.kill(now);
-        let step = decision.advance(gone(), now + TIMEOUT);
+        let step = decision.advance(create_gone_known(), now + TIMEOUT);
         assert_eq!(step, Step::Finished(Outcome::Cancelled));
     }
 
     #[test]
     fn a_kill_starts_the_budget_once() {
-        let (mut decision, now) = start();
+        let (mut decision, now) = create_run();
         decision.kill(now);
         assert_eq!(decision.order(), Order::End);
 
@@ -652,36 +674,36 @@ mod tests {
         for (known, left) in [
             (ALIVE, ProcessesLeft::Child),
             (UNKNOWN, ProcessesLeft::Unknown),
-            (done(), ProcessesLeft::Descendants),
+            (create_done_known(), ProcessesLeft::Descendants),
         ] {
-            let (mut decision, now) = start_ending(ended().0);
+            let (mut decision, now) = create_ending_run(create_normal_end().0);
             let step = decision.advance(known, now + BUDGET);
-            assert_eq!(step, Step::Incomplete(left, Some(ended().0)));
+            assert_eq!(step, Step::Incomplete(left, Some(create_normal_end().0)));
 
             let later = now + BUDGET + BUDGET;
             assert_eq!(decision.advance(known, later), Step::CleanupPending);
             assert_eq!(decision.order(), Order::EndSlowly);
             assert_eq!(decision.next_deadline(), None);
-            assert_eq!(decision.advance(gone(), later), Step::Settled);
+            assert_eq!(decision.advance(create_gone_known(), later), Step::Settled);
         }
     }
 
     #[test]
     fn another_kill_tries_again_with_a_whole_budget() {
-        let (mut decision, now) = start_ending(Outcome::Cancelled);
-        let _ = decision.advance(done(), now + BUDGET);
+        let (mut decision, now) = create_ending_run(Outcome::Cancelled);
+        let _ = decision.advance(create_done_known(), now + BUDGET);
         let later = now + TIMEOUT;
 
         decision.kill(later);
 
         assert_eq!(decision.order(), Order::End);
         assert_eq!(decision.next_deadline(), Some(later + BUDGET));
-        let step = decision.advance(done(), later + ALMOST_BUDGET);
+        let step = decision.advance(create_done_known(), later + ALMOST_BUDGET);
         assert_eq!(step, Step::CleanupPending);
-        let step = decision.advance(done(), later + BUDGET);
+        let step = decision.advance(create_done_known(), later + BUDGET);
         assert_eq!(step, Step::Incomplete(ProcessesLeft::Descendants, None));
         assert_eq!(
-            decision.advance(done(), later + BUDGET),
+            decision.advance(create_done_known(), later + BUDGET),
             Step::CleanupPending
         );
         assert_eq!(decision.order(), Order::EndSlowly);
@@ -689,10 +711,10 @@ mod tests {
 
     #[test]
     fn a_lost_child_ends_every_stage_at_once() {
-        let (watching, now) = start();
-        let (ending, _) = start_ending(ended().0);
-        let (mut incomplete, _) = start_ending(ended().0);
-        let _ = incomplete.advance(done(), now + TIMEOUT);
+        let (watching, now) = create_run();
+        let (ending, _) = create_ending_run(create_normal_end().0);
+        let (mut incomplete, _) = create_ending_run(create_normal_end().0);
+        let _ = incomplete.advance(create_done_known(), now + TIMEOUT);
         for mut decision in [watching, ending, incomplete] {
             assert_eq!(decision.advance(LOST, now), Step::Lost);
             assert_eq!(decision.advance(LOST, now), Step::Settled);

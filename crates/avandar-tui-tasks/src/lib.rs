@@ -15,7 +15,7 @@
 //! | Queue changes that outlive their dialog, and show them early | [`JobLanes`], [`PendingChanges`] |
 //! | Keep what was typed before its question is ready | [`InputQueue`] |
 //! | Run a program, read what it writes, and end it with all it started | `Process`, `run_process` |
-//! | Do the first, the third or the last on tokio | `AsyncTask`, `AsyncWatch`, `AsyncProcess` |
+//! | Run a task, a watcher or a process on tokio | `AsyncTask`, `AsyncWatch`, `AsyncProcess` |
 //!
 //! # Features
 //!

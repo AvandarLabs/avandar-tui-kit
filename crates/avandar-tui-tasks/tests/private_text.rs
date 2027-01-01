@@ -101,7 +101,7 @@ mod process {
 
     use super::{
         MARKER, assert_silent,
-        common::{LONG, fixture},
+        common::{LONG, create_fixture_command},
     };
 
     /// Settings that hold the marker as the child's input. A test only runs
@@ -135,7 +135,7 @@ mod process {
     fn processes_do_not_show_their_command_their_input_or_their_lines() {
         let mut settings = create_settings();
         settings.stdout = StreamMode::Lines;
-        let mut command = fixture(&["write", MARKER, MARKER]);
+        let mut command = create_fixture_command(&["write", MARKER, MARKER]);
         command.env("PRIVATE", MARKER);
         // The clock of the run stands still, so none of its waits ends while
         // the streams are still being read.
@@ -160,7 +160,7 @@ mod process {
 
     #[test]
     fn results_do_not_show_output() {
-        let command = fixture(&["echo"]);
+        let command = create_fixture_command(&["echo"]);
         let output = run_process(command, create_settings(), &CancelToken::new()).unwrap();
         assert_eq!(output.stdout, MARKER.as_bytes());
 
@@ -175,7 +175,7 @@ mod process {
     fn a_command_that_does_not_start_is_not_named() {
         let mut command = Command::new(MARKER);
         command.arg(MARKER).env("PRIVATE", MARKER);
-        let mut elsewhere = fixture(&["exit", "0"]);
+        let mut elsewhere = create_fixture_command(&["exit", "0"]);
         elsewhere.current_dir(MARKER);
 
         for command in [command, elsewhere] {
@@ -194,7 +194,7 @@ mod process {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let command = fixture(&["write", MARKER, MARKER]);
+            let command = create_fixture_command(&["write", MARKER, MARKER]);
             assert_silent(&AsyncProcess::spawn(command, create_settings()).unwrap());
         });
     }

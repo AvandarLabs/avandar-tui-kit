@@ -148,7 +148,7 @@ CI retains stable and Rust 1.88 build/test checks on all three platforms.
 Feature rows cover every crate under `crates/`, also one that cannot be
 published yet: empty, each declared feature alone, and all features, with
 `--all-targets`. For the current mouse crate these are
-empty/`vt100`/all; for the umbrella they are empty/`mouse`/all. Unix uses the
+empty/`vt100`/all. Unix uses the
 existing metadata-driven `scripts/ci/check-features.sh`; Windows derives the
 same rows from Cargo metadata in Node, called from PowerShell with explicit
 failure propagation and no Bash dependency. The lab's `required-features`

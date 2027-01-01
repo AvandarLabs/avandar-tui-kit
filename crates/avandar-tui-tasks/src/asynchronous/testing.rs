@@ -34,6 +34,7 @@ pub async fn wait_until(is_true: impl Fn() -> bool) {
 pub struct DropSignal(UnboundedSender<()>);
 
 impl DropSignal {
+    /// The signal, and where its drop is heard.
     pub fn new() -> (Self, UnboundedReceiver<()>) {
         let (sender, receiver) = unbounded_channel();
         (Self(sender), receiver)

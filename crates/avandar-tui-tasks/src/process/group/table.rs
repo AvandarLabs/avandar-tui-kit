@@ -4,6 +4,9 @@
 //! success while the ended child is uncollected, and macOS says "not permitted"
 //! both for that child alone and for a survivor of another user.
 
+#[cfg(any(not(target_os = "macos"), test))]
+use std::io;
+
 use super::Left;
 
 /// One process in the list.
@@ -32,10 +35,28 @@ pub fn who_is_left(entries: &[Entry], child: i32) -> Left {
     }
 }
 
+/// What `left` is worth. macOS reports success only for a signal that reached
+/// a living process, so a list that shows nobody right after one was read
+/// before that process was gone.
+pub fn discount_early_list(left: Left, is_macos: bool, has_reached_somebody: bool) -> Left {
+    if is_macos && left == Left::Nobody && has_reached_somebody {
+        Left::Unclear
+    } else {
+        left
+    }
+}
+
+/// Whether reading the entry of a process failed because it was collected while
+/// the list was being read. `no_such_process` is the system's number for that.
+#[cfg(any(not(target_os = "macos"), test))]
+pub fn is_already_collected(error: &io::Error, no_such_process: i32) -> bool {
+    error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(no_such_process)
+}
+
 /// Reads the output of `ps -A -o pid=,pgid=,stat=`. `None` when a line is not
 /// what it should be.
 #[cfg(any(target_os = "macos", test))]
-pub fn read_ps(output: &str) -> Option<Vec<Entry>> {
+pub fn read_entries_from_ps(output: &str) -> Option<Vec<Entry>> {
     output
         .lines()
         .map(|line| {
@@ -54,7 +75,7 @@ pub fn read_ps(output: &str) -> Option<Vec<Entry>> {
 /// The name stands in brackets and may itself hold spaces and brackets, so
 /// the fields are counted from the last closing one.
 #[cfg(any(not(target_os = "macos"), test))]
-pub fn read_stat(stat: &str) -> Option<Entry> {
+pub fn read_entry_from_stat(stat: &str) -> Option<Entry> {
     /// Fields between the group and the number of threads.
     const NUM_FIELDS_BETWEEN: usize = 14;
 
@@ -122,13 +143,13 @@ mod tests {
     const CHILD: i32 = 4242;
 
     fn left_in_ps(output: &str) -> Left {
-        read_ps(output).map_or(Left::Unclear, |entries| who_is_left(&entries, CHILD))
+        read_entries_from_ps(output).map_or(Left::Unclear, |entries| who_is_left(&entries, CHILD))
     }
 
     fn left_in_stats(stats: &[&str]) -> Left {
         stats
             .iter()
-            .map(|stat| read_stat(stat))
+            .map(|stat| read_entry_from_stat(stat))
             .collect::<Option<Vec<_>>>()
             .map_or(Left::Unclear, |entries| who_is_left(&entries, CHILD))
     }
@@ -208,11 +229,44 @@ mod tests {
     }
 
     #[test]
+    fn only_macos_doubts_an_empty_group_after_a_signal_that_reached_somebody() {
+        for left in [Left::Nobody, Left::Somebody, Left::Unclear] {
+            for (is_macos, has_reached_somebody) in
+                [(false, false), (false, true), (true, false), (true, true)]
+            {
+                let expected = if is_macos && has_reached_somebody && left == Left::Nobody {
+                    Left::Unclear
+                } else {
+                    left
+                };
+                let judged = discount_early_list(left, is_macos, has_reached_somebody);
+                assert_eq!(
+                    judged, expected,
+                    "{left:?} {is_macos} {has_reached_somebody}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_missing_entry_or_process_counts_as_collected() {
+        const NO_SUCH_PROCESS: i32 = 3;
+        let is_collected = |error| is_already_collected(&error, NO_SUCH_PROCESS);
+
+        assert!(is_collected(io::Error::from(io::ErrorKind::NotFound)));
+        assert!(is_collected(io::Error::from_raw_os_error(NO_SUCH_PROCESS)));
+        assert!(!is_collected(io::Error::from(
+            io::ErrorKind::PermissionDenied
+        )));
+        assert!(!is_collected(io::Error::other("something else")));
+    }
+
+    #[test]
     fn a_name_may_hold_spaces_and_brackets() {
         let stat = build_stat(4243, "a) Z 1 (b", 'S', CHILD, 3);
 
         assert_eq!(
-            read_stat(&stat),
+            read_entry_from_stat(&stat),
             Some(Entry {
                 id: 4243,
                 group: CHILD,
@@ -225,9 +279,9 @@ mod tests {
     fn text_that_cannot_be_read_is_unclear() {
         assert_eq!(left_in_ps(" 4242  4242 Z   \n 4243\n"), Left::Unclear);
         assert_eq!(left_in_ps("ps: illegal option\n"), Left::Unclear);
-        assert_eq!(read_stat("4243 (fixture"), None);
-        assert_eq!(read_stat("4243 (fixture) S 1 4242"), None);
-        assert_eq!(read_stat(""), None);
+        assert_eq!(read_entry_from_stat("4243 (fixture"), None);
+        assert_eq!(read_entry_from_stat("4243 (fixture) S 1 4242"), None);
+        assert_eq!(read_entry_from_stat(""), None);
     }
 
     const APP: u32 = 1500;

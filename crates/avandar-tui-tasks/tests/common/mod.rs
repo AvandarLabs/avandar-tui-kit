@@ -25,7 +25,7 @@ pub const LONG: Duration = Duration::from_secs(600);
 /// Cargo puts it into `examples` in the directory of the profile. How far below
 /// that directory a test program is depends on the version of cargo, so this
 /// looks upward from the test program.
-pub fn fixture(arguments: &[&str]) -> Command {
+pub fn create_fixture_command(arguments: &[&str]) -> Command {
     let name = format!("process_fixture{}", env::consts::EXE_SUFFIX);
     let test = env::current_exe().unwrap();
     let Some(program) = test
@@ -46,10 +46,12 @@ pub fn fixture(arguments: &[&str]) -> Command {
 pub struct Listener(TcpListener);
 
 impl Listener {
+    /// Listens on a free local port.
     pub fn new() -> Self {
         Self(TcpListener::bind("127.0.0.1:0").unwrap())
     }
 
+    /// What a fixture process connects to.
     pub fn address(&self) -> String {
         self.0.local_addr().unwrap().to_string()
     }

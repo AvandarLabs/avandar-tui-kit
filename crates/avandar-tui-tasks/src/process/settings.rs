@@ -70,8 +70,7 @@ pub struct ProcessSettings {
     pub output_limit: usize,
     /// Default: truncate.
     pub overflow: OutputOverflow,
-    /// Bytes kept of one line. The rest of that line is dropped. Default
-    /// 8,192.
+    /// Bytes kept of one line. The rest of that line is dropped. Default 8,192.
     pub line_limit: usize,
     /// Lines kept until the app collects them. Older ones are dropped first.
     /// Default 1,000.

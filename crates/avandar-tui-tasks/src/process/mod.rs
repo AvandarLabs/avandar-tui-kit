@@ -51,8 +51,11 @@
 //! until the job ends, so such a run lasts until the `stream_grace` is over.
 //!
 //! A run is over when the child has ended and its streams are closed or were
-//! open for the `stream_grace`, or because of a timeout, a [`Process::kill`]
-//! or a drop. Then everything attached is ended, also after a normal end.
+//! open for the `stream_grace`. It is also over on a timeout, a
+//! [`Process::kill`], a drop, a failed read, output past the limit under
+//! [`OutputOverflow::Fail`], or when the system gives no clear answer about
+//! the child for a whole `cleanup_budget`. Then everything attached is ended,
+//! also after a normal end.
 //!
 //! # What counts as gone
 //!
@@ -298,13 +301,13 @@ impl Process {
         match step {
             Step::Running => ProcessStatus::Running,
             Step::Unknown => ProcessStatus::Unknown,
-            Step::Finished(outcome) => match self.build_result(outcome) {
+            Step::Finished(outcome) => match self.build_result_from_outcome(outcome) {
                 Ok(output) => ProcessStatus::Finished(output),
                 Err(error) => ProcessStatus::Failed(error),
             },
             Step::Lost => ProcessStatus::Failed(ProcessError::Lost),
             Step::Incomplete(left, outcome) => {
-                let run = outcome.map(|outcome| Box::new(self.build_result(outcome)));
+                let run = outcome.map(|outcome| Box::new(self.build_result_from_outcome(outcome)));
                 ProcessStatus::Failed(ProcessError::CleanupIncomplete { left, run })
             }
             Step::CleanupPending => ProcessStatus::CleanupPending,
@@ -312,7 +315,7 @@ impl Process {
         }
     }
 
-    fn build_result(&self, outcome: Outcome) -> Result<ProcessOutput, ProcessError> {
+    fn build_result_from_outcome(&self, outcome: Outcome) -> Result<ProcessOutput, ProcessError> {
         Err(match outcome {
             Outcome::Ended(status) => return Ok(self.board.take_output(status)),
             Outcome::Cancelled => ProcessError::Cancelled,

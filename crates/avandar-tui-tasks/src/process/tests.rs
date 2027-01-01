@@ -1,5 +1,4 @@
-//! What a run comes to when the system does not play along, and when real
-//! processes cannot be proved gone at first.
+//! What a run comes to when the system does not play along.
 
 use std::{cell::Cell, process::ExitStatus, sync::Arc, thread};
 
@@ -7,18 +6,20 @@ use super::*;
 use crate::{
     cancel::{CancelToken, Flag},
     process::{
-        common::{Family, LONG, Listener, fixture},
+        common::LONG,
         decision::{ChildState, Cleanup},
-        fake::{FakeGroup, GatedGroup},
+        fake::FakeGroup,
         group::Left,
     },
     worker::refusal,
 };
 
+mod gated;
+
 const BUDGET: Duration = Duration::from_secs(1);
 
 /// Settings without any stream.
-fn silent() -> ProcessSettings {
+fn create_silent_settings() -> ProcessSettings {
     ProcessSettings {
         stdout: StreamMode::Discard,
         stderr: StreamMode::Discard,
@@ -28,10 +29,10 @@ fn silent() -> ProcessSettings {
 }
 
 fn start_fake(fake: &FakeGroup, now: Instant) -> Process {
-    Process::start(silent(), now, || Ok(fake.to_started())).unwrap()
+    Process::start(create_silent_settings(), now, || Ok(fake.to_started())).unwrap()
 }
 
-fn ended() -> ChildState {
+fn create_ended_child() -> ChildState {
     ChildState::Ended(ExitStatus::default())
 }
 
@@ -94,7 +95,7 @@ fn a_run_without_a_clear_answer_ends_as_one_and_keeps_its_child() {
     );
     assert_eq!(process.child_pid(), Some(42));
 
-    fake.answer(ended(), Left::Nobody);
+    fake.answer(create_ended_child(), Left::Nobody);
     let _ = poll_until(&mut process, over + BUDGET, |status| {
         matches!(status, ProcessStatus::Settled)
     });
@@ -104,8 +105,8 @@ fn a_run_without_a_clear_answer_ends_as_one_and_keeps_its_child() {
 #[test]
 fn no_line_comes_after_the_report_that_says_settled() {
     let now = Instant::now();
-    let fake = FakeGroup::new(&[ended()], &[Left::Somebody]);
-    let mut settings = silent();
+    let fake = FakeGroup::new(&[create_ended_child()], &[Left::Somebody]);
+    let mut settings = create_silent_settings();
     settings.num_lines_kept = 1;
     let mut process = Process::start(settings, now, || Ok(fake.to_started())).unwrap();
     process.kill(now);
@@ -117,7 +118,7 @@ fn no_line_comes_after_the_report_that_says_settled() {
             .keep_lines(ProcessStream::Stdout, vec![text.to_owned()]);
     };
 
-    fake.answer(ended(), Left::Nobody);
+    fake.answer(create_ended_child(), Left::Nobody);
     wait_until_board_is_gone(&process.board);
     write(&process, "dropped");
     write(&process, "queued");
@@ -136,8 +137,8 @@ fn no_line_comes_after_the_report_that_says_settled() {
 
 #[test]
 fn output_after_a_drop_is_not_kept() {
-    let fake = FakeGroup::new(&[ended()], &[Left::Nobody]);
-    let mut settings = silent();
+    let fake = FakeGroup::new(&[create_ended_child()], &[Left::Nobody]);
+    let mut settings = create_silent_settings();
     settings.stdout = StreamMode::Capture;
     let process = Process::start(settings, Instant::now(), || Ok(fake.to_started())).unwrap();
     let board = Arc::clone(&process.board);
@@ -152,10 +153,10 @@ fn output_after_a_drop_is_not_kept() {
 /// Cancels a run whose child is gone while a stream stays open, and counts the
 /// looks it takes to come to its result.
 fn count_looks_of_a_cancelled_run(is_cancel_a_drop: bool) -> u32 {
-    let fake = FakeGroup::new(&[ended()], &[Left::Nobody]);
+    let fake = FakeGroup::new(&[create_ended_child()], &[Left::Nobody]);
     let gate = Arc::new(Flag::default());
     fake.answer_late(&gate);
-    let mut settings = silent();
+    let mut settings = create_silent_settings();
     // The fake has no output to read, so this stream never ends by itself.
     settings.stdout = StreamMode::Lines;
     let mut process = Process::start(settings, Instant::now(), || Ok(fake.to_started())).unwrap();
@@ -209,7 +210,7 @@ fn a_lost_child_is_reported_once() {
 #[test]
 fn a_survivor_is_an_error_until_another_kill_ends_it() {
     let now = Instant::now();
-    let fake = FakeGroup::new(&[ended()], &[Left::Somebody]);
+    let fake = FakeGroup::new(&[create_ended_child()], &[Left::Somebody]);
     let mut process = start_fake(&fake, now);
     process.kill(now);
     wait_for_left(&process, ProcessesLeft::Descendants);
@@ -234,7 +235,7 @@ fn a_survivor_is_an_error_until_another_kill_ends_it() {
     ));
     assert!(!fake.calls().contains(&"collect"));
 
-    fake.answer(ended(), Left::Nobody);
+    fake.answer(create_ended_child(), Left::Nobody);
     process.kill(later);
     let _ = poll_until(&mut process, later, |status| {
         matches!(status, ProcessStatus::Settled)
@@ -244,7 +245,7 @@ fn a_survivor_is_an_error_until_another_kill_ends_it() {
 
 #[test]
 fn a_drop_gives_up_and_the_reaper_goes_on() {
-    let fake = FakeGroup::new(&[ended()], &[Left::Somebody]);
+    let fake = FakeGroup::new(&[create_ended_child()], &[Left::Somebody]);
     let mut process = start_fake(&fake, Instant::now());
     process.cleanup_budget = Duration::from_millis(1);
     let board = Arc::clone(&process.board);
@@ -252,14 +253,14 @@ fn a_drop_gives_up_and_the_reaper_goes_on() {
     drop(process);
 
     assert_ne!(board.known().cleanup, Cleanup::Gone);
-    fake.answer(ended(), Left::Nobody);
+    fake.answer(create_ended_child(), Left::Nobody);
     board.wait_for_cleanup(LONG);
     assert_eq!(board.known().cleanup, Cleanup::Gone);
 }
 
 #[test]
 fn an_answer_counts_however_late_it_comes() {
-    let fake = FakeGroup::new(&[ended()], &[Left::Nobody]);
+    let fake = FakeGroup::new(&[create_ended_child()], &[Left::Nobody]);
     let gate = Arc::new(Flag::default());
     fake.answer_late(&gate);
     let mut process = start_fake(&fake, Instant::now());
@@ -295,109 +296,4 @@ fn a_thread_that_would_not_start_leaves_no_child() {
 
         assert!(result.is_err());
     }
-}
-
-/// Starts a child with a grandchild, behind a gate that hides the end of both.
-/// What the child writes to its output is captured.
-fn start_gated(cleanup_budget: Duration, now: Instant) -> (Process, Family, Arc<Flag>) {
-    let settings = ProcessSettings {
-        stderr: StreamMode::Discard,
-        cleanup_budget,
-        ..ProcessSettings::default()
-    };
-    let listener = Listener::new();
-    let mut command = fixture(&["parent", &listener.address(), "quiet"]);
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let gate = Arc::new(Flag::default());
-    let is_open = Arc::clone(&gate);
-    let process = Process::start(settings, now, || {
-        let started = group::start(command)?;
-        let group = Box::new(GatedGroup {
-            group: started.group,
-            is_open,
-        });
-        Ok(Started { group, ..started })
-    });
-    let process = process.unwrap();
-    let family = Family::accept(&listener);
-    (process, family, gate)
-}
-
-#[test]
-fn a_cleanup_that_came_back_incomplete_succeeds_when_asked_again() {
-    let now = Instant::now();
-    let (mut process, mut family, gate) = start_gated(BUDGET, now);
-    family.child.end_normally();
-    // On Windows the grandchild holds the child's streams until the job ends,
-    // so the run is over only with the grace.
-    let started = Instant::now();
-    while process.next_deadline().is_none()
-        || (!cfg!(windows) && process.board.known().are_streams_open)
-    {
-        let status = process.poll(now).status;
-        assert!(matches!(status, ProcessStatus::Running));
-        assert!(started.elapsed() < LONG, "the child never ended");
-    }
-    let over = if cfg!(windows) {
-        now + ProcessSettings::default().stream_grace
-    } else {
-        now
-    };
-    let _ = process.poll(over);
-    family.wait_until_gone();
-    // What the child wrote is read before the budget is over.
-    while process.board.known().are_streams_open {
-        assert!(started.elapsed() < LONG, "the streams never ended");
-        thread::yield_now();
-    }
-
-    let status = process.poll(over + BUDGET).status;
-    let ProcessStatus::Failed(ProcessError::CleanupIncomplete { left, run }) = status else {
-        panic!("a cleanup without evidence is an error, not {status:?}");
-    };
-    assert_eq!(left, ProcessesLeft::Unknown);
-    let output = run.unwrap().unwrap();
-    assert!(output.status.success());
-    assert_eq!(output.stdout, b"child\n");
-    assert!(matches!(
-        process.poll(over + BUDGET).status,
-        ProcessStatus::CleanupPending
-    ));
-
-    gate.set();
-    process.kill(over + BUDGET);
-    let _ = poll_until(&mut process, over + BUDGET, |status| {
-        matches!(status, ProcessStatus::Settled)
-    });
-    assert_eq!(process.child_pid(), None);
-}
-
-#[test]
-fn a_drop_waits_for_the_evidence() {
-    let (process, mut family, gate) = start_gated(LONG, Instant::now());
-    gate.set();
-    let board = Arc::clone(&process.board);
-
-    drop(process);
-
-    assert_eq!(board.known().cleanup, Cleanup::Gone);
-    family.wait_until_gone();
-}
-
-#[test]
-fn what_a_drop_could_not_prove_the_reaper_does() {
-    let budget = Duration::from_millis(1);
-    let (process, mut family, gate) = start_gated(budget, Instant::now());
-    let board = Arc::clone(&process.board);
-
-    drop(process);
-
-    family.wait_until_gone();
-    assert_ne!(board.known().cleanup, Cleanup::Gone);
-    gate.set();
-    board.wait_for_cleanup(LONG);
-    assert_eq!(board.known().cleanup, Cleanup::Gone);
 }

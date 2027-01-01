@@ -154,7 +154,7 @@ mod tests {
     use super::*;
     use crate::asynchronous::testing::{DropSignal, on_both_runtimes, wait_until};
 
-    fn settings(interval: Duration) -> WatchSettings {
+    fn create_settings(interval: Duration) -> WatchSettings {
         WatchSettings {
             interval,
             ..WatchSettings::default()
@@ -167,7 +167,7 @@ mod tests {
             let (say_begun, mut has_begun) = mpsc::unbounded_channel();
             let (answers, answer) = mpsc::unbounded_channel::<Option<i32>>();
             let answer = Arc::new(tokio::sync::Mutex::new(answer));
-            let watch = AsyncWatch::start(settings(Duration::ZERO), Some(1), move || {
+            let watch = AsyncWatch::start(create_settings(Duration::ZERO), Some(1), move || {
                 let (say_begun, answer) = (say_begun.clone(), Arc::clone(&answer));
                 async move {
                     say_begun.send(()).unwrap();
@@ -197,17 +197,18 @@ mod tests {
             for is_waiting in [true, false] {
                 let (signal, mut was_dropped) = DropSignal::new();
                 let (say_begun, mut has_begun) = mpsc::unbounded_channel();
-                let mut watch = AsyncWatch::start(settings(Duration::MAX), None::<()>, move || {
-                    let _ = &signal;
-                    say_begun.send(()).unwrap();
-                    async move {
-                        if !is_waiting {
-                            std::future::pending::<()>().await;
+                let mut watch =
+                    AsyncWatch::start(create_settings(Duration::MAX), None::<()>, move || {
+                        let _ = &signal;
+                        say_begun.send(()).unwrap();
+                        async move {
+                            if !is_waiting {
+                                std::future::pending::<()>().await;
+                            }
+                            None
                         }
-                        None
-                    }
-                })
-                .unwrap();
+                    })
+                    .unwrap();
                 has_begun.recv().await.unwrap();
 
                 watch.stop();
@@ -223,7 +224,7 @@ mod tests {
     fn a_panic_keeps_the_value_and_shows_in_the_status() {
         on_both_runtimes(|| async {
             let mut num_runs = 0;
-            let watch = AsyncWatch::start(settings(Duration::ZERO), None, move || {
+            let watch = AsyncWatch::start(create_settings(Duration::ZERO), None, move || {
                 num_runs += 1;
                 let number = num_runs;
                 async move {
@@ -246,7 +247,8 @@ mod tests {
         let runtime = Builder::new_current_thread().build().unwrap();
         runtime.block_on(async {
             let watch =
-                AsyncWatch::start(settings(Duration::ZERO), None, || async { Some(1) }).unwrap();
+                AsyncWatch::start(create_settings(Duration::ZERO), None, || async { Some(1) })
+                    .unwrap();
 
             wait_until(|| watch.status() != WatchStatus::Running).await;
 
@@ -271,7 +273,7 @@ mod tests {
                 async { None }
             };
 
-            let started = AsyncWatch::start(settings(Duration::MAX), initial, compute);
+            let started = AsyncWatch::start(create_settings(Duration::MAX), initial, compute);
 
             assert!(matches!(started, Err(TaskError::NoRuntime)));
         }
@@ -279,7 +281,8 @@ mod tests {
 
     #[test]
     fn a_watcher_needs_a_runtime_and_stops_with_it() {
-        let start = || AsyncWatch::start(settings(Duration::MAX), Some(1), || async { None });
+        let start =
+            || AsyncWatch::start(create_settings(Duration::MAX), Some(1), || async { None });
         assert!(matches!(start(), Err(TaskError::NoRuntime)));
 
         let runtime = Builder::new_current_thread().enable_time().build().unwrap();

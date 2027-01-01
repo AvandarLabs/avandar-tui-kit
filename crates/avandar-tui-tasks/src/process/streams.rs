@@ -26,6 +26,7 @@ type Work = Box<dyn FnOnce() + Send>;
 pub struct IdleThread(mpsc::Sender<Work>);
 
 impl IdleThread {
+    /// Starts a thread called `name` that waits for its work.
     pub fn start(name: &str) -> io::Result<Self> {
         let (sender, receiver) = mpsc::channel::<Work>();
         Worker::start(name, move |_| {
@@ -36,6 +37,7 @@ impl IdleThread {
         Ok(Self(sender))
     }
 
+    /// Hands the thread its work.
     pub fn give(self, work: impl FnOnce() + Send + 'static) {
         drop(self.0.send(Box::new(work)));
     }

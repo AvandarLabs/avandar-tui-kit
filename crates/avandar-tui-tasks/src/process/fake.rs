@@ -40,6 +40,7 @@ fn play<T: Copy>(answers: &mut VecDeque<T>) -> T {
 }
 
 impl FakeGroup {
+    /// Plays these answers in order.
     pub fn new(looks: &[ChildState], left: &[Left]) -> Self {
         Self(Arc::new(Mutex::new(Script {
             looks: looks.iter().copied().collect(),
@@ -68,6 +69,7 @@ impl FakeGroup {
         self.0.lock().unwrap().is_ours = false;
     }
 
+    /// Makes one clean look enough, as with a job object.
     pub fn need_one_look(&self) {
         self.0.lock().unwrap().num_looks_needed = 1;
     }

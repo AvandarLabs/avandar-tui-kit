@@ -78,6 +78,7 @@ pub enum NextLine {
 
 /// The app's side.
 impl Board {
+    /// The board of a run that just started.
     pub fn new(settings: &ProcessSettings, child_id: u32) -> Self {
         let create_stream = |mode| Stream {
             is_open: mode != StreamMode::Discard,
@@ -105,6 +106,7 @@ impl Board {
         }
     }
 
+    /// What the next decision is made from.
     pub fn known(&self) -> Known {
         let state = self.lock();
         let trouble = [
@@ -125,6 +127,7 @@ impl Board {
         }
     }
 
+    /// The child's id, until it is collected or lost.
     pub fn child_id(&self) -> Option<u32> {
         self.lock().child_id
     }
@@ -191,6 +194,7 @@ impl Board {
         error.unwrap_or_else(|| io::ErrorKind::Other.into())
     }
 
+    /// How often the threads have said something new.
     pub fn num_news(&self) -> u64 {
         self.lock().num_news
     }
@@ -216,6 +220,7 @@ impl Board {
 
 /// The keeper's side.
 impl Board {
+    /// What the keeper has to do now.
     pub fn order(&self) -> Order {
         self.lock().order
     }
@@ -228,6 +233,7 @@ impl Board {
         );
     }
 
+    /// Records what a look at the child said.
     pub fn record_look(&self, look: Look) -> ChildState {
         let (child, error) = match look {
             Look::Alive => (ChildState::Alive, None),
@@ -256,6 +262,7 @@ impl Board {
         child
     }
 
+    /// Records what is still left of the run.
     pub fn record_left(&self, left: ProcessesLeft) {
         self.change(|state| state.cleanup = Cleanup::Left(left));
     }
@@ -271,10 +278,12 @@ impl Board {
 
 /// The readers' side.
 impl Board {
+    /// Captures what a reader read.
     pub fn keep_bytes(&self, stream: ProcessStream, chunk: &[u8]) {
         self.change(|state| state.stream(stream).capture.push(chunk));
     }
 
+    /// Queues lines for the app and drops the oldest past the limit.
     pub fn keep_lines(&self, stream: ProcessStream, lines: Vec<String>) {
         self.change(|state| {
             if state.is_closed {

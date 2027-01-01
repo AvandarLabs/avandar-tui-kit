@@ -14,7 +14,7 @@ use std::{
 use super::*;
 #[cfg(unix)]
 use crate::process::common::can_start_as_another_user;
-use crate::process::common::{Family, LONG, Listener, fixture};
+use crate::process::common::{Family, LONG, Listener, create_fixture_command};
 
 /// Asks until there is an answer.
 fn wait_for<T>(what: &str, mut ask: impl FnMut() -> Option<T>) -> T {
@@ -66,7 +66,7 @@ fn end_and_collect(group: &mut dyn Group) -> ExitStatus {
 /// Starts a child with a grandchild of this kind.
 fn start_family(kind: &str) -> (Started, Family) {
     let listener = Listener::new();
-    let mut command = fixture(&["parent", &listener.address(), kind]);
+    let mut command = create_fixture_command(&["parent", &listener.address(), kind]);
     command.stdin(Stdio::null()).stdout(Stdio::piped());
     let started = start(command).unwrap();
     let family = Family::accept(&listener);
@@ -75,7 +75,7 @@ fn start_family(kind: &str) -> (Started, Family) {
 
 #[test]
 fn a_child_has_the_streams_it_was_given() {
-    let mut command = fixture(&["echo"]);
+    let mut command = create_fixture_command(&["echo"]);
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -95,7 +95,7 @@ fn a_child_has_the_streams_it_was_given() {
 
 #[test]
 fn the_status_is_the_same_before_and_after_the_collection() {
-    let mut started = start(fixture(&["exit", "7"])).unwrap();
+    let mut started = start(create_fixture_command(&["exit", "7"])).unwrap();
 
     let status = wait_for_end(&mut *started.group);
 
@@ -181,7 +181,7 @@ fn run_as_the_app() {
     let Ok(address) = std::env::var(APP_ADDRESS) else {
         return;
     };
-    let _started = start(fixture(&["parent", &address, "quiet"])).unwrap();
+    let _started = start(create_fixture_command(&["parent", &address, "quiet"])).unwrap();
     loop {
         thread::park();
     }

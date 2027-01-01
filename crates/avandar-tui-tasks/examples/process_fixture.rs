@@ -9,7 +9,7 @@
 //! | `echo` | Copies its input to both streams |
 //! | `exit CODE` | Ends at once, without reading its input |
 //! | `hold ADDRESS NAME` | Connects, says its name, and then does what it is told |
-//! | `parent ADDRESS KIND` | Starts itself as a grandchild that holds, then holds as "child" |
+//! | `parent ADDRESS KIND` | Starts itself as a grandchild that holds, writes "child" to its output, then holds as "child" |
 //!
 //! One that holds answers every byte with the same byte, which shows that it is
 //! alive. A `q` ends it normally and so does the end of the connection. A `w`
@@ -86,7 +86,7 @@ fn hold(address: &str, name: &str) -> Outcome {
 ///
 /// | Kind | The grandchild |
 /// | --- | --- |
-/// | `quiet` | Has none of its own. On Windows it still inherits the handles of its parent's output streams, so they stay open |
+/// | `quiet` | Has no streams of its own. On Windows it still inherits the handles of its parent's output streams, so they stay open |
 /// | `loud` | Shares its parent's streams |
 /// | `apart` | Shares them too, and makes a process group of its own (Unix) |
 /// | `other-user` | Has no streams and belongs to another user (Unix) |

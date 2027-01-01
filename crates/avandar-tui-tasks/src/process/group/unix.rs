@@ -72,12 +72,7 @@ impl Group for UnixGroup {
         let left = list_processes().map_or(Left::Unclear, |entries| {
             table::who_is_left(&entries, self.leader.as_raw_nonzero().get())
         });
-        // macOS reports success only for a signal that reached a living
-        // process, so the list was read before that one was gone.
-        if cfg!(target_os = "macos") && left == Left::Nobody && self.has_reached_somebody {
-            return Left::Unclear;
-        }
-        left
+        table::discount_early_list(left, cfg!(target_os = "macos"), self.has_reached_somebody)
     }
 
     /// The list is not read in one instant. A process can start another one
@@ -123,7 +118,7 @@ fn list_processes() -> Option<Vec<table::Entry>> {
     if !output.status.success() {
         return None;
     }
-    table::read_ps(std::str::from_utf8(&output.stdout).ok()?)
+    table::read_entries_from_ps(std::str::from_utf8(&output.stdout).ok()?)
 }
 
 /// Every process of every user, or `None` when the system would not say.
@@ -149,11 +144,10 @@ fn list_processes() -> Option<Vec<table::Entry>> {
             continue;
         }
         match fs::read(directory.path().join("stat")) {
-            Ok(stat) => entries.push(table::read_stat(&String::from_utf8_lossy(&stat))?),
-            // It was collected while the list was being read.
-            Err(error)
-                if error.kind() == io::ErrorKind::NotFound
-                    || error.raw_os_error() == Some(Errno::SRCH.raw_os_error()) => {}
+            Ok(stat) => entries.push(table::read_entry_from_stat(&String::from_utf8_lossy(
+                &stat,
+            ))?),
+            Err(error) if table::is_already_collected(&error, Errno::SRCH.raw_os_error()) => {}
             Err(_) => return None,
         }
     }

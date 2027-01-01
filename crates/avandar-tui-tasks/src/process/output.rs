@@ -83,8 +83,10 @@ pub enum ProcessStatus {
     /// The child ended, its output is complete, and nothing attached to it is
     /// left. Returned once.
     Finished(ProcessOutput),
-    /// The run failed. Returned once. Nothing attached is left, except after
-    /// `Lost` and `CleanupIncomplete`.
+    /// The run failed. Returned once, except that a retry asked for with
+    /// `Process::kill` after `CleanupIncomplete` returns that error again, with
+    /// no `run`, if it too ends without evidence. Nothing attached is left,
+    /// except after `Lost` and `CleanupIncomplete`.
     Failed(ProcessError),
     /// The run came back as [`ProcessError::CleanupIncomplete`], and there is
     /// still no evidence that everything is gone.

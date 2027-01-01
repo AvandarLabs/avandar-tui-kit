@@ -82,7 +82,7 @@ impl AsyncProcess {
         let cancel = CancelToken::new();
         let has_news = Arc::new(Notify::new());
         let (sender, result) = oneshot::channel();
-        let (is_running, run_ended) = mpsc::channel();
+        let (running_guard, run_ended) = mpsc::channel();
         let driver = Driver {
             process,
             cancel: cancel.clone(),
@@ -91,7 +91,7 @@ impl AsyncProcess {
         };
         let drive_run = move || {
             driver.run();
-            drop(is_running);
+            drop(running_guard);
         };
         let tie = RuntimeTie {
             cancel: cancel.clone(),
@@ -239,7 +239,7 @@ mod tests {
     use super::*;
     use crate::{
         asynchronous::testing::{LONG, on_both_runtimes},
-        process::common::{Listener, fixture},
+        process::common::{Listener, create_fixture_command},
         worker::refusal,
     };
 
@@ -247,7 +247,7 @@ mod tests {
     fn a_run_whose_task_was_discarded_is_cancelled_before_its_driver_goes() {
         let listener = Listener::new();
         // It holds, so only the crate ends it.
-        let command = fixture(&["hold", &listener.address(), "child"]);
+        let command = create_fixture_command(&["hold", &listener.address(), "child"]);
         let settings = ProcessSettings {
             timeout: Some(Duration::ZERO),
             cleanup_budget: LONG,
@@ -255,7 +255,7 @@ mod tests {
         };
         let cancel = CancelToken::new();
         let (sender, mut result) = oneshot::channel();
-        let (is_running, run_ended) = mpsc::channel();
+        let (running_guard, run_ended) = mpsc::channel();
         let driver = Driver {
             process: Process::spawn(command, settings, Instant::now()).unwrap(),
             cancel: cancel.clone(),
@@ -269,7 +269,7 @@ mod tests {
         // The driver runs to its end at the moment it is released.
         release_tied(&hand_over, RuntimeTie { cancel, run_ended }, || {
             driver.run();
-            drop(is_running);
+            drop(running_guard);
         });
 
         let result = result.try_recv().expect("the run has no result");
