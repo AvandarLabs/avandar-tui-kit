@@ -4,6 +4,8 @@ mod axis;
 mod grid;
 mod scale;
 mod smooth;
+#[cfg(test)]
+mod tests;
 
 use avandar_tui_widgets::style::{
     theme::{Paint, Role, Theme},
@@ -298,7 +300,10 @@ impl LinePlot {
         if scale.num_columns < MINIMUM_COLUMNS {
             return Err(ChartFit::TooSmall);
         }
-        let tick_rows = axis::build_tick_rows(&self.ticks, &scale);
+        // The height less the axis and the fewest rows a grid may have.
+        let max_tick_rows = size.height.saturating_sub(MINIMUM_ROWS + 1);
+        let tick_rows = axis::build_tick_rows(&self.ticks, &scale, max_tick_rows.into())
+            .ok_or(ChartFit::TooSmall)?;
         scale.num_rows = size.height.saturating_sub(to_u16(tick_rows.len() + 1));
         if scale.num_rows < MINIMUM_ROWS {
             return Err(ChartFit::TooSmall);

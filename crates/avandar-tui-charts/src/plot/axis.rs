@@ -4,6 +4,12 @@ use avandar_tui_widgets::style::width::{cell_width, text_to_portable};
 
 use super::{PlotTick, scale::Scale};
 
+#[cfg(test)]
+thread_local! {
+    /// The labels placed on this thread, for the tests.
+    pub static PLACED_LABELS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A label and the cells it takes.
 struct PlacedLabel {
     start: usize,
@@ -13,7 +19,8 @@ struct PlacedLabel {
 
 /// The tick rows, each as wide as the plot. The first and the last label come
 /// first, so both ends of the axis are on the first row.
-pub fn build_tick_rows(ticks: &[PlotTick], scale: &Scale) -> Vec<String> {
+/// `None` as soon as they need more than `max_rows`, before any is written.
+pub fn build_tick_rows(ticks: &[PlotTick], scale: &Scale, max_rows: usize) -> Option<Vec<String>> {
     // Only labels that can be placed take a turn, so a skipped one never
     // takes the place of the last.
     let mut labels = ticks
@@ -24,19 +31,21 @@ pub fn build_tick_rows(ticks: &[PlotTick], scale: &Scale) -> Vec<String> {
     let last = labels.next_back();
     let mut rows: Vec<Vec<PlacedLabel>> = Vec::new();
     for label in first.into_iter().chain(last).chain(labels) {
-        match rows.iter_mut().find(|row| has_room(row, &label)) {
-            Some(row) => row.push(label),
-            None => rows.push(vec![label]),
+        match rows.iter().position(|row| has_room(row, &label)) {
+            Some(index) => rows[index].push(label),
+            None if rows.len() < max_rows => rows.push(vec![label]),
+            None => return None,
         }
     }
-    rows.into_iter()
-        .map(|row| write_row(row, usize::from(scale.num_columns)))
-        .collect()
+    let width = usize::from(scale.num_columns);
+    Some(rows.into_iter().map(|row| write_row(row, width)).collect())
 }
 
 /// The label centered on its position and moved inside the plot. `None` when
 /// it is empty or wider than the plot.
 fn place_label(tick: &PlotTick, scale: &Scale) -> Option<PlacedLabel> {
+    #[cfg(test)]
+    PLACED_LABELS.set(PLACED_LABELS.get() + 1);
     let text = text_to_portable(&tick.label).into_owned();
     let width = cell_width(&text);
     let last_start = usize::from(scale.num_columns).checked_sub(width)?;
