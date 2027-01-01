@@ -2,7 +2,7 @@
 //! belongs to the whole process.
 
 use std::panic::{self, AssertUnwindSafe, catch_unwind};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use super::response::{PanicResponse, choose_response, respond_to_panic};
@@ -20,15 +20,24 @@ fn with_hook(test: impl FnOnce(&Recording)) {
     drop(take_background_panics());
     let recording = Recording::default();
     let calls = recording.clone();
+    // The hook in place prints nothing, so what fails the test is kept here:
+    // the last panic of this thread, with its place.
+    let failure = Arc::new(Mutex::new(String::new()));
+    let last_panic = Arc::clone(&failure);
+    let test_thread = thread::current().id();
     let outer_hook = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
         respond_to_panic(info);
         calls.record(PREVIOUS_HOOK);
+        if thread::current().id() == test_thread {
+            *last_panic.lock().unwrap() = info.to_string();
+        }
     }));
     let outcome = catch_unwind(AssertUnwindSafe(|| test(&recording)));
     drop(panic::take_hook());
     panic::set_hook(outer_hook);
     if let Err(payload) = outcome {
+        eprintln!("{}", failure.lock().unwrap());
         panic::resume_unwind(payload);
     }
 }
@@ -317,6 +326,25 @@ fn a_resume_of_a_guard_in_force_takes_the_claim_back() {
     });
 }
 
+/// Keyboard flags count only once written, so a resume that panics in them
+/// holds nothing, and the next restore has to let go of the terminal.
+#[test]
+fn a_restore_after_a_resume_that_panicked_with_nothing_held_leaves_no_owner() {
+    with_hook(|recording| {
+        let settings = TerminalSettings::inline_prompt()
+            .without_step(TerminalStep::RawMode)
+            .without_step(TerminalStep::Paste)
+            .with_step(TerminalStep::KeyboardFlags);
+        let mut guard = recording.enter_on(&settings, UNIX_RULES).unwrap();
+        guard.restore().unwrap();
+        recording.panic_in_takes(&[TerminalStep::KeyboardFlags]);
+        let result = catch_unwind(AssertUnwindSafe(|| guard.resume()));
+        assert!(result.is_err());
+        guard.restore().unwrap();
+        assert_nobody_owns_the_terminal(recording);
+    });
+}
+
 #[test]
 fn installing_twice_calls_the_previous_hook_once() {
     let _terminal = lock_terminal();
@@ -326,8 +354,10 @@ fn installing_twice_calls_the_previous_hook_once() {
     panic::set_hook(Box::new(move |_| calls.record(PREVIOUS_HOOK)));
     install_panic_hook();
     install_panic_hook();
+    let guard = enter(&recording);
     panic_here("once");
     drop(panic::take_hook());
     panic::set_hook(outer_hook);
-    assert_eq!(recording.take_events(), [PREVIOUS_HOOK]);
+    assert_eq!(recording.take_events(), undone_then_previous_hook());
+    assert!(!guard.is_active());
 }

@@ -68,9 +68,7 @@ pub(super) fn remove_session(session_id: SessionId) {
     let removed_session = position.map(|index| sessions.entries.swap_remove(index));
     // A drop may leave a session with steps that failed. Nothing undoes them
     // later, so only the sessions that are left keep an owner.
-    if !sessions.entries.iter().any(|(_, session)| session.is_held()) {
-        set_owner(None);
-    }
+    clear_owner_unless_any_held(&sessions);
     // The app's writer is dropped after the lock is free.
     drop(sessions);
     drop(removed_session);
@@ -124,19 +122,24 @@ fn take_session_steps(session: &mut Session) -> Result<(), TermError> {
 
 /// Undoes the session's steps and returns what could not be undone.
 pub(super) fn undo_steps(session_id: SessionId) -> Vec<StepFailure> {
-    with_session(session_id, |session| {
-        if !session.is_held() {
-            return Vec::new();
-        }
-        let failures = session.undo_steps();
-        clear_owner_unless_held(session);
-        failures
-    })
-    .unwrap_or_default()
+    let mut sessions = lock(&SESSIONS);
+    let failures = sessions
+        .entries
+        .iter_mut()
+        .find(|(entry_id, session)| *entry_id == session_id && session.is_held())
+        .map(|(_, session)| session.undo_steps())
+        .unwrap_or_default();
+    // Also with nothing to undo: a resume that panicked can leave an owner.
+    clear_owner_unless_any_held(&sessions);
+    failures
 }
 
 /// Undoes the steps of whichever guard holds them, for the panic hook. Does
-/// nothing when a guard is at work: its drop follows and does it.
+/// nothing while the sessions are locked, because it must not wait. A guard at
+/// work on the panicking thread is dropped as it unwinds, which undoes them.
+/// A short call on another thread, such as `is_active`, `report` or
+/// `set_paste_enabled`, locks them too: then they stay until `restore` or the
+/// drop.
 pub fn try_undo_active_steps() {
     let mut sessions = match SESSIONS.try_lock() {
         Ok(sessions) => sessions,
@@ -182,6 +185,12 @@ pub fn take_background_panics() -> Vec<BackgroundPanic> {
 
 fn set_owner(owner: Option<ThreadId>) {
     lock(&OWNERSHIP).owner = owner;
+}
+
+fn clear_owner_unless_any_held(sessions: &Sessions) {
+    if !sessions.entries.iter().any(|(_, session)| session.is_held()) {
+        set_owner(None);
+    }
 }
 
 fn clear_owner_unless_held(session: &Session) {

@@ -9,8 +9,8 @@ for the parts around them: a setup that can fail halfway, an app that starts
 other programs, background threads that may panic, and drawing somewhere other
 than standard output.
 
-There are no default features. The only dependency is crossterm 0.29, and Rust
-1.88 is required. The `mouse` feature adds a step that turns on mouse reporting
+There are no default features. The only dependency is crossterm 0.29, plus its own
+`crossterm_winapi` on Windows. Rust 1.88 is required. The `mouse` feature adds a step that turns on mouse reporting
 through `ratatui-mouse`. macOS, Linux and Windows are supported.
 
 ## One guard
