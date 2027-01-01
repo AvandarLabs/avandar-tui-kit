@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 const MOCK_TART_PY: &str = r#"#!/usr/bin/env python3
-import json, os, pathlib, re, socket, sys
+import json, os, pathlib, re, shlex, socket, sys
 
 calls_path = os.environ.get("MOCK_TART_CALLS_FILE", "")
 if calls_path:
@@ -46,7 +46,9 @@ elif subcommand == "exec":
     elif "defaults read com.apple.WindowManager EnableStandardClickToShowDesktop" in guest_cmd:
         print("0")
     elif "_iterm_prefs_updater.py" in guest_cmd:
-        assert (pathlib.Path(shared_dir) / "_iterm_prefs_cfg.json").is_file()
+        updater_line = next(line for line in guest_cmd.splitlines() if "_iterm_prefs_updater.py" in line)
+        config_path = pathlib.PurePosixPath(shlex.split(updater_line)[2])
+        assert (pathlib.Path(shared_dir) / config_path.relative_to("/Volumes/My Shared Files/tuikit")).is_file()
     elif "open -a /Applications/iTerm.app" in guest_cmd and os.environ.get("MOCK_TART_SKIP_PROBE") != "1":
         session_match = re.search(r"/tmp/tuikit_([A-Za-z0-9_]+)\.command", guest_cmd)
         if session_match:
