@@ -130,7 +130,7 @@ fn no_line_comes_after_the_report_that_says_settled() {
     write(&process, "after");
     write(&process, "later");
     let report = process.poll(now + BUDGET);
-    assert!(report.lines.is_empty());
+    assert_eq!(report.lines, [] as [ProcessLine; 0]);
     assert_eq!(report.num_dropped_lines, 0);
 }
 
