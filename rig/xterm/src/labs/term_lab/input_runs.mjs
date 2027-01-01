@@ -1,10 +1,13 @@
-/** The runs that read: pastes and typed keys. */
+/** The runs that read and ask: pastes, typed keys, colors. */
 
 import { createLookStep, createPressStep, createRun, FULL_MODES, PRESSED } from './run_parts.mjs';
 
 export const INPUT_SCENARIO_SUMMARIES = Object.freeze({
   paste: 'A paste arrives as one event, and typed keys stay keys',
   drain: 'Keys typed ahead are thrown away, and Ctrl+Q among them quits',
+  background: 'The background color, or nothing where the terminal does not answer',
+  'background-typing': 'Keys typed while waiting for the color arrive in order',
+  'background-late': 'A late answer is swallowed and still reported',
 });
 
 const LONG_TEXT = Array.from(
@@ -68,7 +71,33 @@ function listDrainRuns(configuration) {
   ];
 }
 
+/** Waits for as long as it takes where an answer is known to come. */
+const waitForAnswer = (measured, milliseconds) => (
+  measured.background_color.answered ? ['--background-wait', String(milliseconds)] : []);
+
+const BACKGROUND_RUN_LISTS = Object.freeze({
+  background: (configuration, measured) => [createRun('background', {
+    args: ['--ask-background', ...waitForAnswer(measured, 10_000)],
+    steps: [createPressStep('b', { kind: 'background', phase: 'again' }), FENCE, createPressStep('q')],
+  })],
+  'background-typing': () => [createRun('background-typing', {
+    args: ['--background-wait', '2000'],
+    steps: [
+      { action: 'hold-background', value: 500 },
+      createPressStep('b', { kind: 'background_query', phase: 'again' }),
+      type('fgh'), createPressStep('Escape', { kind: 'event', event: { code: 'Esc' } }), FENCE, createPressStep('q'),
+    ],
+  })],
+  'background-late': () => [createRun('background-late', {
+    steps: [
+      { action: 'hold-background', value: 500 },
+      createPressStep('b', { kind: 'background', phase: 'late' }), FENCE, createPressStep('q'),
+    ],
+  })],
+});
+
 export const INPUT_RUN_LISTS = Object.freeze({
   paste: listPasteRuns,
   drain: listDrainRuns,
+  ...BACKGROUND_RUN_LISTS,
 });

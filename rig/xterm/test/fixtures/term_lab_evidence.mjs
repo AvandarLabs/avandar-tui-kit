@@ -18,9 +18,10 @@ const SHELL_STATE = {
   activeBuffer: 'normal', isCursorHidden: false, mouseTrackingMode: 'none',
   bracketedPasteMode: false, sendFocusMode: false,
 };
-const MEASURED = {
+export const MEASURED = {
   modes: { bracketed_paste: { after_enable: 'set' } },
   kitty_keyboard: { pushed_flags: null, popped_flags: null },
+  background_color: { answered: true, is_dark: true },
 };
 
 /** The rows of the first frame, on the screen at the first look. */

@@ -18,8 +18,9 @@ Commands:
   runs    Print the scenario's runs, and the steps after each, as one JSON object
   check   Exit 0 when the evidence of one run holds, and 1 with the reason when not
 
-The configuration has 'terminal', 'platform' and 'tmux'. The evidence file has
-'run', 'records', 'looks', 'exitCode', 'configuration' and 'measured'.
+The configuration has 'terminal', 'platform', 'tmux' and 'measured', the answers
+that terminal was measured to give. The evidence file has 'run', 'records',
+'looks', 'exitCode', 'configuration' and 'measured'.
 `;
 
 /** Runs one command and returns its exit code. */
@@ -34,7 +35,8 @@ export function runTermLabCli(argv, { stdout = process.stdout, stderr = process.
     return 2;
   }
   if (command === 'runs') {
-    const runs = listRuns(scenarioName, JSON.parse(configurationJsonOrEvidencePath));
+    const { measured, ...configuration } = JSON.parse(configurationJsonOrEvidencePath);
+    const runs = listRuns(scenarioName, configuration, measured);
     stdout.write(`${JSON.stringify({ runs, stepsAfterExit: STEPS_AFTER_EXIT })}\n`);
     return 0;
   }

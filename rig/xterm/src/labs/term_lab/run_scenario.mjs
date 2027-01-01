@@ -14,7 +14,7 @@ import { listRuns } from './runs.mjs';
 export async function runTermScenario(driver, scenarioName) {
   const { configuration, measured } = driver;
   const reports = [];
-  for (const run of listRuns(scenarioName, configuration)) {
+  for (const run of listRuns(scenarioName, configuration, measured)) {
     // Checked inside the session: a driver keeps the log of a session that
     // failed.
     const evidence = await driver.runLab(run, async (session) => {

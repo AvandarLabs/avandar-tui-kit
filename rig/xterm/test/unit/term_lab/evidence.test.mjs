@@ -5,6 +5,7 @@ import { collectEvidence, isShellState, isShown, matchesPattern } from '../../..
 import { listRuns, listScenarios, SCENARIO_SUMMARIES, TEXTS } from '../../../src/labs/term_lab/runs.mjs';
 import {
   createEvidence, createRecordsAfterExit, createRecordsUntilReady, DIRECT_CONFIGURATION, FRAME_ROWS, LINE_AFTER_EXIT,
+  MEASURED,
 } from '../../fixtures/term_lab_evidence.mjs';
 
 const CONFIGURATIONS = [
@@ -47,7 +48,8 @@ function createFakeSession(records, answers, finalLook) {
 
 test('every run is plain data with a name of its own', () => {
   CONFIGURATIONS.forEach((configuration) => {
-    const runs = listScenarios(configuration.terminal).flatMap(({ name }) => listRuns(name, configuration));
+    const runs = listScenarios(configuration.terminal)
+      .flatMap(({ name }) => listRuns(name, configuration, MEASURED));
     assert.deepEqual(JSON.parse(JSON.stringify(runs)), runs);
     assert.equal(new Set(runs.map((run) => run.name)).size, runs.length);
     assert.ok(runs.every((run) => run.args[0] === '--supervise'));
@@ -58,7 +60,7 @@ test('a terminal gets the scenarios that it can take part in', () => {
   const listNames = (terminal) => listScenarios(terminal).map(({ name }) => name);
   assert.deepEqual(listNames('xterm'), Object.keys(SCENARIO_SUMMARIES));
   const missingInOrca = listNames('xterm').filter((name) => !listNames('orca').includes(name));
-  assert.deepEqual(missingInOrca, ['paste']);
+  assert.deepEqual(missingInOrca, ['paste', 'background-late']);
 });
 
 test('Orca, which sends text only, is asked for no pointer, focus or modified key', () => {

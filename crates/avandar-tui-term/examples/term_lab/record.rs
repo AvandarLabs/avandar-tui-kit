@@ -2,6 +2,7 @@
 
 use std::error::Error;
 
+use avandar_tui_term::colors::BackgroundColor;
 use avandar_tui_term::guard::{GuardReport, SkipReason};
 use avandar_tui_term::panic::BackgroundPanic;
 use crossterm::event::{Event, KeyModifiers};
@@ -59,6 +60,18 @@ pub fn create_event_record(event: &Event) -> Value {
         Event::FocusLost => json!({"kind": "FocusLost"}),
     };
     json!({"kind": "event", "event": fields})
+}
+
+/// The background a question of `phase` brought, or a late answer.
+pub fn create_background_record(phase: &str, color: Option<BackgroundColor>) -> Value {
+    json!({
+        "kind": "background",
+        "phase": phase,
+        "color": color.map(|color| {
+            format!("#{:02x}{:02x}{:02x}", color.red, color.green, color.blue)
+        }),
+        "is_dark": color.map(BackgroundColor::is_dark),
+    })
 }
 
 /// A panic that the toolkit kept for the app.

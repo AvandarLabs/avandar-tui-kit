@@ -4211,7 +4211,7 @@ git commit -m "feat(term): ask for the background and lose no key"
 
 Terminals differ here, so the runs and the checks get what `rig/expected` measured for the configuration.
 
-- [ ] **Step 1: The failing tests**
+- [x] **Step 1: The failing tests**
 
 Extend the landed `MEASURED` in `rig/xterm/test/fixtures/term_lab_evidence.mjs`.
 Export it and add `background_color: { answered: true, is_dark: true }`
@@ -4376,13 +4376,13 @@ test('a late answer comes once, after the wait', () => {
 });
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
 Expected: FAIL, missing background scenarios, including ``TypeError: RUN_LISTS[scenarioName] is not a function``.
 
-- [ ] **Step 3: Runs that know what was measured**
+- [x] **Step 3: Runs that know what was measured**
 
 In `rig/xterm/src/labs/term_lab/input_runs.mjs`, replace:
 
@@ -4539,7 +4539,7 @@ with:
     const runs = listRuns(scenarioName, configuration, measured);
 ```
 
-- [ ] **Step 4: What must hold, and an answer held back**
+- [x] **Step 4: What must hold, and an answer held back**
 
 In `rig/xterm/src/labs/term_lab/input_checks.mjs`, replace:
 
@@ -4649,7 +4649,7 @@ with:
     'hold-background': ({ value }) => bridge.holdBackgroundReply(value),
 ```
 
-- [ ] **Step 5: See them pass, and see the laboratory fail**
+- [x] **Step 5: See them pass, and see the laboratory fail**
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
@@ -4659,7 +4659,7 @@ Run: `just xterm term_lab background`
 
 Expected: FAIL with `Process exited before writing ready sentinel`, because the laboratory does not know `--ask-background`.
 
-- [ ] **Step 6: Ask before the first frame, and again with `b`**
+- [x] **Step 6: Ask before the first frame, and again with `b`**
 
 In `crates/avandar-tui-term/examples/term_lab/args.rs`, replace:
 
@@ -4922,7 +4922,7 @@ with:
         ))
 ```
 
-- [ ] **Step 7: See the scenarios pass, without tmux and in it**
+- [x] **Step 7: See the scenarios pass, without tmux and in it**
 
 ```sh
 for scenario in background background-typing; do
@@ -4935,7 +4935,7 @@ just xterm term_lab background-late
 
 Expected: PASS, seven times.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```sh
 git add crates/avandar-tui-term rig/xterm

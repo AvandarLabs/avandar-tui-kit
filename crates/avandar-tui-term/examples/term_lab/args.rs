@@ -37,6 +37,8 @@ Options:
                               to a file and log what is in it
 
 Input options:
+  --ask-background            Ask for the background color before the first frame
+  --background-wait <ms>      How long to wait for the answer (default: 200)
   --paste-gap <ms>            Join keys that arrive together into a paste, which
                               may pause this long (default: only on Windows, 10)
   --drain-after <number>      How many keys have to be typed before d goes on
@@ -49,7 +51,7 @@ Keys:
   q   Restore and exit             e   Return an error through main
   !   Panic on this thread         t   Panic on another thread in a frame
   s   Run a child program          p   Turn whole pastes on or off
-  F2  Write a fence to the log
+  F2  Write a fence to the log     b   Ask for the background again
   d   Discard what was typed ahead. Ctrl+Q in it quits
 
 Examples:

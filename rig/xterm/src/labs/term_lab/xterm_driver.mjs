@@ -12,6 +12,7 @@ function createActions({ bridge, timeoutMs }) {
     press: ({ value }) => page.keyboard.press(value),
     type: ({ value }) => page.keyboard.type(value),
     paste: ({ value }) => bridge.pasteText(value),
+    'hold-background': ({ value }) => bridge.holdBackgroundReply(value),
     click: async ({ value }) => (
       clickCell(page, await bridge.getTerminalState(timeoutMs), value.column, value.row)),
     blur: () => bridge.blurTerminal(),

@@ -33,6 +33,8 @@ const EVERYWHERE = Object.freeze({
 const LIMITS = Object.freeze({
   // Orca's command line cannot paste.
   paste: { terminals: ['xterm', 'iterm2'] },
+  // Only the browser's terminal can be told to answer late.
+  'background-late': { terminals: ['xterm'], tmux: ['none'], platforms: ['linux', 'macos'] },
 });
 
 /** The scenarios of one kind of terminal, each with where it applies. */
@@ -178,9 +180,9 @@ const RUN_LISTS = Object.freeze({
 });
 
 /**
- * Lists the runs of a scenario in a `{ terminal, platform, tmux }`
- * configuration, for `runTermScenario` and `runTermLabCli`.
+ * Lists the runs of a scenario in a `{ terminal, platform, tmux }` configuration
+ * whose terminal was measured to give the answers in `measured`.
  */
-export function listRuns(scenarioName, configuration) {
-  return RUN_LISTS[scenarioName](configuration);
+export function listRuns(scenarioName, configuration, measured) {
+  return RUN_LISTS[scenarioName](configuration, measured);
 }

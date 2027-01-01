@@ -19,7 +19,10 @@ use super::LabResult;
 use super::args::LabOptions;
 use super::canvas::Canvas;
 use super::log::Log;
-use super::record::{create_background_panic_record, create_event_record, create_guard_record};
+use super::record::{
+    create_background_panic_record, create_background_record, create_event_record,
+    create_guard_record,
+};
 use super::session::lock;
 use super::terminal_state::{count_typed_keys, record_terminal_state};
 use super::writers::{InterruptedWriter, LoggedWriter};
@@ -72,6 +75,9 @@ pub fn run_interface(
         fence_number: 0,
         last_event: "none".to_owned(),
     };
+    if options.input.should_ask_background {
+        interface.ask_background("first")?;
+    }
     interface.draw(false)?;
     log.record_ready()?;
     while interface.handle_next_event()? {}
@@ -90,6 +96,10 @@ impl Interface<'_> {
     /// Waits a while for one event, and says whether to go on.
     fn handle_next_event(&mut self) -> LabResult<bool> {
         let event = self.reader.next_event(TICK)?;
+        if let Some(color) = self.reader.take_late_background() {
+            self.log
+                .record(create_background_record("late", Some(color)))?;
+        }
         event.map_or(Ok(true), |event| self.handle_event(&event))
     }
 
@@ -114,6 +124,7 @@ impl Interface<'_> {
                     is_repaint_due = true;
                 }
                 KeyCode::F(2) => self.write_fence()?,
+                KeyCode::Char('b') => self.ask_background("again")?,
                 KeyCode::Char('d') if self.discard_typed_keys()? => return Ok(false),
                 _ => {}
             }
@@ -156,6 +167,20 @@ impl Interface<'_> {
         self.draw(true)
     }
 
+    /// Asks the terminal, and logs what it said and how long that took.
+    fn ask_background(&mut self, phase: &str) -> LabResult<()> {
+        self.log
+            .record(json!({"kind": "background_query", "phase": phase}))?;
+        let mut writer = self.open_writer("background")?;
+        let settings = self.options.input.create_background_settings();
+        let started_at = Instant::now();
+        let color = self.reader.request_background(&mut writer, &settings)?;
+        let mut record = create_background_record(phase, color);
+        record["waited_ms"] = json!(started_at.elapsed().as_millis());
+        self.log.record(record)?;
+        Ok(())
+    }
+
     /// Waits until the keys to throw away were typed, as a busy app would, and
     /// says whether Ctrl+Q was among them.
     fn discard_typed_keys(&mut self) -> LabResult<bool> {
@@ -179,6 +204,15 @@ impl Interface<'_> {
             "has_force_quit": has_force_quit,
         }))?;
         Ok(has_force_quit)
+    }
+
+    /// Another writer for the same screen, logged under a name of its own.
+    fn open_writer(&self, name: &'static str) -> LabResult<LoggedWriter<TerminalOutput>> {
+        let output = TerminalOutput::open(self.options.screen)?;
+        Ok(LoggedWriter::new(
+            output,
+            self.options.should_log_output.then_some(name),
+        ))
     }
 
     fn run_child(&self) -> LabResult<()> {

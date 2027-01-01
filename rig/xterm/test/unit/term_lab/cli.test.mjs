@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { runTermLabCli } from '../../../src/labs/term_lab/cli.mjs';
 import { listRuns, STEPS_AFTER_EXIT } from '../../../src/labs/term_lab/runs.mjs';
-import { createEvidence, DIRECT_CONFIGURATION } from '../../fixtures/term_lab_evidence.mjs';
+import { createEvidence, DIRECT_CONFIGURATION, MEASURED } from '../../fixtures/term_lab_evidence.mjs';
 
 function runCli(argv) {
   const output = { stdout: '', stderr: '' };
@@ -15,11 +15,14 @@ function runCli(argv) {
 }
 
 test('runs prints what another driver has to do', () => {
-  const { status, stdout } = runCli(['runs', 'app-step', JSON.stringify(DIRECT_CONFIGURATION)]);
-  assert.equal(status, 0);
-  assert.deepEqual(JSON.parse(stdout), {
-    runs: listRuns('app-step', DIRECT_CONFIGURATION), stepsAfterExit: STEPS_AFTER_EXIT,
-  });
+  for (const scenarioName of ['app-step', 'background']) {
+    const configuration = JSON.stringify({ ...DIRECT_CONFIGURATION, measured: MEASURED });
+    const { status, stdout } = runCli(['runs', scenarioName, configuration]);
+    assert.equal(status, 0);
+    assert.deepEqual(JSON.parse(stdout), {
+      runs: listRuns(scenarioName, DIRECT_CONFIGURATION, MEASURED), stepsAfterExit: STEPS_AFTER_EXIT,
+    });
+  }
 });
 
 test('check accepts evidence that holds and says what does not', (context) => {
