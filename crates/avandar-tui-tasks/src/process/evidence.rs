@@ -78,7 +78,7 @@ impl CleanupEvidence {
     /// Only when nobody can ask for another try, nobody waits for this one, the
     /// group was signaled while the child was ours, and the list that the system
     /// does not show is all that is missing.
-    pub const fn may_release_after_abandonment(&self, request: Request, finding: Finding) -> bool {
+    pub const fn may_release_after_abandonment(self, request: Request, finding: Finding) -> bool {
         let is_only_the_list_missing = matches!(
             finding,
             Finding::Ended(Left::Unclear(evidence)) if evidence.is_unavailable()

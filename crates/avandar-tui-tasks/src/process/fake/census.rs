@@ -62,13 +62,18 @@ impl Census {
 
     /// Waits until `is_true`. Returns whether it is.
     pub fn wait_until(&self, is_true: impl Fn(&Counts) -> bool) -> bool {
-        let counts = self.0.counts.lock().unwrap_or_else(PoisonError::into_inner);
-        let (counts, _) = self
+        // The wait gives up only while `is_true` still is not.
+        !self
             .0
             .has_changed
-            .wait_timeout_while(counts, LONG, |counts| !is_true(counts))
-            .unwrap_or_else(PoisonError::into_inner);
-        is_true(&counts)
+            .wait_timeout_while(
+                self.0.counts.lock().unwrap_or_else(PoisonError::into_inner),
+                LONG,
+                |counts| !is_true(counts),
+            )
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .timed_out()
     }
 
     /// Waits until every child is collected and every keeper's thread is gone.

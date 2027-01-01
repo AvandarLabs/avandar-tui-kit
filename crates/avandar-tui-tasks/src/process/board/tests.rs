@@ -72,12 +72,18 @@ fn an_owner_that_lets_go_wakes_the_keeper_though_its_order_stays() {
     let (say_waiting, was_waiting) = mpsc::channel();
     let keeper_board = Arc::clone(&board);
     let keeper = thread::spawn(move || {
-        // Said with the lock held, so a change can only come once this waits.
-        let state = keeper_board.lock();
-        say_waiting.send(()).unwrap();
         // Without a condition, which would also be met after a wait in vain.
-        let waited = keeper_board.has_new_order.wait_timeout(state, LONG);
-        waited.unwrap().1.timed_out()
+        let waited = keeper_board.has_new_order.wait_timeout(
+            {
+                // Said with the lock held, so a change can only come once this
+                // waits.
+                let state = keeper_board.lock();
+                say_waiting.send(()).unwrap();
+                state
+            },
+            LONG,
+        );
+        waited.map(|(_, wait)| wait.timed_out()).unwrap()
     });
     was_waiting.recv_timeout(LONG).unwrap();
 

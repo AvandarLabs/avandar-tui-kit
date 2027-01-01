@@ -148,8 +148,9 @@ pub fn explain_unread_entry(error: &io::Error, mount: Mount) -> ListEvidence {
         (NotFound, Mount::Hiding | Mount::Absent)
         | (PermissionDenied, Mount::Refusing | Mount::Hiding) => ListEvidence::Unavailable,
         // The mount might account for it, and was not read either.
-        (NotFound, Mount::Unread)
-        | (PermissionDenied, Mount::MaybeRefusing | Mount::Unread) => ListEvidence::Unread,
+        (NotFound, Mount::Unread) | (PermissionDenied, Mount::MaybeRefusing | Mount::Unread) => {
+            ListEvidence::Unread
+        }
         _ => ListEvidence::Inconsistent,
     }
 }

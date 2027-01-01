@@ -71,7 +71,9 @@ fn lister_rejects_hidden_users_with_same_owner_init() {
     // The survivor belongs to another user.
     let everybody = [create_first(), create_child(), create_survivor()];
     let listed = create_proc("", &everybody).answer(list_processes);
-    let entries = everybody.iter().map(|stat| table::read_entry_from_stat(stat));
+    let entries = everybody
+        .iter()
+        .map(|stat| table::read_entry_from_stat(stat));
     let entries: Option<Vec<_>> = entries.collect();
     assert_eq!(listed.entries, entries.unwrap());
     assert_eq!(listed.gap, None);
@@ -207,9 +209,15 @@ fn a_read_that_fails_this_time_hides_nothing_that_was_read() {
     let fail = |proc: FakeProc| proc.with_failure("/proc/977/stat", create_passing_kind());
 
     let with_survivor = [create_first(), create_child(), create_survivor()];
-    assert_eq!(find_left(fail(create_proc("", &with_survivor))), Left::Somebody);
+    assert_eq!(
+        find_left(fail(create_proc("", &with_survivor))),
+        Left::Somebody
+    );
     let without_child = [create_first()];
-    assert_eq!(find_left(fail(create_proc("", &without_child))), INCONSISTENT);
+    assert_eq!(
+        find_left(fail(create_proc("", &without_child))),
+        INCONSISTENT
+    );
     let malformed = [create_first(), create_child(), "978 (fixture) S".to_owned()];
     assert_eq!(find_left(fail(create_proc("", &malformed))), INCONSISTENT);
 }

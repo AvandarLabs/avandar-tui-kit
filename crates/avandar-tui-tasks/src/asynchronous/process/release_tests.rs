@@ -21,11 +21,11 @@ fn without_a_free_blocking_thread<Test: Future<Output = ()>>(test: impl FnOnce()
         .unwrap();
     runtime.block_on(async {
         let (say_taken, was_taken) = oneshot::channel();
-        let (give_back, given_back) = mpsc::channel::<()>();
+        let (give_back, until_returned) = mpsc::channel::<()>();
         drop(spawn_blocking(move || {
             say_taken.send(()).unwrap();
             // Ends with the sender, also when the test fails.
-            let _ = given_back.recv();
+            let _ = until_returned.recv();
         }));
         was_taken.await.unwrap();
         timeout(LONG, test()).await.expect("gave up");

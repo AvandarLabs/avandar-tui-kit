@@ -47,10 +47,7 @@ fn assert_proved(fake: &FakeGroup, num_passes: usize) {
     let board = keep_abandoned(fake);
 
     let passes = SIGNAL.repeat(num_passes + 1);
-    assert_eq!(
-        fake.calls(),
-        [&passes[..], &LOOK_AGAIN, &COLLECT].concat()
-    );
+    assert_eq!(fake.calls(), [&passes[..], &LOOK_AGAIN, &COLLECT].concat());
     assert_eq!(board.known().cleanup, Cleanup::Gone);
 }
 
@@ -116,7 +113,13 @@ fn a_list_that_is_gone_or_one_clean_look_settles_nothing() {
         let board = keep_abandoned(&fake);
 
         assert_eq!(board.known().cleanup, Cleanup::Gone);
-        let calls = [&SIGNAL.repeat(2)[..], &LOOK_AGAIN, &SIGNAL, &LOOK_AGAIN, &COLLECT];
+        let calls = [
+            &SIGNAL.repeat(2)[..],
+            &LOOK_AGAIN,
+            &SIGNAL,
+            &LOOK_AGAIN,
+            &COLLECT,
+        ];
         assert_eq!(fake.calls(), calls.concat());
     }
 }
@@ -124,7 +127,11 @@ fn a_list_that_is_gone_or_one_clean_look_settles_nothing() {
 #[test]
 fn a_list_that_was_not_read_once_does_not_keep_the_child() {
     for num_failed in 1..=2 {
-        let lists = [&[UNREAD].repeat(num_failed)[..], &[UNAVAILABLE, Left::Nobody]].concat();
+        let lists = [
+            &[UNREAD].repeat(num_failed)[..],
+            &[UNAVAILABLE, Left::Nobody],
+        ]
+        .concat();
         assert_released(
             &FakeGroup::new(&[create_ended_child()], &lists),
             num_failed + 1,
@@ -160,7 +167,11 @@ fn a_child_lost_on_the_way_out_is_never_touched_again() {
     let ended = create_ended_child();
     for (looks, left, calls) in [
         // Right before the next signal.
-        (&[ended, LOST][..], INCONSISTENT, &["look", "end", "ask", "look"][..]),
+        (
+            &[ended, LOST][..],
+            INCONSISTENT,
+            &["look", "end", "ask", "look"][..],
+        ),
         // Right before the collection.
         (&[ended, LOST], UNAVAILABLE, &["look", "end", "ask", "look"]),
         (&[LOST], UNAVAILABLE, &["look"]),

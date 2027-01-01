@@ -29,5 +29,5 @@ fn the_real_ps_shows_everybody() {
     let listing = list_with("/bin/ps");
 
     assert_eq!(listing.gap, None);
-    assert!(!listing.entries.is_empty());
+    assert_ne!(listing.entries.len(), 0);
 }

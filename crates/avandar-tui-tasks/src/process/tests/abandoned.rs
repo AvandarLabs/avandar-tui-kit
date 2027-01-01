@@ -61,8 +61,12 @@ fn abandoned_runs_collect_once_when_listing_is_unavailable() {
     }
 
     let fakes = [(); NUM_TOGETHER].map(|()| FakeGroup::hidden());
-    let processes = fakes.each_ref().map(|fake| start_and_spend(&mut runs, fake));
-    let boards = processes.each_ref().map(|process| Arc::clone(&process.board));
+    let processes = fakes
+        .each_ref()
+        .map(|fake| start_and_spend(&mut runs, fake));
+    let boards = processes
+        .each_ref()
+        .map(|process| Arc::clone(&process.board));
     let counts = runs.census.counts();
     assert_eq!(counts.live_keepers, NUM_TOGETHER);
     assert_eq!(counts.num_collected, NUM_ONE_BY_ONE);
@@ -114,7 +118,11 @@ fn a_real_child_is_collected_without_proof_except_on_windows() {
     }
     runs.census.wait_until_empty();
     assert_eq!(runs.census.counts().num_collected, 1);
-    let expected = if cfg!(windows) { Cleanup::Gone } else { UNPROVED };
+    let expected = if cfg!(windows) {
+        Cleanup::Gone
+    } else {
+        UNPROVED
+    };
     assert_eq!(board.known().cleanup, expected);
     assert_eq!(board.child_id(), None);
 }

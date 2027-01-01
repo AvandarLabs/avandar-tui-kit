@@ -213,7 +213,13 @@ fn a_child_whose_entry_could_not_be_read_this_time_is_not_missing() {
 
 #[test]
 fn only_macos_doubts_an_empty_group_after_a_signal_that_reached_somebody() {
-    for left in [Left::Nobody, Left::Somebody, UNAVAILABLE, UNREAD, INCONSISTENT] {
+    for left in [
+        Left::Nobody,
+        Left::Somebody,
+        UNAVAILABLE,
+        UNREAD,
+        INCONSISTENT,
+    ] {
         for (is_macos, has_reached_somebody) in
             [(false, false), (false, true), (true, false), (true, true)]
         {
