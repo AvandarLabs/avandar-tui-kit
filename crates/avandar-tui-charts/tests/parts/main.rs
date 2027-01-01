@@ -15,4 +15,5 @@ mod stripe_raster;
 mod support;
 mod table;
 mod table_browse;
+mod table_split;
 mod table_state;

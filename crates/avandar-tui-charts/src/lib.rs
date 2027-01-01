@@ -50,7 +50,7 @@ pub use stripes::{
 };
 pub use table::{
     BrowsedTable, DataTable, DataTableMotion, DataTableOutcome, DataTableState, RecordTable,
-    StackedLabels, TableColumn, TableRow,
+    StackedLabels, TableChartSplit, TableColumn, TableRow, split_table_and_chart,
 };
 pub use widget::ChartWidget;
 
