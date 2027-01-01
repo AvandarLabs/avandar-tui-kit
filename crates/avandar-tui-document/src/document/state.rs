@@ -353,7 +353,7 @@ impl DocumentState {
     }
 
     /// A sideways move leaves a followed column to be shown again.
-    fn recheck_followed_column(&mut self) {
+    const fn recheck_followed_column(&mut self) {
         self.is_reveal_due |= self.followed_column.is_some();
     }
 

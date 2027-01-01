@@ -239,6 +239,9 @@ fn going_to_the_start_of_an_empty_document_is_kept() {
     assert_eq!(state.scroll_offset(), cell(0, 0));
 }
 
+/// A way of moving the view sideways or to an end.
+type Pan = fn(&mut DocumentState);
+
 #[test]
 fn a_followed_column_is_drawn_as_it_is_listed_after_panning() {
     let mut settings = DocumentSettings::default();
@@ -246,7 +249,7 @@ fn a_followed_column_is_drawn_as_it_is_listed_after_panning() {
     settings.text_overflow = LineOverflow::Scroll;
     let size = Size::new(4, 1);
     let theme = dark_theme();
-    let moves: [(u32, fn(&mut DocumentState)); 4] = [
+    let moves: [(u32, Pan); 4] = [
         (0, |state| {
             let _ = state.apply(DocumentMotion::Right(3));
         }),
@@ -265,7 +268,11 @@ fn a_followed_column_is_drawn_as_it_is_listed_after_panning() {
         let listed = lines_to_text(&state.to_lines(size, &theme));
         let mut buffer = Buffer::empty(Rect::new(0, 0, 4, 1));
         state.to_widget_mut(&theme).render(buffer.area, &mut buffer);
-        let drawn: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
+        let drawn: String = buffer
+            .content
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
         assert_eq!(listed, [drawn], "move {index}");
         state.follow_column(None);
         state.lay_out(size, &theme);

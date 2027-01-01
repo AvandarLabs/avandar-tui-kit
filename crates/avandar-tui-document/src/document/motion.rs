@@ -301,7 +301,10 @@ impl CursorSpace<'_> {
             .flat_map(|line| self.words_of(line).rev())
             .filter(|word| *word < from)
             .nth(index);
-        let start = || self.first_place_from(0).map_or(from, |first| first.min(from));
+        let start = || {
+            self.first_place_from(0)
+                .map_or(from, |first| first.min(from))
+        };
         move_to(cursor, word.unwrap_or_else(start))
     }
 
