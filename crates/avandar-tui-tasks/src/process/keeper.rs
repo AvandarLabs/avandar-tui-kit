@@ -102,8 +102,8 @@ mod tests {
     use crate::process::{
         common::LONG,
         decision::Cleanup,
-        group::Look,
         fake::FakeGroup,
+        group::Look,
         settings::{ProcessSettings, StreamMode},
     };
 
