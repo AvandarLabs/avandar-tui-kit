@@ -180,8 +180,10 @@ fn create_border_text(
     // Two corners and the two spaces.
     let text = truncate_to_width(text, usize::from(width.saturating_sub(4)));
     // ratatui draws the text over the border, which would shine through.
-    let clean = Style::new()
+    let mut clean = Style::new()
         .fg(Color::Reset)
         .remove_modifier(border_style.add_modifier);
+    // A background of the border's would hide the text. The text's own stays.
+    clean.bg = border_style.bg.map(|_| Color::Reset);
     (!text.is_empty()).then(|| Span::styled(format!(" {text} "), clean.patch(style)))
 }

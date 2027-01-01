@@ -113,14 +113,38 @@ fn title_and_hint_are_cut_to_the_border() {
 
 #[test]
 fn the_border_does_not_shine_through_the_title() {
-    let theme = Theme::from_palette(Palette::Unknown)
-        .with_role(Role::Muted, Style::new().fg(Color::Blue).dim())
-        .with_role(Role::Heading, Style::new().bold());
-    let buffer = draw_panel(&Panel::new("Menu"), 14, &theme);
-    let title = &buffer[(2, 0)];
-    assert_eq!((title.fg, title.modifier), (Color::Reset, Modifier::BOLD));
-    let border = &buffer[(12, 0)];
-    assert_eq!((border.fg, border.modifier), (Color::Blue, Modifier::DIM));
+    let border_style = Style::new().fg(Color::Blue).bg(Color::Red).dim();
+    let own_style = Style::new().bg(Color::Green).bold();
+    for (is_focused, border_role) in [(false, Role::Muted), (true, Role::Accent)] {
+        for (title_style, title_bg) in [
+            (Style::new().bold(), Color::Reset),
+            (own_style, Color::Green),
+        ] {
+            let theme = Theme::from_palette(Palette::Unknown)
+                .with_role(Role::Muted, Style::new())
+                .with_role(border_role, border_style)
+                .with_role(Role::Heading, title_style);
+            let panel = Panel::new("Menu").with_focus(is_focused);
+            let buffer = draw_panel(&panel, 14, &theme);
+            let title = &buffer[(2, 0)];
+            assert_eq!((title.fg, title.bg), (Color::Reset, title_bg));
+            assert_eq!(title.modifier, Modifier::BOLD);
+            let border = &buffer[(12, 0)];
+            assert_eq!((border.fg, border.bg), (Color::Blue, Color::Red));
+            assert_eq!(border.modifier, Modifier::DIM);
+        }
+        // The hint is `Muted`, which is also the border without the focus.
+        if is_focused {
+            let theme = Theme::from_palette(Palette::Unknown)
+                .with_role(border_role, border_style)
+                .with_role(Role::Muted, own_style);
+            let panel = Panel::new("").with_hint("Esc").with_focus(true);
+            assert_eq!(draw_panel(&panel, 14, &theme)[(2, 2)].bg, Color::Green);
+            let theme = theme.with_role(Role::Muted, Style::new());
+            let hint_bg = draw_panel(&panel, 14, &theme)[(2, 2)].bg;
+            assert_eq!(hint_bg, Color::Reset);
+        }
+    }
 }
 
 #[test]
