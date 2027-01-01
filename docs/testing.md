@@ -381,7 +381,9 @@ exit status and without `started` is reported with "the pane command never
 started", which under `tmux` also covers a `tmux` that failed to start. Then,
 and after a missing exit status or a failed wait for the exit, `screen.json`
 holds what `orca terminal read` returned before the terminal was closed, or the
-read's error. It may be empty. A `capability_probe` batch in full tmux also writes one
+read's error. It may be empty. Why a pane's shell has sometimes run a damaged
+command line, so that the program never started, is
+[not yet known](tmux-color-answers.md). A `capability_probe` batch in full tmux also writes one
 `ATK30_INTERVAL <ready_ns> <end_ns>` line to stderr, and fails without both
 times (see the [procedure](tmux-color-answers.md)).
 

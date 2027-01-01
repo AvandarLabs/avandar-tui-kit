@@ -35,3 +35,4 @@ Found while building slice `m3-term-guard`. Six loaded Orca capability probe run
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 cause not found, stays open. In all six earlier failures the terminal's shell ran a damaged command line, so the program never started. The 1024-byte line limit is ruled out. The runner now records diagnostics (`4312f9e`, `5b9dd01`), and 200 loaded runs at `cee2c0d` passed, which does not show a fix. Details and the next step: [what is known](../../tmux-color-answers.md).

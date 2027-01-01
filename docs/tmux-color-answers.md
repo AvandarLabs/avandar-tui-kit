@@ -23,28 +23,67 @@ iTerm2 VM probes with both palette fences around every clipboard write.
 Keep the first failure for diagnosis. Land the fixes and proof and
 verify them on the input base before beginning input work.
 
+Note (2027-01-01): ATK-68 is fixed on the feature branch and not yet
+landed. The cause of ATK-72 is not found, so this bar cannot be met yet.
+A group of four Orca probes can also fail it on overlap alone (below).
+
 ## What is known
+
+As of 2027-01-01. Input work stays blocked.
 
 | | Orca, OSC 11 background query | iTerm2, OSC 4 palette query |
 | --- | --- | --- |
 | Mechanism | Demonstrated: tmux 3.8 drops a pane's query while the attached terminal has not reported its background color, and never answers it later | Not demonstrated |
 | Link to the recorded failures | Inferred | None shown |
-| Repair | A gate in the rig, commit `7f84eaa` | None |
+| Repair | A gate in the rig, commit `7f84eaa`, which requires a complete answer since `19c3371` | None |
+| Latest runs | 200 loaded runs, all passed; every tmux run got the color | 44 full tmux VM runs, no fence failed |
 | The 20 runs of the completion bar | Not run | Not run |
+
+The proof series was not run: one loss is undemonstrated and the missing
+exit status (ATK-72) has no known cause.
 
 ### Orca
 
 The loss was shown with a fake terminal, and by holding Orca's answer back: 12 of
 12 probes went unanswered before the fix and were answered after it. The gate
 (`rig/orca/labs/support/color_gate.mjs`) starts the program only once tmux
-answers a background query, which fixes that loss.
+answers a background query, which fixes that loss. The tests "under tmux the
+program starts only behind the color wait" and "the pane marks its ready time
+before the program and its end time after it" fail when the gate is removed from
+the typed command.
 
 That this is what happened in the recorded misses is inferred. 670 runs without
 the fix never missed, and no original failing report exists. **A probe that times
 out after the gate has passed means another cause.**
 
-Six loaded runs without the fix, in two bursts, ended with "exited without
-recording an exit status". The cause is unknown.
+The gate used to accept an incomplete color value. Since `19c3371` it requires
+all three channels, ended by BEL or ST, and the device reply (ATK-68).
+
+In 200 loaded runs at `cee2c0d` (120 full tmux, 40 stock tmux, 40 without tmux)
+every run passed and every tmux run got the background color. In one of the 30
+full tmux groups the four live intervals, 137 to 454 ms long, did not all
+overlap. The proof series as written can therefore fail on overlap even when
+every probe passes.
+
+### Missing exit status (ATK-72)
+
+Six loaded runs ended "exited without recording an exit status". In all six the
+terminal's shell ran a damaged command line: the tail of its own typed command
+joined to an earlier runner's command. The program never ran, `exit` ran, and
+the wait for the exit was correctly satisfied.
+
+**Why the input was damaged is not shown.** The 1024-byte terminal line limit is
+ruled out: the damaged commands were 434 to 512 bytes, and a check on a local
+pseudoterminal showed that the observed damage does not match an overflow.
+
+The runner now records the command, the session times, a start marker and, on a
+failure, the terminal screen, and reports "the pane command never started"
+apart from a missing status (`4312f9e`, `5b9dd01`). The 200 loaded runs above
+included no such failure. Their commands and runner differ from those of the
+six failures, since the gate was added, so this does not show that it is fixed.
+
+To settle it: capture what the shell's line editor receives, and its keymap, at
+the moment of a failure.
 
 ### iTerm2
 
@@ -59,6 +98,21 @@ The runner asked again and recovered every time, so none of these is the recorde
 failure. A fake terminal that answers every query after 700 ms reproduces the
 recorded error text, which shows that slow answers could cause it and not that
 they did.
+
+The runner now records every query and reply with wall and monotonic times and
+prints `ATK30_TRIP`, `ATK30_FENCES` and `ATK30_TRACE` lines (`043a361`,
+`cee2c0d`, `100661e`). 44 full tmux VM runs at `100661e` had 132 fenced
+sessions and 396 round trips, with no second question. The median latency was
+about 130 ms and the maximum 310 ms, and no fence failed. One run failed later,
+in its interactive scenario on the left drag: the pointer was recorded at other
+cells than those dragged. That is not the fence.
+
+A headless check with tmux 3.8a and a fake outer terminal showed reply orders
+that are sufficient to exhaust the fence: each reply held until the next query,
+while no client ever attached. This does not show what happened in the recorded
+failure.
+
+To settle it: a VM trace of a run in which a whole fence deadline runs out.
 
 ## The procedure
 
