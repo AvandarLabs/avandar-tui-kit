@@ -21,6 +21,18 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = []
+# Child processes that are owned until they are proved gone.
+process = ["dep:rustix", "dep:process-wrap"]
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+process-wrap = { workspace = true, optional = true }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "process_fixture"
+required-features = ["process"]

@@ -56,6 +56,8 @@ pub mod error;
 pub mod input_queue;
 pub mod jobs;
 pub mod last_good;
+#[cfg(feature = "process")]
+pub mod process;
 mod slot;
 pub mod task;
 pub mod watch;
