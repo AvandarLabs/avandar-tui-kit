@@ -4,7 +4,7 @@
 
 mod common;
 
-use std::{sync::mpsc, thread, time::Duration};
+use std::{process::Command, sync::mpsc, thread, time::Duration};
 
 use avandar_tui_tasks::{AsyncProcess, ProcessError, ProcessSettings, ProcessStream, StreamMode};
 use common::{Family, LONG, Listener, fixture};
@@ -220,6 +220,26 @@ fn a_run_whose_runtime_never_ran_it_is_cancelled() {
         let error = within(process.finish()).await;
         assert!(matches!(error, Err(ProcessError::Cancelled)));
     });
+}
+
+#[test]
+fn a_child_that_fails_to_start_holds_no_thread() {
+    for runtime in create_runtimes() {
+        let command = Command::new("avandar-tui-tasks-no-such-program");
+        let guard = runtime.enter();
+        let error = AsyncProcess::spawn(command, patient()).unwrap_err();
+        drop(guard);
+        assert!(matches!(error, ProcessError::Start { .. }));
+
+        // A runtime waits for its blocking threads, so one that still waits
+        // for a child would hold this drop for ever.
+        let (send, receive) = mpsc::channel();
+        thread::spawn(move || {
+            drop(runtime);
+            send.send(())
+        });
+        receive.recv_timeout(LONG).expect("the runtime did not end");
+    }
 }
 
 #[test]

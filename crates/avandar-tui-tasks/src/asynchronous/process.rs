@@ -50,7 +50,9 @@ impl AsyncProcess {
     /// # Errors
     ///
     /// [`ProcessError::NoRuntime`] outside a runtime, or
-    /// [`ProcessError::Start`], also when no thread could be started.
+    /// [`ProcessError::Start`], also when no thread could be started. When
+    /// the system refuses tokio a thread, the app's panic hook has run on the
+    /// calling thread.
     pub fn spawn(command: Command, settings: ProcessSettings) -> Result<Self, ProcessError> {
         let Ok(runtime) = Handle::try_current() else {
             // The command may hold the app's values, and dropping them may

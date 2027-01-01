@@ -168,6 +168,9 @@ panics there, the panic is swallowed, but the hook has run on that thread. If
 the app's hook gives the terminal back, the app must set it up again
 afterwards. The same holds for what the lanes do with a job on the app's
 thread: copying its request, and dropping its request, target or lane name.
+The same holds for `AsyncProcess::spawn` when the system refuses tokio a
+thread: the hook runs on the calling thread, and the app gets
+`ProcessError::Start`.
 
 ## What is not contained
 
