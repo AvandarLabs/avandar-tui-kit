@@ -28,10 +28,10 @@ setup_theme() {
   fi
 }
 
-# Prints every lab with its scenarios, or only the names when Node is missing.
+# Prints every lab with its scenarios, or only the names when they cannot be read.
 print_labs() {
   local lab_path lab_name
-  if command -v node >/dev/null 2>&1; then node "$script_directory/run_lab.mjs" list; return; fi
+  if command -v node >/dev/null 2>&1 && node "$script_directory/run_lab.mjs" list; then return; fi
   for lab_path in "$script_directory"/labs/*.mjs; do
     lab_name="${lab_path##*/}"; printf '  %s\n' "${lab_name%.mjs}"
   done
@@ -90,7 +90,6 @@ done
 setup_theme 2
 
 log_info() { printf '%s==>%s %s\n' "$COLOR_ACCENT" "$COLOR_RESET" "$1" >&2; }
-log_success() { printf '%s✅ %s%s\n' "$COLOR_SUCCESS" "$1" "$COLOR_RESET" >&2; }
 
 fail_error() {
   printf '%s❌ run.sh: %s%s\n' "$COLOR_ERROR" "$1" "$COLOR_RESET" >&2
@@ -269,7 +268,9 @@ binary_path="$target_directory/debug/examples/$program_name"
   "Verify that '$program_name' is declared as an example in the Cargo workspace."
 
 log_info "Running '$program_name' in an unfocused Orca terminal (tmux: ${tmux_mode:-none})..."
-node "$script_directory/run_lab.mjs" run "$program_name" "$scenario_name" "${tmux_mode:-none}" \
+# Node replaces this shell, so a signal for the runner reaches the process that
+# holds the terminal. It prints the last line in place of this script.
+export TUIKIT_ORCA_DONE_LINE="${COLOR_SUCCESS}✅ Completed '$program_name' in unfocused Orca terminal.${COLOR_RESET}"
+exec node "$script_directory/run_lab.mjs" run "$program_name" "$scenario_name" "${tmux_mode:-none}" \
   "$timeout_milliseconds" "$orca_binary" "$tmux_binary" "$binary_path" \
   ${forwarded_arguments[@]+"${forwarded_arguments[@]}"}
-log_success "Completed '$program_name' in unfocused Orca terminal."

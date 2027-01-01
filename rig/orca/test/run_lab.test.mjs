@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -64,6 +64,15 @@ test('help wins over other arguments, and missing arguments fail without work', 
   }
 });
 
+test("a help flag among the program's own arguments is the program's", () => {
+  for (const helpFlag of ['--help', '-h']) {
+    const run = runCli('run', 'custom_example', 'passthrough', 'none', '1000', '/no/orca', '', '/no/binary', helpFlag);
+    assert.equal(run.status, 1, helpFlag);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /\/no\/orca/);
+  }
+});
+
 test('the help list names the options each program takes', async () => {
   const labList = await formatLabList();
   for (const option of ['--osc52 <token>', '--osc52-form <auto|plain|tmux|both>', '--push-kitty',
@@ -89,4 +98,70 @@ test('labs are listed and described with no package of the xterm.js harness inst
   assert.equal(JSON.parse(runCopy(describeScript, 'capability_probe')).package, 'rig-probe');
   assert.equal(JSON.parse(runCopy(describeScript, 'custom_example')).defaultScenario, 'passthrough');
   assert.match(runCopy(path.join('orca', 'run_lab.mjs'), 'list'), /mouse_lab: /);
+});
+
+function createLabDirectory(t, files) {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'tuikit-orca-labs-')));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  for (const [name, source] of Object.entries(files)) writeFileSync(path.join(directory, name), source);
+  return directory;
+}
+
+test('all runs what applies in file order, and keys each result by its scenario', async (t) => {
+  const directory = createLabDirectory(t, { 'ordered.mjs': `
+    const scenario = (name, isInAll, tmux) => ({ summary: name, isInAll, tmux, run: async (runtime) => {
+      runtime.calls.push(name);
+      return [{ name }];
+    } });
+    export default { summary: 'Order', defaultScenario: 'second', scenarios: {
+      second: scenario('second', true, ['none']),
+      first: scenario('first', true, ['none']),
+      alone: scenario('alone', false, ['none']),
+      piped: scenario('piped', true, ['full']),
+    } };
+  ` });
+  const calls = [];
+  const all = await selectScenario('ordered', 'all', 'none', directory);
+  const result = await all.run({ calls });
+  assert.deepEqual(calls, ['second', 'first']);
+  assert.deepEqual(Object.keys(result), ['scenario', 'second', 'first']);
+  assert.deepEqual(result, { scenario: 'all', second: [{ name: 'second' }], first: [{ name: 'first' }] });
+});
+
+test('a lab file that cannot be loaded or lacks a field is named', async (t) => {
+  const lab = (fields) => `export default { summary: 's', defaultScenario: 'one', scenarios: {
+    one: { summary: 's', isInAll: true, tmux: ['none'], run() {} } }, ${fields} };`;
+  const broken = {
+    syntax: 'export default {',
+    empty: '',
+    summary: lab('summary: 3'),
+    defaultScenario: lab("defaultScenario: 'two'"),
+    scenarios: lab('scenarios: null'),
+    run: lab("scenarios: { one: { summary: 's', isInAll: true, tmux: ['none'] } }"),
+  };
+  for (const [name, source] of Object.entries(broken)) {
+    const directory = createLabDirectory(t, { [`${name}.mjs`]: source });
+    const namesFile = new RegExp(`rig/orca/labs/${name}\\.mjs`);
+    await assert.rejects(selectScenario(name, '', 'none', directory), namesFile, name);
+    await assert.rejects(formatLabList(directory), namesFile, name);
+  }
+});
+
+test('a broken lab file leaves help and usage errors of run.sh working', {
+  skip: process.platform === 'win32' && 'run.sh needs bash and Unix paths',
+}, (t) => {
+  const directory = createLabDirectory(t, {});
+  for (const copied of ['orca', path.join('xterm', 'src')]) {
+    cpSync(path.join(RIG_DIRECTORY, copied), path.join(directory, 'rig', copied), { recursive: true });
+  }
+  writeFileSync(path.join(directory, 'rig', 'orca', 'labs', 'broken.mjs'), 'export default {');
+  const runCopy = (...cliArgs) => spawnSync(path.join(directory, 'rig', 'orca', 'run.sh'), cliArgs, { encoding: 'utf8' });
+  const help = runCopy('--help');
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /^ {2}broken$/m);
+  assert.match(help.stdout, /just orca capability_probe/);
+  assert.match(help.stderr, /rig\/orca\/labs\/broken\.mjs/);
+  const usage = runCopy();
+  assert.equal(usage.status, 2, usage.stderr);
+  assert.match(usage.stderr, /Missing required <program> argument/);
 });

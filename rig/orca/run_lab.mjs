@@ -31,7 +31,11 @@ Arguments:
   <tmux-cli>             tmux executable, or an empty string with <tmux> none
 
 Options:
-  -h, --help             Show this help text on stdout and exit 0
+  -h, --help             Show this help text on stdout and exit 0. After <binary>
+                         it is one of [program_args...]
+
+Environment:
+  TUIKIT_ORCA_DONE_LINE  Line for stderr after a run that succeeded
 
 Streams:
   stdout                 JSON lines: the records of a scenario, or its result
@@ -59,7 +63,33 @@ async function readLab(program, directory) {
       `Add 'rig/orca/labs/${program}.mjs', or drive the program yourself with '--interactive'.`,
     );
   }
-  return (await import(pathToFileURL(path.join(directory, `${program}.mjs`)).href)).default;
+  let lab;
+  try {
+    lab = (await import(pathToFileURL(path.join(directory, `${program}.mjs`)).href)).default;
+  } catch (error) {
+    throw createLabFileError(program, `cannot be loaded: ${error.message}`);
+  }
+  const badField = findBadField(lab);
+  if (badField !== null) throw createLabFileError(program, `has a missing or invalid '${badField}'`);
+  return lab;
+}
+
+function createLabFileError(program, problem) {
+  return Object.assign(new Error(`rig/orca/labs/${program}.mjs ${problem}`),
+    { recoveryHint: 'Correct that lab file, then retry.' });
+}
+
+/** Returns the first field of `lab` that is missing or of the wrong kind, or null. */
+function findBadField(lab) {
+  if (typeof lab?.summary !== 'string') return 'summary';
+  if (typeof lab.scenarios !== 'object' || lab.scenarios === null) return 'scenarios';
+  for (const [scenarioName, scenario] of Object.entries(lab.scenarios)) {
+    const isComplete = typeof scenario?.summary === 'string' && typeof scenario.isInAll === 'boolean'
+      && Array.isArray(scenario.tmux) && typeof scenario.run === 'function';
+    if (!isComplete) return `scenarios.${scenarioName}`;
+  }
+  const isKnownDefault = lab.defaultScenario === 'all' || Object.hasOwn(lab.scenarios, lab.defaultScenario);
+  return isKnownDefault ? null : 'defaultScenario';
 }
 
 const passthrough = Object.freeze({
@@ -132,11 +162,15 @@ async function runCommand([command, program, scenarioName, tmuxName, ...rest]) {
     tmuxMode: tmuxName === 'none' ? null : tmuxName, timeoutMs: Number(timeoutText),
   });
   const records = Array.isArray(result) ? result : [result];
-  return process.stdout.write(records.map((record) => `${JSON.stringify(record)}\n`).join(''));
+  process.stdout.write(records.map((record) => `${JSON.stringify(record)}\n`).join(''));
+  const doneLine = process.env.TUIKIT_ORCA_DONE_LINE;
+  return doneLine ? process.stderr.write(`${doneLine}\n`) : true;
 }
 
 async function main(argv) {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  // Everything after the binary of `run` belongs to the program.
+  const ownArgs = argv[0] === 'run' ? argv.slice(0, 8) : argv;
+  if (ownArgs.includes('-h') || ownArgs.includes('--help')) {
     process.stdout.write(HELP_TEXT);
     return 0;
   }
@@ -144,11 +178,16 @@ async function main(argv) {
     await runCommand(argv);
     return 0;
   } catch (error) {
-    process.stderr.write(`\u274c run_lab.mjs: ${error.message}\n  \u26a0\ufe0f ${error.recoveryHint ?? 'Read the output above.'}\n`);
+    const report = `\u274c run_lab.mjs: ${error.message}\n  \u26a0\ufe0f ${error.recoveryHint ?? 'Read the output above.'}\n`;
+    // A stopped run still has waits pending, which would keep Node alive.
+    if (error.isStop) return process.stderr.write(report, () => process.exit(1));
+    process.stderr.write(report);
     return error instanceof LabUsageError ? 2 : 1;
   }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === MODULE_FILE_PATH) {
+  // The terminal that showed stderr may be gone by the time the run is stopped.
+  process.stderr.on('error', () => {});
   process.exitCode = await main(process.argv.slice(2));
 }

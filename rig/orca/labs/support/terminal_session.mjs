@@ -1,12 +1,11 @@
 /** One program in an unfocused Orca terminal, alone or in a private tmux server. */
 
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 
 import {
   buildReadySentinelPath,
@@ -14,19 +13,43 @@ import {
   waitForLogRecords,
 } from '../../../xterm/src/ready_waiter.mjs';
 
-const execute = promisify(execFile);
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..',
 );
-const MAXIMUM_REPLY_BYTES = 4 * 1024 * 1024;
 
 const quote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 
-/** Talks to one Orca command line, which is asked for JSON every time. */
-export function createOrcaDriver({ orcaBinary, title, timeoutMs }) {
+/**
+ * Returns what `binary` printed. It runs in a process group of its own, so a
+ * signal for the runner's group cannot cut off a call that opens or closes a terminal.
+ */
+function runInOwnGroup(binary, binaryArgs, { timeoutMs, abortSignal }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(binary, binaryArgs, {
+      detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: timeoutMs, signal: abortSignal,
+    });
+    const output = { stdout: '', stderr: '' };
+    for (const streamName of ['stdout', 'stderr']) {
+      child[streamName].setEncoding('utf8').on('data', (text) => { output[streamName] += text; });
+    }
+    child.on('error', reject);
+    child.on('close', (status) => {
+      if (status === 0) resolve(output.stdout);
+      else reject(new Error(`Command failed: ${binary} ${binaryArgs.join(' ')}\n${output.stderr}`));
+    });
+  });
+}
+
+/**
+ * Talks to one Orca command line, which is asked for JSON every time.
+ * `abortSignal` cuts off every call except the two that open and close a terminal.
+ */
+export function createOrcaDriver({ orcaBinary, title, timeoutMs, abortSignal }) {
   const call = async (callArgs, callTimeoutMs = timeoutMs) => {
-    const { stdout } = await execute(orcaBinary, ['terminal', ...callArgs, '--json'],
-      { maxBuffer: MAXIMUM_REPLY_BYTES, timeout: callTimeoutMs });
+    const isEssential = ['create', 'close'].includes(callArgs[0]);
+    const stdout = await runInOwnGroup(orcaBinary, ['terminal', ...callArgs, '--json'],
+      { timeoutMs: callTimeoutMs, abortSignal: isEssential ? undefined : abortSignal });
     const reply = JSON.parse(stdout);
     assert.notEqual(reply.ok, false, `orca terminal ${callArgs[0]} failed`);
     return reply.result;
@@ -113,46 +136,84 @@ function createSessionHandle(runtime, driver, terminalHandle, paths, socketName)
   };
 }
 
-/** Fails `work` when the runner is told to stop, so its terminal is still closed. */
-async function failOnSignal(work) {
-  let stop = () => {};
+/** Why a run ended that was told to stop. `isStop` lets the caller exit at once. */
+class StoppedError extends Error {
+  constructor(signalName) {
+    super(`stopped by ${signalName}`);
+    this.isStop = true;
+  }
+}
+
+/**
+ * Catches the signals that would end the runner until `release` is called.
+ * The first one aborts `signal` and rejects `stopped`.
+ */
+function watchStopSignals() {
+  const controller = new AbortController();
+  const stop = (signalName) => {
+    if (controller.signal.aborted) return;
+    process.stderr.write(`\u26a0\ufe0f stopping on ${signalName}, closing the Orca terminal\n`);
+    controller.abort(new StoppedError(signalName));
+  };
   const stopped = new Promise((_, reject) => {
-    stop = (signalName) => reject(new Error(`stopped by ${signalName}`));
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
   });
-  const signalNames = ['SIGINT', 'SIGTERM'];
+  stopped.catch(() => {});
+  const signalNames = ['SIGHUP', 'SIGINT', 'SIGTERM'];
   signalNames.forEach((signalName) => process.on(signalName, stop));
+  return {
+    signal: controller.signal,
+    stopped,
+    release: () => signalNames.forEach((signalName) => process.off(signalName, stop)),
+  };
+}
+
+/** Removes the tmux server and closes the terminal. A failure of either is only reported. */
+async function closeSession(driver, terminalHandle, { tmuxBinary }, socketName) {
   try {
-    return await Promise.race([work, stopped]);
+    if (socketName !== null) killTmuxServer(tmuxBinary, socketName);
+  } catch (error) {
+    process.stderr.write(`\u26a0\ufe0f Could not remove the tmux server '${socketName}': ${error.message}\n`);
   } finally {
-    signalNames.forEach((signalName) => process.off(signalName, stop));
+    if (terminalHandle !== null) {
+      await driver.close(terminalHandle).catch((error) => process.stderr.write(
+        `\u26a0\ufe0f Could not close the Orca terminal '${terminalHandle}': ${error.message}\n`
+        + `  Close it with 'orca terminal close --terminal ${terminalHandle} --tab'.\n`));
+    }
   }
 }
 
 /**
  * Runs `runtime.binaryPath` with a managed log and `programArgs` in a new Orca
  * terminal and passes the session to `runWithSession`. The terminal and tmux are
- * always closed. The log stays on disk only after a failure, which names it.
+ * closed also when a signal stops the runner. The log stays on disk only after a
+ * failure, which names it.
  */
 export async function withOrcaSession(runtime, programArgs, runWithSession) {
-  const driver = runtime.driver ?? createOrcaDriver({ ...runtime, title: `probe:${runtime.program}` });
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'tuikit-orca.'));
   const paths = { logPath: path.join(directory, 'probe.jsonl'), exitPath: path.join(directory, 'exit_code') };
   const socketName = runtime.tmuxMode === null ? null : `tuikit-orca-${process.pid}-${Date.now().toString(36)}`;
   const programCommand = buildProgramCommand({ binaryPath: runtime.binaryPath, programArgs }, paths);
   const command = socketName === null ? programCommand : wrapInTmux(programCommand, runtime, socketName);
+  const stopWatch = watchStopSignals();
+  const driver = runtime.driver ?? createOrcaDriver(
+    { ...runtime, title: `probe:${runtime.program}`, abortSignal: stopWatch.signal });
   let terminalHandle = null;
   try {
     terminalHandle = await driver.create(`${command}; exit`);
+    // A signal during `create` waited for the handle, so the terminal can be closed.
+    stopWatch.signal.throwIfAborted();
     const session = createSessionHandle(runtime, driver, terminalHandle, paths, socketName);
-    const result = await failOnSignal(runWithSession(session));
+    const result = await Promise.race([runWithSession(session), stopWatch.stopped]);
     fs.rmSync(directory, { recursive: true, force: true });
     return result;
   } catch (error) {
-    error.recoveryHint ??= `Inspect the preserved log in '${directory}', and Orca with 'orca status --json'.`;
-    throw error;
+    const failure = stopWatch.signal.aborted ? stopWatch.signal.reason : error;
+    failure.recoveryHint ??= `Inspect the preserved log in '${directory}', and Orca with 'orca status --json'.`;
+    throw failure;
   } finally {
-    if (socketName !== null) killTmuxServer(runtime.tmuxBinary, socketName);
-    if (terminalHandle !== null) await driver.close(terminalHandle).catch(() => {});
+    await closeSession(driver, terminalHandle, runtime, socketName);
+    stopWatch.release();
   }
 }
 
