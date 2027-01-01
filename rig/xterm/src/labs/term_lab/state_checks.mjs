@@ -42,13 +42,17 @@ function checkAnsweredModes(modes, steps, phase) {
 }
 
 /**
- * Checks what the terminal answered about each step of `steps`, which says for
- * each whether it is in force, or `null` for one that is not checked.
+ * Checks what the terminal answered in one state record about each step of `steps`,
+ * which says for each whether it is in force, or `null` for one that is not checked.
  */
-export function checkAnswers(evidence, phase, steps) {
-  const { modes } = findRecord(evidence.records, 'terminal_state', phase);
+export function checkStateAnswers(evidence, { modes }, phase, steps) {
   if (isModeAnswered(evidence)) checkAnsweredModes(modes, steps, phase);
   else assert.deepEqual(modes, {}, `${phase}: this terminal was measured to answer nothing`);
+}
+
+/** The same check for the only state record of a phase. */
+export function checkAnswers(evidence, phase, steps) {
+  checkStateAnswers(evidence, findRecord(evidence.records, 'terminal_state', phase), phase, steps);
 }
 
 function checkHeldTerminal(state, steps, { platform }, name) {

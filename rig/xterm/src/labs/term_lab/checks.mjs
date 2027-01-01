@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 
 import { isFrameShown, isShown } from './evidence.mjs';
 import { CLICKED_CELL, TEXTS } from './runs.mjs';
-import { checkAnswers, checkLook, checkNothingLeft, findRecord } from './state_checks.mjs';
+import {
+  checkAnswers, checkLook, checkNothingLeft, checkStateAnswers, findRecord,
+} from './state_checks.mjs';
 
 const ofKind = (records, kind) => records.filter((record) => record.kind === kind);
 const listEvents = (records, kind) => ofKind(records, 'event')
@@ -117,6 +119,8 @@ function checkPanicBackground(run, evidence) {
   assert.equal(kept.message, TEXTS.backgroundPanic);
   assert.match(kept.location, /interface\.rs:\d+:\d+$/);
   checkAnswers(evidence, 'after-background-panic', run.modes);
+  assert.equal(findRecord(records, 'terminal_state', 'after-background-panic').keyboard_flags,
+    evidence.measured.kitty_keyboard.pushed_flags, 'after-background-panic: keyboard flags');
   checkLook(evidence, 'repainted', run.modes);
   checkFrameSeen(evidence, run, 'repainted');
 }
@@ -182,9 +186,7 @@ function checkPasteSwitch(run, evidence) {
       const isListed = switches[index].skipped_steps.some(({ step }) => step === 'paste');
       assert.equal(isListed, name !== 'off', `${name}: step listed as skipped`);
     }
-    if (Object.keys(states[index].modes).length > 0) {
-      assert.equal(states[index].modes[2004], isOn ? 1 : 2, `${name}: mode 2004`);
-    }
+    checkStateAnswers(evidence, states[index], name, { ...run.modes, paste: isOn });
     checkLook(evidence, name, { ...run.modes, paste: isOn });
     checkFrameSeen(evidence, run, name);
   });

@@ -63,3 +63,81 @@ test('a child program run asks for every keyboard flag back', () => {
   assert.throws(() => check(1, 1), /restored: keyboard flags/);
   assert.throws(() => check(0, 0), /resumed: keyboard flags/);
 });
+
+const UNANSWERED = { terminal: 'xterm', platform: 'linux', tmux: 'stock' };
+const findState = (evidence, phase) => evidence.records.find(
+  (record) => record.kind === 'terminal_state' && record.phase === phase);
+
+/** Turns faultless evidence into that of a terminal of `configuration`, which may answer nothing. */
+function asTerminal(evidence, configuration) {
+  const isAnswering = configuration === ORCA;
+  const flags = isAnswering ? 1 : null;
+  evidence.configuration = configuration;
+  evidence.measured.kitty_keyboard = { pushed_flags: flags, popped_flags: isAnswering ? 0 : null };
+  findState(evidence, 'entered').keyboard_flags = flags;
+  findState(evidence, 'after').keyboard_flags = isAnswering ? 0 : null;
+  if (!isAnswering) {
+    evidence.measured.modes.bracketed_paste.after_enable = null;
+    for (const record of evidence.records) if (record.kind === 'terminal_state') record.modes = {};
+  }
+  for (const look of Object.values(evidence.looks)) Object.assign(look, { terminalState: null, paneFlags: null });
+}
+
+function checkBackgroundPanic(configuration, flags) {
+  const [run] = listRuns('panic-background', configuration);
+  const rows = ["00 last event: Char('t')"];
+  const evidence = createEvidence(run, [
+    { kind: 'output', writer: 'frame', text: 'half \x1b[' },
+    { kind: 'hook', thread: 'worker', message: TEXTS.backgroundPanic, is_guard_active: true },
+    { kind: 'background_panic', thread: 'worker', message: TEXTS.backgroundPanic, location: 'interface.rs:1:1' },
+    { kind: 'terminal_state', phase: 'after-background-panic' },
+    { kind: 'frame', number: 2, is_repaint: true, rows },
+  ]);
+  const panicked = findState(evidence, 'after-background-panic');
+  panicked.modes = { ...findState(evidence, 'entered').modes };
+  evidence.looks.repainted = { ...evidence.looks.entered, rows };
+  asTerminal(evidence, configuration);
+  panicked.keyboard_flags = flags;
+  checkRun('panic-background', run, evidence);
+}
+
+test('the keyboard flags have to survive a panic on another thread', () => {
+  checkBackgroundPanic(ORCA, 1);
+  checkBackgroundPanic(UNANSWERED, null);
+  for (const flags of [0, null]) {
+    assert.throws(() => checkBackgroundPanic(ORCA, flags), /after-background-panic: keyboard flags/);
+  }
+});
+
+const SWITCHES = ['on', 'off', 'on-again'];
+
+/** A paste switch run with the answers of each switch, which `alter` may spoil. */
+function checkPasteAnswers(configuration, alter = () => {}) {
+  const [run] = listRuns('paste-switch', configuration);
+  const rows = ["00 last event: Char('p')"];
+  const evidence = createEvidence(run, SWITCHES.flatMap((name) => [
+    { kind: 'guard', phase: 'paste-switched', active_steps: name === 'off' ? [] : ['paste'], skipped_steps: [] },
+    { kind: 'terminal_state', phase: 'paste-switched' },
+    { kind: 'frame', number: 2, is_repaint: false, rows },
+  ]));
+  const entered = findState(evidence, 'entered');
+  const states = evidence.records.filter((record) => record.phase === 'paste-switched' && record.kind !== 'guard');
+  states.forEach((state, index) => { state.modes = { ...entered.modes, 2004: index === 1 ? 2 : 1 }; });
+  entered.modes = { ...entered.modes, 2004: 2 };
+  for (const name of SWITCHES) evidence.looks[name] = { ...evidence.looks.entered, rows };
+  asTerminal(evidence, configuration);
+  alter(states);
+  checkRun('paste-switch', run, evidence);
+}
+
+test('every paste switch is answered in full where the terminal answers', () => {
+  checkPasteAnswers(ORCA);
+  checkPasteAnswers(UNANSWERED);
+  const faults = [
+    [/on: mode \d+ .*has no answer/, ([on]) => { on.modes = {}; }],
+    [/off: mode \d+ .*has no answer/, ([, off]) => { off.modes = {}; }],
+    [/on: mode 1000/, ([on]) => { on.modes[1000] = 1; }],
+    [/on: mode 2004/, ([on]) => { on.modes[2004] = 2; }],
+  ];
+  for (const [message, alter] of faults) assert.throws(() => checkPasteAnswers(ORCA, alter), message);
+});
