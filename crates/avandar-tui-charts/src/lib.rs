@@ -48,7 +48,7 @@ pub use stripes::{
     StripeCell, StripeChart, StripeGlyph, StripeMark, StripeRow, StripeSettings, StripeSpan,
     StripeTick, rasterize_stripe,
 };
-pub use table::{RecordTable, StackedLabels};
+pub use table::{DataTable, RecordTable, StackedLabels, TableColumn, TableRow};
 pub use widget::ChartWidget;
 
 /// Compiles the README's example.

@@ -22,6 +22,12 @@ pub const BOX_TOP: [char; 3] = ['\u{250C}', '\u{252C}', '\u{2510}'];
 pub const BOX_MIDDLE: [char; 3] = ['\u{251C}', '\u{253C}', '\u{2524}'];
 pub const BOX_BOTTOM: [char; 3] = ['\u{2514}', '\u{2534}', '\u{2518}'];
 
+/// The gap between two groups of a table, three cells wide.
+pub const GROUP_EDGE: &str = " \u{2502} ";
+
+/// The gap between two subgroups in a table's headings, two cells wide.
+pub const SUBGROUP_EDGE: &str = " \u{2502}";
+
 /// One cell of an average.
 pub const AVERAGE_DOT: char = '\u{B7}';
 
