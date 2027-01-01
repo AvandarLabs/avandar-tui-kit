@@ -539,7 +539,7 @@ because its answer decides what `RevealOpener` does on Windows.
 
 - Test: `tests/reveal_on_windows.rs`
 
-- [ ] **Step 1: Write the test**
+- [x] **Step 1: Write the test**
 
 It runs the command itself, because the opener does not exist yet. Then it asks
 the Windows shell which item each open window has selected, until one of them has
@@ -608,7 +608,7 @@ fn explorer_selects_the_revealed_file() {
 }
 ```
 
-- [ ] **Step 2: Check it for Windows from here**
+- [x] **Step 2: Check it for Windows from here**
 
 Run: `cargo clippy -p avandar-tui-document --tests --target x86_64-pc-windows-msvc -- -D warnings`
 
