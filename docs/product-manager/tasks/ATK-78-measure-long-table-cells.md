@@ -20,7 +20,7 @@ updated: 2027-01-01
 
 ## Description
 
-Long cells break natural alignment and truncate too early. Found while building slice `m9a-document-view` (head 931683d). The `avandar-tui-document` crate is unpublished and no app uses it yet; fix before publication and app adoption. Paths below are relative to `crates/avandar-tui-document/`.
+Long cells break natural alignment and truncate too early. Found while building slice `m9a-document-view` (head 931683d). The `avandar-tui-document` crate is unpublished and no app uses it yet. Paths below are relative to `crates/avandar-tui-document/`.
 
 `src/markdown/table_builder.rs:67-73,84-93`, `TableBuilder::{build,widest_cells}` and `src/markdown/table.rs:43,86-88,145-165,197-226,231-265`, `Table::natural_widths` and `TableRowLayout::{lay_out_grid,lay_out_cells,cell_cells,push_cell}`. Spec 811-815.
 
