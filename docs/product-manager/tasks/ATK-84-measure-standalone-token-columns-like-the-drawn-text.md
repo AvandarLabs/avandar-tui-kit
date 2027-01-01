@@ -37,3 +37,4 @@ src/target/token.rs 27-34 (token_at); compare avandar-tui-widgets src/style/port
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 do it before the first app that calls `token_at` (none planned). Gates no slice.

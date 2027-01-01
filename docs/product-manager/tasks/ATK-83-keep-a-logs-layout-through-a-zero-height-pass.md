@@ -37,3 +37,4 @@ src/log/mod.rs 170-214 (LogState::lay_out, hold_shown_row, forget_dropped_lines)
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 a paused view can move by as many rows as the pane had grown, not only one. Do it before the first app that selects text in a log. Gates no slice.
