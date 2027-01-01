@@ -9,7 +9,7 @@ use ratatui::{
     text::Line,
 };
 
-use crate::support::{TRICKY_TEXTS, check_part, to_texts};
+use crate::support::{TRICKY_TEXTS, check_part, create_themes, to_texts};
 
 const fn theme() -> Theme {
     Theme::from_palette(Palette::Dark)
@@ -213,7 +213,13 @@ fn the_widget_draws_the_lines() {
         rainfall()
             .with_average(Some(5.0))
             .with_labels([label("Monday", "Mo")]),
-        ColumnChart::new([Some(2.0), Some(f64::INFINITY), Some(1.0)]).with_labels(unusual),
+        // One value per label, so every unusual text is drawn.
+        ColumnChart::new(
+            [Some(2.0), Some(f64::INFINITY), Some(1.0)]
+                .into_iter()
+                .chain([Some(1.0); 5]),
+        )
+        .with_labels(unusual),
         ColumnChart::new([]),
     ];
     for chart in charts {
@@ -272,4 +278,20 @@ fn only_the_text_of_a_label_is_styled() {
             ("  ", blank),
         ]
     );
+}
+
+#[test]
+fn a_dot_over_a_bar_shows_in_every_palette() {
+    let chart = ColumnChart::new([Some(9.0)]).with_average(Some(1.0));
+    for theme in create_themes() {
+        let lines = chart.to_lines(Size::new(18, 4), &theme);
+        let dots: Vec<_> = to_cells(&lines[3])
+            .into_iter()
+            .filter(|(symbol, _)| *symbol == '·')
+            .collect();
+        assert!(!dots.is_empty());
+        for (_, style) in dots {
+            assert!(style.fg.is_none() || style.fg != style.bg, "{style:?}");
+        }
+    }
 }

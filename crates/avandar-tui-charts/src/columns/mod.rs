@@ -281,10 +281,15 @@ impl ColumnLabel {
     }
 }
 
-/// An average's dot over a bar: its own text color on the bar's color.
+/// An average's dot over a bar: its own text color on the bar's color, unless
+/// the two are one color and the dot would not show.
 fn lay_over(average: Style, bar: Style) -> Style {
     Style {
-        bg: bar.bg.or(bar.fg).or(average.bg),
+        bg: bar
+            .bg
+            .or(bar.fg)
+            .filter(|color| Some(*color) != average.fg)
+            .or(average.bg),
         ..average
     }
 }
