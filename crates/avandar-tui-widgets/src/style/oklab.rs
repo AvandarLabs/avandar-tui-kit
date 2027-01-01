@@ -48,8 +48,9 @@ pub struct Oklab {
 }
 
 impl Oklab {
-    /// `None` when `color` is not `Color::Rgb`, since the terminal decides
-    /// what a named color looks like.
+    /// The Oklab form of `color`, for example to make it lighter. `None` when
+    /// `color` is not `Color::Rgb`, since the terminal decides what a named
+    /// color looks like.
     #[must_use]
     pub fn from_color(color: Color) -> Option<Self> {
         let Color::Rgb(red, green, blue) = color else {

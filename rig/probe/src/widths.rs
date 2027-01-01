@@ -202,8 +202,7 @@ mod tests {
 
     #[test]
     fn width_samples_json_lists_the_same_samples_in_the_same_order() {
-        let mut expected_lines = vec!["[".to_owned()];
-        for (index, entry) in WIDTH_SAMPLES.iter().enumerate() {
+        let sample_lines = WIDTH_SAMPLES.iter().enumerate().map(|(index, entry)| {
             let code_points: Vec<String> = entry
                 .text
                 .chars()
@@ -214,14 +213,17 @@ mod tests {
             } else {
                 ","
             };
-            expected_lines.push(format!(
+            format!(
                 r#"  {{ "name": "{}", "category": "{}", "code_points": [{}] }}{separator}"#,
                 entry.name,
                 entry.category,
                 code_points.join(", "),
-            ));
-        }
-        expected_lines.push("]".to_owned());
+            )
+        });
+        let expected_lines: Vec<String> = std::iter::once("[".to_owned())
+            .chain(sample_lines)
+            .chain(std::iter::once("]".to_owned()))
+            .collect();
         let json_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../width-samples.json");
         let json_text = std::fs::read_to_string(json_path).expect("read rig/width-samples.json");
         assert_eq!(json_text.lines().collect::<Vec<_>>(), expected_lines);

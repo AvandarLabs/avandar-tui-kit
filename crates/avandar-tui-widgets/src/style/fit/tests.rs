@@ -48,6 +48,7 @@ fn a_rewritten_cluster_is_joined_before_the_cut() {
     // The tab becomes a space, which the prepended mark before it belongs to.
     let text = "\u{600}\ta";
     let cut = drawn(&truncate_line(&Line::from(text), 2));
+    assert_eq!(cut, "…");
     assert_eq!(cut, truncate_to_width(text, 2));
 }
 

@@ -202,8 +202,9 @@ Because of that split, the toolkit never uses emoji sequences in its own
 drawing, measures text with one width function for the whole workspace, and
 rewrites app-supplied text into portable forms before drawing: variation
 selectors and skin tones are dropped (`heart_plain=1`, `thumbs_up_plain=2`), a
-ZWJ sequence is cut to its first character (`white_flag_base=1`, and a family to
-its first person, `family_first_person=2`), and zero-width clusters are removed.
+joined emoji (ZWJ sequence) is cut to its first character (`white_flag_base=1`,
+and a family to its first person, `family_first_person=2`), and zero-width
+clusters are removed.
 The rules are in the [width chapter of the widgets guide](widgets.md#width).
 
 Orca's terminal counts a plain emoji as two cells, which xterm.js does only

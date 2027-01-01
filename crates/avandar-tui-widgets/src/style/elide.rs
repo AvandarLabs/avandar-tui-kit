@@ -71,11 +71,11 @@ fn elide_middle(path: &str, width: usize) -> Option<String> {
         .take_while(|&start| start > first_end + 1);
     // Each part is measured once, with the slashes after it.
     let (mut tail_start, mut last_start) = (path.len(), None);
-    let mut used = 0;
+    let mut num_used_cells = 0;
     for start in starts {
         last_start.get_or_insert(start);
-        used += cell_width(&path[start..tail_start]);
-        if used > room {
+        num_used_cells += cell_width(&path[start..tail_start]);
+        if num_used_cells > room {
             break;
         }
         tail_start = start;

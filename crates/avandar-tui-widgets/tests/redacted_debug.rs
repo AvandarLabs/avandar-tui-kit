@@ -1,7 +1,7 @@
 //! No type of this crate that can hold what a person typed shows it in its
 //! `Debug`.
 //!
-//! A slice that adds such a type adds a case to [`debug_texts`].
+//! Each type that can hold such text gets a case in [`debug_texts`].
 
 use std::fmt::Debug;
 

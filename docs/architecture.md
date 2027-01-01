@@ -192,10 +192,10 @@ umbrella until it can also run child processes.
 
 The [widgets building block](widgets.md) has one family so far. `style` is the
 shared home of theme roles, cell width, wrapping, fitting and the list of
-measured glyphs. The charts, document and pty crates depend on this crate for
-`style` alone, so it imports nothing from the rest of the crate, and without
-features the crate stays at three dependencies. Both are checked: the first by
-`rig/style-alone`, which compiles the module alone, and the second by
+measured glyphs. The charts, document and pty crates are to depend on this
+crate for `style` alone, so it imports nothing from the rest of the crate, and
+without features the crate stays at three dependencies. Both are checked: the
+first by `rig/style-alone`, which compiles the module alone, and the second by
 `./scripts/ci/check-features.sh`.
 
 `style/portable.rs` holds the rules for text that terminals measure
@@ -209,8 +209,8 @@ The umbrella has the crate as `widgets`.
 | Dependency | Widgets crate use |
 | --- | --- |
 | `ratatui` | Lines, styles, buffers and widgets, with default features disabled. |
-| `crossterm` | The key events its parts take. |
-| `unicode-segmentation` | Grapheme clusters, the unit of measuring, wrapping and editing. |
+| `crossterm` | Key event types. `style` does not use them. |
+| `unicode-segmentation` | Grapheme clusters, the unit of measuring and wrapping. |
 | `unicode-normalization`, `serde_json` | Tests only. |
 
 ## Public READMEs and crate docs

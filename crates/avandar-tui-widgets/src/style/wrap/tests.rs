@@ -20,14 +20,16 @@ fn drawn_rows(text: &str, width: u16) -> Vec<String> {
 
 /// Every corpus line, and every pair of clusters between two letters.
 fn all_texts() -> Vec<String> {
-    let mut texts: Vec<String> = LINES.iter().map(|&line| line.to_owned()).collect();
-    for first in CLUSTERS {
-        for second in CLUSTERS {
-            texts.push(format!("{first}{second}"));
-            texts.push(format!("ab {first}{second}cd"));
-        }
-    }
-    texts
+    let pairs = CLUSTERS.iter().flat_map(|first| {
+        CLUSTERS
+            .iter()
+            .flat_map(move |second| [format!("{first}{second}"), format!("ab {first}{second}cd")])
+    });
+    LINES
+        .iter()
+        .map(|&line| line.to_owned())
+        .chain(pairs)
+        .collect()
 }
 
 #[test]
@@ -76,6 +78,7 @@ fn nothing_to_draw_is_one_empty_row_and_no_width_is_none() {
     for text in ["", "\u{200B}\u{200B}"] {
         let rows = wrap_text(text, 4);
         assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].line(), &Line::default());
         assert_eq!(rows[0].source_range(), 0..text.len());
         assert_eq!(rows[0].next_start(), text.len());
         assert_eq!(rows[0].source_at(0), text.len()..text.len());

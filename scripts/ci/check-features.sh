@@ -133,7 +133,7 @@ run_feature_checks() {
   log_success "Verified $command_count feature check command(s) across $crate_count crate(s)."
 }
 
-# Three crates depend on avandar-tui-widgets for its style module alone, so
+# A crate can depend on avandar-tui-widgets for its style module alone, so
 # without features it has to stay this light.
 check_widgets_dependencies() {
   local workspace_dir="$1" rows_text="$2"

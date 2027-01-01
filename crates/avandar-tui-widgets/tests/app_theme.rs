@@ -3,6 +3,8 @@
 
 mod support;
 
+use std::collections::HashSet;
+
 use avandar_tui_widgets::style::theme::Paint;
 use avandar_tui_widgets::{Palette, Role, Theme};
 use ratatui::buffer::Buffer;
@@ -36,12 +38,12 @@ fn create_role_line(theme: &Theme, role: Role) -> Line<'static> {
 
 #[test]
 fn every_role_keeps_its_look_through_every_answer() {
-    let mut palettes = Vec::new();
+    let mut palettes = HashSet::new();
     for (background, is_color_disabled, palette) in ANSWERS {
         let theme = create_app_theme(background, is_color_disabled);
         let plain = Theme::from_background(background, is_color_disabled);
         assert_eq!(theme.palette(), palette);
-        palettes.push(palette);
+        palettes.insert(palette);
         for &role in Role::ALL {
             let style = expected_style(&plain, role);
             let selected = style.patch(expected_style(&plain, Role::Selected));

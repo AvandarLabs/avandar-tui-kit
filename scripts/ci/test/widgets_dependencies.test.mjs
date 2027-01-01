@@ -51,7 +51,7 @@ function checkFeatures(treeLines) {
   });
 }
 
-test('the widgets crate without features has three dependencies', () => {
+test('a tree with only the three allowed dependencies is accepted', () => {
   const result = checkFeatures(EXPECTED_TREE);
   assert.equal(result.status, 0, result.stderr);
 });

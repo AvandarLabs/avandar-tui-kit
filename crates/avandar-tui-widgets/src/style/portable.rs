@@ -1,8 +1,8 @@
 //! The rewriting rules for text that terminals measure differently, and the
 //! clusters a line is drawn with.
 //!
-//! Every function that lays text out starts from [`JoinedLine::clusters`], so
-//! there is one answer to what is drawn and which source it stands for.
+//! Text and lines are rewritten by the same rules, and [`portable_clusters`]
+//! says what is drawn of them and which source it stands for.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -18,6 +18,7 @@ const JOINER: char = '\u{200D}';
 
 /// One cluster as it is drawn, and the source it stands for.
 pub(super) struct PortableCluster<'a> {
+    /// What is drawn.
     pub text: Cow<'a, str>,
     /// The cells it takes, never 0.
     pub width: usize,
@@ -34,12 +35,14 @@ pub(super) struct PortableCluster<'a> {
 
 /// The spans of a line as one text, so a cluster split between spans is whole.
 pub(super) struct JoinedLine<'a> {
+    /// The text of every span, in order.
     pub text: Cow<'a, str>,
     /// Where each span ends in `text`, and its style.
     span_ends: Vec<(usize, Style)>,
 }
 
 impl<'a> JoinedLine<'a> {
+    /// Joins the spans of `line`, keeping where each one ends.
     pub fn from_line(line: &'a Line<'_>) -> Self {
         let mut end = 0;
         let span_ends = line
@@ -65,8 +68,7 @@ impl<'a> JoinedLine<'a> {
             .map_or_else(Style::new, |(_, style)| *style)
     }
 
-    /// What is drawn of the line when no cluster may be wider than
-    /// `max_width`.
+    /// What is drawn of the line when no cluster may be wider than `max_width`.
     pub fn clusters(&self, max_width: usize) -> Vec<PortableCluster<'_>> {
         portable_clusters(&self.text, max_width)
     }
@@ -74,15 +76,11 @@ impl<'a> JoinedLine<'a> {
     /// `clusters` in the styles of their spans. Neighbors with equal styles
     /// are one span.
     pub fn to_spans(&self, clusters: &[PortableCluster<'_>]) -> Vec<Span<'static>> {
-        let mut spans = Vec::new();
-        for cluster in clusters {
-            push_text(
-                &mut spans,
-                &cluster.text,
-                self.style_at(cluster.style_offset),
-            );
-        }
-        spans
+        clusters.iter().fold(Vec::new(), |mut spans, cluster| {
+            let style = self.style_at(cluster.style_offset);
+            push_text(&mut spans, &cluster.text, style);
+            spans
+        })
     }
 }
 
@@ -117,19 +115,19 @@ pub(super) fn portable_clusters(text: &str, max_width: usize) -> Vec<PortableClu
     for (start, cluster) in text.grapheme_indices(true) {
         let drawn = cluster_to_portable(cluster);
         let is_rewritten = drawn != cluster;
-        let whole = PortableCluster {
+        let whole_cluster = PortableCluster {
             width: cluster_width(&drawn),
             text: drawn,
             source: start..start + cluster.len(),
             overwide_start: None,
             style_offset: start,
         };
-        let whole = if is_at_seam || is_rewritten {
-            join_to_last(&mut clusters, whole)
+        let whole_cluster = if is_at_seam || is_rewritten {
+            join_to_last(&mut clusters, whole_cluster)
         } else {
-            whole
+            whole_cluster
         };
-        let is_drawn = push_cluster(&mut clusters, whole, max_width);
+        let is_drawn = push_cluster(&mut clusters, whole_cluster, max_width);
         is_at_seam = is_rewritten || !is_drawn;
     }
     clusters
@@ -144,11 +142,11 @@ fn join_to_last<'a>(
     let Some(last) = clusters.last() else {
         return cluster;
     };
-    let both = format!("{}{}", last.text, cluster.text);
-    if both.graphemes(true).nth(1).is_some() {
+    let concatenated_text = format!("{}{}", last.text, cluster.text);
+    if concatenated_text.graphemes(true).nth(1).is_some() {
         return cluster;
     }
-    let text = cluster_to_portable(&both).into_owned();
+    let text = cluster_to_portable(&concatenated_text).into_owned();
     // Nothing drawn was added, so what is too wide still follows the drawn text.
     let overwide_start = last.overwide_start.filter(|_| cluster.text.is_empty());
     let joined = PortableCluster {

@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn every_error_reads_as_one_sentence_without_typed_words() {
+fn errors_without_a_cause_read_as_one_sentence_without_typed_words() {
     let not_found = WidgetsError::CommandPathNotFound { num_words_found: 2 };
     assert_eq!(
         not_found.to_string(),
@@ -14,6 +14,7 @@ fn every_error_reads_as_one_sentence_without_typed_words() {
         "every tab id has been given out"
     );
     assert!(not_found.source().is_none());
+    assert!(WidgetsError::TabIdsExhausted.source().is_none());
 }
 
 #[test]

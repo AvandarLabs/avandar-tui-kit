@@ -70,15 +70,15 @@ impl WrappedRow {
         self.source_range.clone()
     }
 
-    /// Where the next row starts. What lies between is whitespace the wrap
-    /// dropped.
+    /// Where the next row starts. What lies between is what the wrap dropped:
+    /// whitespace, and characters that draw nothing beside it.
     #[must_use]
     pub const fn next_start(&self) -> usize {
         self.next_start
     }
 
-    /// The whole cluster drawn at `column`. Past the last cell: the empty range
-    /// at the end of the row.
+    /// The source of the whole cluster drawn at `column`. Past the last cell:
+    /// the empty range at the end of the row's source.
     #[must_use]
     pub fn source_at(&self, column: u16) -> Range<usize> {
         let end = self.source_range.end;
@@ -246,12 +246,12 @@ fn find_row(clusters: &[PortableCluster<'_>], start: usize, width: usize) -> Row
 
 /// The first cluster from `start` on that does not fit in `width` cells.
 fn find_overflow(clusters: &[PortableCluster<'_>], start: usize, width: usize) -> usize {
-    let mut used = 0;
+    let mut num_used_cells = 0;
     clusters[start..]
         .iter()
         .position(|cluster| {
-            used += cluster.width;
-            used > width
+            num_used_cells += cluster.width;
+            num_used_cells > width
         })
         .map_or(clusters.len(), |position| start + position)
 }
@@ -343,8 +343,9 @@ fn skip_source<'a>(line: &'a Line<'_>, num_bytes: usize) -> Line<'a> {
 fn indent_line(line: Line<'static>, indent: u16) -> Line<'static> {
     let mut spans = Vec::new();
     push_text(&mut spans, &" ".repeat(usize::from(indent)), Style::new());
-    for span in line.spans {
+    let spans = line.spans.into_iter().fold(spans, |mut spans, span| {
         push_text(&mut spans, &span.content, span.style);
-    }
+        spans
+    });
     Line { spans, ..line }
 }

@@ -24,7 +24,7 @@ authors = ["Avandar Labs, Inc."]
 [workspace.dependencies]
 # Optional umbrella integration keeps the standalone crate independently usable.
 ratatui-mouse = { path = "crates/ratatui-mouse", version = "0.1.0" }
-# The style module of this crate is what charts, document and pty share.
+# Its style module is usable alone, with no features turned on.
 avandar-tui-widgets = { path = "crates/avandar-tui-widgets", version = "0.1.0" }
 # The rendering library every crate here builds on.
 ratatui = { version = "0.30", default-features = false }
@@ -40,7 +40,8 @@ unicode-segmentation = "1"
 # Optional emulator-backed mouse surfaces; apps without terminal panes do not compile it.
 vt100 = "0.16"
 
-# Example-only structured logs and settings; never normal library dependencies.
+# Example and test only: structured logs, settings and recorded answers; never
+# normal library dependencies.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Test-only: the Unicode data the widgets crate's table of accents is checked with.

@@ -44,20 +44,26 @@ fn every_pair_of_the_blocks_is_joined_and_no_other() {
         // A mark that stands alone draws nothing.
         .filter(|letter| !text_to_portable(&letter.to_string()).is_empty())
         .collect();
-    let mut num_joined = 0;
-    let mut faults = Vec::new();
-    for &letter in &letters {
-        for &mark in &marks {
-            let source = format!("{letter}{mark}");
-            // A letter that is not in its composed form is left as it is.
-            let joined = derive_composed(&source).filter(|_| is_composed(letter));
-            num_joined += usize::from(joined.is_some());
+    let pairs: Vec<(String, Option<String>)> = letters
+        .iter()
+        .flat_map(|&letter| {
+            marks.iter().map(move |&mark| {
+                let source = format!("{letter}{mark}");
+                // A letter that is not in its composed form is left as it is.
+                let joined = derive_composed(&source).filter(|_| is_composed(letter));
+                (source, joined)
+            })
+        })
+        .collect();
+    let num_joined = pairs.iter().filter(|(_, joined)| joined.is_some()).count();
+    let faults: Vec<(String, String)> = pairs
+        .into_iter()
+        .map(|(source, joined)| {
             let expected = joined.unwrap_or_else(|| source.clone());
-            if text_to_portable(&source) != expected {
-                faults.push((source, expected));
-            }
-        }
-    }
+            (source, expected)
+        })
+        .filter(|(source, expected)| text_to_portable(source) != *expected)
+        .collect();
     assert!(num_joined > 0);
     assert!(faults.is_empty(), "{} wrong: {faults:?}", faults.len());
     assert_eq!(text_to_portable("q\u{301}"), "q\u{301}");

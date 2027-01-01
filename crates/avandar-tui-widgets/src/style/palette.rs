@@ -61,7 +61,8 @@ const NO_COLOR: RoleStyles = [
     BOLD, PLAIN, BOLD, REVERSED, DIM, DIM, PLAIN, BOLD, BOLD, PLAIN, BOLD,
 ];
 
-/// The styles of `palette`, before the terminal's background is known.
+/// The styles of `palette`, without the selection band that
+/// `Theme::from_background` adds.
 pub(super) const fn role_styles_from_palette(palette: Palette) -> RoleStyles {
     match palette {
         Palette::Dark => DARK,

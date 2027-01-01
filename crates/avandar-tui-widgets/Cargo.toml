@@ -23,7 +23,7 @@ default = []
 
 [dependencies]
 ratatui.workspace = true
-# Key events, for the parts that take keys.
+# Key event types. The `style` module does not use them.
 crossterm.workspace = true
 unicode-segmentation.workspace = true
 

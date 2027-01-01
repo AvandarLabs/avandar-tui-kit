@@ -65,12 +65,13 @@ fn a_shift_moves_the_lightness_by_the_amount() {
     let gray = Color::Rgb(0x28, 0x2C, 0x34);
     let lighter = shift_lightness(gray, 0.125);
     assert!((lightness_of(lighter) - lightness_of(gray) - 0.125).abs() < 0.005);
-    let darker = shift_lightness(Color::Rgb(0xFA, 0xFA, 0xFA), -0.125);
-    assert!(lightness_of(darker) < 0.87);
+    let light = Color::Rgb(0xFA, 0xFA, 0xFA);
+    let darker = shift_lightness(light, -0.125);
+    assert!((lightness_of(light) - lightness_of(darker) - 0.125).abs() < 0.005);
 }
 
 #[test]
-fn a_shift_works_on_black_and_stops_at_white() {
+fn a_shift_changes_black_and_leaves_white() {
     assert_ne!(
         shift_lightness(Color::Rgb(0, 0, 0), 0.125),
         Color::Rgb(0, 0, 0)
@@ -80,7 +81,7 @@ fn a_shift_works_on_black_and_stops_at_white() {
 }
 
 #[test]
-fn named_colors_are_the_terminals_business() {
+fn named_colors_have_no_oklab_and_are_not_shifted() {
     for color in [Color::Reset, Color::Blue, Color::Indexed(17)] {
         assert_eq!(Oklab::from_color(color), None);
         assert_eq!(shift_lightness(color, 0.5), color);

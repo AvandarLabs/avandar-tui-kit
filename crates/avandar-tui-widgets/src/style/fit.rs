@@ -10,7 +10,7 @@ use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::portable::{JoinedLine, PortableCluster, create_line_like, push_text};
-use super::width::{cell_width, cluster_width, text_to_portable};
+use super::width::{cell_width, cluster_width, line_to_portable, text_to_portable};
 
 #[cfg(test)]
 mod tests;
@@ -68,8 +68,8 @@ pub fn truncate_line(line: &Line<'_>, width: usize) -> Line<'static> {
 #[must_use]
 pub fn join_to_width(left: &Line<'_>, right: &Line<'_>, width: u16) -> Line<'static> {
     let width = usize::from(width);
-    let right = truncate_line(right, usize::MAX);
-    let left_width = line_width(&truncate_line(left, usize::MAX));
+    let right = line_to_portable(right);
+    let left_width = line_width(&line_to_portable(left));
     let right_width = line_width(&right);
     // The space between the two, and as much of the left text.
     let space = usize::from(left_width > 0);
@@ -105,15 +105,17 @@ pub fn join_to_width(left: &Line<'_>, right: &Line<'_>, width: u16) -> Line<'sta
 pub fn allocate_column_widths(natural_widths: &[u16], available_width: u16) -> Vec<u16> {
     let mut narrowest_first: Vec<usize> = (0..natural_widths.len()).collect();
     narrowest_first.sort_by_key(|&column| natural_widths[column]);
-    let mut widths = vec![1; natural_widths.len()];
-    let mut cells_left = usize::from(available_width);
-    for (num_served, column) in narrowest_first.into_iter().enumerate() {
-        let share = cells_left / (natural_widths.len() - num_served);
-        let share = u16::try_from(share).unwrap_or(u16::MAX);
-        let width = natural_widths[column].min(share).max(1);
-        widths[column] = width;
-        cells_left = cells_left.saturating_sub(usize::from(width));
-    }
+    let unserved = (vec![1; natural_widths.len()], usize::from(available_width));
+    let (widths, _) = narrowest_first.into_iter().enumerate().fold(
+        unserved,
+        |(mut widths, cells_left), (num_served, column)| {
+            let share = cells_left / (natural_widths.len() - num_served);
+            let share = u16::try_from(share).unwrap_or(u16::MAX);
+            let width = natural_widths[column].min(share).max(1);
+            widths[column] = width;
+            (widths, cells_left.saturating_sub(usize::from(width)))
+        },
+    );
     widths
 }
 
@@ -127,11 +129,11 @@ pub(super) fn take_cells(text: &str, width: usize) -> &str {
 
 /// How many of the first `widths` fit in `room` cells together.
 fn count_fitting(widths: impl Iterator<Item = usize>, room: usize) -> usize {
-    let mut used = 0;
+    let mut num_used_cells = 0;
     widths
         .take_while(|width| {
-            used += width;
-            used <= room
+            num_used_cells += width;
+            num_used_cells <= room
         })
         .count()
 }
@@ -150,7 +152,7 @@ fn line_width(line: &Line<'_>) -> usize {
 /// The spans of `line` at the end of `spans`, with the style of the line in
 /// each of them.
 fn push_line(spans: &mut Vec<Span<'static>>, line: &Line<'_>) {
-    for span in &line.spans {
-        push_text(spans, &span.content, line.style.patch(span.style));
-    }
+    line.spans
+        .iter()
+        .for_each(|span| push_text(spans, &span.content, line.style.patch(span.style)));
 }
