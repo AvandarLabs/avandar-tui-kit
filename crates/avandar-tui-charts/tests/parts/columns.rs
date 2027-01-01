@@ -302,3 +302,32 @@ fn a_wide_label_cut_at_the_edge_moves_no_space_into_its_place() {
     let chart = ColumnChart::new([Some(1.0)]).with_labels([label("\u{6F22}", "\u{6F22}")]);
     assert_edge_untouched(chart.to_widget(&theme()), Size::new(12, 2), 10, (9, 1));
 }
+
+#[test]
+fn each_piece_of_a_column_chart_has_its_own_paint() {
+    let bar = Style::new().fg(Color::Green).bg(Color::Green);
+    // The bar's color is the dot's text color, so the dot keeps its own
+    // background over a bar.
+    let average = Style::new().fg(Color::Green).bg(Color::Black);
+    let scale = Style::new().fg(Color::Red);
+    let mut settings = ColumnChartSettings::default();
+    settings.bar_paint = Paint::Style(bar);
+    settings.average_paint = Paint::Style(average);
+    settings.scale_paint = Paint::Style(scale);
+    let chart = ColumnChart::new([Some(8.0), None])
+        .with_average(Some(2.0))
+        .with_settings(settings);
+    let lines = chart.to_lines(Size::new(14, 4), &theme());
+    let pieces = |row: usize| -> Vec<(&str, Style)> {
+        let spans = lines[row].spans.iter();
+        spans.map(|span| (&*span.content, span.style)).collect()
+    };
+    assert_eq!(
+        pieces(0),
+        [("    8.0│", scale), ("██", bar), ("    ", Style::new())]
+    );
+    assert_eq!(
+        pieces(3),
+        [("    2.0", average), ("│", scale), ("······", average)]
+    );
+}

@@ -297,3 +297,14 @@ fn a_figure_that_does_not_fit_is_dropped_whole() {
         assert_eq!(to_texts(&lines), [expected], "{width}");
     }
 }
+
+#[test]
+fn stripe_columns_are_at_least_as_wide_as_asked() {
+    let mut asked = settings(2, 2);
+    asked.minimum_label_width = 5;
+    asked.minimum_figure_width = 6;
+    let chart = StripeChart::new([StripeRow::new("Mon", Vec::new()).with_figure("1h")])
+        .with_settings(asked);
+    let lines = chart.to_lines(WidthLimit::Natural, &theme());
+    assert_eq!(to_texts(&lines), ["Mon  │  │    1h"]);
+}

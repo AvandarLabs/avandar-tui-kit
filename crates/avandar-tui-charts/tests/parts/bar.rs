@@ -167,3 +167,14 @@ fn a_ratio_that_rounds_to_zero_still_shows() {
     let lines = chart.to_lines(WidthLimit::Cells(13), &theme());
     assert_eq!(to_texts(&lines), ["A lo ▏", "B hi ████████"]);
 }
+
+#[test]
+fn bar_columns_are_at_least_as_wide_as_asked() {
+    let mut settings = BarChartSettings::default();
+    settings.bar_width = 4;
+    settings.minimum_label_width = 5;
+    settings.minimum_figure_width = 6;
+    let chart = BarChart::new([BarRow::new("Mon", Some(1.0), "1")]).with_settings(settings);
+    let lines = chart.to_lines(WidthLimit::Natural, &theme());
+    assert_eq!(to_texts(&lines), ["Mon        1 ████"]);
+}
