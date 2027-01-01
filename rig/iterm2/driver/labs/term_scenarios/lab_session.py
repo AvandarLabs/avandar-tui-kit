@@ -1,0 +1,151 @@
+"""One running terminal laboratory: its input, its log and its screen."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING
+
+from driver.cli_args import DriverRuntimeError
+from driver.interactive_steps import ensure_iterm_window_focused
+from driver.iterm_window import GuestItermSession, query_frontmost_app_name
+from driver.labs.support import read_tmux_rows
+from driver.vnc_input import (
+    WindowGeometry,
+    build_chord_tokens,
+    build_click_tokens,
+    cell_center_to_vnc_pixels,
+    outside_focus_point_vnc_pixels,
+)
+from driver.wait_helpers import poll_until, read_complete_jsonl_records
+
+if TYPE_CHECKING:
+    from driver.scenarios.runtime_context import ScenarioRuntimeContext
+
+NAMED_KEYS = {"Enter": "enter", "F2": "f2"}
+
+
+def matches_pattern(value: object, pattern: object) -> bool:
+    """Checks whether `value` has every field of `pattern`, at any depth."""
+    if not isinstance(pattern, Mapping):
+        return value == pattern
+    return isinstance(value, Mapping) and all(
+        matches_pattern(value.get(key), expected) for key, expected in pattern.items()
+    )
+
+
+def is_shown(rows: list[str] | None, frame_rows: list[str] | None, text: str | None) -> bool:
+    """Checks for the whole last frame, or one text. Rows that cannot be read show it."""
+    if rows is None:
+        return True
+    trimmed = [row.rstrip() for row in rows]
+    if text is not None:
+        return any(text in row for row in trimmed)
+    if frame_rows is None:
+        return True
+    if len(frame_rows) == 1:
+        return frame_rows[0] in trimmed
+    # A prompt is one row somewhere on the screen, and a frame is all of it.
+    missing_rows = [""] * (len(frame_rows) - len(trimmed))
+    return trimmed + missing_rows == frame_rows
+
+
+class LabSession:
+    """Does what a run's steps say, and keeps each look at the screen by name."""
+
+    def __init__(
+        self, context: ScenarioRuntimeContext, session: GuestItermSession, geometry: WindowGeometry
+    ) -> None:
+        self.context, self.session, self.geometry = context, session, geometry
+        self.looks: dict[str, dict[str, object]] = {}
+
+    def read_records(self) -> list[dict[str, object]]:
+        """Returns every whole record the lab has logged."""
+        return read_complete_jsonl_records(self.session.host_log_path)
+
+    def wait_for_record(self, pattern: Mapping[str, object], num_skipped: int) -> dict[str, object]:
+        """Waits for a record like `pattern` after the first `num_skipped`."""
+
+        def find() -> dict[str, object] | None:
+            for record in self.read_records()[num_skipped:]:
+                if matches_pattern(record, pattern):
+                    return record
+            if self.session.host_exit_path.is_file():
+                raise DriverRuntimeError(f"The lab ended before {dict(pattern)}.", "Inspect the archived lab log.")
+            return None
+
+        return poll_until(find, self.context.timeout_seconds, f"a record like {dict(pattern)}")
+
+    def look_at_frame(self, name: str) -> None:
+        """Waits until the last frame is on the screen, and keeps what is seen."""
+
+        def is_frame_shown(rows: list[str] | None) -> bool:
+            frames = [record["rows"] for record in self.read_records() if record["kind"] == "frame"]
+            return is_shown(rows, frames[-1] if frames else None, None)  # type: ignore[arg-type]
+
+        self._look(name, is_frame_shown)
+
+    def look_at_text(self, name: str, text: str | None) -> None:
+        """Waits until `text` is on the screen, and keeps what is seen."""
+        self._look(name, lambda rows: is_shown(rows, None, text))
+
+    def _look(self, name: str, is_expected: Callable[[list[str] | None], bool]) -> None:
+        """Keeps the last look either way."""
+
+        def read_when_shown() -> bool | None:
+            try:
+                rows = read_tmux_rows(self.context.vm, self.session)
+            except DriverRuntimeError:
+                # A run with no 'ready' record is looked at while tmux still starts.
+                return None
+            self.looks[name] = {"rows": rows, "terminalState": None, "paneFlags": None}
+            return is_expected(rows) or None
+
+        try:
+            poll_until(read_when_shown, self.context.timeout_seconds, f"the screen of '{name}'")
+        except DriverRuntimeError:
+            # The checks say what is missing, with the rows at hand.
+            if name not in self.looks:
+                raise
+
+    def take_step(self, step: Mapping[str, object]) -> None:
+        """Does one step, and waits for the record it leads to."""
+        if step["action"] == "look":
+            self.look_at_frame(str(step["value"]))
+            return
+        num_records = len(self.read_records())
+        getattr(self, f"_{step['action']}")(step.get("value"))
+        if step.get("until"):
+            self.wait_for_record(step["until"], num_records)  # type: ignore[arg-type]
+
+    def _press(self, key: str) -> None:
+        shift_key = self.context.vnc.calibrate_modifiers(self.context.vm).shift_key
+        if key == "Shift+Enter":
+            tokens = build_chord_tokens("enter", (shift_key,))
+        elif key == "!":
+            # The VNC server maps the symbol to the key without its Shift.
+            tokens = build_chord_tokens("1", (shift_key,))
+        else:
+            tokens = ["key", NAMED_KEYS.get(key, key)]
+        self.context.vnc.run_tokens(tokens)
+
+    def _paste(self, text: str) -> None:
+        command_key = self.context.vnc.calibrate_modifiers(self.context.vm).command_key
+        self.context.vm.write_guest_clipboard(text)
+        self.context.vnc.run_tokens(build_chord_tokens("v", (command_key,)))
+
+    def _click(self, cell: Mapping[str, int]) -> None:
+        pixels = cell_center_to_vnc_pixels(self.geometry, cell["column"], cell["row"])
+        self.context.vnc.run_tokens(build_click_tokens(*pixels))
+
+    def _blur(self, _value: object) -> None:
+        self.context.vnc.run_tokens(build_click_tokens(*outside_focus_point_vnc_pixels(self.geometry)))
+        poll_until(
+            lambda: query_frontmost_app_name(self.context.vm) != "iTerm2" or None,
+            self.context.timeout_seconds,
+            "another app in front of iTerm2",
+        )
+
+    def _focus(self, _value: object) -> None:
+        ensure_iterm_window_focused(
+            self.context.vm, self.context.vnc, self.geometry, self.context.timeout_seconds
+        )

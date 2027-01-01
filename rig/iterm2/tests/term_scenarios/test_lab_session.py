@@ -1,0 +1,102 @@
+"""What each step of a run does to the terminal, and what it waits for."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from driver.cli_args import DriverRuntimeError  # noqa: E402
+from driver.labs.term_scenarios import lab_session  # noqa: E402
+from driver.labs.term_scenarios.lab_session import LabSession, is_shown, matches_pattern  # noqa: E402
+from driver.vnc_input import WindowGeometry  # noqa: E402
+
+GEOMETRY = WindowGeometry(
+    window_x_pt=0, window_y_pt=0, window_width_pt=800, window_height_pt=600, cols=80, rows=24,
+    cell_width_pt=10, cell_height_pt=20,
+)
+
+
+class LabSessionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+        directory = Path(temporary_directory.name)
+        self.log_path = directory / "lab.jsonl"
+        self.log_path.touch()
+        self.context = mock.Mock(timeout_seconds=0.2)
+        self.context.vnc.calibrate_modifiers.return_value = mock.Mock(command_key="super", shift_key="shift")
+        handle = mock.Mock(host_log_path=self.log_path, host_exit_path=directory / "exit", guest_tmux_socket="/s")
+        self.session = LabSession(self.context, handle, GEOMETRY)
+
+    def _record(self, *records: dict[str, object]) -> None:
+        with self.log_path.open("a", encoding="utf-8") as log_file:
+            log_file.writelines(json.dumps(record) + "\n" for record in records)
+
+    def _get_sent_tokens(self) -> list[list[str]]:
+        return [call.args[0] for call in self.context.vnc.run_tokens.call_args_list]
+
+    def test_keys_go_through_vnc_and_a_paste_through_the_guest_clipboard(self) -> None:
+        for key in ("q", "Enter", "Shift+Enter", "!"):
+            self.session.take_step({"action": "press", "value": key, "until": None})
+        self.session.take_step({"action": "paste", "value": "é界"})
+        self.context.vm.write_guest_clipboard.assert_called_once_with("é界")
+        plain, enter, shift_enter, exclamation, paste = self._get_sent_tokens()
+        self.assertEqual((plain, enter), (["key", "q"], ["key", "enter"]))
+        self.assertEqual(shift_enter, lab_session.build_chord_tokens("enter", ("shift",)))
+        self.assertEqual(exclamation, lab_session.build_chord_tokens("1", ("shift",)))
+        self.assertEqual(paste, lab_session.build_chord_tokens("v", ("super",)))
+
+    def test_a_step_waits_for_a_record_that_comes_after_it(self) -> None:
+        self._record({"kind": "event", "event": {"code": "Enter"}})
+        step = {"action": "press", "value": "Enter", "until": {"kind": "event", "event": {"code": "Enter"}}}
+        with self.assertRaises(DriverRuntimeError):
+            self.session.take_step(step)
+        answer = {"kind": "event", "event": {"code": "Enter", "kind": "Key"}}
+        self.context.vnc.run_tokens.side_effect = lambda _tokens: self._record(answer)
+        self.session.take_step(step)
+
+    def test_a_wait_ends_as_soon_as_the_lab_has(self) -> None:
+        self.context.timeout_seconds = 60.0
+        self.session.session.host_exit_path.touch()
+        with self.assertRaisesRegex(DriverRuntimeError, "ended before"):
+            self.session.wait_for_record({"kind": "ready"}, 0)
+
+    def test_a_look_keeps_the_rows_also_when_they_are_not_the_expected_ones(self) -> None:
+        self._record({"kind": "frame", "rows": ["first"]}, {"kind": "frame", "rows": ["a", "b"]})
+        with mock.patch.object(lab_session, "read_tmux_rows", side_effect=[["$"], ["a ", "b"]]):
+            self.session.take_step({"action": "look", "value": "entered"})
+        self.assertEqual(self.session.looks["entered"]["rows"], ["a ", "b"])
+        with mock.patch.object(lab_session, "read_tmux_rows", return_value=["$"]):
+            self.session.look_at_text("after", "a result")
+        self.assertEqual(self.session.looks["after"]["rows"], ["$"])
+
+    def test_a_screen_that_cannot_be_captured_yet_is_looked_at_again(self) -> None:
+        not_started = DriverRuntimeError("no tmux server yet", "Wait.")
+        with mock.patch.object(lab_session, "read_tmux_rows", side_effect=[not_started, ["$"]]):
+            self.session.take_step({"action": "look", "value": "entered"})
+        self.assertEqual(self.session.looks["entered"]["rows"], ["$"])
+
+
+class PatternTests(unittest.TestCase):
+    def test_a_pattern_matches_a_record_that_has_at_least_its_fields(self) -> None:
+        record = {"kind": "event", "event": {"kind": "Key", "code": "Enter"}}
+        self.assertTrue(matches_pattern(record, {"kind": "event", "event": {"code": "Enter"}}))
+        self.assertFalse(matches_pattern(record, {"event": {"code": "F(2)"}}))
+        self.assertFalse(matches_pattern({"kind": "event"}, {"event": {"code": "Enter"}}))
+
+    def test_a_frame_fills_the_screen_and_a_prompt_is_one_of_its_rows(self) -> None:
+        self.assertTrue(is_shown(["a ", "b"], ["a", "b", ""], None))
+        self.assertFalse(is_shown(["a", "b", "c"], ["a", "b"], None))
+        self.assertTrue(is_shown(["$ x", "prompt", ""], ["prompt"], None))
+        self.assertTrue(is_shown(["$ the result"], None, "result"))
+        self.assertTrue(is_shown(None, None, "rows that cannot be read"))
+
+
+if __name__ == "__main__":
+    unittest.main()
