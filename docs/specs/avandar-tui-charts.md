@@ -355,7 +355,7 @@ impl StripeRow {
     pub fn with_paint(self, paint: impl Into<Paint>) -> Self;
 }
 
-/// A label above the strips, starting at the cell that holds `position`.
+/// A label above the strips, starting at the cell boundary nearest `position`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StripeTick { pub position: f64, pub label: String }
 
@@ -489,7 +489,8 @@ With `n` values, a plot `w` cells wide and `h` rows high:
   is the first or the last.
 - **Over a bar**, the dot has the average's text color and keeps the bar's
   color as its background: the bar style's background when it has one, and its
-  text color otherwise. Its cue without color is the dot itself, which breaks
+  text color otherwise. When that color is the dot's own text color, the dot
+  does not take it. Its cue without color is the dot itself, which breaks
   the solid bar, plus the number on the scale.
 - **Labels.** Each is centered in its slot. The full form is used when it
   leaves at least one cell free, then the short form when it fits, then

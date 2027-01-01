@@ -1,0 +1,9 @@
+//! Tests of every part through the public API, as an app sees it.
+
+mod bar;
+mod columns;
+mod format;
+mod sparkline;
+mod stripe_chart;
+mod stripe_raster;
+mod support;

@@ -16,6 +16,7 @@ release-plz.toml        how a release is versioned, tagged and described
 CHANGELOG.md            one changelog for the whole workspace
 justfile                one-command entry points for every check and test layer
 crates/
+├── avandar-tui-charts/ text charts, as rows to draw or to print
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
 ├── avandar-tui-tasks/  background work: tasks, watchers, debouncers, jobs, child processes
 ├── avandar-tui-widgets/ theme, text width, splits, tabs, modals and the status line
@@ -23,6 +24,7 @@ crates/
 docs/
 ├── archive/            completed specs, moved from specs/ for reference
 ├── architecture.md     this file
+├── charts.md           text charts: rows, scales, stripes, and what fits where
 ├── code-walkthroughs/  dated code walkthroughs copied from review-prep
 ├── decisions.md        one section per decision worth remembering
 ├── inventory/          every extractable UI element in the source apps
@@ -236,6 +238,17 @@ The umbrella has the crate as `widgets`.
 | `crossterm` | Key event types. `style` does not use them. |
 | `unicode-segmentation` | Grapheme clusters, the unit of measuring and wrapping. |
 | `unicode-normalization`, `serde_json` | Tests only. |
+
+## avandar-tui-charts
+
+The [chart building block](charts.md) lays numbers out as rows of ratatui
+`Line`s, and each part's widget draws those rows. It is pure: no terminal, no
+clock, no keys, and so no example program.
+
+| Dependency | Charts crate use |
+| --- | --- |
+| `ratatui` | Lines, styles, sizes, buffers and the widget traits, with default features disabled. |
+| `avandar-tui-widgets` | The `style` module: theme, widths, truncation and the list of measured glyphs. No features. |
 
 ## Public READMEs and crate docs
 
