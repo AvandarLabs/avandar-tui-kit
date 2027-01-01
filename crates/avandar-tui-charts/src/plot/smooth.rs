@@ -3,7 +3,9 @@
 use super::PlotPoint;
 
 /// A curve through every sample that never passes above or below the two
-/// samples it runs between, with `num_steps` points per interval.
+/// samples it runs between, with `num_steps` points per interval. Samples that
+/// are not finite, or whose `x` is not above the one before, are skipped. A
+/// `num_steps` of 0 counts as 1.
 #[must_use]
 pub fn smooth_curve(samples: &[PlotPoint], num_steps: u16) -> Vec<PlotPoint> {
     let samples = keep_rising(samples);
