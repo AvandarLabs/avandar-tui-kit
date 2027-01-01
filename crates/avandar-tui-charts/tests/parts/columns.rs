@@ -253,7 +253,7 @@ fn a_chart_wider_than_the_widest_size_never_fits() {
     }
     let widest = ColumnChart::new(vec![Some(1.0); 32_763]);
     assert_eq!(widest.fit(size), ChartFit::Fits);
-    assert!(cell_width(&draw(&widest, u16::MAX, 1)[0]) <= usize::from(u16::MAX));
+    assert!(u16::try_from(cell_width(&draw(&widest, u16::MAX, 1)[0])).is_ok());
 }
 
 #[test]
@@ -289,7 +289,7 @@ fn a_dot_over_a_bar_shows_in_every_palette() {
             .into_iter()
             .filter(|(symbol, _)| *symbol == '·')
             .collect();
-        assert!(!dots.is_empty());
+        assert_ne!(dots.len(), 0, "no dot was drawn");
         for (_, style) in dots {
             assert!(style.fg.is_none() || style.fg != style.bg, "{style:?}");
         }
