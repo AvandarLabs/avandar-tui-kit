@@ -283,6 +283,10 @@ pub struct PaneExit {
 }
 
 impl PaneExit {
+    /// An end with this exit code or signal.
+    #[must_use]
+    pub const fn new(code: Option<u32>, signal: Option<i32>) -> Self;
+
     /// Whether it ended by itself with code 0.
     #[must_use]
     pub const fn is_success(&self) -> bool;

@@ -30,6 +30,23 @@ impl Default for SupervisorSettings {
 
 /// Watches one pane. `Id` names a conversation that can be resumed. An app
 /// that resumes nothing uses `()`.
+///
+/// ```
+/// use std::time::Instant;
+///
+/// use avandar_tui_pty::{
+///     PaneEnding, PaneExit, PaneStatus, PaneSupervisor, SupervisorSettings,
+/// };
+///
+/// let mut supervisor = PaneSupervisor::<()>::new(SupervisorSettings::default());
+/// let now = Instant::now();
+/// supervisor.note_spawned(None, now);
+///
+/// let status = PaneStatus::Exited(PaneExit::new(Some(1), None));
+/// let ending = supervisor.observe(Some(&status), false, now);
+///
+/// assert_eq!(ending, Some(PaneEnding::StartupFailed));
+/// ```
 #[derive(Debug, Clone)]
 pub struct PaneSupervisor<Id> {
     settings: SupervisorSettings,
