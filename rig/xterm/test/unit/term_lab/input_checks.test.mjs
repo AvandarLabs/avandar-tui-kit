@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { checkRun } from '../../../src/labs/term_lab/checks.mjs';
+import { PASTE_AS_KEYS_BEYOND_ONE_READ_RUN } from '../../../src/labs/term_lab/input_runs.mjs';
 import { listRuns } from '../../../src/labs/term_lab/runs.mjs';
 import { createEvidence, DIRECT_CONFIGURATION, MEASURED } from '../../fixtures/term_lab_evidence.mjs';
 
@@ -99,4 +100,20 @@ test('the drain with Ctrl+Q in it cannot start before g has arrived', () => {
     const threshold = Number(run.args[run.args.indexOf('--drain-after') + 1]);
     assert.ok(countBeforeG < threshold && threshold <= countWithG, `${JSON.stringify(configuration)}: ${threshold}`);
   });
+});
+
+test('on Linux the paste that arrives as keys stays within one read, and the full one is kept', () => {
+  const findText = (run) => run.steps.find(({ action }) => action === 'paste').value;
+  const listTexts = (platform) => Object.fromEntries(
+    listRuns('paste', { ...DIRECT_CONFIGURATION, platform }).map((run) => [run.name, findText(run)]));
+  const linux = listTexts('linux');
+  const sample = linux['paste-as-keys'];
+  assert.ok(Buffer.byteLength(sample) < 1024, `${Buffer.byteLength(sample)} bytes`);
+  assert.ok(sample.length >= 8 && sample.includes('\n'), 'still a paste of many lines');
+  assert.equal(Buffer.byteLength(linux['paste-long']), 4079);
+  ['macos', 'windows'].forEach((platform) => {
+    assert.equal(Buffer.byteLength(listTexts(platform)['paste-as-keys']), 4079, platform);
+  });
+  assert.equal(Buffer.byteLength(findText(PASTE_AS_KEYS_BEYOND_ONE_READ_RUN)), 4079);
+  assert.ok(!Object.hasOwn(linux, PASTE_AS_KEYS_BEYOND_ONE_READ_RUN.name), 'no scenario lists it');
 });
