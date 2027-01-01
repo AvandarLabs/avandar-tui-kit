@@ -272,3 +272,20 @@ fn text_that_cannot_be_read_is_unclear() {
     assert_eq!(read_entry_from_stat("4243 (fixture) S 1 4242"), None);
     assert_eq!(read_entry_from_stat(""), None);
 }
+
+#[test]
+fn a_ps_that_writes_bytes_that_are_no_text_shows_no_empty_group() {
+    let rows: [(&[u8], Left); 6] = [
+        (b"4242 4242 Z\n", Left::Nobody),
+        (b"4242 4242 Z\xff\n", INCONSISTENT),
+        (b"4242 4242 Z\n23 23 \xff\n", INCONSISTENT),
+        (b"4242 4242 Z\n23\n", INCONSISTENT),
+        // A survivor that it does show counts.
+        (b"4242 4242 Z\n4243 4242 S\n", Left::Somebody),
+        (b"4242 4242 Z\xff\n4243 4242 S\n", Left::Somebody),
+    ];
+    for (output, expected) in rows {
+        let left = who_is_left(&read_list_from_ps(output), CHILD);
+        assert_eq!(left, expected, "{}", output.escape_ascii());
+    }
+}

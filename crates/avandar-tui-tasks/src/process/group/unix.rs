@@ -163,10 +163,7 @@ fn list_with(ps: &str) -> Listing {
     let Ok(output) = ps.wait_with_output() else {
         return Listing::without_entries(ListEvidence::Unread);
     };
-    let mut listing = Listing::default();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        listing.add(table::read_entry_from_ps(line));
-    }
+    let mut listing = table::read_list_from_ps(&output.stdout);
     // What it wrote is judged above, and its failure says only that there may be
     // more.
     if !output.status.success() {

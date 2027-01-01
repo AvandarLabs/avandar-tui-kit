@@ -131,6 +131,24 @@ pub fn is_already_collected(error: &io::Error, no_such_process: i32) -> bool {
     error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(no_such_process)
 }
 
+/// Reads all that `ps -A -o pid=,pgid=,stat=` writes. It writes plain text only,
+/// so a list with other bytes is wrong, even when every line can be understood.
+#[cfg(any(target_os = "macos", test))]
+pub fn read_list_from_ps(output: &[u8]) -> Listing {
+    use std::borrow::Cow;
+
+    let text = String::from_utf8_lossy(output);
+    let mut listing = Listing::default();
+    for line in text.lines() {
+        listing.add(read_entry_from_ps(line));
+    }
+    // Only text in which something was replaced is a new one.
+    if matches!(text, Cow::Owned(_)) {
+        listing.add_gap(ListEvidence::Inconsistent);
+    }
+    listing
+}
+
 /// Reads a line of `ps -A -o pid=,pgid=,stat=`. `None` when it is not what it
 /// should be.
 #[cfg(any(target_os = "macos", test))]
