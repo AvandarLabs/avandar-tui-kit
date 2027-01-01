@@ -35,7 +35,7 @@ As of 2027-01-01.
 | Mechanism | Demonstrated: tmux 3.8 drops a pane's query while the attached terminal has not reported its background color, and never answers it later | Not demonstrated |
 | Link to the recorded failures | Inferred | None shown |
 | Repair | A gate in the rig, commit `7f84eaa`, which requires a complete answer since `19c3371` | None |
-| Latest runs | 200 loaded runs, all passed; every tmux run got the color | 44 full tmux VM runs, no fence failed |
+| Latest runs | 200 loaded runs, all passed; every tmux run got the color | 44 full tmux VM runs: no fence failed, one batch probe got no background color |
 | The 20 runs of the completion bar | Not run | Not run |
 
 The proof series was not run. One loss is undemonstrated, and the missing
@@ -109,6 +109,13 @@ in its interactive scenario on the left drag: the pointer was recorded at other
 cells than those dragged. That is not the fence. In 17 of the 44 runs, including
 that one, the guest tmux ran through a verbose wrapper with a cleared
 environment.
+
+In another of the 44 runs the batch probe got no background color within 2
+seconds. The run exited 0, but its report does not match
+`rig/expected/iterm2-tmux-full.json`. In the interactive and panic sessions, 88
+of 130 recorded no color answer. All 132 fenced sessions got one. Only the
+clipboard sessions are fenced, and the iTerm2 runner has no color gate. This
+fits the loss shown for Orca, but it was not traced in iTerm2.
 
 A headless check with tmux 3.8a and a fake outer terminal showed reply orders
 in two independent
