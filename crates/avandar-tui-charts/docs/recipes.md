@@ -24,12 +24,14 @@ use avandar_tui_charts::pad_to_width;
 use avandar_tui_widgets::style::{
     fit::truncate_line,
     theme::{Role, Theme},
+    width::{cell_width, text_to_portable},
 };
 use ratatui::{layout::HorizontalAlignment, style::Stylize, text::{Line, Span}};
 
 fn write_fact(label: &str, value: &str, note: &str, width: u16, theme: &Theme) -> Line<'static> {
-    let label = pad_to_width(label, 14, HorizontalAlignment::Left);
-    let value = pad_to_width(value, 16, HorizontalAlignment::Left);
+    // Measured as it will be drawn, so a tab or an emoji cannot shift a column.
+    let label = pad_to_width(&text_to_portable(label), 14, HorizontalAlignment::Left);
+    let value = pad_to_width(&text_to_portable(value), 16, HorizontalAlignment::Left);
     let line = Line::default().spans([
         Span::styled(label, theme.style(Role::Accent)),
         Span::styled(value, theme.style(Role::Value)).bold(),
@@ -41,6 +43,14 @@ fn write_fact(label: &str, value: &str, note: &str, width: u16, theme: &Theme) -
 let theme = Theme::from_background(None, false);
 let line = write_fact("Longest walk", "12.4 km", "on a Sunday", 40, &theme);
 assert_eq!(line.to_string(), "Longest walk  12.4 km         on a Sund…");
+// A tab or an emoji selector does not move the note's neighbors.
+for label in ["A", "A\tB", "\u{2764}\u{FE0F}"] {
+    for value in ["1", "1\t2", "\u{2764}\u{FE0F}"] {
+        let text = write_fact(label, value, "|", 40, &theme).to_string();
+        let before_note = text.split('|').next().unwrap_or_default();
+        assert_eq!(cell_width(before_note), 30, "{text:?}");
+    }
+}
 ```
 
 ## Table above a sparkline
@@ -90,7 +100,9 @@ use ratatui::{layout::Size, text::{Line, Span}};
 fn write_log(entries: &[String], first: usize, size: Size, theme: &Theme) -> (String, Vec<Line<'static>>) {
     if entries.is_empty() {
         let empty = Span::styled("No walks yet.", theme.style(Role::Muted));
-        return ("Log".to_owned(), vec![Line::default().spans([empty])]);
+        let line = truncate_line(&Line::default().spans([empty]), usize::from(size.width));
+        let lines = std::iter::once(line).take(usize::from(size.height));
+        return ("Log".to_owned(), lines.collect());
     }
     let first = first.min(entries.len() - 1);
     let title = format!("Log: {} of {}", first + 1, entries.len());
@@ -111,6 +123,9 @@ let (title, lines) = write_log(&entries, 9, Size::new(30, 2), &theme);
 assert_eq!(title, "Log: 10 of 12");
 assert_eq!(lines[0].to_string(), "  10 walked 10 km");
 assert_eq!(write_log(&[], 9, Size::new(30, 2), &theme).1[0].to_string(), "No walks yet.");
+assert_eq!(write_log(&[], 0, Size::new(8, 2), &theme).1[0].to_string(), "No walk…");
+assert!(write_log(&[], 0, Size::new(0, 2), &theme).1[0].to_string().is_empty());
+assert!(write_log(&[], 0, Size::new(30, 0), &theme).1.is_empty());
 ```
 
 ## Table with a chart
@@ -124,7 +139,7 @@ use avandar_tui_charts::{
     ChartFit, ColumnChart, DataTable, DataTableState, TableColumn, TableRow, number_to_text,
     split_table_and_chart,
 };
-use avandar_tui_widgets::style::theme::Theme;
+use avandar_tui_widgets::style::{fit::truncate_line, theme::Theme};
 use ratatui::{layout::Size, text::Line};
 
 /// One heading row, no notes, and `days` with the kilometers and the hours.
@@ -150,11 +165,16 @@ fn draw_walks(
     let chart = ColumnChart::new(days.iter().map(|(_, values)| values[column]));
     let chart_size = Size::new(size.width, split.num_chart_rows);
     lines.extend((0..split.num_gap_rows).map(|_| Line::default()));
+    // A message stays inside the chart's place, which may have no rows.
+    let write_note = |text: &'static str| {
+        let line = truncate_line(&Line::raw(text), usize::from(chart_size.width));
+        std::iter::once(line).take(usize::from(chart_size.height)).collect()
+    };
     lines.extend(match chart.fit(chart_size) {
         ChartFit::Fits => chart.to_lines(chart_size, theme),
-        ChartFit::NoData => vec![Line::raw("No numbers in this column.")],
-        ChartFit::TooSmall => vec![Line::raw("No room for the chart.")],
-        _ => vec![Line::raw("No chart for this column.")],
+        ChartFit::NoData => write_note("No numbers in this column."),
+        ChartFit::TooSmall => write_note("No room for the chart."),
+        _ => write_note("No chart for this column."),
     });
     lines.truncate(usize::from(size.height));
     lines
@@ -169,6 +189,17 @@ for height in 0..=12 {
     let size = Size::new(40, height);
     let lines = draw_walks(&days, &mut DataTableState::new(), size, &theme);
     assert!(lines.len() <= usize::from(height), "{height}: {}", lines.len());
+}
+// Neither does a message in the chart's place.
+for days in [&days[..], &[("Mon", [None, None])]] {
+    for width in 0..=30 {
+        for height in 0..=12 {
+            let size = Size::new(width, height);
+            let lines = draw_walks(days, &mut DataTableState::new(), size, &theme);
+            assert!(lines.len() <= usize::from(height), "{width} by {height}");
+            assert!(lines.iter().all(|line| line.width() <= usize::from(width)), "{width}: {lines:?}");
+        }
+    }
 }
 ```
 
