@@ -6,8 +6,13 @@ mod support {
     pub mod themes;
 }
 
-use avandar_tui_widgets::layout::{Tab, TabStripSettings, TabsState};
+use avandar_tui_widgets::layout::{Banner, FlashEnd, StatusLine, Tab, TabStripSettings, TabsState};
 use avandar_tui_widgets::style::WidthLimit;
+use avandar_tui_widgets::{Role, Theme};
+use ratatui::layout::Size;
+use ratatui::style::Stylize;
+use ratatui::text::Line;
+
 use support::drawing::{assert_draws_lines, for_each_theme_and_size};
 
 /// Wide, combining, joined and invisible text, and a line break.
@@ -33,6 +38,39 @@ fn a_tab_strip_draws_its_row() {
             assert_draws_lines(tabs.to_widget_mut(theme), &lines, size);
             // What the draw remembers changes nothing in a second one.
             assert_draws_lines(tabs.to_widget_mut(theme), &lines, size);
+        });
+    }
+}
+
+#[test]
+fn a_status_line_draws_its_row() {
+    for message in TEXTS {
+        for pinned in [None, Some(TEXTS[2])] {
+            let mut status = StatusLine::new();
+            status.set_hint(Some(Line::from(message).italic()));
+            status.set_pinned(pinned.map(Line::from));
+            for_each_theme_and_size(|theme, size| {
+                let lines = status.to_lines(WidthLimit::Cells(size.width), theme);
+                assert_eq!(lines.len(), usize::from(size.width.min(1)));
+                assert_draws_lines(status.to_widget(theme), &lines, size);
+            });
+        }
+        let mut status = StatusLine::new();
+        status.flash(message.into(), FlashEnd::NextKey);
+        let theme = Theme::from_background(None, false);
+        let lines = status.to_lines(WidthLimit::Cells(9), &theme);
+        assert_draws_lines(status.to_widget(&theme), &lines, Size::new(9, 1));
+    }
+}
+
+#[test]
+fn a_banner_draws_its_rows() {
+    for message in TEXTS {
+        let banner = Banner::new(Role::Error, TEXTS[2], message);
+        for_each_theme_and_size(|theme, size| {
+            let lines = banner.to_lines(WidthLimit::Cells(size.width), theme);
+            assert_eq!(lines.len(), usize::from(banner.num_rows(size.width)));
+            assert_draws_lines(banner.to_widget(theme), &lines, size);
         });
     }
 }
