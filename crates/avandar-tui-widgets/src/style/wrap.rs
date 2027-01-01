@@ -139,7 +139,8 @@ pub fn wrap_line(line: &Line<'_>, width: u16) -> Vec<Line<'static>> {
 
 /// `line` wrapped with `indent` spaces before every row but the first. The
 /// rows, indent included, are no wider than `width`. An indent of `width` or
-/// more is one less than it.
+/// more is one less than it. When the indent leaves one cell, characters two
+/// cells wide are not drawn after the first row.
 #[must_use]
 pub fn wrap_line_with_indent(line: &Line<'_>, width: u16, indent: u16) -> Vec<Line<'static>> {
     let mut rows = wrap_line_to_rows(line, width).into_iter();
@@ -185,7 +186,7 @@ pub fn wrapped_height(lines: &[Line<'_>], width: u16) -> usize {
 /// The clusters of one row, and the first one of the next row.
 struct RowSplit {
     drawn: Range<usize>,
-    next: usize,
+    next_row_cluster: usize,
 }
 
 /// Where the rows of `clusters` begin and end. None at a width of 0, and one
@@ -198,7 +199,7 @@ fn split_into_rows(clusters: &[PortableCluster<'_>], width: u16) -> Vec<RowSplit
     let mut start = 0;
     loop {
         let row = find_row(clusters, start, usize::from(width));
-        start = row.next;
+        start = row.next_row_cluster;
         rows.push(row);
         if start == clusters.len() {
             return rows;
@@ -212,18 +213,18 @@ fn find_row(clusters: &[PortableCluster<'_>], start: usize, width: usize) -> Row
     let Some(first_left_out) = clusters.get(overflow) else {
         return RowSplit {
             drawn: start..overflow,
-            next: overflow,
+            next_row_cluster: overflow,
         };
     };
     if is_breakable(first_left_out) {
-        let next = overflow + count_leading_spaces(&clusters[overflow..]);
+        let next_row_cluster = overflow + count_leading_spaces(&clusters[overflow..]);
         let end = overflow - count_trailing_spaces(&clusters[start..overflow]);
         // Whitespace is dropped at a break between two words, not at either
         // end of the line.
-        let has_two_sides = end > start && next < clusters.len();
+        let has_two_sides = end > start && next_row_cluster < clusters.len();
         return RowSplit {
             drawn: start..if has_two_sides { end } else { overflow },
-            next,
+            next_row_cluster,
         };
     }
     let last_space = clusters[start..overflow].iter().rposition(is_breakable);
@@ -231,14 +232,18 @@ fn find_row(clusters: &[PortableCluster<'_>], start: usize, width: usize) -> Row
         // One word fills the row, so it is split here.
         return RowSplit {
             drawn: start..overflow,
-            next: overflow,
+            next_row_cluster: overflow,
         };
     };
-    let next = start + last_space + 1;
-    let end = next - count_trailing_spaces(&clusters[start..next]);
+    let next_row_cluster = start + last_space + 1;
+    let end = next_row_cluster - count_trailing_spaces(&clusters[start..next_row_cluster]);
     RowSplit {
-        drawn: start..if end > start { end } else { next },
-        next,
+        drawn: start..if end > start {
+            end
+        } else {
+            next_row_cluster
+        },
+        next_row_cluster,
     }
 }
 
@@ -305,8 +310,8 @@ fn create_row(
             [] => 0..text_end,
         },
         next_start: clusters
-            .get(row.next)
-            .map_or(text_end, |next| next.source.start),
+            .get(row.next_row_cluster)
+            .map_or(text_end, |next_cluster| next_cluster.source.start),
         cells,
         width,
     }

@@ -62,7 +62,13 @@ fn a_long_word_starts_on_its_own_row_and_is_split() {
 
 #[test]
 fn a_no_break_space_holds_its_words_together() {
-    assert_eq!(drawn_rows("at 10\u{A0}km", 6), ["at", "10\u{A0}km"]);
+    for space in ['\u{A0}', '\u{2007}', '\u{202F}'] {
+        let held = format!("10{space}km");
+        assert_eq!(
+            drawn_rows(&format!("at {held}"), 6),
+            ["at".to_owned(), held]
+        );
+    }
 }
 
 #[test]
@@ -251,6 +257,39 @@ fn an_indent_counts_toward_the_width_of_later_rows() {
         wrap_line_with_indent(&line, 9, 2)[1].spans,
         [Span::raw("  "), Span::raw("three").fg(Color::Red)]
     );
+}
+
+#[test]
+fn indented_rows_keep_span_styles_line_style_and_alignment() {
+    let line = Line::from(vec!["one ".red(), "two ".bold(), "three four".italic()])
+        .right_aligned()
+        .on_blue();
+    let expected = [
+        vec!["one ".red(), "two".bold()],
+        vec![Span::raw("  "), "three".italic()],
+        vec![Span::raw("  "), "four".italic()],
+    ]
+    .map(|spans| Line::from(spans).right_aligned().on_blue());
+    assert_eq!(wrap_line_with_indent(&line, 9, 2), expected);
+}
+
+#[test]
+fn no_indent_is_plain_wrapping_however_the_spans_are_split() {
+    for text in LINES {
+        for middle in (0..=text.len()).filter(|&offset| text.is_char_boundary(offset)) {
+            let (left, right) = text.split_at(middle);
+            let line = Line::from(vec![Span::raw(left).bold(), Span::raw(right).red()])
+                .right_aligned()
+                .on_blue();
+            for width in 0..=30 {
+                assert_eq!(
+                    wrap_line_with_indent(&line, width, 0),
+                    wrap_line(&line, width),
+                    "{text:?} {middle} {width}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
