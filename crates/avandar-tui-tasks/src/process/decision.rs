@@ -130,6 +130,7 @@ pub struct Decision {
     stream_grace: Duration,
     cleanup_budget: Duration,
     stage: Stage,
+    is_abandoned: bool,
 }
 
 impl Decision {
@@ -145,6 +146,7 @@ impl Decision {
                 grace: None,
                 no_answer: None,
             },
+            is_abandoned: false,
         }
     }
 
@@ -180,6 +182,11 @@ impl Decision {
             }
             Stage::Settled => {}
         }
+    }
+
+    /// Nobody is left to take a line or the result.
+    pub const fn abandon(&mut self) {
+        self.is_abandoned = true;
     }
 
     pub const fn order(&self) -> Order {
@@ -263,7 +270,7 @@ impl Decision {
         }
         match (self.stage, known.cleanup) {
             (Stage::Draining { outcome, end }, _)
-                if !known.are_streams_open || end.has_passed(now) =>
+                if !known.are_streams_open || end.has_passed(now) || self.is_abandoned =>
             {
                 self.stage = Stage::Settled;
                 Step::Finished(outcome)
@@ -527,6 +534,20 @@ mod tests {
         let step = decision.advance(left_open, now + DRAIN_TIME);
 
         assert_eq!(step, Step::Finished(ended().0));
+    }
+
+    #[test]
+    fn a_run_nobody_owns_does_not_wait_for_an_open_stream() {
+        let left_open = Known {
+            are_streams_open: true,
+            ..gone()
+        };
+        let (mut decision, now) = start_ending(Outcome::Cancelled);
+        decision.abandon();
+
+        let step = decision.advance(left_open, now);
+
+        assert_eq!(step, Step::Finished(Outcome::Cancelled));
     }
 
     #[test]

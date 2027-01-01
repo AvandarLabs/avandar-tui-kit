@@ -61,6 +61,8 @@ pub fn drive(
         // Counted before the look, so nothing that comes after it is missed.
         let num_news = process.board.num_news();
         if cancel.is_cancelled() {
+            // Nobody takes the rest, so an open stream is not waited for.
+            process.decision.abandon();
             process.kill(Instant::now());
         }
         let status = process.advance(Instant::now());

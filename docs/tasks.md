@@ -147,9 +147,8 @@ limits, cleanup and errors are the same code.
 It holds that one thread for the whole run. While no thread is free, nothing
 follows the child: no timeout, no cleanup and no wake-up for `next_line`. Once
 it has a thread, a cancel starts the cleanup within 25 ms. That takes at most
-the cleanup budget, and one more second for a stream that something outside the
-group holds. A reader more than `num_lines_kept` lines behind misses the oldest
-lines.
+the cleanup budget. A reader more than `num_lines_kept` lines behind misses the
+oldest lines.
 
 An app drops it before the runtime: a runtime that is dropped waits for its
 blocking threads.
