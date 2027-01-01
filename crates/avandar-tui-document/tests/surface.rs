@@ -7,8 +7,9 @@ mod surface_contract;
 
 #[cfg(feature = "markdown")]
 use avandar_tui_document::MarkdownSettings;
-use avandar_tui_document::{Document, DocumentRow};
-use common::{FAMILY, create_view, create_view_without_cursor};
+use avandar_tui_document::{Document, DocumentRow, LogSettings, LogState};
+use common::{FAMILY, create_view, create_view_without_cursor, dark_theme};
+use ratatui::layout::Size;
 use ratatui_mouse::{ContentRange, SelectableSurface, WordCharacters};
 use surface_contract::{
     ROWS, VISIBLE_ROWS, WIDTH, WRAPPED_ROWS, assert_surface_contract, create_point,
@@ -79,6 +80,73 @@ fn a_document_without_rows_has_nothing_to_select() {
     assert_eq!(surface.word_at(origin, &WordCharacters::default()), None);
     assert_eq!(surface.line_at(0), ContentRange::new(origin, origin));
     assert_eq!(surface.scroll_by(1), 0);
+}
+
+fn create_log(max_lines: usize, lines: &str) -> LogState {
+    let mut settings = LogSettings::default();
+    settings.max_lines = max_lines;
+    let mut log = LogState::new(settings);
+    for line in lines.lines() {
+        log.push_line(line.to_owned());
+    }
+    log
+}
+
+#[test]
+fn log_copies_use_the_last_layout_and_snap_once() {
+    let source = "\u{1F1FA}\u{200B}\u{1F1F8}\u{1F1E8}x";
+    let mut log = create_log(2, &format!("a\n{source}"));
+    let size = Size::new(2, 4);
+    log.lay_out(size, &dark_theme());
+    let range = ContentRange::new(create_point(1, 1), create_point(2, 0));
+    assert_eq!(log.to_surface_mut().text(range), &source[..15]);
+    log.push_line("b");
+    assert_eq!(log.to_surface_mut().text(range), &source[..15]);
+    log.lay_out(size, &dark_theme());
+    assert_eq!(log.to_surface_mut().text(range), &source[..15]);
+}
+
+#[test]
+fn a_log_follows_the_shared_contract() {
+    let mut log = create_log(100, &fixture_text());
+    log.scroll_to_start();
+    log.lay_out(Size::new(WIDTH, VISIBLE_ROWS), &dark_theme());
+    log.scroll_by(1);
+    assert_surface_contract(&mut log.to_surface_mut());
+}
+
+#[test]
+fn a_selection_in_a_log_stays_on_its_text_while_old_lines_go() {
+    let size = Size::new(12, 3);
+    let mut log = create_log(4, "zero\none two three four\nfive\nsix");
+    log.lay_out(size, &dark_theme());
+    // From "three" on the second row of its line to the line after it.
+    let range = ContentRange::new(create_point(2, 0), create_point(3, 1));
+    let selected = "three four\nfi";
+    assert_eq!(log.to_surface_mut().text(range), selected);
+    // The first line goes. The rows are the same until the next layout.
+    log.push_line("seven");
+    assert_eq!(log.to_surface_mut().text(range), selected);
+    log.lay_out(size, &dark_theme());
+    assert_eq!(log.to_surface_mut().line_bounds(), 1..=5);
+    assert_eq!(log.to_surface_mut().text(range), selected);
+    assert_eq!(log.to_surface_mut().origin(), create_point(3, 0));
+    // A part of the selection goes, and then all of it.
+    log.push_line("eight");
+    log.lay_out(size, &dark_theme());
+    assert_eq!(log.to_surface_mut().text(range), "fi");
+    log.push_line("nine");
+    log.lay_out(size, &dark_theme());
+    let mut surface = log.to_surface_mut();
+    assert_eq!(surface.line_bounds(), 4..=7);
+    assert_eq!(surface.text(range), "");
+    assert_eq!(
+        surface.line_at(3),
+        ContentRange::new(create_point(3, 0), create_point(3, 0))
+    );
+    // Lines read again are numbered from 0.
+    log.replace_lines(["ten", "eleven"]);
+    assert_eq!(log.to_surface_mut().line_bounds(), 0..=1);
 }
 
 #[test]

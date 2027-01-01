@@ -54,6 +54,8 @@ fn a_log_shows_no_text() {
     assert_no_marker(&log);
     assert_no_marker(&log.rows()[0]);
     assert_no_marker(&log.to_widget_mut(&dark_theme()));
+    #[cfg(feature = "mouse")]
+    assert_no_marker(&log.to_surface_mut());
 }
 
 #[test]

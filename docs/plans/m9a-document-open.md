@@ -2504,7 +2504,7 @@ git commit -m "feat(document): show a log that follows its end"
   `src/document/state.rs`, `src/document/state/selection.rs`
 - Test: `tests/surface.rs`, `tests/redaction.rs`, `tests/copying.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 First isolate the copy cases while the document still builds without log
 selection. Use the existing helpers. `assert_copies` also checks both
@@ -2690,14 +2690,14 @@ with:
     assert_no_marker(&log.to_surface_mut());
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-document --all-features --test surface`
 
 Expected: FAIL, does not compile: "no method named `to_surface_mut` found for
 struct `LogState`".
 
-- [ ] **Step 3: Give the surface a log**
+- [x] **Step 3: Give the surface a log**
 
 Keep the common `RowWindow` cell rules for ordinary selections. Only
 the document knows whether a logical line is a table record. Restore
@@ -3019,7 +3019,7 @@ with:
         }
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
@@ -3028,7 +3028,7 @@ Expected: PASS, including both new `copying` cases and three new
 and `cargo test -p avandar-tui-document --features markdown`. Check the
 original cut-cell, absent-cell, wrapping and trailing-blank tests too.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-document

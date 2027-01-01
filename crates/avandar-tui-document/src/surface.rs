@@ -9,6 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::document::source::snap_offset;
 use crate::document::{DocumentCell, DocumentPosition, DocumentRow, DocumentState};
+use crate::log::LogState;
 use crate::row_window::rows_of_line;
 
 /// What a surface needs from the state it selects in. A content line is a row.
@@ -55,13 +56,46 @@ impl SurfaceSource for DocumentState {
     }
 }
 
-/// A document as something text can be selected in. Made by
-/// [`DocumentState::to_surface_mut`]. `Debug` shows counts and no text.
+/// Lines and rows are those of the last layout, so that a selection stays on
+/// its text while lines come and go.
+impl SurfaceSource for LogState {
+    fn rows(&self) -> &[DocumentRow] {
+        Self::rows(self)
+    }
+
+    fn first_row(&self) -> i64 {
+        self.num_rows_gone()
+    }
+
+    fn scroll_offset(&self) -> DocumentCell {
+        Self::scroll_offset(self)
+    }
+
+    fn positions_between(
+        &self,
+        first: DocumentCell,
+        last: DocumentCell,
+    ) -> Range<DocumentPosition> {
+        self.laid_out_positions_between(first, last)
+    }
+
+    fn line_text(&self, line: usize) -> Option<&str> {
+        self.laid_out_line_text(line)
+    }
+
+    fn scroll_by(&mut self, rows: i32) -> i32 {
+        Self::scroll_by(self, rows)
+    }
+}
+
+/// A document or a log as something text can be selected in. Made by
+/// [`DocumentState::to_surface_mut`] and [`LogState::to_surface_mut`].
+/// `Debug` shows counts and no text.
 ///
-/// A content line is a row of the last layout, not a logical line of the
-/// document. There is nothing to select before [`DocumentState::lay_out`].
-/// The points of a selection go stale when the width, the theme or the
-/// document changes, which can make other rows.
+/// A content line is a row of the last layout. Drop document selections
+/// on width, theme or content changes. Log points survive eviction of
+/// older lines until a new layout renumbers the rows, as described on
+/// [`LogState::to_surface_mut`].
 pub struct DocumentSurface<'a> {
     source: &'a mut dyn SurfaceSource,
 }
@@ -73,6 +107,17 @@ impl DocumentState {
     /// select before [`DocumentState::lay_out`]. The points of a selection go
     /// stale when the width, the theme or the document changes: drop the
     /// selection then.
+    pub fn to_surface_mut(&mut self) -> DocumentSurface<'_> {
+        DocumentSurface { source: self }
+    }
+}
+
+impl LogState {
+    /// The log as something text can be selected in. Its rows are numbered
+    /// from the first line the log held, so a selection stays on its text when
+    /// old lines go. Drop the selection after [`LogState::replace_lines`]
+    /// or a fresh layout that renumbers rows, including a change of width
+    /// or theme. A selection with no remaining rows copies nothing.
     pub fn to_surface_mut(&mut self) -> DocumentSurface<'_> {
         DocumentSurface { source: self }
     }
@@ -178,6 +223,9 @@ impl SelectableSurface for DocumentSurface<'_> {
     }
 
     fn text(&mut self, range: ContentRange) -> String {
+        if range.end.line < self.source.first_row() {
+            return String::new();
+        }
         let positions = self
             .source
             .positions_between(self.cell_at(range.start), self.cell_at(range.end));

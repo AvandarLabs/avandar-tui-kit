@@ -87,6 +87,8 @@ pub struct LogState {
     /// The width and theme the rows were laid out for.
     layout_key: Option<(u16, Theme)>,
     is_following: bool,
+    /// How many rows went from the front since every line was laid out.
+    num_rows_gone: i64,
     #[cfg(test)]
     num_lines_wrapped: usize,
 }
@@ -103,6 +105,7 @@ impl LogState {
             window: RowWindow::default(),
             layout_key: None,
             is_following: true,
+            num_rows_gone: 0,
             #[cfg(test)]
             num_lines_wrapped: 0,
         }
@@ -170,6 +173,7 @@ impl LogState {
         }
         if is_new {
             self.window.set_rows(rows);
+            self.num_rows_gone = 0;
             self.layout_key = key;
         } else {
             self.window.push_rows(rows);
@@ -183,7 +187,9 @@ impl LogState {
 
     /// Takes the rows of lines that went out of the layout.
     fn forget_dropped_lines(&mut self) {
-        self.window.drop_lines(self.num_dropped);
+        let num_rows = self.window.drop_lines(self.num_dropped);
+        let num_rows = i64::try_from(num_rows).unwrap_or(i64::MAX);
+        self.num_rows_gone = self.num_rows_gone.saturating_add(num_rows);
         self.num_laid_out = self.num_laid_out.saturating_sub(self.num_dropped);
         self.num_dropped = 0;
     }
@@ -322,6 +328,32 @@ impl LogState {
     #[must_use]
     pub const fn page_rows(&self) -> u16 {
         self.window.size().height
+    }
+
+    /// One line of the last layout. `None` when it is gone.
+    #[cfg(feature = "mouse")]
+    pub(crate) fn laid_out_line_text(&self, line: usize) -> Option<&str> {
+        let line = line.checked_sub(self.num_dropped)?;
+        self.lines
+            .as_slice()
+            .get(line)
+            .map(|line| line.text.as_str())
+    }
+
+    /// The text between two cells, with lines counted as the last layout did.
+    #[cfg(feature = "mouse")]
+    pub(crate) fn laid_out_positions_between(
+        &self,
+        first: DocumentCell,
+        last: DocumentCell,
+    ) -> Range<DocumentPosition> {
+        self.window.positions_between(first, last)
+    }
+
+    /// How many rows went from the front since every line was laid out.
+    #[cfg(feature = "mouse")]
+    pub(crate) const fn num_rows_gone(&self) -> i64 {
+        self.num_rows_gone
     }
 }
 

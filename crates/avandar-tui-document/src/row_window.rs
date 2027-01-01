@@ -89,10 +89,11 @@ impl RowWindow {
     }
 
     /// Takes the first `num_lines` lines out and counts the others from 0.
-    /// The text in view stays in view, or the first row that is left.
-    pub fn drop_lines(&mut self, num_lines: usize) {
+    /// The text in view stays in view, or the first row that is left. Returns
+    /// how many rows went.
+    pub fn drop_lines(&mut self, num_lines: usize) -> usize {
         if num_lines == 0 {
-            return;
+            return 0;
         }
         let num_rows = rows_of_line(&self.rows, num_lines).start;
         self.rows.drain(..num_rows);
@@ -109,6 +110,7 @@ impl RowWindow {
             anchor.position.line = line;
             anchor
         });
+        num_rows
     }
 
     /// Takes the size of the view and keeps its last page full.
