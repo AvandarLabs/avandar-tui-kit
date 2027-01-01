@@ -89,7 +89,7 @@ fn each_platform_reveals_a_file_its_own_way() {
         reveal(Platform::Linux),
         RevealAction::OpenDirectory(PathBuf::from("/work/my notes"))
     );
-    // Explorer reads no other separator there.
+    // The value alone: that Explorer selects the file is not proven.
     assert_eq!(
         reveal(Platform::Windows),
         RevealAction::Run(CommandLine::new(

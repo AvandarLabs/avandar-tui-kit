@@ -10,6 +10,8 @@ use crate::error::DocumentError;
 use crate::target::{PathTarget, Target};
 
 /// How a file is revealed. `Debug` shows the kind and no path.
+///
+/// The command for Windows is not proven: see [`RevealAction::from_path`].
 #[derive(Clone, PartialEq, Eq)]
 pub enum RevealAction {
     /// Run this. Its exit status says nothing on Windows.
@@ -25,6 +27,9 @@ impl RevealAction {
     /// directory without a parent is opened itself. On macOS a relative path
     /// gets `./` in front, because `open` would read a name such as
     /// `mailto:a@b.com` as an address.
+    ///
+    /// On Windows the command is not proven to select the file, so
+    /// [`RevealOpener`] does not run it.
     #[must_use]
     pub fn from_path(platform: Platform, path: &Path) -> Self {
         let Some(parent) = path.parent() else {
@@ -62,7 +67,7 @@ impl fmt::Debug for RevealAction {
     }
 }
 
-/// The path with the only separator Explorer reads after `/select,`.
+/// The path with `\` as its only separator, as Windows writes paths.
 fn path_to_backslashes(path: &Path) -> PathBuf {
     path.to_str()
         .map_or_else(|| path.to_owned(), |path| path.replace('/', "\\").into())
