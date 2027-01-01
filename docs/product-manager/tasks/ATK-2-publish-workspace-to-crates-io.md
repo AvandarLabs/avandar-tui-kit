@@ -11,7 +11,7 @@ milestone: MS-2
 cycle:
 parent:
 github:
-blocked_by: [ATK-18, ATK-19, ATK-21, ATK-69]
+blocked_by: [ATK-18, ATK-19, ATK-21, ATK-69, ATK-30, ATK-72]
 created: 2026-11-21
 updated: 2027-01-01
 ---
