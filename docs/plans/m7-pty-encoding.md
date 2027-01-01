@@ -4725,7 +4725,7 @@ git commit -m "feat(pty): find a program and build the line for a command script
 - Create: `crates/avandar-tui-pty/src/supervise.rs`, `crates/avandar-tui-pty/src/supervise/tests.rs`
 - Change: `crates/avandar-tui-pty/src/lib.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `crates/avandar-tui-pty/src/lib.rs`, replace:
 
@@ -4935,13 +4935,13 @@ fn a_refusal_from_another_pane_can_be_remembered() {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-pty supervise::`
 
 Expected: FAIL to compile, with ``unresolved imports `supervise::PaneEnding` ``.
 
-- [ ] **Step 3: Write the supervisor**
+- [x] **Step 3: Write the supervisor**
 
 In `crates/avandar-tui-pty/src/supervise.rs`, replace:
 
@@ -5133,13 +5133,13 @@ pub enum PaneEnding<Id> {
 #[cfg(test)]
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-pty supervise::`
 
 Expected: PASS, 9 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-pty/src
