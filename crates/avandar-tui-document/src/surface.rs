@@ -152,7 +152,7 @@ impl SelectableSurface for DocumentSurface<'_> {
         let row = self.row_at(point.line)?;
         let character = row.source_at(point.column)?;
         let text = self.source.line_text(row.document_line())?;
-        let word = find_word(text, character.start, word_characters)?;
+        let word = find_word(text, &character, word_characters)?;
         self.cells_of(row.document_line(), &word)
     }
 
@@ -204,8 +204,14 @@ impl SelectableSurface for DocumentSurface<'_> {
     }
 }
 
-/// The word of `text` that holds `offset`.
-fn find_word(text: &str, offset: usize, word_characters: &WordCharacters) -> Option<Range<usize>> {
+/// The word of `text` that holds a part of `character`, which may start with
+/// clusters that draw nothing.
+fn find_word(
+    text: &str,
+    character: &Range<usize>,
+    word_characters: &WordCharacters,
+) -> Option<Range<usize>> {
+    let is_in_character = |start: &usize| *start < character.end;
     let mut start = None;
     for (cluster_start, cluster) in text.grapheme_indices(true) {
         let is_in_word = cluster.chars().next().is_some_and(|character| {
@@ -213,11 +219,13 @@ fn find_word(text: &str, offset: usize, word_characters: &WordCharacters) -> Opt
         });
         if is_in_word {
             start.get_or_insert(cluster_start);
-        } else if cluster_start > offset {
-            return start.map(|start| start..cluster_start);
+        } else if cluster_start > character.start && start.is_some() {
+            return start.filter(is_in_character).map(|start| start..cluster_start);
+        } else if cluster_start >= character.end {
+            return None;
         } else {
             start = None;
         }
     }
-    start.map(|start| start..text.len())
+    start.filter(is_in_character).map(|start| start..text.len())
 }

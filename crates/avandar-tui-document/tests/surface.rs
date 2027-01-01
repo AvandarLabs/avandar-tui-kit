@@ -6,6 +6,8 @@ mod common;
 mod surface_contract;
 
 use avandar_tui_document::{Document, DocumentRow};
+#[cfg(feature = "markdown")]
+use avandar_tui_document::MarkdownSettings;
 use common::{FAMILY, create_view, create_view_without_cursor};
 use ratatui_mouse::{ContentRange, SelectableSurface, WordCharacters};
 use surface_contract::{
@@ -77,4 +79,35 @@ fn a_document_without_rows_has_nothing_to_select() {
     assert_eq!(surface.word_at(origin, &WordCharacters::default()), None);
     assert_eq!(surface.line_at(0), ContentRange::new(origin, origin));
     assert_eq!(surface.scroll_by(1), 0);
+}
+
+#[test]
+fn there_is_no_word_on_a_blank_or_before_one() {
+    let mut state = create_view(Document::from_text("one two (x) end"), 20, 2);
+    let mut surface = state.to_surface_mut();
+    for column in [3, 7, 8, 10, 11] {
+        let word = surface.word_at(create_point(0, column), &WordCharacters::default());
+        assert_eq!(word, None, "column {column}");
+    }
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn there_is_no_word_on_the_space_after_a_list_marker() {
+    let document = Document::from_markdown("- ab c", MarkdownSettings::default());
+    let mut state = create_view(document, 20, 2);
+    let mut surface = state.to_surface_mut();
+    let word = surface.word_at(create_point(0, 1), &WordCharacters::default());
+    assert_eq!(word, None);
+}
+
+#[test]
+fn a_word_is_found_behind_what_draws_nothing_in_its_first_cell() {
+    for text in ["\u{200B}ab", "\u{200B}\u{200B}ab"] {
+        let mut state = create_view(Document::from_text(text), 20, 2);
+        let mut surface = state.to_surface_mut();
+        let word = surface.word_at(create_point(0, 0), &WordCharacters::default());
+        let expected = ContentRange::new(create_point(0, 0), create_point(0, 1));
+        assert_eq!(word, Some(expected), "{text:?}");
+    }
 }
