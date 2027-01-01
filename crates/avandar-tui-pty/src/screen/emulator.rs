@@ -168,6 +168,10 @@ impl Emulator {
         for piece in pieces {
             match piece {
                 Piece::Output(bytes) => self.parser.process(&bytes),
+                Piece::Counted { command, count } => {
+                    let sequence = build_counted_sequence(command, count, self.size());
+                    self.parser.process(&sequence);
+                }
                 Piece::WideCharacter(character) => self.write_wide(character),
                 Piece::Question(question) => asked.push(AskedQuestion {
                     question,
@@ -341,6 +345,19 @@ impl Emulator {
         self.parser.screen_mut().set_scrollback(offset);
         result
     }
+}
+
+/// The sequence handed to the emulator for a counted command, with no more
+/// steps than the screen has columns (`@`) or rows (`L`, `T`). Further ones
+/// change nothing, and the emulator would take seconds over them.
+fn build_counted_sequence(command: u8, count: u16, size: Size) -> Vec<u8> {
+    let limit = if command == b'@' {
+        size.width
+    } else {
+        size.height
+    };
+    let count = count.min(limit);
+    format!("\x1b[{count}{}", char::from(command)).into_bytes()
 }
 
 fn limit_size(size: Size) -> Size {

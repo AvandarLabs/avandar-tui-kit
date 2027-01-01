@@ -1,4 +1,5 @@
 mod app_text;
+mod counts;
 mod edges;
 
 use ratatui::{
@@ -345,7 +346,10 @@ impl Numbers {
                 format!("\x1b[?{mode}{switch}").into_bytes()
             }
             _ => {
-                let (first, second) = (self.next_below(14), self.next_below(14));
+                let (mut first, second) = (self.next_below(14), self.next_below(14));
+                if self.next_below(8) == 0 {
+                    first = self.next_of(&[100, 999, u16::MAX]);
+                }
                 let end = char::from(self.next_of(b"@ABCDEFGHJKLMPSTXdmrn"));
                 format!("\x1b[{first};{second}{end}").into_bytes()
             }

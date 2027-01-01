@@ -32,6 +32,10 @@ pub(super) enum Piece {
     Output(Vec<u8>),
     /// A character of two cells, which may not fit in its row.
     WideCharacter(char),
+    /// A `CSI` sequence that makes the emulator repeat a step `count` times,
+    /// however large: `@`, `L` or `T`. Zero stands for no count, which means
+    /// one.
+    Counted { command: u8, count: u16 },
     /// The child asked something. Everything before it was already given.
     Question(Question),
 }
@@ -180,7 +184,7 @@ impl OutputScanner {
                 let parameters = self.held.get(2..).unwrap_or_default();
                 match Question::from_control_sequence(parameters, byte) {
                     Some(question) => self.ask(question),
-                    None => self.finish_sequence(byte),
+                    None => self.finish_control(byte),
                 }
             }
             _ => self.put_control(byte),
@@ -229,6 +233,23 @@ impl OutputScanner {
         self.hold(ESCAPE);
     }
 
+    /// Sets a counted sequence apart, because only the emulator's owner knows
+    /// how large a count can matter.
+    fn finish_control(&mut self, final_byte: u8) {
+        let parameters = self.held.get(2..).unwrap_or_default();
+        match read_count(parameters) {
+            Some(count) if !self.is_too_long && matches!(final_byte, b'@' | b'L' | b'T') => {
+                self.finish_output();
+                self.pieces.push(Piece::Counted {
+                    command: final_byte,
+                    count,
+                });
+                self.enter(ScanState::Text);
+            }
+            _ => self.finish_sequence(final_byte),
+        }
+    }
+
     fn finish_sequence(&mut self, final_byte: u8) {
         if !self.is_too_long {
             self.output.append(&mut self.held);
@@ -249,6 +270,21 @@ impl OutputScanner {
                 .push(Piece::Output(std::mem::take(&mut self.output)));
         }
     }
+}
+
+/// The first parameter, read as the emulator reads it: the only one a count
+/// comes from, never above `u16::MAX`. `None` when the sequence has a private
+/// marker or an intermediate byte, which makes it another command.
+fn read_count(parameters: &[u8]) -> Option<u16> {
+    if !parameters.iter().all(|byte| (b'0'..=b';').contains(byte)) {
+        return None;
+    }
+    let first = parameters.split(|byte| matches!(byte, b':' | b';')).next();
+    Some(first.unwrap_or_default().iter().fold(0, |count: u16, digit| {
+        count
+            .saturating_mul(10)
+            .saturating_add(u16::from(digit - b'0'))
+    }))
 }
 
 /// The columns the emulator gives `character`. The width ratatui counts for a
