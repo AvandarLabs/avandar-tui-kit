@@ -67,6 +67,25 @@ pub enum WidthLimit {
     Cells(u16),
 }
 
+/// The most cells ratatui counts. Its width of a longer cluster wraps around.
+pub(super) const MAX_COUNTED_CELLS: usize = u16::MAX as usize;
+
+/// The cells of each character of `cluster`, added up. Most clusters take no
+/// more than this, but not all: a quotation mark and a variation selector,
+/// U+2018 U+FE01, take one cell more.
+pub(super) fn sum_character_widths(cluster: &str) -> usize {
+    cluster
+        .chars()
+        .map(|character| cluster_width(character.encode_utf8(&mut [0; 4])))
+        .sum()
+}
+
+/// Whether `cluster` may take more cells than ratatui counts.
+pub(super) fn is_past_limit(cluster: &str) -> bool {
+    // No character takes more cells than bytes.
+    cluster.len() > MAX_COUNTED_CELLS && sum_character_widths(cluster) > MAX_COUNTED_CELLS
+}
+
 /// The cells ratatui gives one cluster. It leaves out a cluster with a control
 /// character, and its own measure asserts on one.
 pub(super) fn cluster_width(cluster: &str) -> usize {

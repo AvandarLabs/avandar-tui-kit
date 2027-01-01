@@ -9,7 +9,7 @@ use crate::style::portable::portable_clusters;
 use crate::style::portable::rewrite::Draft;
 use crate::style::portable::stand_in::stand_in;
 use crate::style::testing::{Choices, reference_drawn, tag_text};
-use crate::style::width::cell_width;
+use crate::style::width::{cell_width, cluster_width, text_to_portable};
 
 const NUM_REPEATS: usize = 2000;
 
@@ -157,6 +157,7 @@ fn a_join_that_adds_nothing_keeps_both_clusters() {
         kept: vec![Kept {
             draft: Draft::from_text("a"),
             width: 1,
+            num_character_cells: 1,
             stand_in: None,
             overwide_start: None,
         }],
@@ -321,6 +322,31 @@ fn a_stand_in_answers_as_the_whole_cluster_does() {
         }
         num_compared += 1;
         assert_answers_alike(cluster, &added);
+    }
+}
+
+/// Wrapping tells that a cluster is too wide to be counted by the cells of its
+/// characters, and looks no further when it has too few bytes to be. The bound
+/// holds for the clusters made here, not for every cluster: a quotation mark
+/// and a variation selector, U+2018 U+FE01, take one cell more than their
+/// characters.
+#[test]
+fn the_pieces_take_no_more_cells_than_their_characters_and_bytes() {
+    for character in '\0'..=char::MAX {
+        let cells = cluster_width(character.encode_utf8(&mut [0; 4]));
+        assert!(cells <= character.len_utf8(), "{character:?}");
+    }
+    let mut choices = Choices(0x37);
+    for _ in 0..20_000 {
+        let joined = choices.join_some(PIECES, 8);
+        let text = text_to_portable(&joined);
+        for cluster in text.graphemes(true) {
+            let num_apart: usize = cluster
+                .chars()
+                .map(|character| cluster_width(character.encode_utf8(&mut [0; 4])))
+                .sum();
+            assert!(cluster_width(cluster) <= num_apart, "{cluster:?}");
+        }
     }
 }
 

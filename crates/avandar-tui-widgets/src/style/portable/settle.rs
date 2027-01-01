@@ -13,7 +13,7 @@
 
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete, UnicodeSegmentation};
 
-use super::super::width::cluster_width;
+use super::super::width::{MAX_COUNTED_CELLS, cluster_width, sum_character_widths};
 use super::count_bytes_read::count_bytes_read;
 use super::rewrite::Draft;
 use super::stand_in::stand_in;
@@ -26,6 +26,8 @@ mod tests;
 struct Kept {
     draft: Draft,
     width: usize,
+    /// The cells of its characters, added up.
+    num_character_cells: usize,
     /// What answers for the cluster, once something was compared with it.
     stand_in: Option<String>,
     /// Where the first cluster too wide to draw starts, when one follows.
@@ -75,12 +77,14 @@ impl Settler {
     /// Keeps `cluster` as one of its own, unless it is too wide to draw.
     fn keep_apart(&mut self, cluster: Draft) {
         let width = measure(&cluster.text);
-        if width > self.max_width {
+        let num_character_cells = sum_character_widths(&cluster.text);
+        if width > self.max_width || num_character_cells > MAX_COUNTED_CELLS {
             self.leave_out(cluster.origins[0].source_start);
         } else {
             self.kept.push(Kept {
                 draft: cluster,
                 width,
+                num_character_cells,
                 stand_in: None,
                 overwide_start: None,
             });
@@ -147,7 +151,8 @@ impl Settler {
         pending.extend(rest.into_clusters().rev());
         let joined = &text[..joined_len];
         let width = (last.width + measure(joined)).saturating_sub(measure(&text[..short_len]));
-        if width > self.max_width {
+        let num_character_cells = last.num_character_cells + sum_character_widths(&added.text);
+        if width > self.max_width || num_character_cells > MAX_COUNTED_CELLS {
             self.leave_out(last.draft.origins[0].source_start);
             return;
         }
@@ -155,6 +160,7 @@ impl Settler {
         self.kept.push(Kept {
             draft: last.draft,
             width,
+            num_character_cells,
             stand_in: Some(stand_in(joined)),
             overwide_start: None,
         });

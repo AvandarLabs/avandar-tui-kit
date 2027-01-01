@@ -3,7 +3,7 @@
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::portable::cluster_to_portable;
-use super::width::cell_width;
+use super::width::{MAX_COUNTED_CELLS, cell_width, is_past_limit};
 
 /// Seeded choices, so that a random case can be run again.
 pub struct Choices(pub u64);
@@ -38,9 +38,9 @@ pub fn reference_drawn(text: &str, width: usize) -> String {
             symbols = rewritten;
             continue;
         }
-        let too_wide = symbols
-            .grapheme_indices(true)
-            .find(|(_, cluster)| cell_width(cluster) > width);
+        let too_wide = symbols.grapheme_indices(true).find(|(_, cluster)| {
+            cell_width(cluster) > width || (width <= MAX_COUNTED_CELLS && is_past_limit(cluster))
+        });
         let Some((start, cluster)) = too_wide else {
             return symbols;
         };

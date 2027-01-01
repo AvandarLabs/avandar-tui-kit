@@ -30,7 +30,7 @@ fn pieces() -> Vec<&'static str> {
     pieces
 }
 
-fn layouts(text: &str) -> [Line<'static>; 2] {
+pub(super) fn layouts(text: &str) -> [Line<'static>; 2] {
     let alternating = text
         .chars()
         .enumerate()

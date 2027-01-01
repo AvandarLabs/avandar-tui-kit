@@ -11,7 +11,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::width::cluster_width;
+use super::width::{MAX_COUNTED_CELLS, cluster_width, is_past_limit};
 
 mod count_bytes_read;
 mod rewrite;
@@ -126,9 +126,11 @@ pub(super) const fn create_line_like(
 pub(super) fn portable_clusters(text: &str, max_width: usize) -> Vec<PortableCluster<'_>> {
     let rewritten = rewrite(text);
     let drawn = rewritten.as_ref().map_or(text, |draft| &draft.text);
-    let is_too_wide = drawn
-        .graphemes(true)
-        .any(|cluster| cluster_width(cluster) > max_width);
+    // Only a width ratatui can count leaves a cluster past its count out.
+    let is_counted = max_width <= MAX_COUNTED_CELLS;
+    let is_too_wide = drawn.graphemes(true).any(|cluster| {
+        cluster_width(cluster) > max_width || (is_counted && is_past_limit(cluster))
+    });
     let mut clusters = match rewritten {
         _ if is_too_wide => {
             let draft = rewritten.unwrap_or_else(|| rewrite::Draft::from_text(text));

@@ -10,6 +10,7 @@ use crate::style::width::{cell_width, line_to_portable, text_to_portable};
 use crate::style::{truncate_line, truncate_to_width};
 
 mod differential;
+mod limit;
 
 fn wrap_text(text: &str, width: u16) -> Vec<WrappedRow> {
     wrap_line_to_rows(&Line::from(Span::raw(text)), width)

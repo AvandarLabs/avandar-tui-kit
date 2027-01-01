@@ -149,7 +149,8 @@ the drawn cluster in a cell, and `column_of(offset)` is the reverse.
   joined emoji and characters that are left out come back as they were given.
 - A cluster wider than the row is not drawn. It joins the range of the cluster
   before it, or of the first one. Before whitespace dropped at a break, it is
-  dropped with that whitespace instead.
+  dropped with that whitespace instead. A cluster whose characters take more
+  than 65,535 cells is too wide for any row, since ratatui counts no further.
 
 A copy is one slice of the original, from the start of the first cell's source
 to the end of the last one's, on whatever rows the two are, so dropped
