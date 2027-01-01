@@ -100,6 +100,17 @@ impl Draft {
         clusters.into_iter()
     }
 
+    /// Each grapheme of the text as a whole, with the origin of its first
+    /// character.
+    pub fn first_origins(&self) -> impl Iterator<Item = (&str, Origin)> {
+        let mut num_characters_before = 0;
+        self.text.graphemes(true).map(move |cluster| {
+            let origin = self.origins[num_characters_before];
+            num_characters_before += cluster.chars().count();
+            (cluster, origin)
+        })
+    }
+
     /// One pass: every cluster rewritten.
     fn rewritten(&self) -> Self {
         let mut result = Self {

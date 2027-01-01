@@ -145,7 +145,10 @@ pub(super) fn portable_clusters(text: &str, max_width: usize) -> Vec<PortableClu
             let draft = rewritten.unwrap_or_else(|| rewrite::Draft::from_text(text));
             settle::leave_out_overwide(draft, max_width)
         }
-        Some(draft) => draft.into_clusters().map(create_cluster).collect(),
+        Some(draft) => draft
+            .first_origins()
+            .map(|(cluster, origin)| create_cluster(cluster.to_owned(), origin))
+            .collect(),
         None => text
             .grapheme_indices(true)
             .map(|(start, cluster)| PortableCluster {
@@ -162,11 +165,10 @@ pub(super) fn portable_clusters(text: &str, max_width: usize) -> Vec<PortableClu
 }
 
 /// A rewritten cluster, its source still without an end.
-fn create_cluster(draft: rewrite::Draft) -> PortableCluster<'static> {
-    let origin = draft.origins[0];
+fn create_cluster(text: String, origin: rewrite::Origin) -> PortableCluster<'static> {
     PortableCluster {
-        width: cluster_width(&draft.text),
-        text: Cow::Owned(draft.text),
+        width: cluster_width(&text),
+        text: Cow::Owned(text),
         source: origin.source_start..origin.source_start,
         overwide_start: None,
         style_offset: origin.style_offset,

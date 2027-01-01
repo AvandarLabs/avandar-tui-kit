@@ -55,7 +55,7 @@ pub fn leave_out_overwide(draft: Draft, max_width: usize) -> Vec<PortableCluster
         .into_iter()
         .map(|kept| PortableCluster {
             overwide_start: kept.overwide_start,
-            ..create_cluster(kept.draft)
+            ..create_cluster(kept.draft.text, kept.draft.origins[0])
         })
         .collect()
 }
