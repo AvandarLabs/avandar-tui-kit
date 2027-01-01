@@ -43,6 +43,10 @@ name = "avandar-tui-tasks"
 version = "0.1.0"
 
 [[package]]
+name = "avandar-tui-term"
+version = "0.1.0"
+
+[[package]]
 name = "avandar-tui-widgets"
 version = "0.1.0"
 dependencies = [
