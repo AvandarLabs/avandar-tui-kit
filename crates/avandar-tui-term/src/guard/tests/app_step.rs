@@ -1,0 +1,97 @@
+//! The app's own step: last in, first out, and safe to undo twice.
+
+use std::io;
+
+use super::*;
+
+fn enter_app(writer: &mut dyn Write) -> io::Result<()> {
+    writer.write_all(b"enter")
+}
+
+fn leave_app(writer: &mut dyn Write) -> io::Result<()> {
+    writer.write_all(b"leave")
+}
+
+fn fail_to_enter(writer: &mut dyn Write) -> io::Result<()> {
+    writer.write_all(b"half")?;
+    Err(io::Error::other("the app failed"))
+}
+
+const FULL_SCREEN: [&str; 4] = [
+    "+raw mode",
+    "+the alternate screen",
+    "+the hidden cursor",
+    "+paste reporting",
+];
+
+const UNDONE_FULL_SCREEN: [&str; 4] = [
+    "-paste reporting",
+    "-the hidden cursor",
+    "-the alternate screen",
+    "-raw mode",
+];
+
+/// Everything else is in force when `enter` runs, and still when `leave` runs.
+#[test]
+fn enter_comes_after_every_other_step_and_leave_before_them() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let settings = TerminalSettings::full_screen().with_app_step(enter_app, leave_app);
+    let mut guard = recording.enter_on(&settings, UNIX_RULES).unwrap();
+    let taken = [&FULL_SCREEN[..], &["+the app's own step", "enter"]].concat();
+    let undone = [&["-the app's own step", "leave"], &UNDONE_FULL_SCREEN[..]].concat();
+    assert_eq!(recording.take_events(), taken);
+    guard.restore().unwrap();
+    assert_eq!(recording.take_events(), undone);
+
+    // Around a child program both run again.
+    guard.resume().unwrap();
+    assert_eq!(recording.take_events(), taken);
+    drop(guard);
+    assert_eq!(recording.take_events(), undone);
+}
+
+#[test]
+fn an_enter_that_fails_is_left_and_everything_is_undone() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let settings = TerminalSettings::full_screen().with_app_step(fail_to_enter, leave_app);
+    let error = recording.enter_on(&settings, UNIX_RULES).unwrap_err();
+    assert!(matches!(
+        error,
+        TermError::Enter {
+            step: TerminalStep::App,
+            ..
+        }
+    ));
+    let expected = [
+        &FULL_SCREEN[..],
+        &[
+            "+the app's own step",
+            "half",
+            "-the app's own step",
+            "leave",
+        ],
+        &UNDONE_FULL_SCREEN[..],
+    ]
+    .concat();
+    assert_eq!(recording.take_events(), expected);
+}
+
+#[test]
+fn a_leave_that_fails_stops_nothing_and_runs_again() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let settings = TerminalSettings::full_screen().with_app_step(enter_app, leave_app);
+    let mut guard = recording.enter_on(&settings, UNIX_RULES).unwrap();
+    recording.take_events();
+    recording.fail_undos(&[TerminalStep::App]);
+    let error = guard.restore().unwrap_err();
+    assert_eq!(error.to_string(), "Could not undo the app's own step");
+    let undone = [&["-the app's own step", "leave"], &UNDONE_FULL_SCREEN[..]].concat();
+    assert_eq!(recording.take_events(), undone);
+
+    recording.fail_undos(&[]);
+    drop(guard);
+    assert_eq!(recording.take_events(), ["-the app's own step", "leave"]);
+}

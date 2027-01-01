@@ -1,0 +1,140 @@
+//! One guard's steps: which are in force, taking them and undoing them.
+
+use std::io;
+
+use super::operations::TerminalOperations;
+use super::plan::{PlatformRules, STEP_ORDER, plan_steps};
+use super::{GuardReport, SkipReason, SkippedStep, TerminalSettings, TerminalStep};
+use crate::error::{StepFailure, TermError};
+
+/// What a guard holds, and how to give it back.
+pub(super) struct Session {
+    operations: Box<dyn TerminalOperations>,
+    settings: TerminalSettings,
+    rules: PlatformRules,
+    /// Steps in force, in the order they were taken.
+    active_steps: Vec<TerminalStep>,
+    skipped_steps: Vec<SkippedStep>,
+    /// Something was taken since the cursor was last shown. ratatui hides it
+    /// while drawing, so it is shown whether or not hiding it was asked for.
+    is_cursor_due: bool,
+}
+
+impl Session {
+    pub(super) fn new(
+        operations: Box<dyn TerminalOperations>,
+        settings: TerminalSettings,
+        rules: PlatformRules,
+    ) -> Self {
+        Self {
+            operations,
+            settings,
+            rules,
+            active_steps: Vec::new(),
+            skipped_steps: Vec::new(),
+            is_cursor_due: false,
+        }
+    }
+
+    /// Whether any step is in force.
+    pub(super) const fn is_held(&self) -> bool {
+        !self.active_steps.is_empty()
+    }
+
+    /// Whether every step the settings ask for is in force.
+    pub(super) fn is_complete(&self) -> bool {
+        let (planned_steps, _) = plan_steps(&self.settings, self.rules);
+        self.is_held()
+            && planned_steps
+                .iter()
+                .all(|&step| self.is_active(step) || self.was_refused(step))
+    }
+
+    pub(super) fn report(&self) -> GuardReport {
+        GuardReport {
+            active_steps: self.active_steps.clone(),
+            skipped_steps: self.skipped_steps.clone(),
+        }
+    }
+
+    /// Takes every step that is not in force. When one fails, everything is
+    /// undone.
+    pub(super) fn take_steps(&mut self) -> Result<(), TermError> {
+        let (planned_steps, skipped_steps) = plan_steps(&self.settings, self.rules);
+        self.skipped_steps = skipped_steps;
+        for step in planned_steps {
+            if self.is_active(step) {
+                continue;
+            }
+            match self.take_step(step) {
+                Ok(()) => {}
+                Err(error) if step == TerminalStep::KeyboardFlags => {
+                    self.skipped_steps.push(SkippedStep {
+                        step,
+                        reason: SkipReason::Refused {
+                            message: error.to_string(),
+                        },
+                    });
+                }
+                Err(source) => {
+                    return Err(TermError::Enter {
+                        step,
+                        source,
+                        rollback_failures: self.undo_steps(),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Undoes every step in force, in the reverse of [`STEP_ORDER`]. One that
+    /// fails stays in force and is returned, and the others are still undone.
+    pub(super) fn undo_steps(&mut self) -> Vec<StepFailure> {
+        let mut failures = Vec::new();
+        for &step in STEP_ORDER.iter().rev() {
+            let is_due =
+                self.is_active(step) || (step == TerminalStep::HiddenCursor && self.is_cursor_due);
+            if is_due && let Err(source) = self.undo_step(step) {
+                failures.push(StepFailure { step, source });
+            }
+        }
+        failures
+    }
+
+    fn take_step(&mut self, step: TerminalStep) -> io::Result<()> {
+        let is_armed_early = self.rules.is_armed_early(step);
+        if is_armed_early {
+            self.active_steps.push(step);
+        }
+        self.operations.take(step, &self.settings)?;
+        if !is_armed_early {
+            self.active_steps.push(step);
+        }
+        self.is_cursor_due = true;
+        Ok(())
+    }
+
+    fn undo_step(&mut self, step: TerminalStep) -> io::Result<()> {
+        let result = self.operations.undo(step, &self.settings);
+        if result.is_ok() {
+            self.active_steps.retain(|&active_step| active_step != step);
+            if step == TerminalStep::HiddenCursor {
+                self.is_cursor_due = false;
+            }
+        } else if !self.is_active(step) {
+            self.active_steps.push(step);
+        }
+        result
+    }
+
+    fn is_active(&self, step: TerminalStep) -> bool {
+        self.active_steps.contains(&step)
+    }
+
+    fn was_refused(&self, step: TerminalStep) -> bool {
+        self.skipped_steps
+            .iter()
+            .any(|skipped| skipped.step == step)
+    }
+}

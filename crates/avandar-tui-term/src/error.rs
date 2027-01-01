@@ -3,6 +3,7 @@
 use std::error::Error;
 use std::{fmt, io};
 
+use crate::guard::TerminalStep;
 use crate::screen::ScreenChoice;
 
 /// Why borrowing, reading or giving back the terminal failed.
@@ -17,6 +18,22 @@ pub enum TermError {
         /// Why it could not be opened. `None` when it opened and is a file or a
         /// pipe.
         source: Option<io::Error>,
+    },
+    /// Another guard in this process has the terminal.
+    AlreadyActive,
+    /// A setup step failed. Every step before it was undone, in reverse.
+    Enter {
+        /// The step that failed.
+        step: TerminalStep,
+        /// Why it failed.
+        source: io::Error,
+        /// The earlier steps that could not be undone.
+        rollback_failures: Vec<StepFailure>,
+    },
+    /// Some steps could not be undone. Every other step was.
+    Restore {
+        /// Each step that is still in force. Never empty.
+        failures: Vec<StepFailure>,
     },
     /// Reading an event failed.
     Read {
@@ -35,6 +52,16 @@ pub enum TermError {
     },
 }
 
+/// One step that could not be undone.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct StepFailure {
+    /// The step that is still in force.
+    pub step: TerminalStep,
+    /// Why undoing it failed.
+    pub source: io::Error,
+}
+
 impl fmt::Display for TermError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -43,6 +70,27 @@ impl fmt::Display for TermError {
                 ScreenChoice::Stderr => "Standard error is not a terminal",
                 ScreenChoice::ControllingTerminal => "There is no controlling terminal",
             }),
+            Self::AlreadyActive => {
+                formatter.write_str("Another guard in this process has the terminal")
+            }
+            Self::Enter {
+                step,
+                rollback_failures,
+                ..
+            } => {
+                write!(formatter, "Could not turn on {}", step.name())?;
+                if rollback_failures.is_empty() {
+                    return Ok(());
+                }
+                write!(
+                    formatter,
+                    ", and {} could not be undone",
+                    build_step_list(rollback_failures)
+                )
+            }
+            Self::Restore { failures } => {
+                write!(formatter, "Could not undo {}", build_step_list(failures))
+            }
             Self::Read { .. } => formatter.write_str("Could not read from the terminal"),
             Self::Write { .. } => formatter.write_str("Could not write to the terminal"),
             Self::Unsupported { what } => write!(formatter, "This platform has no {what}"),
@@ -56,15 +104,32 @@ impl Error for TermError {
             Self::NoTerminal { source, .. } => {
                 source.as_ref().map(|error| error as &(dyn Error + 'static))
             }
-            Self::Read { source } | Self::Write { source } => Some(source),
-            Self::Unsupported { .. } => None,
+            Self::Enter { source, .. } | Self::Read { source } | Self::Write { source } => {
+                Some(source)
+            }
+            Self::Restore { failures } => failures
+                .first()
+                .map(|failure| &failure.source as &(dyn Error + 'static)),
+            Self::AlreadyActive | Self::Unsupported { .. } => None,
         }
     }
+}
+
+fn build_step_list(failures: &[StepFailure]) -> String {
+    let names: Vec<&str> = failures.iter().map(|failure| failure.step.name()).collect();
+    names.join(", ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn create_failure(step: TerminalStep, message: &str) -> StepFailure {
+        StepFailure {
+            step,
+            source: io::Error::other(message.to_owned()),
+        }
+    }
 
     #[test]
     fn every_error_says_what_was_being_done_and_keeps_the_first_cause() {
@@ -84,6 +149,39 @@ mod tests {
                 },
                 "There is no controlling terminal",
                 Some("no device"),
+            ),
+            (
+                TermError::AlreadyActive,
+                "Another guard in this process has the terminal",
+                None,
+            ),
+            (
+                TermError::Enter {
+                    step: TerminalStep::Paste,
+                    source: io::Error::other("closed"),
+                    rollback_failures: Vec::new(),
+                },
+                "Could not turn on paste reporting",
+                Some("closed"),
+            ),
+            (
+                TermError::Enter {
+                    step: TerminalStep::App,
+                    source: io::Error::other("closed"),
+                    rollback_failures: vec![create_failure(TerminalStep::RawMode, "gone")],
+                },
+                "Could not turn on the app's own step, and raw mode could not be undone",
+                Some("closed"),
+            ),
+            (
+                TermError::Restore {
+                    failures: vec![
+                        create_failure(TerminalStep::KeyboardFlags, "first"),
+                        create_failure(TerminalStep::AlternateScreen, "second"),
+                    ],
+                },
+                "Could not undo keyboard flags, the alternate screen",
+                Some("first"),
             ),
             (
                 TermError::Read {
