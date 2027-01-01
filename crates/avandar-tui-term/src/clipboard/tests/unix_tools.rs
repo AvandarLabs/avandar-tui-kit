@@ -1,0 +1,48 @@
+//! What only a Unix tool does.
+
+use std::process::Command;
+use std::{env, fs, process};
+
+use super::*;
+use tools::{Tool, encode_utf8};
+
+fn create_shell_command(script: &str) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", script]);
+    command
+}
+
+#[test]
+fn a_tool_that_a_signal_ends_has_no_exit_code() {
+    let find_tool = |_| Some(Tool::new(create_shell_command("kill -9 $$"), encode_utf8));
+    let routes = [ClipboardRoute::WlCopy];
+    let settings = ClipboardSettings::default();
+    let result = copy_with_tools("text", &routes, &mut Vec::new(), &settings, find_tool);
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "Could not set the clipboard: wl-copy was ended by a signal"
+    );
+}
+
+#[test]
+fn a_process_that_a_tool_leaves_behind_holds_nobody() {
+    // As xclip does: it reads the text, and a copy of it stays with the output
+    // streams it was given. This one stays until the file is gone.
+    let path = env::temp_dir().join(format!("avandar-tui-term-{}", process::id()));
+    fs::write(&path, "").unwrap();
+    let find_tool = |_| {
+        let script = "cat > /dev/null; while [ -e \"$MARKER\" ]; do sleep 0.05; done < /dev/null &";
+        let mut command = create_shell_command(script);
+        command.env("MARKER", &path);
+        Some(Tool::new(command, encode_utf8))
+    };
+    let settings = ClipboardSettings {
+        command_timeout: PATIENT,
+        ..ClipboardSettings::default()
+    };
+    let routes = [ClipboardRoute::Xclip];
+    let text = create_long_text();
+    let result = copy_with_tools(&text, &routes, &mut Vec::new(), &settings, find_tool);
+    fs::remove_file(&path).unwrap();
+    assert_eq!(result.unwrap().delivery, CopyDelivery::Confirmed);
+}

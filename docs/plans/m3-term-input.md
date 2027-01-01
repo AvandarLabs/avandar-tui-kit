@@ -5698,7 +5698,7 @@ git commit -m "feat(term): choose the ways to the clipboard worth trying"
 - Modify: `crates/avandar-tui-term/src/clipboard.rs`
 - Test: `crates/avandar-tui-term/src/clipboard/tests.rs`, `crates/avandar-tui-term/src/clipboard/tests/stub_tools.rs`, `crates/avandar-tui-term/src/clipboard/tests/unix_tools.rs`
 
-- [ ] **Step 1: A program in the place of the tools, and the failing tests**
+- [x] **Step 1: A program in the place of the tools, and the failing tests**
 
 The program is the test program itself, told to run only `act_as_a_tool`.
 
@@ -6177,13 +6177,13 @@ fn a_process_that_a_tool_leaves_behind_holds_nobody() {
 }
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: FAIL with ``unresolved import `tools` `` and ``cannot find function `copy_to_clipboard` in this scope``.
 
-- [ ] **Step 3: The system's tools**
+- [x] **Step 3: The system's tools**
 
 Create `crates/avandar-tui-term/src/clipboard/tools.rs`:
 
@@ -6326,7 +6326,7 @@ pub(super) fn wait_for_child(
 }
 ```
 
-- [ ] **Step 4: One route after another**
+- [x] **Step 4: One route after another**
 
 Replace all of `crates/avandar-tui-term/src/clipboard.rs` with:
 
@@ -6464,13 +6464,13 @@ fn write_osc52(
 }
 ```
 
-- [ ] **Step 5: See them pass**
+- [x] **Step 5: See them pass**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: PASS, 11 more unit tests and at least 6 documentation tests. Two of them run on Unix only.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 git add crates/avandar-tui-term

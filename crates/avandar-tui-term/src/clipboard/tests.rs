@@ -1,11 +1,24 @@
+use std::error::Error;
 use std::ffi::OsString;
 
 use super::*;
 use crate::environment::{HostSystem, TerminalEnvironment};
 
+mod stub_tools;
+#[cfg(unix)]
+mod unix_tools;
+
+/// Longer than any tool here needs, on any machine.
+const PATIENT: Duration = Duration::from_secs(60);
+
 const PLAIN: ClipboardRoute = ClipboardRoute::Osc52(Osc52Form::Plain);
 const PASSTHROUGH: ClipboardRoute = ClipboardRoute::Osc52(Osc52Form::TmuxPassthrough);
 const BOTH: ClipboardRoute = ClipboardRoute::Osc52(Osc52Form::PlainAndPassthrough);
+
+/// Far more than a pipe holds, so that a tool has to read it.
+fn create_long_text() -> String {
+    "é 界 🦀\n".repeat(50_000)
+}
 
 /// An environment on `host` with these variables set.
 fn create_environment(host: HostSystem, variables: &[&str]) -> TerminalEnvironment {
@@ -181,6 +194,48 @@ fn a_dumb_terminal_is_never_asked() {
 }
 
 #[test]
+fn the_limit_is_exact_and_nothing_is_written_over_it() {
+    let settings = ClipboardSettings::default();
+    let text = "x".repeat(74_000);
+    for route in [PLAIN, PASSTHROUGH, BOTH] {
+        let mut output = Vec::new();
+        let report = copy_to_clipboard(&text, &[route], &mut output, &settings).unwrap();
+        assert_eq!(report.route, route);
+        assert_eq!(report.delivery, CopyDelivery::SentUnconfirmed);
+        assert!(output.len() > text.len());
+
+        let mut output = Vec::new();
+        let longer_text = format!("{text}x");
+        let error = copy_to_clipboard(&longer_text, &[route], &mut output, &settings);
+        assert_eq!(
+            error.unwrap_err().to_string(),
+            "Could not set the clipboard: OSC 52 takes 74000 bytes and the text has 74001"
+        );
+        assert_eq!(output, b"");
+    }
+}
+
+#[test]
+fn a_terminal_that_cannot_be_written_is_a_failure_with_its_cause() {
+    let mut full_output: &mut [u8] = &mut [];
+    let settings = ClipboardSettings::default();
+    let error = copy_to_clipboard("text", &[PLAIN], &mut full_output, &settings).unwrap_err();
+    assert!(error.source().is_some());
+    assert_eq!(
+        error.to_string(),
+        "Could not set the clipboard: OSC 52 failed"
+    );
+}
+
+#[test]
+fn no_route_at_all_is_an_error_without_failures() {
+    let settings = ClipboardSettings::default();
+    let error = copy_to_clipboard("text", &[], &mut Vec::new(), &settings).unwrap_err();
+    assert!(matches!(&error, ClipboardError::AllRoutesFailed { failures } if failures.is_empty()));
+    assert_eq!(error.to_string(), "There is no way to set the clipboard");
+}
+
+#[test]
 fn each_reason_reads_as_a_sentence() {
     let cases = [
         (
@@ -195,4 +250,13 @@ fn each_reason_reads_as_a_sentence() {
     for (reason, text) in cases {
         assert_eq!(ClipboardError::NoRoute { reason }.to_string(), text);
     }
+}
+
+#[test]
+fn windows_text_is_utf_16_with_the_low_byte_first_and_no_mark() {
+    assert_eq!(
+        tools::encode_utf16("aé🦀"),
+        [0x61, 0, 0xe9, 0, 0x3e, 0xd8, 0x80, 0xdd]
+    );
+    assert_eq!(tools::encode_utf8("aé"), [0x61, 0xc3, 0xa9]);
 }
