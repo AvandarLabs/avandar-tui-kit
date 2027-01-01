@@ -227,3 +227,49 @@ fn the_widget_draws_the_lines() {
         );
     }
 }
+
+#[test]
+fn a_chart_wider_than_the_widest_size_never_fits() {
+    let size = Size::new(u16::MAX, 1);
+    let mut wide_scale = ColumnChartSettings::default();
+    wide_scale.minimum_scale_width = u16::MAX;
+    let mut endless_decimals = ColumnChartSettings::default();
+    endless_decimals.num_scale_decimals = usize::MAX;
+    let one_value = ColumnChart::new([Some(1.0)]);
+    for chart in [
+        ColumnChart::new(vec![Some(1.0); 32_764]),
+        ColumnChart::new(vec![Some(1.0); 70_000]),
+        one_value.clone().with_settings(wide_scale),
+        one_value.with_settings(endless_decimals),
+    ] {
+        assert_eq!(chart.fit(size), ChartFit::TooSmall);
+        assert_eq!(draw(&chart, u16::MAX, 1), [""]);
+    }
+    let widest = ColumnChart::new(vec![Some(1.0); 32_763]);
+    assert_eq!(widest.fit(size), ChartFit::Fits);
+    assert!(cell_width(&draw(&widest, u16::MAX, 1)[0]) <= usize::from(u16::MAX));
+}
+
+#[test]
+fn only_the_text_of_a_label_is_styled() {
+    let muted = Style::new().bg(Color::Blue);
+    let theme = theme().with_role(Role::Muted, muted);
+    let chart = ColumnChart::new([Some(1.0); 2]).with_labels([label("ab", "a"), label("c", "c")]);
+    let lines = chart.to_lines(Size::new(16, 2), &theme);
+    let spans: Vec<_> = lines[1]
+        .spans
+        .iter()
+        .map(|span| (&*span.content, span.style))
+        .collect();
+    let blank = Style::new();
+    assert_eq!(
+        spans,
+        [
+            ("         ", blank),
+            ("ab", muted),
+            ("  ", blank),
+            ("c", muted),
+            ("  ", blank),
+        ]
+    );
+}

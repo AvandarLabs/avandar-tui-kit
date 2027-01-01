@@ -114,11 +114,12 @@ impl ColumnChart {
     }
 
     /// The smallest size that draws: the scale's column plus two cells per
-    /// value, and one row above the labels.
+    /// value, and one row above the labels. The width is capped at
+    /// [`u16::MAX`]: a chart that needs more never fits.
     #[must_use]
     pub fn minimum_size(&self) -> Size {
-        let width = self.measure_scale() + 1 + self.values.len() * 2;
-        Size::new(to_u16(width), 1 + self.count_label_rows())
+        let width = to_u16(self.measure_minimum_width());
+        Size::new(width, 1 + self.count_label_rows())
     }
 
     /// Whether the chart draws at `size`, and why not.
@@ -127,7 +128,9 @@ impl ColumnChart {
         let minimum = self.minimum_size();
         if self.values.iter().all(Option::is_none) {
             ChartFit::NoData
-        } else if size.width < minimum.width || size.height < minimum.height {
+        } else if usize::from(size.width) < self.measure_minimum_width()
+            || size.height < minimum.height
+        {
             ChartFit::TooSmall
         } else {
             ChartFit::Fits
@@ -159,6 +162,12 @@ impl ColumnChart {
 
     fn count_label_rows(&self) -> u16 {
         u16::from(!self.labels.is_empty())
+    }
+
+    /// [`Self::minimum_size`]'s width before it is capped.
+    fn measure_minimum_width(&self) -> usize {
+        let slots = self.values.len().saturating_mul(2);
+        self.measure_scale().saturating_add(1).saturating_add(slots)
     }
 
     fn maximum(&self) -> f64 {
@@ -238,7 +247,9 @@ impl ColumnChart {
     }
 
     fn draw_labels(&self, plot_width: u16, theme: &Theme) -> Line<'static> {
-        let mut text = " ".repeat(self.measure_scale() + 1);
+        let muted = theme.style(Role::Muted);
+        let mut line = RowBuilder::default();
+        line.push(&" ".repeat(self.measure_scale() + 1), Style::new());
         for index in 0..self.values.len() {
             let slot = grid::find_slot(index, self.values.len(), plot_width).len();
             let label = self
@@ -246,10 +257,12 @@ impl ColumnChart {
                 .get(index)
                 .map(|label| label.fit(slot))
                 .unwrap_or_default();
-            text.push_str(&pad_to_width(&label, slot, HorizontalAlignment::Center));
+            // Centered by hand: only the label's own text takes the style.
+            let num_spare = slot.saturating_sub(cell_width(&label));
+            line.push(&" ".repeat(num_spare / 2), Style::new());
+            line.push(&label, muted);
+            line.push(&" ".repeat(num_spare - num_spare / 2), Style::new());
         }
-        let mut line = RowBuilder::default();
-        line.push(&text, theme.style(Role::Muted));
         line.into_line()
     }
 }
