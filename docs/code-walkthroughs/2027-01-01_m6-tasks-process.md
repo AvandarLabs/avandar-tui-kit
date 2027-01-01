@@ -6,9 +6,9 @@
 
 > <table border="0">
 > <tr><th colspan="2">Files</th><th colspan="2">Lines</th></tr>
-> <tr><td>Changed (total)</td><td>47</td><td>Insertions (+)</td><td>7,118</td></tr>
-> <tr><td>Added</td><td>34</td><td>Deletions (-)</td><td>57</td></tr>
-> <tr><td>Deleted</td><td>0</td><td>Net change</td><td>+7,061</td></tr>
+> <tr><td>Changed (total)</td><td>50</td><td>Insertions (+)</td><td>7,193</td></tr>
+> <tr><td>Added</td><td>34</td><td>Deletions (-)</td><td>69</td></tr>
+> <tr><td>Deleted</td><td>0</td><td>Net change</td><td>+7,124</td></tr>
 > </table>
 
 </small>
@@ -33,9 +33,10 @@ This change:
   (§5).
 - Gives apps built on the tokio async runtime their own forms of the one-off
   background function, the repeated one and the child<sup>G4</sup> process (§6).
-- Also ships: the crate, added to the umbrella crate<sup> G18</sup> and marked publishable, and a test that
-  now reliably fails if dropping a task stops waiting for its cancelled work
-  (§7).
+- Also ships: the crate, added to the umbrella crate<sup> G18</sup> and marked publishable, a test that
+  now reliably fails if dropping a task stops waiting for its cancelled work, and
+  a fix to the exit status of the script that runs the repository's tests in the
+  Orca app (§7).
 
 ## 2. Background technical context
 
@@ -629,7 +630,7 @@ What follows for an app:
 
 ## 7. The crate joins the umbrella, and the test for dropping a `Task` now catches a missing wait every time
 
-These two are separate from each other and from the process rules above.
+These three are separate from each other and from the process rules above.
 
 ### 7.1 What an app turns on
 
@@ -674,6 +675,23 @@ builds. A run that is never waited for sees that channel close and reports
 failure, whatever the timing. With `task.earlier.clear()` added before the drop,
 300 of 300 runs on macOS failed, and 300 of 300 passed without it. The
 production build is unchanged.
+
+### 7.3 The script that runs the Orca tests no longer exits with status 1 in place of its own on macOS
+
+`rig/orca/run.sh` runs one of the repository's test programs in a live terminal of
+the Orca app. It could exit with status 1 where it meant another, such as 2 for a
+command line it rejects. The bash that macOS ships, 3.2, does not restart a write
+that `SIGCHLD` interrupts, the signal a shell gets when a process it started
+ends, and `set -e` turned the failed write into status 1. The signal came from
+three process substitutions (`<(...)`) that the script read program names and
+build arguments from. All three are gone: the script now reads the names in its
+own shell, and gets the build arguments from a command that has ended before the
+script writes again. This is tracked as `ATK-38`.
+
+A test that reads the usage text one byte at a time, so that the script waits in
+its writes, covers the fault on macOS. Linux bash restarts the write, so the only
+guard there is a text check that the script holds no process substitution. A real
+run inside Orca was not verified.
 
 ## 8. Decisions
 
@@ -731,12 +749,11 @@ production build is unchanged.
 The entries numbered up to PX24 record choices made for the whole roadmap, so
 some bear only on other changes and are listed for completeness. In the entries
 below, the root is the child<sup>G4</sup> process and the supervisor<sup>G7</sup>
-is the driver thread of §6.2. The entries numbered up to PX24 are in the
-decision tables of `docs/specs/roadmap.md`. PX63 to PX68 and PX72 were made
+is the driver thread of §6.2. The entries numbered up to PX24, and PX72, are in
+the decision tables of `docs/specs/roadmap.md`. PX63 to PX68 and PX72 were made
 while this change was built. PX63 to PX68 are not in those tables: the behavior
-they chose is described in `docs/specs/avandar-tui-tasks.md`. PX72 has a row in
-the roadmap on the main branch, which assigns the fix of the spec's comment to
-`m6-tasks-reaping`. Two entries differ from the code as it
+they chose is described in `docs/specs/avandar-tui-tasks.md`. The row for PX72
+assigns the fix of the spec's comment to `m6-tasks-reaping`. Two entries differ from the code as it
 stands. PX15 says `rustix` tests the group, while the code reads the process
 list instead (§5.3). The sentence PX72 gives is in the code's documentation but
 not yet in the spec's code block (§10).
