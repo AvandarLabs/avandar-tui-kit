@@ -1,7 +1,7 @@
 ---
 id: ATK-39
 title: "avandar-tui-tasks: no test fails if an abandoned async run waits for an open stream again"
-status: backlog
+status: done
 priority: low
 assignee: jpsyx
 labels: [tech-debt, tests]
@@ -24,7 +24,7 @@ Found while building slice `m6-tasks-process`. Behavior is right today: if it br
 
 ## Acceptance criteria
 
-- [ ] An automatic test fails in that case. It counts looks as `count_looks_of_a_cancelled_run` in `src/process/tests.rs` does, without measuring time.
+- [x] An automatic test fails in that case. It counts looks as `count_looks_of_a_cancelled_run` in `src/process/tests.rs` does, without measuring time.
 
 ## Notes
 
@@ -36,3 +36,4 @@ Found while building slice `m6-tasks-process`. Behavior is right today: if it br
 
 - 2027-01-01 created.
 - 2027-01-01 taken into slice `m6-tasks-reaping`.
+- 2027-01-01 done: delivered by slice `m6-tasks-reaping` (38e2ced).

@@ -1,7 +1,7 @@
 ---
 id: ATK-40
 title: "avandar-tui-tasks spec: the has_stream_left_open comment still says reading was given up"
-status: backlog
+status: done
 priority: low
 assignee: jpsyx
 labels: [tech-debt, docs]
@@ -24,7 +24,7 @@ The comment on `has_stream_left_open` in the spec's code block is out of date: t
 
 ## Acceptance criteria
 
-- [ ] The first sentence reads "Something that left the child's group still held an output stream when the run stopped waiting for it." The second sentence stays.
+- [x] The first sentence reads "Something that left the child's group still held an output stream when the run stopped waiting for it." The second sentence stays.
 
 ## Notes
 
@@ -36,3 +36,4 @@ The comment on `has_stream_left_open` in the spec's code block is out of date: t
 
 - 2027-01-01 created.
 - 2027-01-01 taken into slice `m6-tasks-reaping`; the wording is approved.
+- 2027-01-01 done: delivered by slice `m6-tasks-reaping` (38e2ced).
