@@ -1,3 +1,4 @@
+mod app_text;
 mod edges;
 
 use ratatui::{

@@ -67,10 +67,16 @@ fn a_child_seen_running_for_the_whole_grace_is_started() {
 #[test]
 fn a_started_child_that_ends_is_started_again_only_when_asked_for() {
     for (should_relaunch, ending) in [(true, PaneEnding::Relaunch), (false, PaneEnding::Close)] {
-        let mut watched = Watched::start(Some("a"), should_relaunch);
-        watched.observe(&PaneStatus::Running, false, GRACE);
+        for code in [0, 1] {
+            let mut watched = Watched::start(Some("a"), should_relaunch);
+            watched.observe(&PaneStatus::Running, false, GRACE);
 
-        assert_eq!(watched.observe(&exited(0), true, GRACE), Some(ending));
+            assert_eq!(
+                watched.observe(&exited(code), true, GRACE),
+                Some(ending.clone()),
+                "exit code {code}"
+            );
+        }
     }
 }
 
@@ -93,6 +99,28 @@ fn a_proven_refusal_starts_a_new_conversation_and_is_remembered() {
     assert_eq!(ending, Some(PaneEnding::RelaunchFresh { refused: "a" }));
     assert!(watched.supervisor.was_refused(&"a"));
     assert!(!watched.supervisor.was_refused(&"b"));
+}
+
+#[test]
+fn the_new_conversation_after_a_refusal_is_watched_from_its_own_start() {
+    let mut watched = Watched::start(Some("a"), true);
+    assert_eq!(
+        watched.observe(&exited(1), true, MOMENT),
+        Some(PaneEnding::RelaunchFresh { refused: "a" })
+    );
+
+    let restarted_at = watched.started_at + GRACE;
+    watched.supervisor.note_spawned(None, restarted_at);
+
+    assert_eq!(
+        watched.supervisor.next_deadline(),
+        Some(restarted_at + GRACE)
+    );
+    assert!(watched.supervisor.was_refused(&"a"));
+    assert_eq!(
+        watched.observe(&exited(1), true, GRACE + MOMENT),
+        Some(PaneEnding::StartupFailed)
+    );
 }
 
 #[test]

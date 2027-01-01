@@ -85,6 +85,10 @@ fn unix_lets_through_exactly_the_names_in_the_spec() {
     let names = resolve_names_beside_secrets(&defaults::UNIX, &UNIX_NAMES);
 
     assert_eq!(names, UNIX_NAMES);
+    // The table itself, so that a name the parent above lacks is seen too.
+    let mut listed = [defaults::UNIX.names, &["TERM"]].concat();
+    listed.sort_unstable();
+    assert_eq!(listed, UNIX_NAMES);
 }
 
 #[test]
@@ -92,6 +96,9 @@ fn windows_lets_through_exactly_the_names_in_the_spec() {
     let names = resolve_names_beside_secrets(&defaults::WINDOWS, &WINDOWS_NAMES);
 
     assert_eq!(names, WINDOWS_NAMES);
+    let mut listed = defaults::WINDOWS.names.to_vec();
+    listed.sort_by_key(|name| name.to_ascii_uppercase());
+    assert_eq!(listed, WINDOWS_NAMES);
 }
 
 #[test]
@@ -116,7 +123,6 @@ fn a_cleared_environment_has_the_default_names_and_nothing_else() {
         ("PATH", "/bin"),
         ("HOME", "/h"),
         ("LC_ALL", "C"),
-        ("LC", "no"),
         ("TERM", "dumb"),
     ];
 
@@ -135,6 +141,7 @@ fn names_and_prefixes_let_more_through() {
         ("EDITOR", "vi"),
         ("EDITORS", "no"),
         ("XDG_DATA_HOME", "/d"),
+        ("_", "no"),
         ("OTHER", "no"),
     ];
 

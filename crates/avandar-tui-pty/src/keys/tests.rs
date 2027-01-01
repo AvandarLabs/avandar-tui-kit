@@ -234,3 +234,11 @@ fn altgr_types_its_character_where_it_is_reported_as_control_and_alt() {
     assert_eq!(on_windows(' '), Some(vec![27, 0]));
     assert_eq!(on_windows('2'), Some(vec![27, 0]));
 }
+
+#[test]
+fn control_alt_at_is_altgr_on_windows_only() {
+    let event = KeyEvent::new(KeyCode::Char('@'), CONTROL | ALT);
+    let expected: &[u8] = if cfg!(windows) { b"@" } else { b"\x1b\0" };
+
+    assert_eq!(key_to_bytes(&event, modes(false)).as_deref(), Some(expected));
+}

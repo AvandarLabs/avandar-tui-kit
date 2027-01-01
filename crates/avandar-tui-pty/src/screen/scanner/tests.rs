@@ -167,3 +167,10 @@ fn a_long_sequence_of_colors_is_whole() {
 
     assert_eq!(scan(colors), [output(colors)]);
 }
+
+#[test]
+fn a_sequence_too_long_to_be_held_is_dropped_whole() {
+    let sequence = format!("\x1b[{}Hz", "1;".repeat(300));
+
+    assert_eq!(scan(&sequence), [output("z")]);
+}
