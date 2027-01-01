@@ -29,7 +29,8 @@ pub struct DataTableState {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DataTableMotion {
-    /// One row up, or one line back to the rows from the notes.
+    /// One row up. While the view is past the selection, after reading the
+    /// notes, a page down or a scroll, one line back toward it instead.
     PreviousRow,
     /// One row down, and from the last row on one line into the notes.
     NextRow,
@@ -66,7 +67,9 @@ pub enum DataTableOutcome {
     Ignored,
     /// The selection or the view may have moved.
     Consumed,
-    /// `Activate` on a cell: positions in the rows and columns the app gave.
+    /// `Activate` on a cell. The position is in the table recorded last: an
+    /// app that has since replaced its data looks the row up with
+    /// `rows().get(row)`.
     Activated {
         /// Its position in [`DataTable::rows`].
         row: usize,

@@ -153,6 +153,7 @@ impl DataTable {
     }
 
     /// Lines below the rows, wrapped to the width, that scroll with them.
+    /// They are drawn at the left, whatever their alignment.
     #[must_use]
     pub fn with_notes(mut self, notes: Vec<Line<'static>>) -> Self {
         self.notes = notes;
@@ -226,6 +227,11 @@ impl DataTable {
         self.notes
             .iter()
             .flat_map(|note| wrap_line(note, width))
+            .map(|mut row| {
+                // The widget draws every line from the left.
+                row.alignment = None;
+                row
+            })
             .collect()
     }
 }
