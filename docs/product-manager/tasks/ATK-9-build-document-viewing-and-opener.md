@@ -11,9 +11,9 @@ milestone: MS-9
 cycle:
 parent:
 github:
-blocked_by: [ATK-4]
+blocked_by: [ATK-4, ATK-37]
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2027-01-01
 ---
 
 # ATK-9: Build document viewing and opener support
