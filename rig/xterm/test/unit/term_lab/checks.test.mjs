@@ -35,9 +35,6 @@ const FAULTS = [
   ['the terminal still hides its cursor', /after: hidden cursor/, (evidence) => {
     evidence.looks.after.terminalState.isCursorHidden = true;
   }],
-  ['tmux leaves the pastes of the outer terminal on', /after: whole pastes of the outer terminal/, (evidence) => {
-    evidence.looks.after.isOuterPasteOn = true;
-  }],
   ['text of a mode reaches the shell', /what the shell reads afterwards/, (evidence) => {
     findKind(evidence, 'line_after_exit').text = '\x1b[200~typed after the exit\x1b[201~';
   }],

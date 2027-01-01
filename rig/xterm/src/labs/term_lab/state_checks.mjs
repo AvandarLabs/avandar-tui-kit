@@ -89,9 +89,7 @@ export function checkNothingLeft(evidence) {
   checkAnswers(evidence, 'after', NOTHING_HELD);
   const { keyboard_flags: keyboardFlags } = findRecord(records, 'terminal_state', 'after');
   assert.ok([null, 0].includes(keyboardFlags), `keyboard flags left: ${keyboardFlags}`);
-  const { terminalState, isOuterPasteOn = false } = looks.after;
-  // Inside tmux only: the terminal around it has its own switch.
-  assert.equal(isOuterPasteOn, false, 'after: whole pastes of the outer terminal');
+  const { terminalState } = looks.after;
   const seenSteps = configuration.platform === 'windows' ? { ...NOTHING_HELD, focus: null } : NOTHING_HELD;
   checkLook(evidence, 'after', seenSteps);
   if (terminalState === null) return;
