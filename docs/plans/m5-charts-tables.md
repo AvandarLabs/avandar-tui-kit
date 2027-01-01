@@ -21,7 +21,8 @@ module of `avandar-tui-widgets` with no features.
 **Repository:** `AvandarLabs/avandar-tui-kit`, from `main`.
 
 **Specs:** [roadmap, M5](../specs/roadmap.md#m5-avandar-tui-charts), and of the
-charts spec: [rules for every part](../specs/avandar-tui-charts.md#rules-for-every-part),
+charts spec: [columns](../specs/avandar-tui-charts.md#columns),
+[rules for every part](../specs/avandar-tui-charts.md#rules-for-every-part),
 [line plot](../specs/avandar-tui-charts.md#line-plot),
 [data table](../specs/avandar-tui-charts.md#data-table),
 [record table](../specs/avandar-tui-charts.md#record-table),
@@ -33,16 +34,21 @@ charts spec: [rules for every part](../specs/avandar-tui-charts.md#rules-for-eve
 
 ## Before you start
 
-This slice needs `m5-charts-series`: the crate with its shared row, cell and
-glyph modules, and `publish = false`.
+Run the [toolkit checks](README.md#toolkit-checks). This slice needs
+`m5-charts-series`, including its shared row, cell and glyph modules,
+and `publish = false`. It owns ATK-42 before `m5-huckleberry-plots`.
+Record the actual baseline before adding any tests.
 
 ```sh
 grep -n "publish = false" crates/avandar-tui-charts/Cargo.toml
 cargo test -p avandar-tui-charts
+cargo test --locked -p avandar-tui-charts --test parts -- --list
 ```
 
-Expected: one line, and every test passes: 5 unit tests, 2 in `dependencies`,
-46 in `parts` and 1 doc test.
+Expected: one manifest line and every suite passes. Call the number of
+`parts` tests **B** (at least 50). Compare the later minimum counts with
+this run. Keep the existing tests, including the average overlays,
+the cell drawing checks and both dependency checks.
 
 ### Assumptions about earlier slices
 
@@ -177,6 +183,7 @@ pub use avandar_tui_charts as charts;
 
 | File | Create, change or delete | What it holds |
 | --- | --- | --- |
+| `docs/specs/avandar-tui-charts.md`, `crates/avandar-tui-charts/src/columns/grid.rs` | Change | Exact boundary rule and average row |
 | `crates/avandar-tui-charts/src/plot/mod.rs` | Create | `LinePlot`, its series, markers, ticks and layout |
 | `.../src/plot/scale.rs`, `axis.rs`, `grid.rs`, `smooth.rs` | Create | Values to cells and the numbers beside the axis; the labels under it; strokes; `smooth_curve` |
 | `.../src/table/mod.rs` | Create | Re-exports |
@@ -208,6 +215,111 @@ pub use avandar_tui_charts as charts;
   and run `cargo check -p avandar-tui-kit --features charts`.
 
 ## Tasks
+
+### Task 0: Align the average with an equal bar (ATK-42)
+
+**Files:** `docs/specs/avandar-tui-charts.md` and, under
+`crates/avandar-tui-charts/`, `src/columns/grid.rs`,
+`tests/parts/main.rs` and new `tests/parts/average.rs`.
+
+- [ ] **Step 1. Update the chart spec after the series slice has landed.**
+  Keep the formula in Columns. Add this sentence immediately after it.
+
+  > At an exact row boundary, floating-point rounding must leave the dots
+  > and their scale number on the top row filled by a bar of the same value.
+
+  Under “What a reader will notice”, change “Five” to “Six” and insert
+  this row **before** the plot axis row so the last change still describes
+  the sole piped exception. Add ATK-42 to the `m5-charts-tables` slice
+  and the Columns test row. Require this fix before `m5-huckleberry-plots`.
+
+  | Change | Slice | Test |
+  | --- | --- | --- |
+  | On the daily summary screen, dots and number move down one row where rounding put them above an equal bar. Piped output stays the same. | `m5-huckleberry-plots` | For 10, 8, 6, 8 on five plot rows, 10.0 is on the first and 8.0 beside the dots on the second. |
+
+  Preserve the dot contrast and the separate event and ruler rules.
+- [ ] **Step 2. Register `mod average;` in `tests/parts/main.rs`.**
+  Put these tests in `tests/parts/average.rs`. Divisors 1, 10, 100 and
+  7 exercise whole values, decimals and sums divided by seven.
+
+```rust
+use avandar_tui_charts::ColumnChart;
+use avandar_tui_widgets::style::theme::{Palette, Theme};
+use ratatui::layout::Size;
+
+fn draw(values: &[f64], average: f64, height: u16) -> Vec<String> {
+    let theme = Theme::from_palette(Palette::NoColor);
+    ColumnChart::new(values.iter().copied().map(Some))
+        .with_average(Some(average))
+        .to_lines(Size::new(24, height), &theme)
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[test]
+fn average_dots_follow_exact_boundaries() {
+    let rows = draw(&[10.0, 8.0, 6.0, 8.0], 8.0, 5);
+    assert!(rows[0].trim_start().starts_with("10.0\u{2502}"));
+    assert!(!rows[0].contains('\u{b7}'));
+    assert_eq!(rows[1].trim_start(), format!("8.0\u{2502}{}", "\u{b7}".repeat(16)));
+    for (peak, mean, height) in [(25, 7, 25), (10, 8, 5), (30, 21, 10), (49, 14, 7)] {
+        for divisor in [1, 10, 100, 7] {
+            for delta in [-1, 0, 1] {
+                check_row(peak, mean * 1000 + delta, height, divisor);
+            }
+        }
+    }
+}
+
+fn check_row(peak: i32, scaled: i32, height: u16, divisor: i32) {
+    let denominator = peak * 1000;
+    let expected = (denominator - scaled) * i32::from(height) / denominator;
+    let average = (f64::from(scaled) / 1000.0) / f64::from(divisor);
+    let maximum = f64::from(peak) / f64::from(divisor);
+    let rows = draw(&[maximum, average], average, height);
+    let actual = rows.iter().position(|row| row.contains('\u{b7}'));
+    assert_eq!(actual, usize::try_from(expected).ok(), "{peak} {scaled} {height} {divisor}");
+}
+```
+
+  Add a unit test beside `find_average_row`. For every `height` in
+  `1_u16..=30`, integer `peak` in `10_u32..=120` and `value` in
+  `0..=peak` compare all four scaled forms with the integer result
+  `((peak - value) * u32::from(height) / peak).min(u32::from(height - 1))`.
+  Include actual means of seven days with integer sums and unscaled
+  maxima. Keep negative, zero, above-maximum and one-row cases and check
+  the scale and dots in the widget as well as the line output.
+
+- [ ] **Step 3. Run `cargo test -p avandar-tui-charts --test parts average_dots_follow_exact_boundaries`.**
+  Confirm the misplaced dots obscure the maximum. Check the unit
+  comparison also fails before changing the formula's evaluation.
+- [ ] **Step 4. Compute the distance from the bottom in `find_average_row`.**
+  Bound the correction to floating-point error at the nearest integer.
+  Preserve the floor rule everywhere else and use the existing clamp.
+
+```rust
+let rows = f64::from(height);
+let filled = (average / maximum).clamp(0.0, 1.0) * rows;
+let nearest = filled.round();
+let tolerance = 4.0 * f64::EPSILON * filled;
+let top = if (filled - nearest).abs() <= tolerance {
+    nearest
+} else {
+    filled.ceil()
+};
+to_whole_cells(rows - top, height.saturating_sub(1))
+```
+
+  Check neighboring values outside the rounding error on both sides.
+  Do not round all averages or adjust the amount a bar fills.
+- [ ] **Step 5. Run `cargo test --locked -p avandar-tui-charts`.**
+  Require all tests, including at least B + 1 parts cases, to pass.
+
+```sh
+git add docs/specs/avandar-tui-charts.md crates/avandar-tui-charts
+git commit -m "fix(charts): align the average with an equal bar at row boundaries"
+```
 
 ### Task 1: A curve through samples
 
@@ -467,7 +579,7 @@ pub use plot::{PlotPoint, smooth_curve};
 
 Run: `cargo test -p avandar-tui-charts --test parts`
 
-Expected: PASS, 49 tests.
+Expected: PASS, at least B + 4 tests in `parts`.
 
 - [ ] **Step 5: Commit**
 
@@ -1628,7 +1740,7 @@ pub use plot::{
 
 Run: `cargo test -p avandar-tui-charts`
 
-Expected: PASS, 5 unit tests, 2 in `dependencies`, 62 in `parts` and 1 doc test.
+Expected: all suites pass, including at least B + 17 in `parts`.
 `the_plot_is_as_wide_as_it_says` draws about 20,000 plots and takes a few
 seconds.
 
@@ -2148,7 +2260,7 @@ pub use widget::ChartWidget;
 
 Run: `cargo test -p avandar-tui-charts`
 
-Expected: PASS, 5 unit tests, 2 in `dependencies`, 70 in `parts` and 1 doc test.
+Expected: all suites pass, including at least B + 25 in `parts`.
 
 - [ ] **Step 5: Commit**
 
@@ -2963,7 +3075,7 @@ pub use table::{DataTable, RecordTable, StackedLabels, TableColumn, TableRow};
 
 Run: `cargo test -p avandar-tui-charts`
 
-Expected: PASS, 5 unit tests, 2 in `dependencies`, 74 in `parts` and 1 doc test.
+Expected: all suites pass, including at least B + 29 in `parts`.
 
 - [ ] **Step 5: Commit**
 
@@ -3982,11 +4094,14 @@ impl BrowsedTable<'_> {
             selected_column: state.selected_column(self.table),
         };
         let header = self.table.list_header(size.height).into_iter();
-        let rows = (0..self.table.rows.len()).map(|row| sheet.draw_row(row, theme));
-        let body = rows.chain(self.table.wrap_notes(size.width));
+        let offset = state.scroll_position().0;
+        let num_rows = self.table.rows.len();
+        let rows = (offset..num_rows).map(|row| sheet.draw_row(row, theme));
+        let notes = self.table.wrap_notes(size.width).into_iter();
+        let body = rows.chain(notes.skip(offset.saturating_sub(num_rows)));
         header
             .map(|level| sheet.draw_header(level, theme))
-            .chain(body.skip(state.scroll_position().0))
+            .chain(body)
             .chain(std::iter::repeat_with(Line::default))
             .take(usize::from(size.height))
             .collect()
@@ -4046,7 +4161,11 @@ pub use table::{
 
 Run: `cargo test -p avandar-tui-charts`
 
-Expected: PASS, 5 unit tests, 2 in `dependencies`, 92 in `parts` and 1 doc test.
+Expected: all suites pass, including at least B + 47 in `parts`.
+Verify the top visible row at a deep offset, the transition to the
+first note and a second wrapped note. Count calls to `draw_row` with
+a test-only counter for this table. At offset 900 with 20 visible data
+rows expect 20 calls, all for indices 900 through 919.
 
 - [ ] **Step 5: Commit**
 
@@ -4239,7 +4358,7 @@ with:
 
 Run: `cargo test -p avandar-tui-charts --test parts`
 
-Expected: PASS, 94 tests.
+Expected: PASS, at least B + 49 tests in `parts`.
 
 - [ ] **Step 5: Commit**
 
@@ -4542,7 +4661,10 @@ fn write_report(days: &[(&str, Option<f64>)]) -> String {
     let bars = days.iter().map(|(day, km)| BarRow::new(*day, *km, number_to_text(*km, 1)));
     let theme = Theme::from_palette(Palette::NoColor);
     let chart = BarChart::new(bars).to_lines(WidthLimit::Natural, &theme);
-    let mut rows: Vec<String> = chart.iter().map(ToString::to_string).collect();
+    let mut rows: Vec<String> = chart
+        .iter()
+        .map(|line| line.spans.iter().map(|span| span.content.as_ref()).collect())
+        .collect();
 
     let walked: Vec<f64> = values.iter().copied().flatten().collect();
     let num_days = u32::try_from(walked.len()).unwrap_or(u32::MAX);
@@ -4554,6 +4676,7 @@ fn write_report(days: &[(&str, Option<f64>)]) -> String {
 
 let report = write_report(&[("Mon", Some(3.0)), ("Tue", None), ("Wed", Some(6.0))]);
 assert!(report.ends_with("Average: 4.5 km\nTrend:   ▅ █"), "{report}");
+assert!(write_report(&[("Mon\nTue", Some(3.0))]).contains("Mon\nTue"));
 ```
 
 ## Version modal
@@ -4975,8 +5098,8 @@ cargo publish --workspace --dry-run --allow-dirty
 ```
 
 Expected: each command exits with 0. Clippy runs twice because CI lints with
-Rust 1.88 on Linux and with stable elsewhere. `avandar-tui-charts` has 5 unit
-tests, 2 in `dependencies`, 94 in `parts` and 8 doc tests. The last command
+Rust 1.88 on Linux and with stable elsewhere. Require all unit tests,
+both dependency tests, at least B + 49 in `parts` and 8 doc tests. The last command
 packages and builds `avandar-tui-charts` with the others, and uploads nothing.
 Fix what they report, then run all of them again.
 
