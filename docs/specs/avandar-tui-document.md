@@ -167,7 +167,7 @@ question does not apply, or that an earlier answer had already settled it.
 | `edtui` 0.11.11 | no: the carriage returns of mixed line endings are lost | no: the same as above | yes | yes | no: highlights only | yes, without its default features | yes | yes |
 | `rat-text` 4.0.3 | yes | no: it measures with its own table, a conjunct of two letters as one cell, and draws a family as it is | yes | yes | yes: a read-only handler, and styles by range | yes, once its shared clipboard is replaced | yes, with 34 more crates, dates and locales among them | yes |
 | `modalkit-ratatui` 0.0.32 | - | no: it counts characters, not clusters | its own vim and emacs styles | - | read-only yes, styled lines no | - | no: one of its 70 more crates is under the MPL | yes |
-| `ratatui-code-editor` 0.0.6 | - | - | - | - | - | - | no: a parser it needs asks for Rust 1.90 | no: issues opened since August 2026 have no answer |
+| `ratatui-code-editor` 0.0.6 | yes | yes | no: no public action for words, row ends, pages, document ends or forward delete, and no nano or vim style | no: no soft wrap | no: no read-only setting, and only highlighting and background marks | no: copy, cut and paste use the system clipboard | yes, with 61 more crates, syntax parsers among them | no: issues opened since August 2026 have no answer |
 | `tui-markdown` 0.3.15 | - | no: text without a width, and tables that do not say which text a cell stands for | - | - | - | yes | yes | yes |
 | `ratatui-markdown` 0.3.7 | - | - | - | - | - | - | no: Rust 1.90, and a license of its own | yes |
 | `tui-scrollview` 0.6.8 | - | no: it scrolls drawn cells and knows no text | - | - | - | yes | yes | yes |
@@ -179,11 +179,14 @@ question does not apply, or that an earlier answer had already settled it.
 | `daat-locus-md` 0.3.6, found by the survey | - | no: its rows do not say which text a cell stands for | - | - | - | yes | yes | no: the repository it names is gone |
 | `the-other-tui-markdown` 0.2.1, found by the survey | - | - | - | - | - | - | no: GPL-3.0-or-later | no: its repository is archived |
 
-**Choice: our own.** No editor passes question 2. Three of them come close
-enough to be worth another look when they move by grapheme cluster and draw
-with ratatui's own widths. No viewer returns rows and says which text they
-stand for. Nothing below changes.
-
+**Choice: our own.** Of the editors examined, `ratatui-textarea`,
+`tui-textarea-2`, `edtui`, `rat-text` and `modalkit-ratatui` fail question 2.
+`ratatui-code-editor` passes it and fails questions 3 and 6: its public actions
+leave out much of the key tables, and its copy, cut and paste go to the system
+clipboard. It has no soft wrap either. `ratatui-textarea`, `edtui` and
+`rat-text` come close enough to be worth another look when they move by
+grapheme cluster and draw with ratatui's own widths. No viewer returns rows and
+says which text they stand for. Nothing below changes.
 
 ## Viewing and opening
 
