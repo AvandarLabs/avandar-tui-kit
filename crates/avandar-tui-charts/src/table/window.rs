@@ -10,6 +10,12 @@ use crate::{
     row::{measure_column, to_drawn_text},
 };
 
+#[cfg(test)]
+thread_local! {
+    /// The column widths summed on this thread, for the tests.
+    pub static SUMMED_COLUMNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Room for the brackets around a selected cell.
 pub const BRACKETS_WIDTH: usize = 2;
 
@@ -109,13 +115,6 @@ impl ColumnWidths {
         columns + gaps
     }
 
-    /// Whether a row `width` cells wide has room for the columns from `first`
-    /// to `last`.
-    fn is_fitting(&self, first: usize, last: usize, width: usize) -> bool {
-        let end = last + 1;
-        self.label + self.gaps[first] + self.span(&(first..end)) <= width
-    }
-
     /// The columns on screen in a window `width` cells wide. It starts where
     /// it did, unless the selected column would be outside.
     pub fn find_window(&self, first: usize, selected: usize, width: usize) -> Range<usize> {
@@ -123,12 +122,22 @@ impl ColumnWidths {
         let Some(selected) = num_columns.checked_sub(1).map(|last| last.min(selected)) else {
             return 0..0;
         };
+        // The label and the columns from `start` on, each with the gap before
+        // it, kept as one sum so that a long jump stays linear.
+        let cells = |index: usize| {
+            #[cfg(test)]
+            SUMMED_COLUMNS.set(SUMMED_COLUMNS.get() + 1);
+            self.gaps[index] + self.columns[index]
+        };
         let mut start = first.min(selected);
-        while start < selected && !self.is_fitting(start, selected, width) {
+        let mut used = self.label + (start..=selected).map(cells).sum::<usize>();
+        while start < selected && used > width {
+            used -= cells(start);
             start += 1;
         }
         let mut end = selected + 1;
-        while end < num_columns && self.is_fitting(start, end, width) {
+        while end < num_columns && used + cells(end) <= width {
+            used += cells(end);
             end += 1;
         }
         start..end
