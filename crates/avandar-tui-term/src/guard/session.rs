@@ -149,10 +149,28 @@ impl Session {
                 self.active_steps
                     .retain(|&active_step| active_step != TerminalStep::KeyboardFlags);
             }
+            self.rearm_raw_mode_after(step);
         } else if !self.is_active(step) {
             self.active_steps.push(step);
         }
         result
+    }
+
+    /// When raw mode was already undone, `step` may just have put it back.
+    /// Raw mode comes last in the reverse order, so the same pass undoes it.
+    fn rearm_raw_mode_after(&mut self, step: TerminalStep) {
+        if self.rules.is_mode_restoring(step)
+            && self.settings.has_step(TerminalStep::RawMode)
+            && !self.is_active(TerminalStep::RawMode)
+        {
+            self.active_steps.push(TerminalStep::RawMode);
+        }
+    }
+
+    /// For a resume that finds everything still in force: the app may hide the
+    /// cursor again, even if a failed restore already showed it.
+    pub(super) const fn mark_cursor_due(&mut self) {
+        self.is_cursor_due = true;
     }
 
     fn is_active(&self, step: TerminalStep) -> bool {

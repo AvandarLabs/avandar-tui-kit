@@ -1,4 +1,4 @@
-//! A drop that panics halfway, and keyboard flags that could not be popped.
+//! Panics halfway, and undos that could not be done the first time.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -95,4 +95,48 @@ fn a_failed_pop_is_tried_again_while_the_alternate_screen_is_still_on() {
         recording.take_events(),
         ["-keyboard flags", "-the alternate screen"]
     );
+}
+
+#[test]
+fn a_writer_that_panics_while_entering_is_rolled_back_by_the_drop() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    recording.panic_in_takes(&[TerminalStep::Paste]);
+
+    let payload = catch_unwind(AssertUnwindSafe(|| {
+        recording.enter_on(&TerminalSettings::full_screen(), UNIX_RULES)
+    }))
+    .map(|_| ())
+    .unwrap_err();
+    assert_eq!(payload.downcast_ref(), Some(&"the writer panicked"));
+    let taken = [
+        "+raw mode",
+        "+the alternate screen",
+        "+the hidden cursor",
+        "+paste reporting",
+    ];
+    assert_eq!(
+        recording.take_events(),
+        [&taken[..], &UNDONE_FULL_SCREEN[..]].concat()
+    );
+    assert_next_guard_is_accepted();
+}
+
+#[test]
+fn a_resume_with_everything_still_held_shows_the_cursor_again_later() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let settings = TerminalSettings::inline_prompt().without_step(TerminalStep::Paste);
+    let mut guard = recording.enter_on(&settings, UNIX_RULES).unwrap();
+    recording.take_events();
+    recording.fail_undos(&[TerminalStep::RawMode]);
+    guard.restore().unwrap_err();
+    recording.take_events();
+
+    recording.fail_undos(&[]);
+    guard.resume().unwrap();
+    assert_eq!(recording.take_events(), Vec::<String>::new());
+    // The app may have hidden the cursor again since.
+    guard.restore().unwrap();
+    assert_eq!(recording.take_events(), ["-the hidden cursor", "-raw mode"]);
 }

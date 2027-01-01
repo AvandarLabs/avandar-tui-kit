@@ -20,6 +20,7 @@ struct State {
     events: Vec<String>,
     failing_takes: Vec<TerminalStep>,
     failing_undos: Vec<TerminalStep>,
+    panicking_takes: Vec<TerminalStep>,
     panicking_undos: Vec<TerminalStep>,
 }
 
@@ -65,6 +66,11 @@ impl Recording {
         self.state().failing_undos = steps.to_vec();
     }
 
+    /// Makes taking each of `steps` panic from now on.
+    pub fn panic_in_takes(&self, steps: &[TerminalStep]) {
+        self.state().panicking_takes = steps.to_vec();
+    }
+
     /// Makes undoing each of `steps` panic from now on.
     pub fn panic_in_undos(&self, steps: &[TerminalStep]) {
         self.state().panicking_undos = steps.to_vec();
@@ -81,6 +87,10 @@ impl Recording {
 impl TerminalOperations for Recording {
     fn take(&mut self, step: TerminalStep, settings: &TerminalSettings) -> io::Result<()> {
         self.record(&format!("+{}", step.name()));
+        assert!(
+            !self.state().panicking_takes.contains(&step),
+            "the writer panicked"
+        );
         if let (TerminalStep::App, Some(app)) = (step, settings.app_step) {
             (app.enter)(self)?;
         }

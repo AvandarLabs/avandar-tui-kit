@@ -88,6 +88,7 @@ pub(super) fn take_steps(session_id: SessionId) -> Result<(), TermError> {
 
 fn take_session_steps(session: &mut Session) -> Result<(), TermError> {
     if session.is_complete() {
+        session.mark_cursor_due();
         return Ok(());
     }
     session.take_steps()

@@ -95,3 +95,31 @@ fn a_leave_that_fails_stops_nothing_and_runs_again() {
     drop(guard);
     assert_eq!(recording.take_events(), ["-the app's own step", "leave"]);
 }
+
+/// On Windows a `leave` may write back the console mode it saved while the
+/// terminal was raw, so one that succeeds late is followed by raw mode again.
+#[test]
+fn on_windows_a_leave_that_runs_again_is_followed_by_raw_mode() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let settings = TerminalSettings::full_screen().with_app_step(enter_app, leave_app);
+    let mut guard = recording.enter_on(&settings, WINDOWS_RULES).unwrap();
+    recording.take_events();
+    recording.fail_undos(&[TerminalStep::App]);
+    let error = guard.restore().unwrap_err();
+    assert_eq!(error.to_string(), "Could not undo the app's own step");
+    // Raw mode is undone once, after the step.
+    let undone = [
+        &["-the app's own step", "leave"],
+        &UNDONE_FULL_SCREEN[1..],
+    ]
+    .concat();
+    assert_eq!(recording.take_events(), undone);
+
+    recording.fail_undos(&[]);
+    drop(guard);
+    assert_eq!(
+        recording.take_events(),
+        ["-the app's own step", "leave", "-raw mode"]
+    );
+}

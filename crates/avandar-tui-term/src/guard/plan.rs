@@ -24,6 +24,9 @@ pub struct PlatformRules {
     /// Steps that count as in force only once they were written. Every other
     /// one does from before, so that a write that failed halfway is undone.
     late_steps: &'static [TerminalStep],
+    /// Steps whose undo writes back a console mode saved while raw mode was
+    /// on, so that raw mode is undone again after a late one.
+    mode_restoring_steps: &'static [TerminalStep],
 }
 
 /// macOS, Linux and every other Unix.
@@ -31,6 +34,7 @@ pub(super) const UNIX_RULES: PlatformRules = PlatformRules {
     skipped_steps: &[],
     // One pop too many takes an entry that belongs to someone else.
     late_steps: &[TerminalStep::KeyboardFlags],
+    mode_restoring_steps: &[],
 };
 
 /// Windows, where the console reports input and not the terminal.
@@ -41,6 +45,7 @@ pub(super) const WINDOWS_RULES: PlatformRules = PlatformRules {
         (TerminalStep::KeyboardFlags, SkipReason::Unsupported),
     ],
     late_steps: &[],
+    mode_restoring_steps: &[TerminalStep::App],
 };
 
 /// The rules of this build.
@@ -57,6 +62,11 @@ impl PlatformRules {
             .iter()
             .find(|(skipped_step, _)| *skipped_step == step)
             .map(|(_, reason)| reason.clone())
+    }
+
+    /// Whether undoing `step` can put raw mode back on.
+    pub(super) fn is_mode_restoring(self, step: TerminalStep) -> bool {
+        self.mode_restoring_steps.contains(&step)
     }
 
     /// Whether `step` counts as in force from before it writes.
