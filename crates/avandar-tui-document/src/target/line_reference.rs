@@ -5,13 +5,13 @@ use super::PathStyle;
 /// A token without its line reference, and the first line it names. Line 0
 /// becomes 1. A column is dropped.
 pub fn split_line_reference(token: &str, path_style: PathStyle) -> (&str, Option<u32>) {
-    let first = if path_style == PathStyle::Windows && starts_with_drive(token) {
+    let search_start = if path_style == PathStyle::Windows && starts_with_drive(token) {
         2
     } else {
         0
     };
-    for (colon, _) in token[first..].match_indices(':') {
-        let colon = first + colon;
+    for (colon, _) in token[search_start..].match_indices(':') {
+        let colon = search_start + colon;
         if let Some(line) = read_line(&token[colon + 1..]) {
             return (&token[..colon], Some(line));
         }

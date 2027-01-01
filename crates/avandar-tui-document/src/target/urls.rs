@@ -21,18 +21,20 @@ const TRAILING: [char; 11] = ['.', ',', ';', ':', '!', '?', '"', '\'', 'Â»', 'â€
 /// ```
 #[must_use]
 pub fn find_urls(text: &str) -> Vec<&str> {
-    let mut found = HashSet::new();
+    let mut seen_urls = HashSet::new();
     let mut urls = Vec::new();
     let mut start = 0;
     while let Some(offset) = text[start..].find("http") {
         start += offset;
-        let rest = &text[start..];
-        let Some(url) = read_url(rest).filter(|_| !ends_with_scheme_character(&text[..start]))
-        else {
+        // The cheap check goes first: reading scans to the end of the run.
+        let url = (!ends_with_scheme_character(&text[..start]))
+            .then(|| read_url(&text[start..]))
+            .flatten();
+        let Some(url) = url else {
             start += "http".len();
             continue;
         };
-        if found.insert(url) {
+        if seen_urls.insert(url) {
             urls.push(url);
         }
         start += url.len();
