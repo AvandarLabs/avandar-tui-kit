@@ -5,7 +5,9 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod document;
+mod row_window;
 
 pub use document::{
-    Document, DocumentCell, DocumentPosition, DocumentRow, DocumentSettings, LineOverflow,
+    Document, DocumentCell, DocumentMotion, DocumentOutcome, DocumentPosition, DocumentRow,
+    DocumentSettings, DocumentState, DocumentView, LineOverflow,
 };

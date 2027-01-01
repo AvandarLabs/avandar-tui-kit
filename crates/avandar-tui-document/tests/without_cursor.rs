@@ -1,0 +1,134 @@
+//! A view without a cursor: motions, keys and calls scroll it.
+
+mod common;
+
+use avandar_tui_document::{
+    Document, DocumentMotion, DocumentOutcome, DocumentSettings, DocumentState, LineOverflow,
+};
+use common::{cell, create_view_without_cursor, dark_theme};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::layout::Size;
+
+const DIGITS: &str = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
+
+#[test]
+fn scrolling_returns_the_rows_moved_and_keeps_the_last_page_full() {
+    let mut state = create_view_without_cursor(Document::from_text(DIGITS), 5, 4);
+    assert_eq!(state.scroll_by(2), 2);
+    assert_eq!(state.scroll_by(-5), -2);
+    assert_eq!(state.scroll_by(i32::MAX), 6);
+    assert_eq!(state.scroll_by(1), 0);
+    assert_eq!(state.scroll_by(i32::MIN), -6);
+    assert_eq!(state.scroll_by(0), 0);
+    let mut short = create_view_without_cursor(Document::from_text("a\nb"), 5, 4);
+    assert_eq!(short.scroll_by(1), 0);
+}
+
+#[test]
+fn the_ends_are_the_first_and_the_last_page() {
+    let mut state = create_view_without_cursor(Document::from_text(DIGITS), 5, 4);
+    state.scroll_to_end();
+    assert_eq!(state.scroll_offset(), cell(6, 0));
+    state.scroll_to_start();
+    assert_eq!(state.scroll_offset(), cell(0, 0));
+}
+
+#[test]
+fn the_first_line_in_view_is_kept_across_a_resize() {
+    let text = "one two three four\nfive six seven eight\nnine ten eleven twelve\nlast";
+    let mut state = create_view_without_cursor(Document::from_text(text), 10, 2);
+    state.scroll_by(3);
+    let first = state.rows()[state.scroll_offset().row].clone();
+    assert_eq!((first.document_line(), first.source_range()), (1, 9..14));
+    state.lay_out(Size::new(30, 2), &dark_theme());
+    assert_eq!(state.scroll_offset(), cell(1, 0));
+    state.lay_out(Size::new(10, 2), &dark_theme());
+    assert_eq!(state.scroll_offset(), cell(3, 0));
+    state.lay_out(Size::new(10, 20), &dark_theme());
+    assert_eq!(state.scroll_offset(), cell(0, 0));
+    state.lay_out(Size::new(10, 2), &dark_theme());
+    assert_eq!(state.scroll_offset(), cell(3, 0));
+}
+
+#[test]
+fn motions_scroll() {
+    use DocumentMotion::{
+        Down, End, HalfPageDown, HalfPageUp, Left, PageDown, PageUp, Right, RowEnd, RowStart,
+        Start, Up, WordBack, WordForward,
+    };
+    let mut state = create_view_without_cursor(Document::from_text(DIGITS), 5, 4);
+    let steps = [
+        (Down(1), 1),
+        (Down(2), 3),
+        (Up(1), 2),
+        (PageDown, 6),
+        (PageDown, 6),
+        (HalfPageUp, 4),
+        (PageUp, 0),
+        (HalfPageDown, 2),
+        (End, 6),
+        (Start, 0),
+        (Left(1), 0),
+        (Right(1), 0),
+    ];
+    for (motion, row) in steps {
+        assert_eq!(state.apply(motion), DocumentOutcome::Consumed);
+        assert_eq!(state.scroll_offset(), cell(row, 0), "after {motion:?}");
+    }
+    for motion in [WordForward(1), WordBack(1), RowStart, RowEnd] {
+        assert_eq!(state.apply(motion), DocumentOutcome::Ignored);
+    }
+}
+
+#[test]
+fn sideways_scrolling_stops_at_the_widest_row() {
+    let mut settings = DocumentSettings::default();
+    settings.has_cursor = false;
+    settings.text_overflow = LineOverflow::Scroll;
+    let mut state = DocumentState::new(Document::from_text("0123456789\nabc"), settings);
+    state.lay_out(Size::new(4, 2), &dark_theme());
+    for (motion, column) in [
+        (DocumentMotion::Right(2), 2),
+        (DocumentMotion::Right(99), 6),
+        (DocumentMotion::Left(1), 5),
+        (DocumentMotion::Left(99), 0),
+    ] {
+        assert_eq!(state.apply(motion), DocumentOutcome::Consumed);
+        assert_eq!(state.scroll_offset(), cell(0, column));
+    }
+}
+
+fn press(state: &mut DocumentState, code: KeyCode, modifiers: KeyModifiers) -> DocumentOutcome {
+    state.handle_key(&KeyEvent::new(code, modifiers))
+}
+
+#[test]
+fn the_default_keys_scroll() {
+    let text = "0\n1\n2\n3\n4\n5";
+    let keys = [
+        (KeyCode::Down, KeyModifiers::NONE, 1),
+        (KeyCode::Up, KeyModifiers::NONE, 0),
+        (KeyCode::PageDown, KeyModifiers::NONE, 2),
+        (KeyCode::PageUp, KeyModifiers::NONE, 0),
+        (KeyCode::End, KeyModifiers::NONE, 4),
+        (KeyCode::Home, KeyModifiers::NONE, 0),
+        (KeyCode::End, KeyModifiers::CONTROL, 4),
+        (KeyCode::Home, KeyModifiers::CONTROL, 0),
+    ];
+    let mut state = create_view_without_cursor(Document::from_text(text), 5, 2);
+    for (code, modifiers, row) in keys {
+        assert_eq!(
+            press(&mut state, code, modifiers),
+            DocumentOutcome::Consumed
+        );
+        assert_eq!(
+            state.scroll_offset(),
+            cell(row, 0),
+            "after {code} {modifiers}"
+        );
+    }
+    for code in [KeyCode::Left, KeyCode::Right] {
+        let outcome = press(&mut state, code, KeyModifiers::NONE);
+        assert_eq!(outcome, DocumentOutcome::Ignored);
+    }
+}

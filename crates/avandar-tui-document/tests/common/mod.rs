@@ -1,8 +1,11 @@
 //! Helpers shared by the tests of this crate.
 #![allow(dead_code, reason = "each test file uses its own part")]
 
-use avandar_tui_document::DocumentPosition;
+use avandar_tui_document::{
+    Document, DocumentCell, DocumentPosition, DocumentSettings, DocumentState,
+};
 use avandar_tui_widgets::style::{Palette, Theme};
+use ratatui::layout::Size;
 use ratatui::text::Line;
 
 /// A man, a woman and a girl joined to one emoji.
@@ -28,7 +31,37 @@ pub fn lines_to_text(lines: &[Line<'_>]) -> Vec<String> {
     lines.iter().map(line_to_text).collect()
 }
 
+/// A view of `document`, laid out for `width` and `height`.
+pub fn create_view(document: Document, width: u16, height: u16) -> DocumentState {
+    let mut state = DocumentState::new(document, DocumentSettings::default());
+    state.lay_out(Size::new(width, height), &dark_theme());
+    state
+}
+
+/// The same without a cursor.
+pub fn create_view_without_cursor(document: Document, width: u16, height: u16) -> DocumentState {
+    let mut settings = DocumentSettings::default();
+    settings.has_cursor = false;
+    let mut state = DocumentState::new(document, settings);
+    state.lay_out(Size::new(width, height), &dark_theme());
+    state
+}
+
+/// What the rows of the last layout show.
+pub fn drawn_rows(state: &DocumentState) -> Vec<String> {
+    state
+        .rows()
+        .iter()
+        .map(|row| line_to_text(row.line()))
+        .collect()
+}
+
 /// A place in a document.
 pub const fn position(line: usize, offset: usize) -> DocumentPosition {
     DocumentPosition { line, offset }
+}
+
+/// A cell of a layout.
+pub const fn cell(row: usize, column: u32) -> DocumentCell {
+    DocumentCell { row, column }
 }

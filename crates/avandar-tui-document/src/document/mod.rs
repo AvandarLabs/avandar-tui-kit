@@ -8,13 +8,19 @@ use ratatui::text::Line;
 pub mod layout;
 pub mod line_map;
 pub mod logical_line;
+pub mod motion;
 pub mod row;
 pub mod settings;
 pub mod source;
+pub mod state;
+pub mod view;
 
+pub use motion::{DocumentMotion, DocumentOutcome};
 pub use row::{DocumentCell, DocumentRow};
 pub use settings::{DocumentSettings, LineOverflow};
 pub use source::DocumentPosition;
+pub use state::DocumentState;
+pub use view::DocumentView;
 
 use layout::{LayoutRules, lay_out_line, to_natural_lines};
 use logical_line::LogicalLine;

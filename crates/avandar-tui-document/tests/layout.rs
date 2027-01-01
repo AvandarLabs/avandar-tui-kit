@@ -2,9 +2,13 @@
 
 mod common;
 
-use avandar_tui_document::Document;
+use avandar_tui_document::{Document, DocumentSettings, DocumentState, LineOverflow};
 use avandar_tui_widgets::style::{WidthLimit, cell_width};
-use common::{FAMILY, FIRST_PERSON, dark_theme, line_to_text, lines_to_text};
+use common::{
+    FAMILY, FIRST_PERSON, create_view, dark_theme, drawn_rows, line_to_text, lines_to_text,
+};
+use ratatui::layout::{Alignment, Size};
+use ratatui::text::Line;
 
 fn rows_at(text: &str, width: u16) -> Vec<String> {
     let document = Document::from_text(text);
@@ -59,4 +63,62 @@ fn no_row_is_wider_than_the_limit() {
             assert!(cell_width(&line_to_text(&row)) <= usize::from(width));
         }
     }
+}
+
+#[test]
+fn an_aligned_line_is_placed_in_the_view() {
+    let document = Document::from_lines([
+        Line::from("ab").alignment(Alignment::Center),
+        Line::from("ab").alignment(Alignment::Right),
+        Line::from("ab").alignment(Alignment::Left),
+    ]);
+    let state = create_view(document, 7, 3);
+    assert_eq!(drawn_rows(&state), ["  ab", "     ab", "ab"]);
+    assert_eq!(state.rows()[0].source_at(1), None);
+    assert_eq!(state.rows()[0].source_at(2), Some(0..1));
+    assert_eq!(state.rows()[0].line().alignment, None);
+}
+
+#[test]
+fn a_line_that_scrolls_keeps_one_row() {
+    let mut settings = DocumentSettings::default();
+    settings.text_overflow = LineOverflow::Scroll;
+    let mut state = DocumentState::new(Document::from_text("one two three\nfour"), settings);
+    state.lay_out(Size::new(5, 4), &dark_theme());
+    assert_eq!(drawn_rows(&state), ["one two three", "four"]);
+    assert!(!state.rows()[0].is_wrapped());
+}
+
+#[test]
+fn a_row_knows_its_line_and_where_its_text_is() {
+    let state = create_view(Document::from_text("x\none two  three"), 8, 4);
+    let [_, first, second] = state.rows() else {
+        panic!("three rows expected")
+    };
+    assert_eq!((first.document_line(), second.document_line()), (1, 1));
+    assert_eq!((first.is_wrapped(), second.is_wrapped()), (true, false));
+    assert_eq!((first.source_range(), second.source_range()), (0..7, 9..14));
+    assert_eq!(second.source_at(4), Some(13..14));
+    assert_eq!(second.source_at(5), None);
+    assert_eq!((second.column_of(11), second.column_of(3)), (2, 5));
+}
+
+#[test]
+fn every_cell_of_a_character_stands_for_all_of_it() {
+    let state = create_view(Document::from_text(format!("a\t界{FAMILY}")), 20, 4);
+    let row = &state.rows()[0];
+    let cells: Vec<_> = (0..9).map(|column| row.source_at(column)).collect();
+    let (tab, wide, family) = (Some(1..2), Some(2..5), Some(5..5 + FAMILY.len()));
+    let expected = [
+        Some(0..1),
+        tab.clone(),
+        tab.clone(),
+        tab,
+        wide.clone(),
+        wide,
+        family.clone(),
+        family,
+        None,
+    ];
+    assert_eq!(cells, expected);
 }
