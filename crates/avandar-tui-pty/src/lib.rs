@@ -4,6 +4,9 @@
 //! The parts here need no child. They are the bytes a child gets, the variables
 //! it starts with, its screen, and what follows when it ends.
 //!
+//! Built on `vt100`, which turns output into a screen. The crate cannot start a
+//! child yet.
+//!
 //! | To | Use |
 //! | --- | --- |
 //! | Send a key to a child | [`key_to_bytes`] |
@@ -15,7 +18,8 @@
 //! # Private text
 //!
 //! `Debug`, `Display` and errors never show a program, an argument, a
-//! variable, typed text or what is on a screen.
+//! variable, typed text or what is on a screen. [`PaneSupervisor`] and
+//! [`PaneEnding::RelaunchFresh`] show the app's own `Id` in `Debug`.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 

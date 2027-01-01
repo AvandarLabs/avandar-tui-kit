@@ -86,6 +86,7 @@ bytes -> scanner -> emulator (vt100) -> ScreenView -> PaneScreen
 | `vt100` | Here |
 | --- | --- |
 | Needs room for a wide character and a scroll | No size is under 2 by 2 |
+| Takes one step for each unit of a count, however large, to insert cells or lines and to scroll down | A count is cut to the screen's columns or rows, which draws the same |
 | Skips U+FFFD and has no three-column cell | Malformed text, literal U+FFFD and U+17D8 use U+FDD0 internally. Readers see one U+FFFD and the next column stays in place. |
 | Resizes both grids, even the hidden one | A temporary decoder clears just the wide characters cut at the new edge of either live grid. The child's decoder, partial input, origin mode, saved cursors and history position stay intact. |
 | Does not mark a row as wrapped when a wide character did not fit in its last column | The column gets a filler, U+10FFFE, that no reader of the screen ever sees |
@@ -101,12 +102,13 @@ child. Its rows and columns are those of the view, which may be scrolled back.
 
 ## Characters over several cells
 
-`vt100` gives every code point that has a width its own cells, while
-zero-width joiners and combining marks join the previous cell. A family of three is three cells
-with text there, two columns each, and may even lie on two rows. What a reader
-sees as one character must be drawn and copied as one, so `screen/clusters.rs`
-finds them: it joins the rows that belong together, cuts the text into grapheme
-clusters, and returns those that cover more than one cell.
+`vt100` gives every code point that has a width its own cells, while zero-width
+joiners and combining marks join the previous cell. A family of three is three
+cells with text there, two columns each, and may even lie on two rows. What a
+reader sees as one character must be drawn and copied as one, so
+`screen/clusters.rs` finds them: it joins the rows that belong together, cuts
+the text into grapheme clusters, and returns those that cover more than one
+cell.
 
 A console may break a row inside such a character without marking it. So a row
 also goes on in the next one when it ends in a joiner and the next begins with

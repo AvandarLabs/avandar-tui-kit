@@ -131,6 +131,9 @@ impl<Id: Clone + Eq + Hash> PaneSupervisor<Id> {
     /// When a starting child will count as started. `None` when no child is
     /// starting, or when the grace is too long for the clock to reach. Such a
     /// child never counts as started.
+    ///
+    /// It stays in the past until the child is seen running or its end is
+    /// observed, so do not wait on it alone.
     #[must_use]
     pub const fn next_deadline(&self) -> Option<Instant> {
         match self.phase {
