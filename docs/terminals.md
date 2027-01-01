@@ -74,6 +74,8 @@ The capability measurements below are backed by `capability_probe` and checked
 against `rig/expected/*.json`. M1's separate `mouse_lab` asserts the library's
 outcomes against those facts: exact text/bytes, modifier routing, ignored hover,
 and cleanup. Its local Unix, VM and Windows runtime matrices pass. See [testing](testing.md) for the distinction and release gates.
+`term_lab` asserts that an app takes the terminal and gives it back whole, however
+it ends ([guide](term.md#the-laboratory)).
 
 ### Rules that hold everywhere
 
@@ -98,12 +100,21 @@ rules, not as quirks of one terminal.
   tmux does not offer it. Shift+Enter and Ctrl+Enter arrive as plain Enter
   without it.
 - **The background color can be asked for.** Both Unix terminals answer the
-  color query, and `tmux 3.8` passes it through, so a theme can tell light
-  from dark. It has to: a fresh iTerm2 has a light background (`#fafafa`). The
-  answer can be late (`tmux -CC` during client attach) or missing (`tmux 3.3a`
-  and Windows ConPTY), so the theme waits a short, bounded time and otherwise
-  uses a palette that reads on both. The theme section of
+  color query, and `tmux 3.8` answers it from the color the attached terminal
+  reported to it, so a theme can tell light from dark. It has to: a fresh iTerm2
+  has a light background (`#fafafa`). The answer can be wrong for a moment
+  (`tmux -CC` during client attach) or missing (`tmux 3.8` before the attached
+  terminal has reported its color, `tmux 3.3a` and Windows ConPTY), so the theme
+  waits a short, bounded time and otherwise uses a palette that reads on both.
+  The theme section of
   [`specs/architecture.md`](specs/architecture.md) has the rules.
+
+- **A repaint covers foreign text.** When another thread prints in the middle of
+  a frame, its text lands wherever the cursor is, and stays there because
+  ratatui does not know of it. ratatui's `Terminal::resize` with the same size
+  clears and draws every cell again, without asking for the cursor's position,
+  and nothing of the text is left. The `panic-background` scenario of `term_lab`
+  compares every row.
 
 ### Terminals
 
@@ -143,12 +154,12 @@ keyboard-reachable regardless.
 | --- | --- | --- |
 | Identifies itself | `tmux 3.8` on macOS, `tmux 3.3a` in the Linux floor container (`TERM=tmux-256color`, `TERM_PROGRAM=tmux`) | Same |
 | Mouse | `tmux 3.3a` defaults `mouse` to `off` while `tmux 3.8` defaults `mouse` to `on`. In both `3.3a` and `3.8` (in both `xterm.js` and iTerm2), even with the empty `stock` file, once the pane app writes Rule M1 (`?1000h?1002h?1006h`), `tmux` enables outer mouse tracking and forwards pane clicks, drags, wheel, and modified clicks at the exact cells (`mouse off` disables only `tmux`'s own status-bar, pane-border, and copy-mode mouse handling). On `Alt+drag` inside `xterm.js`, `tmux 3.3a` forwards `Down`, `Drag`, and `Up` (`alt=true`), whereas `tmux 3.8` (`stock` and `full`) forwards `Down` and `Up` (`alt=true`) without `Drag` motion events. The same tmux 3.8 filter applies to iTerm2 Cmd-drag, represented as Alt: the app sees a zero-length press and no copied drag. In `tmux 3.3a`, rapid `right_click` and `ctrl_click` deliver `up` while `tmux 3.3a`'s click timer absorbs `down` (`3.8` delivers `down` and `up`). `tmux 3.8` forwards every press of a double or triple click as it arrives, within 2 ms in iTerm2: its own 300 ms click timer only produces a key for `tmux`'s bindings and never holds a pane's presses back. Every action stays keyboard-reachable regardless | Same pane forwarding plus `tmux`'s own status-bar and pane-border mouse handling (`mouse on`) |
-| Mouse modes and `DECRQM` | One-slot rule holds in both; clean or panic teardown resets outer mouse tracking. `tmux 3.8` answers `DECRQM` (`?Pm$p`), with present state `0` for unsupported legacy formats 9, 1015, and 1016. State `0` is neither an absent reply nor a reset observation; `tmux 3.3a` leaves `DECRQM` unanswered | Same |
+| Mouse modes and `DECRQM` | One-slot rule holds in both; clean or panic teardown resets outer mouse tracking. `tmux 3.8` answers `DECRQM` (`?Pm$p`), with present state `0` for unsupported legacy formats 9, 1015, and 1016. It answers for the cursor (`25`), the alternate screen (`1049`), focus (`1004`) and paste (`2004`) too. State `0` is neither an absent reply nor a reset observation; `tmux 3.3a` leaves `DECRQM` unanswered | Same |
 | Kitty keyboard protocol | Not offered (`?u` goes unanswered in `3.8` and `3.3a`). In iTerm2 (`Option = Normal`), `Option+Enter`, `Shift+Enter`, and `Ctrl+Enter` all arrive as plain `Enter` | Not offered (`?u` unanswered). With `extended-keys on`, `Option+Enter` in iTerm2 arrives with `alt=true`, while `Shift+Enter` and `Ctrl+Enter` remain plain `Enter` without `modifyOtherKeys` |
 | Bracketed paste | Accepted and delivered as `Event::Paste` in `3.8` and `3.3a`. `tmux` turns the outer terminal's mode off a moment after the pane does, and `3.3a` passes on the brackets of a paste made in between, although the pane no longer asks for them (`3.8` drops them). A test that pastes after an app has given the terminal back waits for the outer terminal too | Same |
 | Focus events (`?1004`) | `focus-events` defaults to `off` in `stock` (`3.8` and `3.3a`), so `FocusLost` and `FocusGained` are dropped in `stock` | Delivered (`FocusLost` and `FocusGained`) in both `3.8` and `3.3a` (`focus-events on`) |
 | Synchronized output (`?2026`) | Accepted (`DECRQM` reports `set` and `reset` in `3.8`, unanswered in `3.3a`) | Same |
-| Background color query (`OSC 11 ; ?`) | `tmux 3.8`: passed to the outer terminal and answered (~2-5 ms) inside both `xterm.js` (dark) and iTerm2 (`#fafafa`, light). `tmux 3.3a`: not forwarded (no answer within 2 s; the theme falls back to the no-answer palette) | Same (`tmux 3.8` answers promptly in `xterm.js` and iTerm2; `tmux 3.3a` does not forward) |
+| Background color query (`OSC 11 ; ?`) | `tmux 3.8`: answered (~2-5 ms) from the color the attached client's terminal reported, inside both `xterm.js` (dark) and iTerm2 (`#fafafa`, light). A query that arrives before that report is dropped and never answered later ([what is known](tmux-color-answers.md#what-is-known)). `tmux 3.3a`: not forwarded (no answer within 2 s; the theme falls back to the no-answer palette) | Same (`tmux 3.8` answers promptly in `xterm.js` and iTerm2; `tmux 3.3a` does not forward) |
 | Clipboard over `OSC 52` | Neither plain `OSC 52` nor `DCS tmux;` passthrough updates `tmux`'s buffer or the outer terminal's clipboard (`set-clipboard external`, `allow-passthrough off`), identically in `3.8` and `3.3a` | Identical in `3.8` and `3.3a` (`set-clipboard on`, `allow-passthrough on`): plain `OSC 52` sets `tmux`'s buffer and forwards to the outer terminal; `DCS tmux;` passthrough forwards to the outer terminal without setting `tmux`'s buffer; sending both sets `tmux`'s buffer and forwards to the outer terminal (updating the host clipboard when the outer terminal allows `OSC 52`, such as `xterm.js` or iTerm2 with `AllowClipboardAccess=true`). Forwarding is best-effort: `tmux` drops it while a full redraw is pending (just after a client attaches, for example) and discards it if the client exits before the output is written. `tmux`'s own buffer is still set by plain `OSC 52` |
 | Cell size in pixels (`CSI 16 t`) | Answered in `tmux 3.8`; unanswered in `tmux 3.3a` | Answered in `tmux 3.8`; unanswered in `tmux 3.3a` |
 | iTerm2's `tmux -CC` integration (`tmux 3.8`) | Runs in a native iTerm2 integration window (`XTVERSION = "tmux 3.8"`, `TERM=tmux-256color`, Kitty `?u` unanswered, `CSI 16 t` returns synthetic `16x32` while rendering `7x17` pt cells). Mouse (`click`, `drag`, `wheel`, `Shift+click`, and `Option+drag` native selection), bracketed paste, and focus events (`FocusLost`/`FocusGained`) all work. Plain and `DCS`-wrapped `OSC 52` reach iTerm2 directly via `%output` notifications without setting `tmux`'s buffer. `OSC 11 ; ?` queried immediately at session creation (~3 ms) can answer `#000000` before the control client finishes attaching (~17 ms -> `#fafafa`), confirming why the theme bounds its wait and never assumes dark without a valid reply | Same window, mouse, paste, focus, and `OSC 11 ; ?` behavior, and plain or combined `OSC 52` also sets `tmux`'s buffer alongside forwarding to iTerm2 |

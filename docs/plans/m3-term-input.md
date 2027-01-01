@@ -16,8 +16,11 @@
 
 ## Before you start
 
-**Hard gate (MS-3).** Stop before any edits unless `m3-term-guard` has
-landed the ATK-30 repair. Read the task's evidence for each cause, the
+**Hard gate (MS-3).** ATK-30 is open and blocks this slice: `m3-term-guard`
+landed a repair for one cause in Orca only. Stop before any edits until the
+[completion bar](../tmux-color-answers.md#completion-bar) is met, by the
+[procedure](../tmux-color-answers.md#the-procedure) on the same page.
+Read the task's evidence for each cause, the
 regressions, 20 successful loaded Orca tmux probes and 20 successful
 iTerm2 full tmux probes. Check the recorded repair is in this base with
 `git merge-base --is-ancestor "$ATK30_FIX" HEAD` after setting `ATK30_FIX`

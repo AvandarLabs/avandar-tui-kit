@@ -20,6 +20,7 @@ crates/
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
 ├── avandar-tui-pty/    a child program in a pane: its keys, its screen, its end
 ├── avandar-tui-tasks/  background work: tasks, watchers, debouncers, jobs, child processes
+├── avandar-tui-term/   the terminal: borrowing it, giving it back, panics
 ├── avandar-tui-widgets/ theme, text width, splits, tabs, modals and the status line
 └── ratatui-mouse/      reporting, selection, keyboard select mode, pane routing
 docs/
@@ -35,8 +36,10 @@ docs/
 ├── pty.md              terminal panes: how the parts fit, and why
 ├── specs/              unimplemented designs waiting to be built
 ├── tasks.md            background work: which part for what, and the rules they share
+├── term.md             borrowing the terminal: the guard, panics, where to draw
 ├── terminals.md        the first-class terminals and platforms, and what each does
 ├── testing.md          the test layers, where each runs, and the rules for them
+├── tmux-color-answers.md  the open color query losses, and what has to hold before input work
 ├── widgets.md          the guide to the widgets crate, a chapter per family
 ├── rules/              how code is written here
 └── skills.md           how the agent skills are installed
@@ -143,6 +146,7 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `ratatui` | The rendering library every part builds on. Declared without default features so each crate turns on only what it uses. |
 | `ratatui-core` | Buffers, layout and styles for `ratatui-mouse`, which draws no widget. Its types are the ones ratatui re-exports. |
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
+| `crossterm_winapi` | Writes text outside ASCII to the Windows console output, without unsafe code. Windows only, and already in crossterm's own tree. |
 | `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, the widgets crate's measuring and wrapping, and the characters a terminal pane finds over several cells; shared with ratatui's dependency tree. |
 | `vt100` | The emulator behind a terminal pane, and optional mouse surfaces over one, enabled by the mouse crate's `vt100` feature. |
 | `rustix` | Safe Unix system calls: process groups for `avandar-tui-tasks` behind `process`, and terminal reads in the mouse laboratory. |
@@ -206,6 +210,24 @@ came to, and `group/table.rs` reads the system's list of processes. The files
 under `group/` are the only ones with platform branches. On Unix they use
 `rustix`, and on Windows `process-wrap`, so neither is compiled where the other
 is, and no type of them is public.
+
+## avandar-tui-term
+
+[Borrowing the terminal](term.md): one guard for every mode an app sets, a panic
+hook that knows whose terminal it is, and a writer for the output the app draws
+on. It has no default features. `mouse` adds the guard's mouse step.
+
+| Dependency | Term crate use |
+| --- | --- |
+| `crossterm` | The commands for each mode, and raw mode |
+| `crossterm_winapi` | On Windows, the console output an app draws on when it chose the controlling terminal |
+| `ratatui-mouse` | Behind `mouse`: the sequences that turn mouse reporting on and off |
+
+Its laboratory uses `ratatui` and `serde_json`, and on Unix `rustix`, to compare
+the line settings and the terminal's mode reports from before and after a run.
+
+It is not published and not in the umbrella until its laboratory has passed in
+every configuration of [`terminals.md`](terminals.md).
 
 ## avandar-tui-widgets
 

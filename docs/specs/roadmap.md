@@ -1058,8 +1058,9 @@ The release itself is under [Releases](#releases), after the engineering.
 `m3-term-guard` needs `m4-style` because both record measurements in
 `docs/terminals.md`. Start the guard slice with ATK-25 and ATK-33.
 ATK-38 landed with `m6-tasks-process`. Preserve the runner's slow-reader
-and concurrent-child regressions. The guard slice must resolve ATK-30
-before `m3-term-input` starts. Input must resolve
+and concurrent-child regressions. ATK-30 stays open after the guard slice
+and blocks `m3-term-input`, which starts only once the
+[completion bar](../tmux-color-answers.md#completion-bar) is met. Input must resolve
 ATK-32 before `m3-term-labs` starts. The [terminal spec](avandar-tui-term.md#preconditions-for-the-probe-move)
 defines the required evidence. A recurrence during width measurement
 must be recorded and investigated before accepting that run.

@@ -1,0 +1,203 @@
+# Borrowing the terminal
+
+`avandar-tui-term` takes the terminal for an app and gives it back. This page
+says how its parts fit together and why they are as they are. Signatures and
+contracts are in the crate's rustdoc.
+
+crossterm has a command for every mode, and `ratatui::init` sets up a simple
+full-screen app in one call. The crate is for what lies around them: a setup
+that fails halfway, a program the app starts in the same terminal, a panic on
+another thread, and drawing somewhere other than standard output.
+
+| Module | What it answers |
+| --- | --- |
+| `environment` | What the environment says about the terminal, read once |
+| `screen` | Where the app draws, and a writer for it |
+| `keyboard` | Keyboard flags, whole pastes and focus events, one function each |
+| `guard` | Which modes the app holds, and how they are undone |
+| `panic` | What a panic does to a terminal that is held |
+
+None of them owns the event loop, draws, reads a key or starts a thread.
+
+## Where the app draws
+
+`ScreenChoice` names standard output, standard error or the controlling
+terminal, and `TerminalOutput` writes to it. An app that prints a result draws
+on standard error, so that `app > file` keeps the result clean. One that has to
+work with all its streams redirected draws on the controlling terminal.
+crossterm reads keys from standard input when it is a terminal and from the
+controlling terminal otherwise, so neither needs anything special for input.
+
+On Windows the controlling terminal is `CONOUT$`. A plain file handle to it
+passes bytes through the console's code page and garbles everything outside
+ASCII, so `screen/windows.rs` writes UTF-16 through `crossterm_winapi`.
+`screen/whole_text.rs` holds back a character that arrives in two writes until
+the rest is there. It is compiled for tests on every platform.
+
+## The guard
+
+`TerminalSettings` is a set of steps, built from one of two presets:
+
+| Preset | Steps |
+| --- | --- |
+| `full_screen()` | Raw mode, the alternate screen, a hidden cursor, whole pastes |
+| `inline_prompt()` | Raw mode and whole pastes, on the lines the shell is using |
+
+There is no default: which of the two is right depends on the app, and taking
+the wrong one by accident would clear someone's screen. An app adds and removes
+steps, and there are three more: focus events, keyboard flags and, with the
+`mouse` feature, mouse reporting.
+
+**The order is fixed.** Steps are taken in the order of `TerminalStep` and
+undone in its exact reverse. Two of them depend on it:
+
+- On Windows crossterm saves the console mode when mouse input starts and puts
+  it back when it stops. The saved mode is a raw one, so raw mode has to be
+  undone after the mouse.
+- Keyboard flags are on a stack that each screen has for itself, so they are
+  taken off before the alternate screen is left.
+
+**A step counts from before it writes.** A write that failed may have reached
+the terminal in part, so that step is undone like the others. There are two
+exceptions. One pop too many of the keyboard flags would take an entry that
+belongs to someone else, and turning the mouse off on Windows is an error when
+it was never on.
+
+**What a platform lacks is skipped and listed.** `report()` says what is in
+force and what was skipped, with the reason. On Windows those are keyboard flags
+and whole pastes, which its console does not have, and focus events, which it
+always sends. A terminal that refuses the keyboard flags does not stop an app
+either: they improve keys, and no binding may depend on them.
+
+**A restore tries everything.** Each step that cannot be undone is in the error,
+and the next `restore`, or the drop, tries only those again, with two exceptions:
+
+- A failed pop of the keyboard flags is not tried again once the alternate screen
+  was left. The flags belong to the screen that is gone, and a later pop would
+  take an entry from the main one.
+- On Windows raw mode is undone again after a late undo of the app's step or the
+  mouse, because either may put back a console mode that was saved as a raw one.
+
+The cursor is shown whether the guard hid it or not, because ratatui hides it
+while drawing.
+
+The guard never asks the terminal a question. An answer arrives on the same
+input as the keys, and could take the app's next key with it.
+
+### Around a child program
+
+`restore`, run the program, `resume`, then ratatui's `Terminal::resize` with the
+current size. `resize` draws everything again. `Terminal::clear` would do so too,
+but it asks for the cursor's position first. ratatui's inline viewport always
+asks, so an app that uses one draws its prompt again from scratch.
+
+### A step of the app's own
+
+`with_app_step` adds a mode this crate does not have, as two plain functions. The
+first runs after every other step and the second before any is undone, so both
+can rely on everything else. The second one:
+
+- may run twice, and after a first one that did not finish,
+- may run in the panic hook, where it must not panic and must not wait for a
+  lock the app may hold.
+
+That is why they are functions and not closures: nothing they captured can be
+locked, borrowed or half changed when a panic calls them.
+
+An app that sets up the mouse itself does it here, and then does not use
+`TerminalStep::Mouse`: mouse reporting is one setting with one owner.
+
+## Panics
+
+Rust runs the panic hook on the thread that panicked, before `catch_unwind` or a
+join turns the panic into a value. A hook that always gave the terminal back
+would take a live screen away for a panic that the app is about to handle. So
+`install_panic_hook` looks at which thread it was:
+
+| Guard | The thread that panicked | What the hook does |
+| --- | --- | --- |
+| Active | The one that owns the terminal | Restores, then calls the previous hook |
+| Active | Another one | Keeps a `BackgroundPanic`, then calls the previous hook |
+| None | Any | Calls the previous hook |
+
+An app installs it after its own hooks and before it enters the guard. Its hooks
+then log and print on a normal screen.
+
+**A background panic's text may land in the frame.** Rust's own hook prints to
+standard error at once. The app learns of it from `take_background_panics`,
+repaints with `Terminal::resize`, and tells the user in its own way. Holding the
+text back would be worse: a hook cannot keep what it was given, so the app's log
+would never see the panic.
+
+**The owner is a thread.** It is the one that called `enter` or `resume`, until
+another calls `claim_terminal_for_current_thread`. An app whose interface runs
+on another thread than the one that holds the guard claims it there. Without
+that, a panic of the interface counts as a background one, and the terminal
+comes back only when the guard is dropped.
+
+| Runtime | What follows |
+| --- | --- |
+| The interface is the future given to `block_on` | Nothing special. It stays on the calling thread, and spawned tasks run on others. |
+| A current-thread runtime | A spawned task's panic restores, because it runs on the interface's thread. The app looks at `is_active` and calls `resume`. |
+| The interface is itself a spawned task | It may move between threads. Avoid it, or claim the terminal at the top of every pass. |
+
+**Two locks.** `guard/active.rs` keeps the active session behind one lock, which
+the hook tries and never waits for. The owning thread and the kept panics are
+behind another, under which nothing writes to a terminal and no code of the app
+runs. So a background thread can always tell whose terminal it is, and a panic
+inside the guard's own work ends in the drop and not in a deadlock.
+
+`ratatui::init` installs a hook that restores for every thread and stays for
+good. A process uses that or this guard, never both.
+
+## What is not covered
+
+- `SIGKILL`, `abort` and `std::process::exit` run no restore. An app that ends
+  with `exit` calls `restore` first. A build with `panic = "abort"` restores
+  from the hook, so only for the thread that owns the terminal.
+- Two processes that share a terminal do not know of each other.
+- If undoing a step panics during a drop, the message prints before the alternate
+  screen is left, so it may not be visible afterwards.
+- If another thread is inside `is_active`, `report` or `set_paste_enabled` at the
+  instant the owning thread panics, the hook does not wait. Nothing is restored
+  before the message and no `BackgroundPanic` is kept. Under `panic = "abort"`
+  the terminal stays borrowed.
+- An app's own panic hook must not call a guard's methods: when the panic came
+  from the guard's own work, that call never returns.
+- On Windows, standard output and standard error are written through the standard
+  library's handles. If another thread holds `stdout().lock()` or
+  `stderr().lock()` when the owner panics, the hook waits for it. The controlling
+  terminal is not affected. This is from reading the code, not measured.
+
+## The laboratory
+
+`term_lab` is the example that proves all this in real terminals:
+
+```sh
+cargo run -p avandar-tui-term --example term_lab --features mouse -- --log /tmp/term_lab.jsonl
+```
+
+It fills the screen, or shows a one-line prompt with `--profile inline`, and
+does one thing per key:
+
+| Key | What it does |
+| --- | --- |
+| `q` | Ends normally |
+| `e` | Ends with an error |
+| `!` | Panics on the interface's thread |
+| `t` | Panics on another thread while a frame is being drawn |
+| `s` | Runs another program in the same terminal and comes back |
+| `p` | Turns whole pastes on, and off again |
+| `F2` | Writes a numbered fence to the log |
+
+`--help` lists the options, which choose the screen, the steps and what fails.
+With `--supervise` the lab runs itself as a child, and records the line settings
+and the terminal's own mode reports from before and after, so a test compares
+the terminal with itself. Every scenario then types a line, clicks and changes
+the focus after the lab has ended, and reads what a shell would have read: only
+the line may be there.
+
+The scenarios are plain data in `rig/xterm/src/labs/term_lab/runs.mjs`, and the
+checks are in `checks.mjs` beside it. The browser harness, Orca and iTerm2 only
+bring the keys and collect the evidence, so all of them assert the same.
+[`testing.md`](testing.md) has the commands of each layer.

@@ -371,7 +371,8 @@ Under `tmux`, the program starts only once `tmux` answers a background color
 query (`rig/orca/labs/support/color_gate.mjs`). `tmux` answers a pane from what
 Orca told the attached client, and drops a query that arrives before then: it
 sends no reply, not even a late one. `tmux 3.3` never asks for the colors, so
-there is nothing to wait for.
+there is nothing to wait for. A probe that gets no color after this wait has
+another cause: [what is known](tmux-color-answers.md) about it is still open.
 
 Proved: `capability_probe` ran in live Orca `1.4.258`, alone and inside `tmux
 3.8`, reported `xterm.js(6.0.0)`, and matched both baselines.
@@ -477,6 +478,16 @@ answers fails the probe with that reason instead of a clipboard that did not
 change. `tmux -CC` runs are not fenced: tmux draws nothing for a control client
 and forwards no query through it. `test_outer_terminal_fence_unit.py` runs the
 real PTY runner against a scripted terminal.
+
+A lab with two processes that write one log, as a supervised lab and its child do,
+needs `should_relay_log=True` in its `SessionLaunchSpec`. It is off by default.
+The lab then logs to the guest's own disk and the PTY runner alone writes the copy
+in the shared folder. Without it the VM's shared folder lost appends when a
+supervised lab and its child wrote one log. That was measured with `term_lab`, and
+the exact trigger is unknown.
+
+Text for the guest's clipboard does not go through the shared folder either: 11 of
+30 writes were stale when it did, and 0 of 45 since.
 
 `expected_compare.mjs` verifies that output against the four iTerm2
 baselines in `rig/expected/`: `iterm2.json` (no `--tmux` flag),

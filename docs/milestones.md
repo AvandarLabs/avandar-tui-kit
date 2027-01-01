@@ -538,9 +538,12 @@ probe migration change the rig in that order.
 
 - `m3-term-guard` begins with ATK-25 and ATK-33. Keep the runner's usage
   status and complete diagnostics under load (ATK-38, delivered with
-  `m6-tasks-process`). Before input starts,
-  resolve ATK-30 with a diagnosed fix and 20 successful runs each under
-  parallel Orca tmux load and in iTerm2 full tmux.
+  `m6-tasks-process`). ATK-30 stays
+  open after this slice: only one cause in Orca is repaired.
+- ATK-30 blocks `m3-term-input`. Before input starts, meet the
+  [completion bar](tmux-color-answers.md#completion-bar): both causes shown and
+  repaired, then 20 successful runs each under parallel Orca tmux load and
+  in iTerm2 full tmux.
 - `m3-term-input` resolves ATK-32 before the probe moves. Require a
   diagnosed fix and 20 consecutive plain iTerm2 VM probes with the full
   drag. Keep both sets of regression tests through the migration.
