@@ -147,6 +147,23 @@ test('a lab file that cannot be loaded or lacks a field is named', async (t) => 
   }
 });
 
+test('a scenario field that is missing or invalid is named with its scenario', async (t) => {
+  const entry = (fields) => `{ summary: 's', isInAll: true, tmux: ['stock'], run: async () => [], ${fields} }`;
+  const lab = (second) => `export default { summary: 's', defaultScenario: 'one', scenarios: {
+    one: ${entry('')}, two: ${second} } };`;
+  const directory = createLabDirectory(t, { 'valid.mjs': lab(entry('')) });
+  const all = await selectScenario('valid', 'all', 'stock', directory);
+  assert.deepEqual(Object.keys(await all.run({})), ['scenario', 'one', 'two']);
+  const broken = [['summary', 'summary: 3'], ['isInAll', 'isInAll: 1'], ['tmux', "tmux: ['stcok']"],
+    ['tmux', 'tmux: []'], ['tmux', "tmux: 'stock'"], ['run', 'run: null']];
+  for (const [index, [field, override]] of broken.entries()) {
+    const name = `broken${index}`;
+    writeFileSync(path.join(directory, `${name}.mjs`), lab(entry(override)));
+    await assert.rejects(selectScenario(name, 'all', 'stock', directory),
+      new RegExp(`rig/orca/labs/${name}\\.mjs has a missing or invalid 'scenarios\\.two\\.${field}'`), override);
+  }
+});
+
 test('a broken lab file leaves help and usage errors of run.sh working', {
   skip: process.platform === 'win32' && 'run.sh needs bash and Unix paths',
 }, (t) => {

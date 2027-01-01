@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { TMUX_CONFIGURATIONS } from '../xterm/src/lab_registry.mjs';
 import { runToExit } from './labs/support/terminal_session.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
@@ -84,12 +85,20 @@ function findBadField(lab) {
   if (typeof lab?.summary !== 'string') return 'summary';
   if (typeof lab.scenarios !== 'object' || lab.scenarios === null) return 'scenarios';
   for (const [scenarioName, scenario] of Object.entries(lab.scenarios)) {
-    const isComplete = typeof scenario?.summary === 'string' && typeof scenario.isInAll === 'boolean'
-      && Array.isArray(scenario.tmux) && typeof scenario.run === 'function';
-    if (!isComplete) return `scenarios.${scenarioName}`;
+    const badField = findBadScenarioField(scenario);
+    if (badField !== null) return `scenarios.${scenarioName}.${badField}`;
   }
   const isKnownDefault = lab.defaultScenario === 'all' || Object.hasOwn(lab.scenarios, lab.defaultScenario);
   return isKnownDefault ? null : 'defaultScenario';
+}
+
+function findBadScenarioField(scenario) {
+  if (typeof scenario?.summary !== 'string') return 'summary';
+  if (typeof scenario.isInAll !== 'boolean') return 'isInAll';
+  const isTmuxSubset = Array.isArray(scenario.tmux) && scenario.tmux.length > 0
+    && scenario.tmux.every((tmuxName) => TMUX_CONFIGURATIONS.includes(tmuxName));
+  if (!isTmuxSubset) return 'tmux';
+  return typeof scenario.run === 'function' ? null : 'run';
 }
 
 const passthrough = Object.freeze({

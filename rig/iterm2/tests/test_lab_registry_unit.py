@@ -73,6 +73,40 @@ class SampleLabTests(unittest.TestCase):
         self.assertIn("IN_ALL names 'misspelt'", stderr.getvalue())
         self.assertIn("Correct 'rig/iterm2/driver/labs/sample_lab.py'.", stderr.getvalue())
 
+    def test_a_missing_or_invalid_required_field_is_named_before_any_work(self) -> None:
+        module = sys.modules["driver.labs.sample_lab"]
+        function = module.SCENARIOS["first"]
+        cases = (
+            ("DEFAULT_SCENARIO", {"DEFAULT_SCENARIO": None}),
+            ("SCENARIOS", {"SCENARIOS": None}),
+            ("DEFAULT_SCENARIO", {"DEFAULT_SCENARIO": "misspelt"}),
+            ("DEFAULT_SCENARIO", {"IN_ALL": ()}),
+            ("SCENARIOS['first']", {"SCENARIOS": {"first": None, "second": function}}),
+        )
+        for field, values in cases:
+            for argv in (["--help"], [], ["sample_lab"]):
+                with (
+                    self.subTest(field=field, values=values, argv=argv),
+                    mock.patch.multiple(module, **values),
+                    mock.patch("driver.main.resolve_host_binary", side_effect=AssertionError("tool resolved")),
+                    mock.patch("sys.stdout", io.StringIO()),
+                    mock.patch("sys.stderr", io.StringIO()) as stderr,
+                ):
+                    self.assertEqual(main.run_cli(argv, env={"NO_COLOR": "1"}), 1)
+                    self.assertIn(f"Lab 'sample_lab': {field} ", stderr.getvalue())
+                    self.assertIn("rig/iterm2/driver/labs/sample_lab.py", stderr.getvalue())
+                    self.assertNotIn("Traceback", stderr.getvalue())
+        for name in ("DEFAULT_SCENARIO", "SCENARIOS"):
+            with self.subTest(absent=name), mock.patch.object(module, name, None):
+                delattr(module, name)
+                with self.assertRaises(DriverRuntimeError) as refused:
+                    lab_registry.find_lab("sample_lab")
+                self.assertIn(f"{name} is missing or invalid", refused.exception.message)
+
+    def test_a_default_that_names_one_function_is_accepted(self) -> None:
+        with mock.patch.object(sys.modules["driver.labs.sample_lab"], "DEFAULT_SCENARIO", "first"):
+            self.assertEqual(parse_cli_args(["sample_lab"]).scenario, "first")
+
     def test_all_runs_its_own_list_in_order_and_only_where_every_part_runs(self) -> None:
         report = run_named_scenario("all", mock.Mock(program="sample_lab"))
         self.assertEqual(list(report), ["scenario", "second", "first"])

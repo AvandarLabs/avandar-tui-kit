@@ -73,27 +73,49 @@ def find_lab(program: str) -> Lab | None:
     module = importlib.import_module(f"driver.labs.{program}")
     lab = Lab(
         name=program,
-        default_scenario=module.DEFAULT_SCENARIO,
-        scenarios=module.SCENARIOS,
+        default_scenario=_read_required(module, program, "DEFAULT_SCENARIO", str),
+        scenarios=_read_required(module, program, "SCENARIOS", Mapping),
         in_all=tuple(getattr(module, "IN_ALL", ())),
         tmux_modes=getattr(module, "TMUX_MODES", {}),
     )
     _reject_unknown_names(lab, "IN_ALL", lab.in_all)
     _reject_unknown_names(lab, "TMUX_MODES", lab.tmux_modes)
+    _reject_unusable_entries(lab)
     return lab
+
+
+def _read_required(module: object, program: str, field_name: str, field_type: type) -> object:
+    """Returns a field every lab module must export, or refuses the lab."""
+    value = getattr(module, field_name, None)
+    if not isinstance(value, field_type):
+        raise _create_lab_error(program, f"{field_name} is missing or invalid.")
+    return value
+
+
+def _reject_unusable_entries(lab: Lab) -> None:
+    """Refuses an unknown default scenario and an entry that cannot be called."""
+    if lab.default_scenario not in lab.scenario_names:
+        raise _create_lab_error(lab.name, f"DEFAULT_SCENARIO '{lab.default_scenario}' is not a scenario.")
+    for name, scenario in lab.scenarios.items():
+        if not callable(scenario):
+            raise _create_lab_error(lab.name, f"SCENARIOS['{name}'] is not callable.")
+
+
+def _create_lab_error(program: str, problem: str) -> Exception:
+    """Builds the driver error that names a lab file and what is wrong in it."""
+    # Imported here because `driver.cli_args` imports this module.
+    from driver.cli_args import DriverRuntimeError
+
+    return DriverRuntimeError(
+        f"Lab '{program}': {problem}", f"Correct 'rig/iterm2/driver/labs/{program}.py'."
+    )
 
 
 def _reject_unknown_names(lab: Lab, field_name: str, names: Iterable[str]) -> None:
     """Refuses a lab whose `field_name` names a scenario that `SCENARIOS` does not have."""
-    # Imported here because `driver.cli_args` imports this module.
-    from driver.cli_args import DriverRuntimeError
-
     for name in names:
         if name not in lab.scenarios:
-            raise DriverRuntimeError(
-                f"Lab '{lab.name}': {field_name} names '{name}', which is not in SCENARIOS.",
-                f"Correct 'rig/iterm2/driver/labs/{lab.name}.py'.",
-            )
+            raise _create_lab_error(lab.name, f"{field_name} names '{name}', which is not in SCENARIOS.")
 
 
 def is_lab_of_another_driver(program: str) -> bool:
