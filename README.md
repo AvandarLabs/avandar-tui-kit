@@ -52,8 +52,8 @@ should work but are not tested. See [`docs/terminals.md`](docs/terminals.md).
 
 A Rust toolchain is the only prerequisite for building the workspace
 ([rustup.rs](https://rustup.rs)). Running the tests on macOS or Linux also
-needs Node 22 or later. The npm packages of `rig/xterm` are needed only for the
-xterm.js layers. `just` is optional
+needs Node 22 or later and Python 3. The npm packages of `rig/xterm` are needed
+only for the xterm.js layers. `just` is optional
 (`cargo install just`): every recipe is one command you can also type by hand.
 
 ```sh

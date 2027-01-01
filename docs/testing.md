@@ -114,8 +114,8 @@ names a lab outside the `labs/` directories and the tests.
 ## How to run each layer
 
 Every `justfile` recipe is a single command you can also run directly.
-Running the tests on macOS or Linux also needs Node 22 or later. The npm
-packages of `rig/xterm` are needed only for the xterm.js layers.
+Running the tests on macOS or Linux also needs Node 22 or later and Python 3.
+The npm packages of `rig/xterm` are needed only for the xterm.js layers.
 
 | Layer | `just` recipe | Single command |
 | --- | --- | --- |

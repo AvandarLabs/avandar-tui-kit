@@ -141,7 +141,7 @@ export function buildExpectedCompareHelpText(theme) {
     '  stderr                 Match confirmation, structural capability diffs, errors, and recovery hints',
     '',
     `${theme.heading}Examples:${theme.reset}`,
-    '  node rig/xterm/src/expected_compare.mjs target/ci-event-logs/macos/stdout-xterm.json rig/expected/xterm-macos.json',
+    '  node rig/xterm/src/expected_compare.mjs target/ci-event-logs/macos/labs/<program>/report.json rig/expected/xterm-macos.json',
     '  ./rig/orca/run.sh <program> | node rig/xterm/src/expected_compare.mjs - rig/expected/orca.json',
     '  node rig/xterm/src/expected_compare.mjs --normalize target/windows-ci/latest-windows-xterm.json',
   ].join('\n');
