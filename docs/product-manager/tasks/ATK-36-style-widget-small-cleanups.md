@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [tech-debt]
 estimate: 2
 project: PROJ-1
-milestone: MS-4
+milestone:
 cycle:
 parent:
 github:
@@ -35,3 +35,4 @@ Found while reviewing slice `m4-style`. Small points: the `RoleStyles` length is
 ### Log
 
 - 2026-12-31 created.
+- 2027-01-01 moved out of the milestone: due before nothing.

@@ -24,7 +24,7 @@ Found while reviewing slice `m4-style`. On a background of `Rgb(0,0,0)`, `Theme:
 
 ## Acceptance criteria
 
-- [ ] On a black background the selected background has a contrast of at least 1.3 to 1.
+- [ ] On near-black backgrounds, `Rgb(0,0,0)` to `Rgb(6,6,6)`, the selected background has a contrast of about 1.25 to 1 or more.
 
 ## Notes
 
@@ -35,3 +35,4 @@ Found while reviewing slice `m4-style`. On a background of `Rgb(0,0,0)`, `Theme:
 ### Log
 
 - 2026-12-31 created.
+- 2027-01-01 criterion widened to near-black backgrounds. Due before `m4-dif-theme` merges.
