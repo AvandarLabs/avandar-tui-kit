@@ -384,7 +384,9 @@ readiness first. They report a timeout and keep no `screen.json`, so look for a
 missing `started` file. Then,
 and after a missing exit status or a failed wait for the exit, `screen.json`
 holds what `orca terminal read` returned before the terminal was closed, or the
-read's error. It may be empty. Why a pane's shell has sometimes run a damaged
+read's error. It may be empty. The kept files hold the typed command and
+everything the terminal showed (including the shell's prompt, startup output and
+possibly history), so read them before sharing. Why a pane's shell has sometimes run a damaged
 command line, so that the program never started, is
 [not yet known](tmux-color-answers.md). A `capability_probe` batch in full tmux also writes one
 `ATK30_INTERVAL <ready_ns> <end_ns>` line to stderr, and fails without both
@@ -509,7 +511,9 @@ terminal.
 
 The runner's exit record carries `fences`, one entry per answered round trip
 (asked and replied indices, reply bytes, wall-clock and monotonic times), and
-`fenceTrace`, every query sent and reply read, bounded in size. The driver
+`fenceTrace`, every query sent and reply read, bounded in size. The record holds
+every byte the terminal sent during the fences, up to a limit of 200 events,
+past which it only counts what it dropped. The driver
 prints one `ATK30_TRIP` line per round trip and an `ATK30_FENCES` marker only
 once the replies check out; otherwise it prints the whole record as
 `ATK30_TRACE`. When `RIG_ITERM2_LOG_DIR` is set, each fenced session's record
