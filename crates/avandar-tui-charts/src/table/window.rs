@@ -54,6 +54,7 @@ pub struct ColumnWidths {
     pub label: usize,
     gaps: Vec<usize>,
     columns: Vec<usize>,
+    narrowed: Option<usize>,
 }
 
 impl ColumnWidths {
@@ -76,6 +77,7 @@ impl ColumnWidths {
                 .map(|index| Boundary::find(&table.columns, index).width())
                 .collect(),
             columns: columns.collect(),
+            narrowed: None,
         };
         if limit == WidthLimit::Natural {
             widths.grow(table);
@@ -137,8 +139,17 @@ impl ColumnWidths {
         if window.len() == 1 {
             let before = self.label + self.gaps[window.start];
             let column = &mut self.columns[window.start];
-            *column = width.saturating_sub(before).min(*column);
+            let room = width.saturating_sub(before);
+            if room < *column {
+                *column = room;
+                self.narrowed = Some(window.start);
+            }
         }
+    }
+
+    /// Whether column `index` has less room than it was measured for.
+    pub fn is_narrowed(&self, index: usize) -> bool {
+        self.narrowed == Some(index)
     }
 
     pub fn column(&self, index: usize) -> usize {

@@ -106,10 +106,14 @@ impl Sheet<'_> {
     }
 
     /// A cell aligned right in its column. One that is too long is cut, and
-    /// keeps its closing bracket.
+    /// keeps its closing bracket. In a narrowed column it is trimmed first.
     fn fit_cell(&self, text: &str, index: usize, is_selected: bool) -> String {
         let width = self.widths.column(index);
-        let text = to_drawn_text(text, self.limit);
+        let mut text = to_drawn_text(text, self.limit);
+        let brackets_width = if is_selected { 2 } else { 0 };
+        if self.widths.is_narrowed(index) && cell_width(&text) + brackets_width > width {
+            text = text.trim().to_owned().into();
+        }
         let text = if is_selected {
             format!("[{text}]").into()
         } else {

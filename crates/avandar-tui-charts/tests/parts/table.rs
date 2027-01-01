@@ -119,3 +119,31 @@ fn each_printed_row_has_the_paint_of_its_kind() {
         assert_eq!(styles, expected, "{width:?}");
     }
 }
+
+#[test]
+fn a_narrowed_column_trims_before_it_cuts() {
+    let table = DataTable::new(
+        vec![TableColumn::new("   Padded", 3)],
+        vec![create_row("x", &["      123456"]), create_row("y", &[" 7 "])],
+    );
+    let lines = |heading: &str, long: &str, short: &str| {
+        [
+            format!("  \u{2502} {heading}"),
+            format!("x \u{2502} {long}"),
+            format!("y \u{2502} {short}"),
+        ]
+    };
+    // A cell that already fits keeps its spaces.
+    assert_eq!(
+        print(&table, WidthLimit::Cells(10)),
+        lines("Padded", "123456", "    7 ")
+    );
+    assert_eq!(
+        print(&table, WidthLimit::Cells(8)),
+        lines("Pad\u{2026}", "123\u{2026}", "  7 ")
+    );
+    assert_eq!(
+        print(&table, WidthLimit::Natural)[1],
+        "x \u{2502}       123456"
+    );
+}

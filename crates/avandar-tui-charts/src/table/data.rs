@@ -21,7 +21,9 @@ impl TableColumn {
     /// The column is as wide as its heading or `minimum_width`, plus two
     /// cells for the brackets of a selection. On a screen a longer cell does
     /// not widen it: the cell is cut and ends in `…`. In
-    /// [`WidthLimit::Natural`] print the column grows instead.
+    /// [`WidthLimit::Natural`] print the column grows instead. When the screen
+    /// narrows the only column shown, a heading or cell that no longer fits
+    /// loses its outer spaces before it is cut.
     pub fn new(heading: impl Into<String>, minimum_width: u16) -> Self {
         Self {
             heading: heading.into(),
