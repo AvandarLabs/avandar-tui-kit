@@ -28,6 +28,7 @@ pub mod fit;
 pub mod format;
 mod glyph;
 pub mod plot;
+pub mod recipes;
 mod row;
 pub mod sparkline;
 pub mod stripes;

@@ -21,6 +21,10 @@ struct ReadmeExamples;
 #[cfg(feature = "tasks")]
 pub use avandar_tui_tasks as tasks;
 
+/// Charts and tables, as rows to draw or to print.
+#[cfg(feature = "charts")]
+pub use avandar_tui_charts as charts;
+
 /// Mouse reporting, selection, and pane routing.
 #[cfg(feature = "mouse")]
 pub use ratatui_mouse as mouse;
