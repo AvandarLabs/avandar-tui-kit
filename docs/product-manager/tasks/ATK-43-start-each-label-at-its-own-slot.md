@@ -11,7 +11,7 @@ milestone:
 cycle:
 parent:
 github:
-blocked_by: [ATK-37]
+blocked_by: []
 created: 2027-01-01
 updated: 2027-01-01
 ---

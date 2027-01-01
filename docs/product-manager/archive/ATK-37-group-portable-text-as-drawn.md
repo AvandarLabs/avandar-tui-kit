@@ -1,7 +1,7 @@
 ---
 id: ATK-37
 title: Group portable text by the clusters that are actually drawn
-status: backlog
+status: done
 priority: high
 assignee: jpsyx
 labels: [bug]
@@ -28,11 +28,11 @@ One direction: rewrite all clusters, segment the result and repeat until unchang
 
 ## Acceptance criteria
 
-- [ ] Each drawn grapheme is one entry with one source range, and every source byte is covered once, in order.
-- [ ] Splitting spans changes no symbol, and both truncators cut alike.
-- [ ] The work stays proportional to the length of the line.
-- [ ] The spec says that a cell's cluster is the cluster as drawn, and `m9a-document-view` still agrees with it.
-- [ ] The example above and a seeded differential test prove it, with no wall-clock assertion.
+- [x] Each drawn grapheme is one entry with one source range, and every source byte is covered once, in order.
+- [x] Splitting spans changes no symbol, and both truncators cut alike.
+- [x] The work stays proportional to the length of the line.
+- [x] The spec says that a cell's cluster is the cluster as drawn, and `m9a-document-view` still agrees with it.
+- [x] The example above and a seeded differential test prove it, with no wall-clock assertion.
 
 ## Notes
 
@@ -44,3 +44,4 @@ One direction: rewrite all clusters, segment the result and repeat until unchang
 
 - 2027-01-01 created.
 - 2027-01-01 due before `m9a-document-view`, `m4-dif-theme` and `m4-huckleberry-width` merge.
+- 2027-01-01 done: delivered by slice `m4-style-corrections` (94b19c5).
