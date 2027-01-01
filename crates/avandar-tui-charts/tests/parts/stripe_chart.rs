@@ -255,3 +255,35 @@ fn a_wide_label_cut_at_the_edge_moves_no_border_into_its_place() {
         StripeChart::new([StripeRow::new("\u{6F22}", Vec::new())]).with_settings(settings(4, 4));
     assert_edge_untouched(chart.to_widget(&theme()), Size::new(12, 1), 1, (0, 0));
 }
+
+#[test]
+fn a_printed_ruler_keeps_each_labels_characters_that_take_no_cell() {
+    let draw = |ticks: &[(f64, String)]| {
+        let ticks = ticks.iter().map(|(position, label)| StripeTick {
+            position: *position,
+            label: label.clone(),
+        });
+        let chart = StripeChart::new([])
+            .with_ruler(ticks)
+            .with_settings(settings(4, 4));
+        to_text(&chart.to_lines(WidthLimit::Natural, &theme())[0])
+    };
+    for zero in ["\t", "\u{200B}", "\u{301}", "\n", "\r\n"] {
+        for word in ["AB", "\u{6F22}"] {
+            let first = (0.0, word.to_owned());
+            for (second, expected) in [
+                ((0.5, format!("{zero}X")), format!(" {word}{zero}X ")),
+                ((0.5, zero.to_owned()), format!(" {word}{zero}  ")),
+                ((1.0, format!("{zero}X")), format!(" {word}  ")),
+                ((1.0, zero.to_owned()), format!(" {word}  ")),
+            ] {
+                let ticks = [first.clone(), second];
+                assert_eq!(draw(&ticks), expected, "{ticks:?}");
+                let [first, second] = ticks;
+                assert_eq!(draw(&[second, first]), expected);
+            }
+            let trailing = [(0.0, format!("{word}{zero}")), (0.5, "X".to_owned())];
+            assert_eq!(draw(&trailing), format!(" {word}{zero}X "));
+        }
+    }
+}

@@ -24,49 +24,38 @@ pub fn build_ruler(ticks: &[StripeTick], num_cells: u16, limit: WidthLimit) -> S
 /// The text of every cell. `None` is the second cell of a wide character.
 struct Ruler {
     cells: Vec<Option<String>>,
-    /// Characters that take no cell and have no cell before them. They wait
-    /// for the first cell.
-    leading: String,
+    /// Text of labels that filled no cell, by start. The one past the last
+    /// cell is never printed.
+    unplaced: Vec<String>,
 }
 
 impl Ruler {
     fn new(num_cells: u16) -> Self {
         Self {
             cells: vec![Some(" ".to_owned()); usize::from(num_cells)],
-            leading: String::new(),
+            unplaced: vec![String::new(); usize::from(num_cells) + 1],
         }
     }
 
     fn write(&mut self, start: usize, label: &str) {
         let mut column = start;
+        let mut held = String::new();
         for cluster in split_clusters(label) {
             let width = cell_width(&cluster);
             if column + width > self.cells.len() {
-                return;
+                break;
             }
             if width == 0 {
-                self.attach(column, &cluster);
+                let written = self.cells[start..column].iter_mut().rev().flatten().next();
+                written.unwrap_or(&mut held).push_str(&cluster);
                 continue;
             }
             self.clear(column..column + width);
-            let mut text = cluster;
-            if column == 0 {
-                text.insert_str(0, &std::mem::take(&mut self.leading));
-            }
-            self.cells[column] = Some(text);
+            self.cells[column] = Some(std::mem::take(&mut held) + &cluster);
             self.cells[column + 1..column + width].fill(None);
             column += width;
         }
-    }
-
-    /// Puts a cluster that takes no cell after the one before `column`.
-    fn attach(&mut self, column: usize, cluster: &str) {
-        let before = self.cells[..column].iter_mut().rev().flatten().next();
-        if let Some(text) = before {
-            text.push_str(cluster);
-        } else {
-            self.leading.push_str(cluster);
-        }
+        self.unplaced[start].push_str(&held);
     }
 
     /// Blanks `range`, and the other half of a wide character it cuts.
@@ -84,7 +73,9 @@ impl Ruler {
     }
 
     fn into_text(self) -> String {
-        self.leading + &self.cells.into_iter().flatten().collect::<String>()
+        let cells = self.cells.into_iter().map(Option::unwrap_or_default);
+        let texts = self.unplaced.into_iter().zip(cells);
+        texts.map(|(unplaced, cell)| unplaced + &cell).collect()
     }
 }
 
