@@ -77,8 +77,9 @@ bytes long, and the damaged lines that ran were longer, about 800 to 880
 bytes. Both are under 1024, and a check on a local pseudoterminal showed
 that the observed damage does not match an overflow.
 
-The runner now records the command, the session times, a start marker and, on a
-failure, the terminal screen, and reports "the pane command never started"
+The runner now records the command, the session times, a start marker and, when the
+terminal leaves no exit status or the wait for its end fails, the terminal
+screen, and reports "the pane command never started"
 apart from a missing status (`4312f9e`, `5b9dd01`). The 200 loaded runs above
 included no such failure. Their commands and runner differ from those of the
 six failures, since the gate was added, so this does not show that it is fixed.

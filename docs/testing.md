@@ -376,9 +376,12 @@ another cause: [what is known](tmux-color-answers.md) about it is still open.
 
 Each run writes into its temporary directory, which only a failed run keeps:
 `command.txt`, `session.json` (the terminal's handle and times) and `started`,
-which the pane writes before anything else. A terminal that ended without an
-exit status and without `started` is reported with "the pane command never
-started", which under `tmux` also covers a `tmux` that failed to start. Then,
+which the pane writes before anything else. In a run that waits for its terminal
+to end, as a batch does, a terminal that ended without an exit status and
+without `started` is reported with "the pane command never started", which under
+`tmux` also covers a `tmux` that failed to start. The interactive labs wait for
+readiness first. They report a timeout and keep no `screen.json`, so look for a
+missing `started` file. Then,
 and after a missing exit status or a failed wait for the exit, `screen.json`
 holds what `orca terminal read` returned before the terminal was closed, or the
 read's error. It may be empty. Why a pane's shell has sometimes run a damaged
