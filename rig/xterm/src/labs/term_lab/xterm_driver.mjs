@@ -33,7 +33,12 @@ function createSession(context) {
       // Inside tmux, xterm.js shows what tmux itself has turned on.
       return tmuxMode === null
         ? { rows, terminalState: await bridge.getTerminalState(timeoutMs), paneFlags: null }
-        : { rows, terminalState: null, paneFlags: session.readPaneFlags() };
+        : {
+          rows,
+          terminalState: null,
+          paneFlags: session.readPaneFlags(),
+          isOuterPasteOn: (await bridge.getTerminalState(timeoutMs)).bracketedPasteMode,
+        };
     },
     waitForExit: async () => (await session.waitForExit(timeoutMs)).exitCode,
   };

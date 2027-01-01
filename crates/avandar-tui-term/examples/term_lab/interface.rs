@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::thread;
 
-use avandar_tui_term::guard::TerminalGuard;
+use avandar_tui_term::guard::{TerminalGuard, TerminalStep};
 use avandar_tui_term::panic::take_background_panics;
 use avandar_tui_term::screen::TerminalOutput;
 use crossterm::event::{Event, KeyCode, KeyEventKind};
@@ -151,11 +151,13 @@ impl Interface<'_> {
 
     fn switch_paste(&self) -> LabResult<()> {
         self.with_guard("paste-switched", |guard| {
-            let is_paste_on = guard
-                .report()
-                .active_steps
-                .contains(&avandar_tui_term::guard::TerminalStep::Paste);
-            guard.set_paste_enabled(!is_paste_on)
+            // Windows never takes the step: there it is wanted while it is
+            // listed as skipped.
+            let report = guard.report();
+            let is_paste_wanted = report.active_steps.contains(&TerminalStep::Paste)
+                || (report.skipped_steps.iter())
+                    .any(|skipped| skipped.step == TerminalStep::Paste);
+            guard.set_paste_enabled(!is_paste_wanted)
         })?;
         record_terminal_state(self.log, "paste-switched")?;
         Ok(())

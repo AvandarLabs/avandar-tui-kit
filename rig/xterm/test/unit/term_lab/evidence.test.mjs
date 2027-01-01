@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { collectEvidence, isShown, matchesPattern } from '../../../src/labs/term_lab/evidence.mjs';
+import { collectEvidence, isShellState, isShown, matchesPattern } from '../../../src/labs/term_lab/evidence.mjs';
 import { listRuns, SCENARIO_SUMMARIES, TEXTS } from '../../../src/labs/term_lab/runs.mjs';
 import {
   createEvidence, createRecordsAfterExit, createRecordsUntilReady, DIRECT_CONFIGURATION, FRAME_ROWS, LINE_AFTER_EXIT,
@@ -73,6 +73,16 @@ test('a frame has to fill the screen, and a prompt has to be one of its rows', (
   assert.ok(!isShown(look(['a', 'c']), { frameRows: ['a', 'b'] }));
   assert.ok(isShown(look(['$ x', 'prompt', '']), { frameRows: ['prompt'] }));
   assert.ok(isShown(look(null), { text: 'anything' }), 'rows that cannot be read');
+});
+
+test('inside tmux the shell is not ready while the outer terminal still brackets pastes', () => {
+  const paneFlags = {
+    alternate_on: false, cursor_flag: true, mouse_any_flag: false,
+    mouse_button_flag: false, mouse_standard_flag: false, mouse_sgr_flag: false,
+  };
+  const look = { rows: ['$'], terminalState: null, paneFlags };
+  assert.ok(!isShellState({ ...look, isOuterPasteOn: true }));
+  assert.ok(isShellState({ ...look, isOuterPasteOn: false }));
 });
 
 test('a run is driven step by step, and looks again until the screen has caught up', async () => {

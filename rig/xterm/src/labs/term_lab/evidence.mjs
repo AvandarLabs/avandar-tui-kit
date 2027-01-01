@@ -58,15 +58,19 @@ async function takeStep(session, step, looks) {
   }
 }
 
-/** Checks whether the outer terminal and tmux are back at the shell's modes. */
-export function isShellState({ terminalState, paneFlags }) {
+/**
+ * Checks whether the outer terminal and tmux are back at the shell's modes.
+ * tmux turns its client's pastes off some time after the pane's, and 3.3 passes
+ * the brackets of a pasted text on to a pane that no longer asks for them.
+ */
+export function isShellState({ terminalState, paneFlags, isOuterPasteOn = false }) {
   const isTerminalClean = terminalState === null || (
     terminalState.activeBuffer === 'normal' && !terminalState.isCursorHidden
     && terminalState.mouseTrackingMode === 'none' && !terminalState.bracketedPasteMode);
   const isPaneClean = paneFlags === null || (
     paneFlags.cursor_flag && !paneFlags.alternate_on && !paneFlags.mouse_any_flag
     && !paneFlags.mouse_button_flag && !paneFlags.mouse_standard_flag && !paneFlags.mouse_sgr_flag);
-  return isTerminalClean && isPaneClean;
+  return isTerminalClean && isPaneClean && !isOuterPasteOn;
 }
 
 /**
