@@ -38,8 +38,23 @@ path is relative to that repository.
 | The app passes at its base | `git switch -c feat/toolkit-plots origin/feat/toolkit && cargo test --locked` | 1,475 tests pass |
 | The build from before the change | `cargo build && mkdir -p "$BEFORE" && cp target/debug/huckleberry-cli "$BEFORE/"`, after `export BEFORE="$(mktemp -d)"` | The copy is there, outside this repository |
 
-The toolkit's commit does not move here: the one that `Cargo.toml` names has
-both parts.
+Keep the toolkit commit pinned by `m5-huckleberry-text-charts`. Before
+starting, verify that this **exact** revision contains the ATK-42 fix from
+`m5-charts-tables`. From the app checkout run
+
+```sh
+export TOOLKIT="$(mktemp -d)/avandar-tui-kit"
+pin="$(sed -n 's/^avandar-tui-kit = .*rev = "\([0-9a-f]\{40\}\)".*/\1/p' Cargo.toml)"
+test -n "$pin" &&
+  git clone --quiet --no-checkout https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" &&
+  git -C "$TOOLKIT" checkout --detach "$pin" &&
+  git -C "$TOOLKIT" grep -n 'fn average_dots_follow_exact_boundaries' -- crates/avandar-tui-charts/tests &&
+  (cd "$TOOLKIT" && unset RUSTUP_TOOLCHAIN CARGO_TARGET_DIR &&
+    cargo test --locked -p avandar-tui-charts --test parts average_dots_follow_exact_boundaries)
+```
+
+Require one passing boundary test. A missing test, zero matches or a failure
+blocks this slice until the earlier slices deliver and pin the fix.
 
 ### Assumptions about earlier slices
 
@@ -56,7 +71,8 @@ both parts.
 
 ```rust
 // avandar_tui_kit::charts
-pub enum ChartFit { Fits, NoData, TooNarrow, TooShort }
+#[non_exhaustive]
+pub enum ChartFit { Fits, NoData, TooSmall }
 pub fn quantity_to_text(value: f64) -> String;
 
 pub struct ColumnLabel { pub full: String, pub short: String }
@@ -127,9 +143,12 @@ What this slice covers of [the inventory](../inventory/huckleberry-cli.md):
 
 - **The metric catalog in `src/render/summary/columns.rs` stays**, and so does
   every word in and around both graphs.
-- Every screen looks the same, except for a graph that goes up to 5,000: its
-  axis no longer steps to the side in the middle. That is also the only change
-  in what `h summary --curve` prints into a pipe.
+- On the daily summary screen the average dots and their scale number move
+  down one row only where rounding put them above an equal bar (ATK-42).
+  This leaves piped output unchanged.
+- On a comparison graph that goes up to 5,000 the axis stays in one column.
+  That alignment is the only change in what `h summary --curve` prints
+  into a pipe.
 - Only the average is smoothed. A day's own curve has a step or a corner where
   something happened, and keeps it.
 - The table above the columns is not touched: that is the next slice.
@@ -144,6 +163,49 @@ dot on a bar goes away.
 **Files:**
 
 - Change: `src/render/summary/chart.rs`, `src/theme.rs`
+
+- [ ] **Step 0. Show the daily boundary error before adoption.**
+
+In `src/render/summary/chart.rs`, put this helper in `mod tests` and call
+`assert_daily_boundary();` just before `let calendar = Calendar::utc();` in
+`unavailable_days_never_pull_older_values_into_the_seven_day_average`.
+Keep both the call and the window checks after the change. Today's count
+comes first in storage and last in the drawing. It is outside the mean.
+
+```rust
+    /// Four newest-first days with a mean on a row boundary.
+    fn assert_daily_boundary() {
+        use crate::domain::{
+            Calendar,
+            fixtures::{AFTERNOON, dataset},
+            summaries,
+            today::DayRule,
+        };
+        let calendar = Calendar::utc();
+        let mut days = summaries::build(&dataset(), &calendar, DayRule::default(), AFTERNOON, 4);
+        for (day, count) in days.iter_mut().zip([8, 6, 8, 10]) {
+            day.has_data = true;
+            day.partial = false;
+            day.feed_count = count;
+        }
+        let column = &super::super::columns::COLUMNS[0];
+        assert_eq!(
+            values(&days, column, Units::Ml),
+            [Some(10.0), Some(8.0), Some(6.0), Some(8.0)]
+        );
+        assert_eq!(average(&days, column, Units::Ml), Some((8.0, 3)));
+        let theme = Theme::from_background(None, true);
+        let screen = lines(&days, column, Units::Ml, (24, 8), theme);
+        assert!(screen[1].trim_start().starts_with("10.0│"));
+        assert!(!screen[1].contains('·'));
+        assert_eq!(screen[2].trim_start(), format!("8.0│{}", "·".repeat(16)));
+    }
+```
+
+Run `cargo test --lib unavailable_days_never_pull_older_values_into_the_seven_day_average`.
+Expect the first plot row below the title to show 8.0 in place of 10.0.
+After adoption require the same test to pass with 8.0 and all sixteen dots
+on the second plot row. Keep the pipe comparison in the final checks.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1140,6 +1202,9 @@ cannot overlap the number. It uses the same display units as the y-axis.
 The axis is as wide as its longest number, so it stays in one column also when
 the number in its middle is longer than the one at its top, as in a graph that
 goes up to 5000.
+On the daily summary screen an average exactly at a row boundary shares the
+top filled row of an equal bar. This places both the dots and their number
+one row lower where rounding used to put them too high.
 ```
 
 In `docs/architecture.md`, replace:
@@ -1236,6 +1301,8 @@ with:
 dashboard's strips end in one column. The axis of the comparison graph stays in
 one column when it goes up to 5000, also in a pipe: that is the only printed
 output that changed.
+On the daily summary screen only, the dotted average and its number move
+down one row where they used to sit above an equal bar.
 ```
 
 - [ ] **Step 2: Checks**

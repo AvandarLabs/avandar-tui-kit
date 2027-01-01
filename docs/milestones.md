@@ -536,8 +536,9 @@ probe migration change the rig in that order.
 
 ### Exit criteria
 
-- `m3-term-guard` begins with ATK-25, ATK-33 and ATK-38. Prove the runner
-  preserves its status on interrupted writes under load. Before input starts,
+- `m3-term-guard` begins with ATK-25 and ATK-33. Keep the runner's usage
+  status and complete diagnostics under load (ATK-38, delivered with
+  `m6-tasks-process`). Before input starts,
   resolve ATK-30 with a diagnosed fix and 20 successful runs each under
   parallel Orca tmux load and in iTerm2 full tmux.
 - `m3-term-input` resolves ATK-32 before the probe moves. Require a
@@ -689,6 +690,11 @@ M4.
 
 - Layers 1 and 2: every chart asserted on ratatui's `TestBackend`, and the
   glyph check.
+- `m5-charts-tables` resolves ATK-42 before `m5-huckleberry-plots`.
+  At an exact boundary the dots and their number align with the top of
+  a bar of the same value. Verify this on the daily summary screen and
+  preserve piped output. Check dashboard marks and their legend against
+  the measured glyphs.
 - Feature checks: no features, every feature.
 - huckleberry-cli's adoption merged, with its tests passing.
 - Docs: the spec, `architecture.md`, the recipes.
@@ -756,7 +762,9 @@ M2.
   and reconcile the stream flag comment (ATK-40).
   An abandoned Unix run meeting the [roadmap](specs/roadmap.md) exception
   collects its ended child once, releases its keeper and retains the unknown
-  outcome. The same evidence with a live owner still allows retries.
+  outcome. Only a group signal issued while owned that succeeds or returns
+  `EPERM` on macOS meets the signal condition. A macOS success still
+  requires an independent recheck. A live owner retains the right to retry.
 - A drop waits for earlier cancelled work within its budget. Cancelling a
   finished async task drops its uncollected result on the calling thread,
   where a destructor panic runs the hook and is caught.

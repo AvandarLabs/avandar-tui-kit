@@ -137,6 +137,7 @@ while read -r where test; do
     every) jobs='Linux macOS Windows' ;;
     unix) jobs='Linux macOS' ;;
     linux) jobs='Linux' ;;
+    macos) jobs='macOS' ;;
     windows) jobs='Windows' ;;
   esac
   for job in $(echo "$jobs"); do
@@ -159,6 +160,8 @@ linux lister_rejects_hidden_users_with_same_owner_init
 every abandoned_async_run_skips_extra_stream_wait
 unix abandoned_runs_collect_once_when_listing_is_unavailable
 unix a_live_owner_or_conflicting_evidence_keeps_retries
+unix macos_signal_requires_an_independent_recheck
+every average_dots_follow_exact_boundaries
 every near_black_bands_meet_contrast
 every drawn_flag_owns_one_range
 every portable_rows_match_the_seeded_reference
@@ -166,10 +169,15 @@ every the_document_widens_only_the_final_copy
 every chart_cells_follow_graphemes
 every layout_cells_follow_graphemes
 every document_cells_follow_graphemes
-unix interrupted_usage_write_preserves_status
+unix a_slow_reader_gets_the_whole_usage_text_and_the_usage_status
+every runner_script_starts_no_child_that_runs_beside_its_writes
 every a_kill_ends_the_child_and_what_it_started
 every a_drop_ends_the_child_and_what_it_started
 every a_dropped_runtime_ends_the_processes_its_futures_hold
+every a_drop_needs_no_free_blocking_thread
+every a_timeout_needs_no_free_blocking_thread
+every a_run_whose_task_was_discarded_is_cancelled_before_its_driver_goes
+every no_line_comes_after_the_report_that_says_settled
 every a_drop_waits_for_all_work_that_notices
 every cancelling_a_finished_result_runs_its_panic_hook_here
 every a_replacement_keeps_one_cell_at_every_byte_split
@@ -180,8 +188,8 @@ every a_copy_reads_the_replacement_and_the_next_column
 every after_a_failed_shutdown_only_another_shutdown_helps
 every a_shutdown_ends_the_agent_and_what_it_started
 unix a_child_that_ignores_both_signals_is_killed
-unix a_survivor_of_another_user_is_not_an_empty_group
-unix a_survivor_of_another_user_is_an_incomplete_cleanup
+macos a_survivor_of_another_user_is_not_an_empty_group
+macos a_survivor_of_another_user_is_an_incomplete_cleanup
 windows a_grandchild_started_at_once_is_always_held
 windows a_grandchild_started_at_once_is_always_held_on_a_busy_machine
 every a_grandchild_that_outlives_the_child_is_counted_and_ended
@@ -250,13 +258,24 @@ that step proved nothing.
 **Files:** none.
 
 Check the ATK-34 record for the Linux lister test before the repair,
-bounded keepers and no claim of success on abandonment. Confirm the
+bounded keepers and no claim of success on abandonment. Require the
+macOS `EPERM` and live-member recheck cases, excluded signal outcomes,
+and both real other-user cases in the hosted macOS job. Confirm the
 async look-count test catches the changed argument (ATK-39) and only
 the first sentence of the stream flag comment changed (ATK-40).
 Review the ATK-35 ratios and ATK-37 scaling and source-range
 results. Require the independent three-cell U+0644 U+0627 X checks in
-charts, layout and document viewing. For ATK-38 require status 2 throughout
-the macOS stress run as well as the interrupted-write regression.
+charts, layout and document viewing. Preserve the completed ATK-38
+evidence from `m6-tasks-process` (all 4,000 loaded invocations gave
+the intended status) and the two runner checks above. A slow-reader
+fixture checks complete usage text and status 2. The live lab checks
+below are separate.
+
+Check ATK-42 against the toolkit and the daily summary in the adopting
+app. With 10, 8, 6, 8 in five plot rows, expect 10.0 on the first row,
+8.0 and the dots on the second. Require the integer comparison across
+exact boundaries and their neighbors, unchanged piped bytes for the
+correction, and measured screen marks and legend in the stripe panel.
 
 Check the MS-3 evidence first. ATK-30 must have the cause and 20 passes
 per tmux path. ATK-32 must have the cause and 20 consecutive direct VM
