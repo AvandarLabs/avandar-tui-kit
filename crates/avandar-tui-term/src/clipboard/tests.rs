@@ -267,6 +267,16 @@ fn an_answer_of_tmux_is_read_line_by_line() {
                     .with_set_clipboard_on(true),
             ),
         ),
+        // tmux 3.3 and 3.3a print the option as a flag.
+        ("1|external\n0\n", Some(tmux.with_passthrough_allowed(true))),
+        (
+            "1|on\n",
+            Some(
+                tmux.with_passthrough_allowed(true)
+                    .with_set_clipboard_on(true),
+            ),
+        ),
+        ("0|external\n", Some(tmux)),
         // A tmux that does not know the option.
         ("|on\n", None),
         ("", None),

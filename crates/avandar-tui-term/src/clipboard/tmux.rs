@@ -109,9 +109,10 @@ pub(super) fn parse_answer(answer: &str) -> Option<TmuxClipboard> {
     if passthrough.is_empty() || set_clipboard.is_empty() {
         return None;
     }
+    // tmux 3.3 and 3.3a have `allow-passthrough` as a flag, printed as `1`.
     Some(
         TmuxClipboard::new()
-            .with_passthrough_allowed(matches!(passthrough, "on" | "all"))
+            .with_passthrough_allowed(matches!(passthrough, "on" | "all" | "1"))
             .with_set_clipboard_on(set_clipboard == "on")
             .with_control_client(lines.any(|line| line == "1")),
     )
