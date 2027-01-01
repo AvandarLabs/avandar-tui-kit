@@ -168,3 +168,21 @@ fn a_refusal_from_another_pane_can_be_remembered() {
 
     assert!(supervisor.was_refused(&"a"));
 }
+
+#[test]
+fn a_grace_too_long_to_reach_has_no_deadline_and_never_counts_as_started() {
+    let mut supervisor = PaneSupervisor::<()>::new(SupervisorSettings {
+        startup_grace: Duration::MAX,
+        should_relaunch: true,
+    });
+    let started_at = Instant::now();
+
+    supervisor.note_spawned(None, started_at);
+
+    assert_eq!(supervisor.next_deadline(), None);
+    supervisor.observe(Some(&PaneStatus::Running), false, started_at + GRACE);
+    assert_eq!(
+        supervisor.observe(Some(&exited(1)), false, started_at + GRACE),
+        Some(PaneEnding::StartupFailed)
+    );
+}

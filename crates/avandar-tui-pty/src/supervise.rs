@@ -44,7 +44,8 @@ enum Phase<Id> {
     Settled,
     Starting {
         resumed: Option<Id>,
-        grace_ends_at: Instant,
+        /// `None` when the grace is too long for the clock to reach.
+        grace_ends_at: Option<Instant>,
         was_submitted_to: bool,
     },
     Started,
@@ -66,7 +67,7 @@ impl<Id: Clone + Eq + Hash> PaneSupervisor<Id> {
     pub fn note_spawned(&mut self, resumed: Option<Id>, now: Instant) {
         self.phase = Phase::Starting {
             resumed,
-            grace_ends_at: now + self.settings.startup_grace,
+            grace_ends_at: now.checked_add(self.settings.startup_grace),
             was_submitted_to: false,
         };
     }
@@ -131,7 +132,7 @@ impl<Id: Clone + Eq + Hash> PaneSupervisor<Id> {
     #[must_use]
     pub const fn next_deadline(&self) -> Option<Instant> {
         match self.phase {
-            Phase::Starting { grace_ends_at, .. } => Some(grace_ends_at),
+            Phase::Starting { grace_ends_at, .. } => grace_ends_at,
             Phase::Settled | Phase::Started => None,
         }
     }
