@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 import json
 from pathlib import Path
 import shutil
+import sys
 
 from driver.cli_args import DriverRuntimeError, merge_probe_args
 from driver.interactive_steps import (
@@ -29,7 +30,7 @@ from driver.vnc_input import (
     ModifierMap, WindowGeometry, build_chord_tokens, build_click_tokens, cell_center_to_vnc_pixels,
 )
 from driver.scenarios.runtime_context import ScenarioRuntimeContext, run_with_failure_screenshot
-from driver.wait_helpers import read_all_jsonl_records, wait_for_probe_ready
+from driver.wait_helpers import check_fence_round_trips, read_all_jsonl_records, wait_for_probe_ready
 
 
 def _archive_session_log_if_requested(log_path: Path, artifact_dir: Path | None, label: str) -> None:
@@ -37,6 +38,34 @@ def _archive_session_log_if_requested(log_path: Path, artifact_dir: Path | None,
         return
     artifact_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(log_path, artifact_dir / f"{label}.jsonl")
+
+
+def _log_fence_evidence(form: str, fences: object) -> None:
+    """Checks the guest's replies, then writes each round trip and the proof marker to stderr."""
+    check_fence_round_trips(fences)
+    for trip in fences:
+        sys.stderr.write(
+            f"ATK30_TRIP {form} {trip['phase']} {trip['replyIndex']} {trip['askedAt']} {trip['repliedAt']}\n"
+        )
+    sys.stderr.write(f"ATK30_FENCES {form} 2 1\n")
+
+
+def _keep_fence_trace(
+    session: GuestItermSession, form: str, artifact_dir: Path | None, is_proven: bool
+) -> None:
+    """Saves the exit record before the shared folder goes, and prints it when unproven."""
+    try:
+        if not session.host_exit_path.is_file():
+            return
+        if not is_proven:
+            record = session.host_exit_path.read_text(encoding="utf-8")
+            sys.stderr.write(f"ATK30_TRACE {form} {session.session_id} {record}\n")
+        if artifact_dir is not None:
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(session.host_exit_path, artifact_dir / f"{session.session_id}.exit.json")
+    except OSError as error:
+        # Never replaces the failure that is being reported.
+        sys.stderr.write(f"Could not keep the fence trace of {session.session_id}: {error}\n")
 
 
 def execute_batch_scenario(context: ScenarioRuntimeContext) -> dict[str, object]:
@@ -90,11 +119,15 @@ def _run_single_osc52_probe(
         should_fence_outer_terminal=tmux_mode in ("stock", "full"),
     )
     session = launch_iterm_session(context.vm, spec)
+    is_proven = False
     try:
         wait_for_probe_ready(session.host_log_path, context.timeout_seconds, session.host_exit_path)
         exit_outcome = wait_for_session_exit_and_teardown(session, context.timeout_seconds)
         if exit_outcome["exitCode"] != 0:
             raise DriverRuntimeError(f"osc52 ({form}) exited with {exit_outcome['exitCode']}.", "Check logs.")
+        if spec.should_fence_outer_terminal:
+            _log_fence_evidence(form, exit_outcome["fences"])
+            is_proven = True
         guest_clipboard = context.vm.read_guest_clipboard()
         return {
             "form": form,
@@ -105,6 +138,8 @@ def _run_single_osc52_probe(
             "tmuxBuffer": exit_outcome["tmuxBuffer"],
         }
     finally:
+        if spec.should_fence_outer_terminal:
+            _keep_fence_trace(session, form, context.artifact_dir, is_proven)
         _archive_session_log_if_requested(session.host_log_path, context.artifact_dir, session_id)
 
 

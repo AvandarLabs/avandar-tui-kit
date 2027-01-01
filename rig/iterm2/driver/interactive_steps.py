@@ -323,6 +323,7 @@ def wait_for_session_exit_and_teardown(
         "signal": int(exit_data.get("signal", 0)),
         "tmuxBuffer": exit_data.get("tmuxBuffer"),
         "terminalStateAfterExit": teardown,
+        "fences": exit_data.get("fences", []),
     }
 
 

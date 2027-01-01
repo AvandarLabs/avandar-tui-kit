@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,7 @@ from driver.cli_args import DriverRuntimeError  # noqa: E402
 from driver.guest_scripts import PTY_RUNNER_SCRIPT  # noqa: E402
 from driver.iterm_window import GuestItermSession, SessionLaunchSpec, launch_iterm_session  # noqa: E402
 from driver.interactive_steps import wait_for_session_exit_and_teardown  # noqa: E402
-from driver.wait_helpers import wait_for_probe_ready  # noqa: E402
+from driver.wait_helpers import check_fence_round_trips, wait_for_probe_ready  # noqa: E402
 
 # Palette query the runner sends through tmux to the outer terminal.
 PALETTE_QUERY = re.compile(rb"\x1b\]4;(\d+);\?\x1b\\")
@@ -89,6 +90,29 @@ class ScriptedTerminal:
         return output, json.loads(self.exit_path.read_text(encoding="utf-8"))
 
 
+def build_reply(palette_index: int) -> str:
+    return f"\x1b]4;{palette_index};rgb:1212/3434/5656\x1b\\"
+
+
+def build_round_trip(phase: str, palette_index: int) -> dict[str, object]:
+    return {
+        "phase": phase,
+        "replyIndex": palette_index,
+        "askedIndices": [palette_index],
+        "askedAt": 100.0 + palette_index,
+        "repliedAt": 100.5 + palette_index,
+        "reply": build_reply(palette_index),
+    }
+
+
+def build_good_fences() -> list[dict[str, object]]:
+    return [build_round_trip("before", 16), build_round_trip("before", 17), build_round_trip("after", 18)]
+
+
+def list_events(exit_record: dict, kind: str) -> list[dict]:
+    return [event for event in exit_record["fenceTrace"]["events"] if event["event"] == kind]
+
+
 class OuterTerminalFenceTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary_dir = tempfile.TemporaryDirectory()
@@ -108,6 +132,14 @@ class OuterTerminalFenceTests(unittest.TestCase):
         _output, exit_record = terminal.read_to_exit()
         self.assertEqual(exit_record["exitCode"], 0)
         self.assertIsNone(exit_record["error"])
+        fences = exit_record["fences"]
+        self.assertEqual([trip["phase"] for trip in fences], ["before", "before", "after"])
+        self.assertEqual([trip["replyIndex"] for trip in fences], [16, 17, 18])
+        self.assertEqual([trip["reply"] for trip in fences], [build_reply(index) for index in (16, 17, 18)])
+        check_fence_round_trips(fences)
+        self.assertEqual([event["index"] for event in list_events(exit_record, "query")], [16, 17, 18])
+        self.assertEqual("".join(event["bytes"] for event in list_events(exit_record, "reply")),
+                         "".join(build_reply(index) for index in (16, 17, 18)))
 
     def test_a_query_lost_before_the_client_attached_is_asked_again(self) -> None:
         terminal = ScriptedTerminal(self.base_dir, FAILURE_TIMEOUT_SECONDS, retry_seconds=0.1)
@@ -119,12 +151,63 @@ class OuterTerminalFenceTests(unittest.TestCase):
             terminal.answer(palette_index)
         _output, exit_record = terminal.read_to_exit()
         self.assertEqual(exit_record["exitCode"], 0)
+        first_trip = exit_record["fences"][0]
+        self.assertIn(lost_index, first_trip["askedIndices"])
+        self.assertGreater(first_trip["replyIndex"], lost_index)
+        self.assertIn(first_trip["replyIndex"], first_trip["askedIndices"])
+
+    def test_a_lost_final_reply_keeps_the_trips_before_it_and_every_query(self) -> None:
+        terminal = ScriptedTerminal(self.base_dir, 2.0, retry_seconds=0.5)
+        output = b""
+        while PROGRAM_OUTPUT not in output:
+            output, palette_index = terminal.read_through_palette_query()
+            if PROGRAM_OUTPUT not in output:
+                terminal.answer(palette_index)
+        _output, exit_record = terminal.read_to_exit()
+        self.assertEqual(exit_record["exitCode"], 1)
+        self.assertEqual([trip["phase"] for trip in exit_record["fences"]], ["before", "before"])
+        after_queries = [event for event in list_events(exit_record, "query") if event["phase"] == "after"]
+        self.assertEqual(after_queries[0]["index"], palette_index)
+        self.assertTrue(all(isinstance(event["at"], float) for event in after_queries))
+
+    def test_a_stale_or_partial_reply_is_traced_but_does_not_count(self) -> None:
+        for label, reply in (("stale", build_reply(3)), ("partial", "\x1b]4;16;rgb:1212/34")):
+            with self.subTest(label):
+                terminal = ScriptedTerminal(self.base_dir, 1.0)
+                terminal.read_through_palette_query()
+                os.write(terminal.terminal_fd, reply.encode())
+                _output, exit_record = terminal.read_to_exit()
+                self.assertEqual(exit_record["exitCode"], 1)
+                self.assertEqual(exit_record["fences"], [])
+                received = "".join(event["bytes"] for event in list_events(exit_record, "reply"))
+                self.assertEqual(received, reply)
+
+    def test_a_reply_split_across_two_writes_counts_once(self) -> None:
+        terminal = ScriptedTerminal(self.base_dir, FAILURE_TIMEOUT_SECONDS)
+        _output, palette_index = terminal.read_through_palette_query()
+        reply = build_reply(palette_index).encode()
+        os.write(terminal.terminal_fd, reply[:9])
+        os.write(terminal.terminal_fd, reply[9:])
+        for _round_trip in range(2):
+            _output, palette_index = terminal.read_through_palette_query()
+            terminal.answer(palette_index)
+        _output, exit_record = terminal.read_to_exit()
+        check_fence_round_trips(exit_record["fences"])
+
+    def test_a_flood_of_queries_leaves_a_bounded_trace(self) -> None:
+        terminal = ScriptedTerminal(self.base_dir, 1.0, retry_seconds=0.0)
+        _output, exit_record = terminal.read_to_exit()
+        trace = exit_record["fenceTrace"]
+        self.assertEqual(len(trace["events"]), 200)
+        self.assertGreater(trace["droppedEvents"], 0)
 
     def test_silent_terminal_fails_with_a_reason_and_never_runs_the_program(self) -> None:
         output, exit_record = ScriptedTerminal(self.base_dir, 0.2).read_to_exit()
         self.assertNotIn(PROGRAM_OUTPUT, output)
         self.assertEqual(exit_record["exitCode"], 1)
         self.assertIn("outer terminal", str(exit_record["error"]))
+        self.assertEqual(exit_record["fences"], [])
+        self.assertEqual([event["index"] for event in list_events(exit_record, "query")], [16])
 
     def test_unfenced_runner_sends_no_query(self) -> None:
         output, exit_record = ScriptedTerminal(self.base_dir, None).read_to_exit()
@@ -155,7 +238,7 @@ class FencedLaunchTests(unittest.TestCase):
 
     def test_osc52_probes_are_fenced_only_when_tmux_draws_to_iterm2(self) -> None:
         context = mock.Mock(extra_args=[], artifact_dir=None, timeout_seconds=1.0)
-        outcome = {"exitCode": 0, "tmuxBuffer": None}
+        outcome = {"exitCode": 0, "tmuxBuffer": None, "fences": build_good_fences()}
         for tmux_mode, is_fenced in (
             (None, False), ("stock", True), ("full", True), ("cc-stock", False), ("cc-full", False),
         ):
@@ -165,9 +248,111 @@ class FencedLaunchTests(unittest.TestCase):
                 mock.patch.object(scenarios, "wait_for_probe_ready"),
                 mock.patch.object(scenarios, "wait_for_session_exit_and_teardown", return_value=outcome),
                 mock.patch.object(scenarios, "_archive_session_log_if_requested"),
+                mock.patch("sys.stderr", new_callable=io.StringIO),
             ):
                 scenarios._run_single_osc52_probe(context, "plain", "token", tmux_mode, True)
                 self.assertIs(launch.call_args.args[1].should_fence_outer_terminal, is_fenced)
+
+
+class FenceCheckTests(unittest.TestCase):
+    def test_two_trips_before_and_one_after_are_accepted(self) -> None:
+        check_fence_round_trips(build_good_fences())
+
+    def test_missing_partial_or_duplicated_evidence_is_rejected(self) -> None:
+        first, second, last = build_good_fences()
+        bad_evidence = {
+            "absent": None,
+            "empty": [],
+            "one before": [first, last],
+            "no after": [first, second],
+            "three before": [first, second, build_round_trip("before", 18), build_round_trip("after", 19)],
+            "duplicated trip": [first, first, last],
+            "duplicated after": [first, second, last, last],
+            "out of order": [first, last, second],
+            "unasked index": [first, second, {**last, "askedIndices": [99]}],
+            "partial reply": [first, second, {**last, "reply": "\x1b]4;18;rgb:1212/3434/5656"}],
+            "partial color": [first, second, {**last, "reply": "\x1b]4;18;rgb:1212/\x07"}],
+            "another index": [first, second, {**last, "reply": build_reply(17)}],
+            "reply before ask": [first, second, {**last, "repliedAt": 1.0}],
+            "no reply time": [first, second, {**last, "repliedAt": None}],
+        }
+        for label, fences in bad_evidence.items():
+            with self.subTest(label), self.assertRaises(DriverRuntimeError):
+                check_fence_round_trips(fences)
+
+
+class FenceEvidenceDriverTests(unittest.TestCase):
+    """Runs the OSC 52 probes against an injected guest that only writes an exit record."""
+
+    def setUp(self) -> None:
+        temporary_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_dir.cleanup)
+        self.base_dir = Path(temporary_dir.name)
+        self.artifact_dir = self.base_dir / "artifacts"
+
+    def run_probes(self, tmux_mode: str | None, exit_record: dict) -> tuple[dict, list[str]]:
+        context = mock.Mock(
+            tmux_mode=tmux_mode, extra_args=[], artifact_dir=self.artifact_dir, timeout_seconds=1.0
+        )
+        context.next_session_id.side_effect = lambda prefix: f"{prefix}_01"
+
+        def launch(_vm: object, spec: SessionLaunchSpec) -> GuestItermSession:
+            exit_path = self.base_dir / f"{spec.session_id}.exit.json"
+            exit_path.write_text(json.dumps(exit_record), encoding="utf-8")
+            log_path = self.base_dir / f"{spec.session_id}.jsonl"
+            return GuestItermSession(spec.session_id, log_path, log_path, exit_path, tmux_mode, None)
+
+        with (
+            mock.patch.object(scenarios, "launch_iterm_session", side_effect=launch),
+            mock.patch.object(scenarios, "wait_for_probe_ready"),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            try:
+                report = scenarios.execute_osc52_scenario(context)
+            finally:
+                self.stderr_lines = stderr.getvalue().splitlines()
+        return report, self.stderr_lines
+
+    def list_lines(self, prefix: str) -> list[str]:
+        return [line for line in self.stderr_lines if line.startswith(prefix)]
+
+    def test_each_form_logs_its_trips_and_exactly_one_marker(self) -> None:
+        for tmux_mode in ("stock", "full"):
+            with self.subTest(tmux_mode):
+                report, _lines = self.run_probes(tmux_mode, {"exitCode": 0, "fences": build_good_fences()})
+                self.assertEqual(
+                    self.list_lines("ATK30_FENCES"),
+                    [f"ATK30_FENCES {form} 2 1" for form in ("plain", "tmux", "both")],
+                )
+                self.assertEqual(self.list_lines("ATK30_TRIP")[0], "ATK30_TRIP plain before 16 116.0 116.5")
+                self.assertEqual(len(self.list_lines("ATK30_TRIP")), 9)
+                self.assertEqual(self.list_lines("ATK30_TRACE"), [])
+                self.assertFalse(any("fences" in probe for probe in report["probes"]))
+                self.assertTrue((self.artifact_dir / "osc52_both_01.exit.json").is_file())
+
+    def test_unfenced_modes_log_nothing(self) -> None:
+        for tmux_mode in (None, "cc-stock", "cc-full"):
+            with self.subTest(tmux_mode):
+                _report, lines = self.run_probes(tmux_mode, {"exitCode": 0, "fences": []})
+                self.assertEqual(lines, [])
+
+    def test_a_failed_or_unproven_fence_logs_no_marker_and_saves_the_trace(self) -> None:
+        trace = {"events": [{"event": "query", "index": 16}], "droppedEvents": 0}
+        failures = {
+            "guest error": {"exitCode": 1, "error": "fence reason", "fences": []},
+            "exit code": {"exitCode": 3, "fences": build_good_fences()},
+            "missing after": {"exitCode": 0, "fences": build_good_fences()[:2]},
+            "no evidence": {"exitCode": 0},
+        }
+        for label, exit_record in failures.items():
+            with self.subTest(label):
+                with self.assertRaises(DriverRuntimeError):
+                    self.run_probes("full", {**exit_record, "fenceTrace": trace})
+                self.assertEqual(self.list_lines("ATK30_FENCES"), [])
+                [trace_line] = self.list_lines("ATK30_TRACE plain osc52_plain_01 ")
+                self.assertEqual(json.loads(trace_line.split(" ", 3)[3])["fenceTrace"], trace)
+                saved = json.loads((self.artifact_dir / "osc52_plain_01.exit.json").read_text(encoding="utf-8"))
+                self.assertEqual(saved["fenceTrace"], trace)
 
 
 if __name__ == "__main__":

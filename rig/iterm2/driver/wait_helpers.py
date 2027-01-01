@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 import json
 from pathlib import Path
 import re
@@ -18,6 +18,14 @@ OutcomeT = TypeVar("OutcomeT")
 
 # Pattern matching DEC private mode report replies (`CSI ? <mode> ; <pm> $ y`).
 DECRQM_REPORT_PATTERN = re.compile(r"\x1b\[\?(\d+);(\d+)\$y")
+
+# A complete `OSC 4 ; <index> ; rgb:r/g/b` palette reply, terminator included.
+PALETTE_REPLY_PATTERN = re.compile(
+    r"\x1b\]4;(\d+);rgb:[0-9a-fA-F]+/[0-9a-fA-F]+/[0-9a-fA-F]+(?:\x07|\x1b\\)"
+)
+
+# Order of the round trips that fence one OSC 52 probe.
+EXPECTED_FENCE_PHASES: tuple[str, ...] = ("before", "before", "after")
 
 # Unbracketed character key sequence expected when `alpha\nbeta` arrives as raw keys.
 EXPECTED_PASTE_KEYS: tuple[str, ...] = (
@@ -142,6 +150,37 @@ def raise_if_pane_runner_failed(exit_info: dict[str, object]) -> None:
         raise DriverRuntimeError(
             f"Guest pane runner failed: {exit_info['error']}.",
             "Check that iTerm2 is attached to the tmux session and answers OSC 4 queries.",
+        )
+
+
+def _is_answered_round_trip(trip: Mapping[str, object]) -> bool:
+    reply_index, asked_indices = trip.get("replyIndex"), trip.get("askedIndices")
+    asked_at, replied_at = trip.get("askedAt"), trip.get("repliedAt")
+    reply = PALETTE_REPLY_PATTERN.fullmatch(str(trip.get("reply", "")))
+    return (
+        isinstance(reply_index, int)
+        and isinstance(asked_indices, list)
+        and reply_index in asked_indices
+        and reply is not None
+        and int(reply.group(1)) == reply_index
+        and isinstance(asked_at, float)
+        and isinstance(replied_at, float)
+        and replied_at >= asked_at
+    )
+
+
+def check_fence_round_trips(fences: object) -> None:
+    """Raises unless `fences` shows two answered round trips before the program and one after."""
+    trips = fences if isinstance(fences, list) else []
+    is_proven = (
+        tuple(trip.get("phase") for trip in trips) == EXPECTED_FENCE_PHASES
+        and all(_is_answered_round_trip(trip) for trip in trips)
+        and trips[0]["replyIndex"] < trips[1]["replyIndex"] < trips[2]["replyIndex"]
+    )
+    if not is_proven:
+        raise DriverRuntimeError(
+            f"Guest fence evidence is missing, partial or duplicated: {fences!r}.",
+            "Read the ATK30_TRACE line, or the saved exit record, of this session.",
         )
 
 

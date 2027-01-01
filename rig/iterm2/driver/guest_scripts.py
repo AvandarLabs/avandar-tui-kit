@@ -49,30 +49,47 @@ PTY_RUNNER_SCRIPT = """import fcntl, json, os, re, select, struct, subprocess, s
 
 launch_spec = json.loads(open(sys.argv[1], encoding="utf-8").read())
 next_palette_index = 16
+# What the fences proved, and everything they sent and read, which is what diagnoses a lost reply.
+fence_round_trips, fence_events, dropped_event_count = [], [], 0
+
+def trace_fence(phase, event, **details):
+    global dropped_event_count
+    happened_at = time.time()
+    if len(fence_events) < 200:
+        fence_events.append({"phase": phase, "event": event, "at": happened_at, **details})
+    else:
+        dropped_event_count += 1
+    return happened_at
 
 def write_exit_record(exit_code, signal_number=0, decrqm="", tmux_buffer=None, error=None):
     with open(launch_spec["exit_path"], "w", encoding="utf-8") as exit_file:
-        json.dump({"exitCode": exit_code, "signal": signal_number, "decrqm": decrqm, "tmuxBuffer": tmux_buffer, "error": error}, exit_file)
+        fence_trace = {"events": fence_events, "droppedEvents": dropped_event_count}
+        json.dump({"exitCode": exit_code, "signal": signal_number, "decrqm": decrqm, "tmuxBuffer": tmux_buffer, "error": error, "fences": fence_round_trips, "fenceTrace": fence_trace}, exit_file)
 
 # One round trip to the outer terminal: tmux forwards a pane's palette query even while a
 # redraw is pending, and the reply arrives behind every reply the terminal sent before it.
 # tmux gives up on a slow reply, and has nobody to ask before its client attaches, so ask again.
-def has_outer_round_trip(tty_fd, deadline):
+def has_outer_round_trip(tty_fd, deadline, phase):
     global next_palette_index
-    first_index, reply_buffer = next_palette_index, b""
+    asked_at, reply_buffer = {}, b""
     while time.monotonic() < deadline:
+        asked_at[next_palette_index] = trace_fence(phase, "query", index=next_palette_index)
         os.write(tty_fd, b"\\x1b]4;%d;?\\x1b\\\\" % next_palette_index)
         next_palette_index += 1
         retry_at = min(deadline, time.monotonic() + launch_spec["outer_fence_retry_seconds"])
         while time.monotonic() < retry_at:
             if select.select([tty_fd], [], [], 0.05)[0]:
-                reply_buffer += os.read(tty_fd, 1024)
+                received = os.read(tty_fd, 1024)
+                replied_at = trace_fence(phase, "reply", bytes=received.decode("latin1"))
+                reply_buffer += received
                 for reply in re.finditer(rb"\\x1b\\]4;(\\d+);rgb:[0-9a-fA-F/]+(?:\\x07|\\x1b\\\\)", reply_buffer):
-                    if int(reply.group(1)) >= first_index:
+                    reply_index = int(reply.group(1))
+                    if reply_index in asked_at:
+                        fence_round_trips.append({"phase": phase, "replyIndex": reply_index, "askedIndices": list(asked_at), "askedAt": asked_at[reply_index], "repliedAt": replied_at, "reply": reply.group(0).decode("latin1")})
                         return True
     return False
 
-def fence_outer_terminal(round_trip_count):
+def fence_outer_terminal(phase, round_trip_count):
     if not launch_spec.get("outer_fence_seconds"):
         return
     deadline = time.monotonic() + launch_spec["outer_fence_seconds"]
@@ -80,7 +97,7 @@ def fence_outer_terminal(round_trip_count):
     saved_attributes = termios.tcgetattr(tty_fd)
     try:
         tty.setraw(tty_fd)
-        is_fenced = all(has_outer_round_trip(tty_fd, deadline) for _ in range(round_trip_count))
+        is_fenced = all(has_outer_round_trip(tty_fd, deadline, phase) for _ in range(round_trip_count))
     finally:
         termios.tcsetattr(tty_fd, termios.TCSAFLUSH, saved_attributes)
         os.close(tty_fd)
@@ -188,7 +205,7 @@ def run_program(command):
 
 # The first reply proves tmux has parsed every attach reply, the second that the redraws
 # those scheduled are done: from here on tmux forwards what the program writes.
-fence_outer_terminal(2)
+fence_outer_terminal("before", 2)
 child_process = run_program([launch_spec["program_path"], *launch_spec["program_args"]])
 exit_code = child_process.returncode if child_process.returncode >= 0 else 128 + (-child_process.returncode)
 signal_number = -child_process.returncode if child_process.returncode < 0 else 0
@@ -222,7 +239,7 @@ if launch_spec.get("tmux_sock"):
     tmux_buffer = buffer_process.stdout if buffer_process.returncode == 0 else None
 
 # tmux discards unwritten output when its client exits, so leave only once iTerm2 has it all.
-fence_outer_terminal(1)
+fence_outer_terminal("after", 1)
 write_exit_record(exit_code, signal_number, raw_decrqm_reply, tmux_buffer)
 """
 
