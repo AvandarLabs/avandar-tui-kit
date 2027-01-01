@@ -91,8 +91,10 @@ bytes -> scanner -> emulator (vt100) -> ScreenView -> PaneScreen
 | Resizes both grids, even the hidden one | A temporary decoder clears just the wide characters cut at the new edge of either live grid. The child's decoder, partial input, origin mode, saved cursors and history position stay intact. |
 | Does not mark a row as wrapped when a wide character did not fit in its last column | The column gets a filler, U+10FFFE, that no reader of the screen ever sees |
 
-When a pane gets shorter, rows are cut from the bottom, the cursor row
-included, and are not kept in history.
+When a pane gets shorter, rows leave at the top until the cursor row fits,
+and the rest are cut from the bottom. This holds for both screens, hidden or
+shown. Rows that leave the main screen go into the history, and a user who has
+scrolled back keeps their place. The temporary decoder does this too.
 
 A test feeds random output, sizes and app text with fixed seeds and expects no
 panic.

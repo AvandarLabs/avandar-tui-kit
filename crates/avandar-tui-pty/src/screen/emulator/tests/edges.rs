@@ -125,3 +125,81 @@ fn a_resize_keeps_the_users_place_in_the_history() {
     emulator.feed(b"\x1b[2;4H\x1b[Xx");
     assert_eq!(emulator.live_text(), "3\nabcx");
 }
+
+const FIVE_LINES: &str = "l1\r\nl2\r\nl3\r\nl4\r\nl5$";
+
+fn history_text(emulator: &mut Emulator) -> String {
+    emulator.scroll_to_start();
+    let text = emulator.view().text();
+    emulator.scroll_to_end();
+    text
+}
+
+#[test]
+fn a_lower_screen_keeps_the_cursor_row_and_sends_the_top_to_the_history() {
+    for (enter, leave) in [("", ""), ("\x1b[?1049h", "\x1b[?1049l")] {
+        let mut pane = fed(10, 5, &format!("{FIVE_LINES}{enter}"));
+
+        pane.resize(Size::new(10, 3));
+        pane.feed(format!("{leave}x").as_bytes());
+
+        assert_eq!(pane.live_text(), "l3\nl4\nl5$x");
+        assert_eq!(history_text(&mut pane), "l1\nl2\nl3");
+        pane.resize(Size::new(10, 5));
+        assert_eq!(pane.live_text(), "l3\nl4\nl5$x");
+        assert_eq!(history_text(&mut pane), "l1\nl2\nl3\nl4\nl5$x");
+    }
+}
+
+#[test]
+fn a_lower_alternate_screen_keeps_the_cursor_row_without_history() {
+    for hidden in ["", "\x1b[?47l"] {
+        let mut pane = fed(10, 5, &format!("\x1b[?47h{FIVE_LINES}{hidden}"));
+
+        pane.resize(Size::new(10, 3));
+        pane.feed(ENTER_ALTERNATE);
+
+        assert_eq!(pane.live_text(), "l3\nl4\nl5$");
+        assert_eq!(pane.view().cursor(), Some(Position::new(3, 2)));
+        assert_eq!(history_text(&mut pane), "l3\nl4\nl5$");
+    }
+}
+
+#[test]
+fn a_lower_screen_keeps_the_users_place_in_the_history() {
+    let mut pane = fed(10, 5, &format!("a\r\nb\r\nc\r\n{FIVE_LINES}"));
+    pane.scroll_by(-2);
+    assert_eq!(pane.view().text(), "b\nc\nl1\nl2\nl3");
+
+    pane.resize(Size::new(10, 3));
+
+    assert_eq!(pane.view().text(), "b\nc\nl1");
+    assert_eq!(pane.view().rows_above_end(), 4);
+    assert_eq!(pane.live_text(), "l3\nl4\nl5$");
+}
+
+#[test]
+fn a_lower_screen_leaves_the_top_alone_when_the_cursor_fits() {
+    let mut pane = fed(10, 5, "a\r\nb\r\n\n\nlow\x1b[2;2H");
+
+    pane.resize(Size::new(10, 3));
+
+    assert_eq!(pane.live_text(), "a\nb");
+    assert_eq!(pane.view().cursor(), Some(Position::new(1, 1)));
+    assert_eq!(history_text(&mut pane), "a\nb");
+}
+
+#[test]
+fn a_lower_screen_keeps_the_childs_region_modes_and_partial_command() {
+    let mut pane = fed(10, 6, "1\r\n2\r\n3\r\n4\r\n5\r\n6");
+    pane.feed(b"\x1b[31m\x1b[2;3r\x1b[?6h\x1b7\x1b[6;1H\x1b[?6l\x1b[6;2H\x1b[");
+
+    pane.resize(Size::new(10, 4));
+    pane.feed(b"Cx");
+    assert_eq!(pane.live_text(), "3\n4\n5\n6 x");
+    let style = pane.view().cell(2, 3).unwrap().style;
+    assert_eq!(style.fg, Some(Color::Indexed(1)));
+
+    pane.feed(b"\x1b[3;1H\ny");
+    assert_eq!(pane.live_text(), "3\n5\ny\n6 x");
+}

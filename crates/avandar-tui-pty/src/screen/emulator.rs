@@ -102,20 +102,22 @@ impl Emulator {
 
     /// `false` when the size was already this one.
     ///
-    /// When the screen gets shorter, rows are cut from the bottom, the cursor's
-    /// row included, and are not kept in history.
+    /// When the screen gets shorter, rows leave at the top until the cursor's
+    /// row fits, on both screens, and the rest are cut from the bottom. Rows
+    /// that leave the main screen go into the history, those of the alternate
+    /// screen are dropped. A user who has scrolled back keeps their place.
     pub fn resize(&mut self, size: Size) -> bool {
         let size = limit_size(size);
         let current = self.size();
         if size == current {
             return false;
         }
-        if size.width < current.width {
+        if size.width < current.width || size.height < current.height {
             // Only the screen travels. Neither decoder state nor the scanner's
             // partial command may consume a byte of the repair.
             let mut scratch = Self::new(SMALLEST_SIZE, 0);
             std::mem::swap(self.parser.screen_mut(), scratch.parser.screen_mut());
-            scratch.erase_cut_characters(size.width);
+            scratch.fit_screens(size);
             std::mem::swap(self.parser.screen_mut(), scratch.parser.screen_mut());
         }
         self.parser.screen_mut().set_size(size.height, size.width);
@@ -304,9 +306,14 @@ impl Emulator {
             .process(format!("\x1b[{row}d\x1b[{column}G").as_bytes());
     }
 
-    /// On the temporary decoder, clear only a wide lead at the new edge of
-    /// either live grid. Mode 47 retains both grids and both saved cursors.
-    fn erase_cut_characters(&mut self, new_width: u16) {
+    /// On the temporary decoder, prepare both live grids for `new_size`: keep
+    /// each cursor's row, and clear a wide lead that the new edge would cut.
+    /// Mode 47 retains both grids and both saved cursors.
+    fn fit_screens(&mut self, new_size: Size) {
+        // Before the offset is read and before a switch: entering the alternate
+        // screen takes the main one to its end, and rows that leave it then
+        // would not move the user's place with them.
+        self.keep_cursor_row(new_size.height);
         let offset = self.parser.screen().scrollback();
         let there_and_back = if self.view().is_alternate() {
             [LEAVE_ALTERNATE, ENTER_ALTERNATE]
@@ -315,9 +322,25 @@ impl Emulator {
         };
         for switch in there_and_back {
             self.parser.process(switch);
-            self.erase_wide_characters_at(new_width - 1);
+            self.keep_cursor_row(new_size.height);
+            if new_size.width < self.size().width {
+                self.erase_wide_characters_at(new_size.width - 1);
+            }
         }
         self.parser.screen_mut().set_scrollback(offset);
+    }
+
+    /// Scrolls rows off the top until the cursor's row is within `height`. The
+    /// whole screen scrolls, so that the rows reach the history.
+    fn keep_cursor_row(&mut self, height: u16) {
+        let last_row = height - 1;
+        if self.cursor().y <= last_row {
+            return;
+        }
+        let (top, bottom) = self.scroll_region();
+        self.set_scroll_region(0, self.size().height - 1);
+        self.scroll_cursor_up_to(last_row);
+        self.set_scroll_region(top, bottom);
     }
 
     fn erase_wide_characters_at(&mut self, column: u16) {
