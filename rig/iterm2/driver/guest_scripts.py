@@ -139,10 +139,57 @@ if launch_spec.get("tmux_sock"):
 with open(launch_spec["meta_path"], "w", encoding="utf-8") as metadata_file:
     json.dump({"rows": row_count or 30, "cols": column_count or 100, "tmuxVersion": tmux_version}, metadata_file)
 
+# The shared folder loses what one process appended once another appends to the same
+# file. A program with several processes therefore logs to the guest's own disk, and
+# this process alone writes the shared copy.
+def copy_log(source, target_file, offset, is_final):
+    if not os.path.exists(source):
+        return offset
+    with open(source, "rb") as source_file:
+        source_file.seek(offset)
+        data = source_file.read()
+    # The host reads whole lines only, and a line may still be on its way.
+    length = len(data) if is_final else data.rfind(b"\\n") + 1
+    target_file.write(data[:length])
+    target_file.flush()
+    return offset + length
+
+def has_exited(process):
+    try:
+        process.wait(timeout=0.02)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+def run_and_relay_log(command, source, target):
+    # The guest's disk outlives a boot, and session names repeat.
+    for stale_path in (source, source + ".ready"):
+        if os.path.exists(stale_path):
+            os.remove(stale_path)
+    with open(target, "wb") as target_file:
+        process = subprocess.Popen(command)
+        offset, is_running, is_relayed_ready = 0, True, False
+        while is_running:
+            is_running = not has_exited(process)
+            # Looked at before the copy, so the shared log has what readiness promises.
+            is_ready = os.path.exists(source + ".ready")
+            offset = copy_log(source, target_file, offset, not is_running)
+            if is_ready and not is_relayed_ready:
+                with open(target + ".ready", "w", encoding="utf-8") as ready_file:
+                    ready_file.write("ready")
+                is_relayed_ready = True
+    return process
+
+def run_program(command):
+    log_relay = launch_spec.get("log_relay")
+    if not log_relay:
+        return subprocess.run(command)
+    return run_and_relay_log(command, log_relay["source"], log_relay["target"])
+
 # The first reply proves tmux has parsed every attach reply, the second that the redraws
 # those scheduled are done: from here on tmux forwards what the program writes.
 fence_outer_terminal(2)
-child_process = subprocess.run([launch_spec["program_path"], *launch_spec["program_args"]])
+child_process = run_program([launch_spec["program_path"], *launch_spec["program_args"]])
 exit_code = child_process.returncode if child_process.returncode >= 0 else 128 + (-child_process.returncode)
 signal_number = -child_process.returncode if child_process.returncode < 0 else 0
 

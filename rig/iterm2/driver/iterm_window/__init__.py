@@ -50,6 +50,8 @@ class SessionLaunchSpec:
     should_allow_clipboard_access: bool = False
     should_copy_selection: bool = True
     should_fence_outer_terminal: bool = False
+    # For a program that appends to its log from more than one process.
+    should_relay_log: bool = False
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,15 @@ def _build_launch_command_body(
     )
 
 
+def _build_log_paths(spec: SessionLaunchSpec) -> tuple[str, dict[str, str] | None]:
+    """Returns where the program logs, and what the runner copies into the shared folder."""
+    shared_log = f"{GUEST_SHARED_ROOT}/{spec.session_id}.jsonl"
+    if not spec.should_relay_log:
+        return shared_log, None
+    guest_disk_log = f"/tmp/tuikit-{spec.session_id}.jsonl"
+    return guest_disk_log, {"source": guest_disk_log, "target": shared_log}
+
+
 def launch_iterm_session(vm: TartVmSession, spec: SessionLaunchSpec) -> GuestItermSession:
     """Configures iTerm2 preferences and opens a `.command` wrapper for `spec`."""
     ensure_guest_helper_scripts(vm)
@@ -137,11 +148,12 @@ def launch_iterm_session(vm: TartVmSession, spec: SessionLaunchSpec) -> GuestIte
     host_exit = vm.shared_dir / f"{session_id}.exit.json"
     for stale_path in (host_log, Path(f"{host_log}.ready"), host_meta, host_exit):
         stale_path.unlink(missing_ok=True)
-    guest_log = f"{GUEST_SHARED_ROOT}/{session_id}.jsonl"
+    program_log, log_relay = _build_log_paths(spec)
     guest_socket = f"/tmp/tuikit-{session_id}.sock" if spec.tmux_mode is not None else None
     runner_spec = {
         "program_path": spec.guest_program_path,
-        "program_args": ["--log", guest_log, *spec.program_args],
+        "program_args": ["--log", program_log, *spec.program_args],
+        "log_relay": log_relay,
         "meta_path": f"{GUEST_SHARED_ROOT}/{session_id}.meta.json",
         "exit_path": f"{GUEST_SHARED_ROOT}/{session_id}.exit.json",
         "pre_banner": spec.pre_banner,

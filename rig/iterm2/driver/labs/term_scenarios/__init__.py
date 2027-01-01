@@ -51,6 +51,8 @@ def _collect_evidence(
         [*context.extra_args, *run["args"]],  # type: ignore[misc]
         context.tmux_mode,
         context.get_guest_tmux_config_path_from_mode(context.tmux_mode),
+        # A supervisor and its child append to one log.
+        should_relay_log=True,
     ))
     try:
         if run["isReadyExpected"]:
