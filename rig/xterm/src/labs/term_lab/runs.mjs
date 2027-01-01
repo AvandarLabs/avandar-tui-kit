@@ -67,7 +67,7 @@ function createRun(name, overrides = {}) {
     args: ['--supervise', ...args],
     isReadyExpected: true,
     modes: FULL_MODES,
-    steps: [lookAs('entered'), ...steps],
+    steps: rest.isReadyExpected === false ? steps : [lookAs('entered'), ...steps],
     exitCode: 0,
     finalText: TEXTS.result,
     ...rest,

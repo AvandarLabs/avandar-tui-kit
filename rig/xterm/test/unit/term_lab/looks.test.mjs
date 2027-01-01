@@ -177,3 +177,11 @@ test('under tmux 3.3 the outer paste mode has to follow the guard', async () => 
 test('tmux 3.8 may keep the outer paste mode on throughout', async () => {
   await switchPastes('tmux 3.8a', () => true);
 });
+
+test('a run that never gets ready takes no look at a frame', () => {
+  for (const name of ['setup-fails', 'app-step']) {
+    for (const run of listRuns(name, DIRECT_CONFIGURATION).filter((each) => !each.isReadyExpected)) {
+      assert.deepEqual(run.steps, [], run.name);
+    }
+  }
+});

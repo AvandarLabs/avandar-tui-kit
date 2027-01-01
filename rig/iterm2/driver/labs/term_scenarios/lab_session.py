@@ -49,9 +49,8 @@ def is_shown(rows: list[str] | None, frame_rows: list[str] | None, text: str | N
     return trimmed + missing_rows == frame_rows
 
 
-def is_frame_shown(
-    rows: list[str] | None, records: list[dict[str, object]], drawn_for: Mapping[str, object] | None
-) -> bool:
+def is_frame_shown(rows: list[str] | None, records: list[dict[str, object]],
+                   drawn_for: Mapping[str, object] | None) -> bool:
     """The rule of `isFrameShown` in the shared checks."""
     frames = [record for record in records if record["kind"] == "frame"]
     if drawn_for is not None:

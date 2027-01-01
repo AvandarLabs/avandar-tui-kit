@@ -52,7 +52,7 @@ async function takeStep(session, run, step, looks) {
   if (step.action === 'look') {
     const isExpected = (look) => {
       const records = session.readRecords();
-      // tmux 3.3's client follows its pane: the outer pastes are what the guard's last record says.
+      // tmux 3.3's client follows its pane, so its pastes are the guard's.
       return isFrameShown(look, records, step.drawn_for) && !(run.isOuterPasteMatched && isTmux33Version(look.tmuxVersion)
         && look.isOuterPasteOn !== records.findLast((record) => record.kind === 'guard').active_steps.includes('paste'));
     };
