@@ -200,8 +200,9 @@ first by `rig/style-alone`, which compiles the module alone, and the second by
 
 `style/portable.rs` holds the rules for text that terminals measure
 differently, and turns a line into the clusters it draws, each with its source.
-Measuring, wrapping and cutting all start from those clusters, so they cannot
-disagree on what is drawn. The rules and the glyph list rest on the answers in
+`cell_width` is a raw measure: it counts the text it is given and rewrites
+nothing. Wrapping and cutting measure the final rewritten clusters, the ones
+that are drawn, so they cannot disagree with the screen. The rules and the glyph list rest on the answers in
 `rig/expected/`, and `tests/measured_glyphs.rs` compares them.
 
 The umbrella has the crate as `widgets`.
