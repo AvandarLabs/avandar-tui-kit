@@ -7,6 +7,7 @@ use super::*;
 mod app_step;
 #[cfg(unix)]
 mod bytes;
+mod recovery;
 mod settings;
 
 const EVERY_COMMON_STEP: [TerminalStep; 6] = [

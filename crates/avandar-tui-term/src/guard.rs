@@ -152,7 +152,8 @@ impl TerminalGuard {
     /// # Errors
     ///
     /// [`TermError::Restore`] with every step that could not be undone. They
-    /// stay in force, and the drop tries them again.
+    /// stay in force, and the drop tries them again. The exception is keyboard
+    /// flags once the alternate screen was left: they are not popped again.
     pub fn restore(&mut self) -> Result<(), TermError> {
         let failures = self.session_id.map(active::undo_steps).unwrap_or_default();
         if failures.is_empty() {

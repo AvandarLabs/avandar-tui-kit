@@ -1,6 +1,8 @@
 //! One guard's steps: which are in force, taking them and undoing them.
 
+use std::any::Any;
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::operations::TerminalOperations;
 use super::plan::{PlatformRules, STEP_ORDER, plan_steps};
@@ -89,17 +91,36 @@ impl Session {
     }
 
     /// Undoes every step in force, in the reverse of [`STEP_ORDER`]. One that
-    /// fails stays in force and is returned, and the others are still undone.
+    /// fails is returned and the others are still undone. It stays in force,
+    /// except keyboard flags once the alternate screen was left.
     pub(super) fn undo_steps(&mut self) -> Vec<StepFailure> {
         let mut failures = Vec::new();
         for &step in STEP_ORDER.iter().rev() {
-            let is_due =
-                self.is_active(step) || (step == TerminalStep::HiddenCursor && self.is_cursor_due);
-            if is_due && let Err(source) = self.undo_step(step) {
+            if self.is_due(step)
+                && let Err(source) = self.undo_step(step)
+            {
                 failures.push(StepFailure { step, source });
             }
         }
         failures
+    }
+
+    /// The same for a drop, where nothing comes later: a step that panics does
+    /// not keep the others from being undone. Returns the first panic.
+    pub(super) fn undo_steps_for_drop(&mut self) -> Option<Box<dyn Any + Send>> {
+        let mut first_panic = None;
+        for &step in STEP_ORDER.iter().rev() {
+            if self.is_due(step)
+                && let Err(payload) = catch_unwind(AssertUnwindSafe(|| self.undo_step(step)))
+            {
+                first_panic.get_or_insert(payload);
+            }
+        }
+        first_panic
+    }
+
+    fn is_due(&self, step: TerminalStep) -> bool {
+        self.is_active(step) || (step == TerminalStep::HiddenCursor && self.is_cursor_due)
     }
 
     fn take_step(&mut self, step: TerminalStep) -> io::Result<()> {
@@ -121,6 +142,12 @@ impl Session {
             self.active_steps.retain(|&active_step| active_step != step);
             if step == TerminalStep::HiddenCursor {
                 self.is_cursor_due = false;
+            }
+            if step == TerminalStep::AlternateScreen {
+                // Flags whose pop failed belong to the screen just left. A
+                // later pop would take an entry from the main screen.
+                self.active_steps
+                    .retain(|&active_step| active_step != TerminalStep::KeyboardFlags);
             }
         } else if !self.is_active(step) {
             self.active_steps.push(step);

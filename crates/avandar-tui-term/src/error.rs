@@ -27,12 +27,17 @@ pub enum TermError {
         step: TerminalStep,
         /// Why it failed.
         source: io::Error,
-        /// The earlier steps that could not be undone.
+        /// The steps whose undo failed while rolling back, which can include
+        /// `step` itself. `enter` drops its guard before it returns, which
+        /// tries them again, so one may have been undone since. After `resume`
+        /// they are tried again by `restore` or the drop. Keyboard flags are
+        /// not tried again once the alternate screen was left.
         rollback_failures: Vec<StepFailure>,
     },
     /// Some steps could not be undone. Every other step was.
     Restore {
-        /// Each step that is still in force. Never empty.
+        /// Each step whose undo failed. Never empty. They are still in force,
+        /// except keyboard flags once the alternate screen was left.
         failures: Vec<StepFailure>,
     },
     /// Reading an event failed.
@@ -56,7 +61,7 @@ pub enum TermError {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct StepFailure {
-    /// The step that is still in force.
+    /// The step that could not be undone.
     pub step: TerminalStep,
     /// Why undoing it failed.
     pub source: io::Error,

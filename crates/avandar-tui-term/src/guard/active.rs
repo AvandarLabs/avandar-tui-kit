@@ -1,6 +1,8 @@
 //! The sessions of every guard in the process, of which at most one holds steps.
 
+use std::panic::resume_unwind;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
 
 use super::session::Session;
 use crate::error::{StepFailure, TermError};
@@ -35,9 +37,10 @@ pub(super) fn register_session(session: Session) -> SessionId {
     session_id
 }
 
-/// Undoes what the session still holds and forgets it.
+/// Undoes what the session still holds and forgets it. A panic on the way is
+/// passed on at the end, unless the thread is already panicking.
 pub(super) fn remove_session(session_id: SessionId) {
-    let _ = undo_steps(session_id);
+    let first_panic = with_session(session_id, Session::undo_steps_for_drop).flatten();
     let mut sessions = lock(&SESSIONS);
     let position = sessions
         .entries
@@ -47,6 +50,11 @@ pub(super) fn remove_session(session_id: SessionId) {
     // The app's writer is dropped after the lock is free.
     drop(sessions);
     drop(removed_session);
+    if let Some(payload) = first_panic
+        && !thread::panicking()
+    {
+        resume_unwind(payload);
+    }
 }
 
 /// Calls `use_session` with one session, unless its guard was dropped.

@@ -458,7 +458,10 @@ impl Drop for TerminalGuard { /* restores, and ignores failures */ }
   extra pop would take an entry that belongs to someone else, and the mouse on
   Windows, where turning it off without turning it on is an error.
 - **A failed restore leaves its steps in force.** Another `restore`, or the
-  drop, tries them again. `resume` does not take a step twice.
+  drop, tries them again. `resume` does not take a step twice. The exception is
+  the keyboard flags: once the alternate screen was left, a failed pop is
+  reported and not tried again, because it would take an entry from the main
+  screen's stack.
 
 ### Rules
 
