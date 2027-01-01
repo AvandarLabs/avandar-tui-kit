@@ -50,7 +50,8 @@ impl TerminalOutput {
     /// # Errors
     ///
     /// [`TermError::NoTerminal`] when there is no controlling terminal, or the
-    /// chosen stream is closed.
+    /// system refuses a handle. A stream that was closed or redirected still
+    /// opens: ask [`is_terminal`](Self::is_terminal).
     pub fn open(choice: ScreenChoice) -> Result<Self, TermError> {
         platform::Target::open(choice)
             .map(|target| Self { choice, target })
