@@ -155,7 +155,10 @@ impl TerminalGuard {
     }
 
     /// Undoes every step in reverse. Every step is tried. Calling it again
-    /// tries only what failed, and does nothing when nothing did.
+    /// tries only what is still in force, which is what failed, and does
+    /// nothing when nothing is. On Windows, a retry of the mouse step or the
+    /// app's `leave` also turns raw mode off again, even when that retry
+    /// fails, because either may write back a console mode saved while raw.
     ///
     /// # Errors
     ///

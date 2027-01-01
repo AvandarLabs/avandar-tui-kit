@@ -124,6 +124,27 @@ fn on_windows_a_leave_that_runs_again_is_followed_by_raw_mode() {
     );
 }
 
+#[test]
+fn on_windows_without_raw_mode_a_leave_is_never_followed_by_it() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let settings = TerminalSettings::full_screen()
+        .without_step(TerminalStep::RawMode)
+        .with_app_step(enter_app, leave_app);
+    let mut guard = recording.enter_on(&settings, WINDOWS_RULES).unwrap();
+    recording.take_events();
+    guard.restore().unwrap();
+    assert_eq!(
+        recording.take_events(),
+        [
+            "-the app's own step",
+            "leave",
+            "-the hidden cursor",
+            "-the alternate screen",
+        ]
+    );
+}
+
 /// A guard whose `leave` already failed once, with raw mode undone after it.
 fn create_windows_guard_with_a_failed_leave(recording: &Recording) -> TerminalGuard {
     let settings = TerminalSettings::full_screen().with_app_step(enter_app, leave_app);
