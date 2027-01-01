@@ -119,6 +119,8 @@ test('the labs of this repository load and keep every scenario they had', async 
   const mouse = findLab(labs, 'mouse_lab');
   assert.deepEqual(Object.keys(mouse.scenarios),
     ['mouse', ...Array.from({ length: 14 }, (_, index) => `x${index + 1}`)]);
+  assert.deepEqual(probe.ci, { scenario: 'all', tmux: ['none', 'stock', 'full'] });
+  assert.deepEqual(mouse.ci, { scenario: 'mouse', tmux: ['none', 'stock', 'full'] });
   assert.deepEqual([mouse.defaultScenario, mouse.package, mouse.features], ['mouse', 'ratatui-mouse', ['vt100']]);
 });
 
