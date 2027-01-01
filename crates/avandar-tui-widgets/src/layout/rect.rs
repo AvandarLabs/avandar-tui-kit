@@ -17,6 +17,7 @@ mod tests;
 /// ```
 #[must_use]
 pub fn centered_rect(area: Rect, size: Size) -> Rect {
+    let area = Rect::new(area.x, area.y, area.width, area.height);
     let width = size.width.min(area.width);
     let height = size.height.min(area.height);
     Rect {
@@ -31,6 +32,7 @@ pub fn centered_rect(area: Rect, size: Size) -> Rect {
 /// end. Empty, at the middle of `area`, when nothing is left.
 #[must_use]
 pub fn inset_rect(area: Rect, horizontal: u16, vertical: u16) -> Rect {
+    let area = Rect::new(area.x, area.y, area.width, area.height);
     let width = area.width.saturating_sub(horizontal.saturating_mul(2));
     let height = area.height.saturating_sub(vertical.saturating_mul(2));
     if width == 0 || height == 0 {

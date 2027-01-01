@@ -129,6 +129,7 @@ impl SplitState {
     /// gutter gets any. A single cell is the primary pane's.
     #[must_use]
     pub fn areas(&self, area: Rect) -> SplitAreas {
+        let area = Rect::new(area.x, area.y, area.width, area.height);
         let is_horizontal = self.settings.direction == Direction::Horizontal;
         let length = if is_horizontal {
             area.width

@@ -33,6 +33,7 @@ pub fn split_frame(
     footer_rows: u16,
     min_body_rows: u16,
 ) -> FrameAreas {
+    let area = Rect::new(area.x, area.y, area.width, area.height);
     let spare_rows = area.height.saturating_sub(min_body_rows);
     let header_rows = header_rows.min(spare_rows);
     let footer_rows = footer_rows.min(spare_rows - header_rows);
@@ -58,6 +59,7 @@ pub struct DrawerAreas {
 /// `main` fewer than `min_main_rows` while there are rows to give.
 #[must_use]
 pub fn split_drawer(area: Rect, wanted_rows: u16, min_main_rows: u16) -> DrawerAreas {
+    let area = Rect::new(area.x, area.y, area.width, area.height);
     let drawer_rows = wanted_rows.min(area.height.saturating_sub(min_main_rows));
     let (main, drawer) = cut_rows(area, area.height - drawer_rows);
     DrawerAreas { main, drawer }
@@ -84,6 +86,7 @@ const fn cut_rows(area: Rect, num_rows: u16) -> (Rect, Rect) {
 /// edge. An area with no room for two columns stays whole at any `min_width`.
 #[must_use]
 pub const fn split_columns(area: Rect, min_width: u16, gutter: u16) -> (Rect, Option<Rect>) {
+    let area = Rect::new(area.x, area.y, area.width, area.height);
     let width = area.width.saturating_sub(gutter) / 2;
     if area.width < min_width || width == 0 {
         return (area, None);
