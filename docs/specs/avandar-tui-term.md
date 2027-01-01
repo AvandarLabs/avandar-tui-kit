@@ -475,7 +475,7 @@ impl Drop for TerminalGuard { /* restores, and ignores failures */ }
 | G4 | A step the platform lacks is skipped and listed: `KeyboardFlags` and `Paste` on Windows as `Unsupported`, `Focus` there as `AlwaysOn`. |
 | G5 | Inline settings never write mode 1049 and never move the cursor. |
 | G6 | An app that ends with `std::process::exit` calls `restore()` first, because nothing is dropped. |
-| G7 | `set_paste_enabled(true)` writes mode 2004 at once and adds the step to `report()`. While the guard is restored it writes nothing, and `resume` takes the step. Asking for what is already so writes nothing. A guard whose only step was the paste one is not restored by turning it off: it turns on again at once, and `restore` still shows the cursor. On Windows it lists the step as skipped. |
+| G7 | `set_paste_enabled(true)` writes mode 2004 at once and adds the step to `report()`. While the guard is restored it writes nothing, and `resume` takes the step. Asking for what is already so writes nothing. A guard with no other step, entered or resumed and not restored since, counts as held: pastes turn on at once, and `restore` shows the cursor. On Windows it lists the step as skipped. |
 
 ### The app's own step
 

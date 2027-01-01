@@ -17,8 +17,9 @@ pub(super) struct Session {
     /// Steps in force, in the order they were taken.
     active_steps: Vec<TerminalStep>,
     skipped_steps: Vec<SkippedStep>,
-    /// Something was taken since the cursor was last shown. ratatui hides it
-    /// while drawing, so it is shown whether or not hiding it was asked for.
+    /// The terminal was entered, or something was taken, since the cursor was
+    /// last shown. ratatui hides it while drawing, so it is shown whether or
+    /// not hiding it was asked for.
     is_cursor_due: bool,
 }
 
@@ -43,9 +44,9 @@ impl Session {
         !self.active_steps.is_empty()
     }
 
-    /// Whether the terminal was taken and not given back. It still is with no
-    /// step in force when pastes were the only one and were turned off: the
-    /// cursor has yet to be shown.
+    /// Whether the terminal was entered and not given back. It still is with no
+    /// step in force, because there was none to take or pastes were the only
+    /// one and were turned off: the cursor has yet to be shown.
     pub(super) const fn is_held(&self) -> bool {
         self.has_active_steps() || self.is_cursor_due
     }
@@ -94,6 +95,8 @@ impl Session {
                 }
             }
         }
+        // Held even when there was no step to take: pastes may be turned on.
+        self.mark_cursor_due();
         Ok(())
     }
 

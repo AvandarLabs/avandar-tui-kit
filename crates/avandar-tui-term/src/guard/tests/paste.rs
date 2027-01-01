@@ -116,3 +116,39 @@ fn a_guard_with_no_other_step_still_writes_and_still_shows_the_cursor() {
     );
     drop(Recording::default().enter(&settings).unwrap());
 }
+
+#[test]
+fn a_resume_with_no_step_to_take_still_lets_pastes_be_turned_on() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let settings = TerminalSettings::inline_prompt().without_step(TerminalStep::RawMode);
+    let mut guard = recording.enter_on(&settings, UNIX_RULES).unwrap();
+    guard.set_paste_enabled(false).unwrap();
+    guard.restore().unwrap();
+    guard.resume().unwrap();
+    recording.take_events();
+    guard.set_paste_enabled(true).unwrap();
+    assert_eq!(recording.take_events(), ["+paste reporting"]);
+    guard.restore().unwrap();
+    assert_eq!(
+        recording.take_events(),
+        ["-paste reporting", "-the hidden cursor"]
+    );
+}
+
+#[test]
+fn a_guard_entered_with_no_steps_still_lets_pastes_be_turned_on() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let settings = TerminalSettings::inline_prompt()
+        .without_step(TerminalStep::RawMode)
+        .without_step(TerminalStep::Paste);
+    let mut guard = recording.enter_on(&settings, UNIX_RULES).unwrap();
+    guard.set_paste_enabled(true).unwrap();
+    assert_eq!(recording.take_events(), ["+paste reporting"]);
+    guard.restore().unwrap();
+    assert_eq!(
+        recording.take_events(),
+        ["-paste reporting", "-the hidden cursor"]
+    );
+}
