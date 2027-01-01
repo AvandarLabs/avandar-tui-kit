@@ -712,7 +712,7 @@ git commit -m "feat(pty): add the crate with its errors and a child's status"
 - Create: `crates/avandar-tui-pty/src/env.rs`, `crates/avandar-tui-pty/src/env/defaults.rs`, `crates/avandar-tui-pty/src/env/tests.rs`
 - Change: `crates/avandar-tui-pty/src/lib.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 The tests take the lists of either platform as an argument, so both are tested
 everywhere.
@@ -923,14 +923,14 @@ fn debug_shows_counts_and_no_names_or_values() {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-pty env::`
 
 Expected: FAIL to compile, with ``unresolved imports
 `env::DEFAULT_ENVIRONMENT_NAMES` ``.
 
-- [ ] **Step 3: Write the environment**
+- [x] **Step 3: Write the environment**
 
 Create `crates/avandar-tui-pty/src/env/defaults.rs`:
 
@@ -1232,13 +1232,13 @@ fn has_prefix(name: &OsStr, prefix: &OsStr, is_case_ignored: bool) -> bool {
 #[cfg(test)]
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-pty env::`
 
 Expected: PASS, 10 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-pty/src
