@@ -16,7 +16,7 @@ const SHELL_STATE = {
 };
 const MEASURED = {
   modes: { bracketed_paste: { after_enable: 'set' } },
-  kitty_keyboard: { pushed_flags: null },
+  kitty_keyboard: { pushed_flags: null, popped_flags: null },
 };
 
 export const FRAME_ROWS = Object.freeze(['00 term_lab frame 1', '01 é界']);

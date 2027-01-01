@@ -2,17 +2,18 @@
 
 import assert from 'node:assert/strict';
 
-/** Every mode the guard can turn on, and its state while the step is in force. */
+/** Every mode the guard can turn on: its state in force, and released where that is not 2. */
 const MODES = Object.freeze({
   'alternate-screen': [{ mode: 1049, held: 1 }],
-  'hidden-cursor': [{ mode: 25, held: 2 }],
+  'hidden-cursor': [{ mode: 25, held: 2, released: 1 }],
   paste: [{ mode: 2004, held: 1 }],
   focus: [{ mode: 1004, held: 1 }],
   mouse: [{ mode: 1002, held: 1 }, { mode: 1006, held: 1 }],
 });
 const NOTHING_HELD = Object.freeze(Object.fromEntries(Object.keys(MODES).map((step) => [step, false])));
-// A mode the guard never turns on, because every pointer move would be an event.
-const ANY_MOTION_MODE = 1003;
+// Answered as reset in every phase: 1000 shares 1002's setting, and 1003 would make every
+// pointer move an event.
+const RESET_MODES = [1000, 1003];
 
 /** Finds the only record of a kind and phase. */
 export function findRecord(records, kind, phase) {
@@ -29,15 +30,15 @@ export function isModeAnswered({ measured }) {
 function checkAnsweredModes(modes, steps, phase) {
   for (const [step, isHeld] of Object.entries(steps)) {
     if (isHeld === null) continue;
-    for (const { mode, held } of MODES[step]) {
+    for (const { mode, held, released = 2 } of MODES[step]) {
       const state = modes[mode];
       const label = `${phase}: mode ${mode} of '${step}'`;
       assert.ok(state !== undefined, `${label} has no answer`);
       if (isHeld) assert.equal(state, held, label);
-      else assert.notEqual(state, held, label);
+      else assert.equal(state, released, label);
     }
   }
-  assert.notEqual(modes[ANY_MOTION_MODE], 1, `${phase}: mode ${ANY_MOTION_MODE} is on`);
+  for (const mode of RESET_MODES) assert.equal(modes[mode], 2, `${phase}: mode ${mode}`);
 }
 
 /**
@@ -88,7 +89,7 @@ export function checkNothingLeft(evidence) {
   assert.ok(after.is_echo && after.is_line_mode, 'typed text is echoed and read by line');
   checkAnswers(evidence, 'after', NOTHING_HELD);
   const { keyboard_flags: keyboardFlags } = findRecord(records, 'terminal_state', 'after');
-  assert.ok([null, 0].includes(keyboardFlags), `keyboard flags left: ${keyboardFlags}`);
+  assert.equal(keyboardFlags, evidence.measured.kitty_keyboard.popped_flags, `keyboard flags left: ${keyboardFlags}`);
   const { terminalState } = looks.after;
   const seenSteps = configuration.platform === 'windows' ? { ...NOTHING_HELD, focus: null } : NOTHING_HELD;
   checkLook(evidence, 'after', seenSteps);

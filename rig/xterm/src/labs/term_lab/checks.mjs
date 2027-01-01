@@ -92,6 +92,10 @@ function checkChildProgram(run, evidence) {
   const nothing = Object.fromEntries(Object.keys(run.modes).map((step) => [step, false]));
   checkAnswers(evidence, 'restored', nothing);
   checkAnswers(evidence, 'resumed', run.modes);
+  const { pushed_flags: pushed, popped_flags: popped } = evidence.measured.kitty_keyboard;
+  for (const [phase, flags] of [['restored', popped], ['resumed', pushed]]) {
+    assert.equal(findRecord(records, 'terminal_state', phase).keyboard_flags, flags, `${phase}: keyboard flags`);
+  }
   checkLook(evidence, 'resumed', run.modes);
   checkFrameSeen(evidence, run, 'resumed');
   assert.ok(isShown(looks.after, { text: TEXTS.child }), 'the line of the child on the shell\'s screen');
