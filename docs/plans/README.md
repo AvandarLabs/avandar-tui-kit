@@ -8,11 +8,14 @@ A slice whose plan is not here any more has landed. The change that finishes a
 toolkit slice deletes its plan, and a docs change here deletes the plan of an app
 slice once it has landed there. Keep the slice ID, original plan path and
 dependencies in `waves.json` for the full sequence. A completed path refers
-to the last plan in Git history. In particular, `m6-tasks-process` landed
-with the process fixture, the async adapters and the umbrella features.
-Start its follow-up from that code. `m5-charts-series` also landed.
-Its crate still has `publish = false`. `m5-charts-tables` starts from
-its row builder, widget, measured glyphs and column chart.
+to the last plan in Git history. Keep these rows even after the plan
+is deleted, including `m3-term-guard`. The input plan retains the
+pre-input color proof even after the guard plan is removed.
+
+The process runner and its reaping checks, style corrections, layout,
+chart series and tables, and pane encoding have landed. Charts are
+publishable and exposed by the umbrella. Pane encoding stays outside
+the umbrella until rendering is complete.
 
 ## Take a slice
 
@@ -105,7 +108,7 @@ The process tests use their own fixture.
 | --- | --- |
 | `m4-style` | The file-based labs and `rig/checks`. Capture any recurrence of ATK-30 or ATK-32 during measurement. |
 | `m3-term-guard` | The measured style module. Begin with ATK-25 and ATK-33 before adding a lab. Preserve the landed ATK-38 runner tests. |
-| `m3-term-input` | The guard slice's ATK-30 repair and evidence for both tmux paths. |
+| `m3-term-input` | After guard lands, complete the separate ATK-68, ATK-72 and ATK-30 prerequisite in the input plan. No input work until the fixes and proof have landed. |
 | `m3-term-labs` | The input slice's ATK-32 repair and plain iTerm2 evidence, with the ATK-30 checks still passing. |
 
 The last two rows are hard gates. Check the recorded cause, the landed fix
@@ -119,20 +122,80 @@ respectively. MS-9 and MS-10 cover the two document milestones, MS-11
 through MS-13 the layout, picker and input milestones, and MS-14 the
 brain adoption. The gates below apply to the named slices within each
 outcome. A prerequisite for a later adoption does not block independent
-work on its milestone.
+work on its milestone. ATK-15 and ATK-17 remain outside this roadmap.
 
 | Milestone | Placement |
 | --- | --- |
-| MS-2 | `m2-first-release` owns ATK-18, ATK-19 and ATK-21. ATK-20 and ATK-22 remain separate release workflow follow-ups. ATK-41 is a separate packaging follow-up in MS-2, with no new gate. |
-| MS-3 | `m3-term-guard` owns ATK-25, ATK-33 and then ATK-30. `m3-term-input` owns ATK-32. ATK-38 landed with `m6-tasks-process`. ATK-23, ATK-27, ATK-28 and ATK-31 remain separate rig and prerequisite follow-ups. The setup above works around the target and interpreter constraints. |
-| MS-4 | `m4-style-corrections` owns ATK-35 and ATK-37. Both land before `m9a-document-view`, `m4-dif-theme`, `m4-huckleberry-width` and `m11-pick`. ATK-36 stays in the backlog without a milestone or a gate. |
-| MS-5 | `m5-charts-tables` implements the ATK-42 boundary rule in the charts spec. `m5-huckleberry-text-charts` pins that revision or a later one and requires measured stripe markers. `m5-huckleberry-plots` keeps the pin and proves the new row on screen. ATK-43 stays in the backlog after ATK-37, without a gate. |
-| MS-6 | ATK-29 landed with `m6-tasks-process`. `m6-tasks-reaping` owns ATK-34 before `m13-brain-background` and `m2-first-release` (including early publication). That slice also owns the Linux lister regression before repair, ATK-39 (count async looks) and ATK-40 (stream flag comment). ATK-24 is a separate file length and documentation follow-up. |
+| MS-2 | `m2-first-release` checks or lands ATK-69 before ATK-18, ATK-19 and ATK-21, including on the early path. ATK-20 and ATK-22 are separate release workflow follow-ups. ATK-41 is a packaging follow-up without a gate. |
+| MS-3 | `m3-term-guard` owns ATK-25 and ATK-33. ATK-38 landed with `m6-tasks-process`. The prerequisite recorded in `m3-term-input` owns ATK-68 and ATK-72 before or with ATK-30. Input then owns ATK-32 before `m3-term-labs`. ATK-23, ATK-27, ATK-28, ATK-31, ATK-65, ATK-66, ATK-67, ATK-73, ATK-74 and ATK-75 are separate follow-ups. |
+| MS-4 | ATK-35 and ATK-37 landed in `m4-style-corrections`. Keep their checks at the document, theme, width and picker boundaries. ATK-36 and ATK-76 remain separate follow-ups. |
+| MS-5 | ATK-42 landed with `m5-charts-tables`. Pin that result or later in `m5-huckleberry-text-charts` and keep it through `m5-huckleberry-plots` and `m5-huckleberry-data-table`. Apply the [chart follow-up order](#chart-follow-ups) below. |
+| MS-6 | ATK-29 landed with `m6-tasks-process`. ATK-34, ATK-39 and ATK-40 landed with `m6-tasks-reaping`. ATK-24 stays separate. Keep ATK-53, ATK-54 and ATK-55 together for triage of process evidence. They have no adoption gate. |
 | MS-7 | `m7-pty-pane` owns ATK-50 before Task 3. `m7-pty-render` owns ATK-45 and ATK-47 before Task 1 and ATK-44 before Task 5 and any first release. ATK-46, ATK-48, ATK-49, ATK-51 and ATK-52 stay in the backlog without a milestone or a gate. |
 | MS-14 | `m13-brain-pane` owns the Brain tracker cases BR-63 (immediate exit) and BR-64 (smallest screen). BR-61 and BR-62 remain separate Brain follow-ups. |
 
 Only the named slice assignments add requirements to those plans.
 The other entries identify the relevant milestone for triage.
+
+### Chart follow-ups
+
+- `m3-term-labs` finishes the unchanged migration comparisons, including
+  Windows CI, before measuring ▼ (U+25BC) and ◦ (U+25E6). Require one
+  cell for each in all thirteen configurations before listing them.
+  Recheck both at the `m5-huckleberry-text-charts` pin. The dependency
+  already runs through terminal adoption, width and theme.
+
+- Keep ATK-56 and ATK-63 as separate toolkit work after
+  `m5-huckleberry-plots`, preferably in one change. Decide ATK-70
+  after that adoption too. ATK-57 is due before the first use of
+  free-text row labels in a browsed table. The planned day labels
+  are fixed, so it blocks none of the current adoptions.
+- ATK-43, ATK-59, ATK-60 and ATK-71 remain separate. Prefer ATK-64
+  before `m2-first-release` without holding publication for it.
+
+### Checking a new chart pin
+
+The first app update to include ATK-56 or ATK-63 must identify the
+approved change in [the roadmap](../specs/roadmap.md#behavior-that-changes-on-purpose).
+Check the old and new toolkit revisions. Compare `summary --curve today`
+and `summary --curve yesterday` with `tests/support/piped_output.py`.
+Record both revisions and the exact changed cells. Check scale boundaries
+if the new pin includes ATK-60. Hold any unapproved change for a decision
+before adopting the pin. Keep all unrelated output byte-identical.
+
+Compare the pre-update binary with a build that moves only the pin.
+Then use that second binary as the baseline for the feature change,
+which must still give `0 different`. Keep both comparisons. If a later
+update is first to take a repair, apply these checks there instead.
+
+In the app, after saving `BEFORE` and before any feature edits, use the
+following for a Git update. Keep this one revision throughout the slice.
+
+```sh
+export ORIGINAL_BUILD="$BEFORE"
+TOOLKIT_REV="$(git ls-remote https://github.com/AvandarLabs/avandar-tui-kit refs/heads/main | cut -f1)"
+test "${#TOOLKIT_REV}" -eq 40 || exit 1
+export TOOLKIT_REV
+perl -pi -e 's/(avandar-tui-kit", rev = ")[0-9a-f]{40}/$1$ENV{TOOLKIT_REV}/' Cargo.toml
+grep '^avandar-tui-kit = ' Cargo.toml | grep -F "$TOOLKIT_REV" || exit 1
+cargo build || exit 1
+git diff -- Cargo.toml Cargo.lock
+python3 tests/support/piped_output.py "$ORIGINAL_BUILD/huckleberry-cli" target/debug/huckleberry-cli
+```
+
+Require `0 different` or review the complete nonzero comparison against
+the approved cells for each repair. A command error, a partial comparison
+or any other difference stops adoption. Record the revision and preserve
+the original build and report. Only after this check set the feature
+baseline and resume the plan without fetching a second revision.
+
+```sh
+BEFORE="$(mktemp -d)" || exit 1
+export BEFORE
+cp target/debug/huckleberry-cli "$BEFORE/" || exit 1
+```
+
+### Packaging follow-up
 
 For ATK-41 include unpublished rig members in the manifest check.
 Remove duplicate homepage metadata consistently across the workspace,
@@ -287,7 +350,8 @@ the path and the needs of its plan, and the waves.
 
 The waves show the earliest time each slice can start. `m2-first-release` may run
 sooner, between two waves, only after `m6-tasks-reaping` and `m7-pty-render`
-land and publishing is authorized. Only the acceptance edge can be lifted
+land and publishing is authorized. ATK-69 still gates publication.
+Only the acceptance edge can be lifted
 for that release. The three
 `*-published-crates` slices then wait for a release that has everything their app
 uses.

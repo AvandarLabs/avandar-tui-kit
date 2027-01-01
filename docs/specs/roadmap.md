@@ -171,7 +171,11 @@ avandar-tui-kit = { git = "https://github.com/AvandarLabs/avandar-tui-kit", rev 
 ### Release flow
 
 `m2-publish-ready` left the workflow inactive. After the maintainer
-authorizes publishing, `m2-first-release` lands one reviewed change for
+authorizes publishing, `m2-first-release` first verifies or lands ATK-69.
+On Windows each guard restores its own initial console input mode even
+on a late retry. Prove this with a raw and mouse guard followed by a
+mouse-only guard in the same process, also starting with raw input.
+Then land one reviewed change for
 package licenses (ATK-18), release action revisions (ATK-19) and the
 single-parent release rule (ATK-21). CI checks the license text in each
 publishable package. Every action in the release workflow names a full
@@ -217,7 +221,7 @@ A late release delays nothing but the switches. `m2-first-release` comes after
 the last toolkit slice in the plan, and if it is authorized sooner it runs
 between two waves, after `m6-tasks-reaping` and `m7-pty-render` and while
 no other slice has the manifests open. An early authorization cannot waive
-ATK-34 or ATK-44.
+ATK-34, ATK-44 or ATK-69.
 
 ## Shared interfaces and invariants
 
@@ -845,7 +849,9 @@ recorded run:
 2. An app that turns on only `charts` compiles no terminal emulator,
    pseudo-terminal library, markdown parser, async runtime or command-line
    parser, as `cargo tree` shows. An app with `mouse` alone compiles no
-   terminal emulator.
+   terminal emulator. With defaults off, `charts` and `document` each
+   expose the widget theme needed to draw through the umbrella. Verify
+   both independently. The document test needs no markdown parser.
 3. Every feature compiles alone and all compile together, on three platforms,
    at Rust 1.88.
 4. `mouse_lab`, `term_lab`, `pane_lab`, `widget_lab` and `document_lab` pass in
@@ -921,7 +927,9 @@ person using an app.
 | huckleberry-cli | In panels, text over several lines, menu rows and descriptions wrap at spaces. A label with one line ends in an ellipsis where it is shortened. | M4 |
 | huckleberry-cli | A group or subgroup heading of the summary table that the window cuts ends in an ellipsis. One that fits is whole, and piped output is the same. | M5 |
 | huckleberry-cli | In the daily summary on screen, the average dots and their scale number move down one row where rounding put them above the top of an equal bar. Other rows and piped output are unchanged by this correction. | M5 |
-| huckleberry-cli | Hours beside dashboard stripes align right, summary notes wrap at spaces, separators take their row's color, and one misaligned plot axis row is fixed. For that, a plot with a maximum of 5,000 is one column narrower, also in a pipe. Nothing else in a pipe changes after M4. | M5 |
+| huckleberry-cli | Hours beside dashboard stripes align right, summary notes wrap at spaces, separators take their row's color, and one misaligned plot axis row is fixed. For that, a plot with a maximum of 5,000 is one column narrower, also in a pipe. All other piped output at this adoption stays unchanged. | M5 |
+| huckleberry-cli | Widening the table after jumping to the last column keeps the left edge in place. Space to the right can stay empty until the reader moves left. | M5 |
+| huckleberry-cli | After plot adoption, ATK-56 can restore missing dashes and ATK-63 can restore slope strokes on dense solid lines. Both can change `summary --curve` in a pipe. Require approval of the specific differences before the first pin that takes either change. | First affected pin after M5 plots |
 | huckleberry-cli | A read that crashes says `the read stopped:` and the reason, without the runtime's words around it | M6 |
 | huckleberry-cli | The pager's row of keys ends in an ellipsis where it is cut, and a line break inside one detail of an entry stays a line break in the panel | M9.a |
 | huckleberry-cli | A held key goes on moving also in a terminal that reports it as a repeat. Every other action still needs a new press. | M10 |
@@ -1058,9 +1066,14 @@ The release itself is under [Releases](#releases), after the engineering.
 `m3-term-guard` needs `m4-style` because both record measurements in
 `docs/terminals.md`. Start the guard slice with ATK-25 and ATK-33.
 ATK-38 landed with `m6-tasks-process`. Preserve the runner's slow-reader
-and concurrent-child regressions. The guard slice must resolve ATK-30
-before `m3-term-input` starts. Input must resolve
-ATK-32 before `m3-term-labs` starts. The [terminal spec](avandar-tui-term.md#preconditions-for-the-probe-move)
+and concurrent-child regressions. Guard can land with ATK-30 open.
+Before any input work, follow the independent prerequisite in the
+`m3-term-input` plan. Land ATK-68 and ATK-72 before or with ATK-30.
+Prove both losses with failing regressions and repeat the unchanged
+full tmux comparisons on the repaired revision. Require five groups of
+four overlapping Orca sessions and 20 serial iTerm2 VM runs with all
+replies, including both clipboard fences. Input must resolve ATK-32
+before `m3-term-labs` starts. The [terminal spec](avandar-tui-term.md#preconditions-for-the-probe-move)
 defines the required evidence. A recurrence during width measurement
 must be recorded and investigated before accepting that run.
 
@@ -1087,7 +1100,14 @@ answered.
 | `m5-charts-tables` | Apply the chart spec’s average row rule (ATK-42), then `plot` and `table`, the dashboard and version recipes, the umbrella's `charts` | Completes the crate | `m5-charts-series` |
 | `m5-huckleberry-text-charts` | Format helpers, trends, stripes and the receipt table | Pin the ATK-42 fix and verify the dashboard markers and legend against the measured glyphs. Piped output stays byte for byte the same. | `m5-charts-tables`, `m4-huckleberry-theme` |
 | `m5-huckleberry-plots` | The daily columns, the comparison line plot and the curve smoothing under it | Requires the ATK-42 correction in the pinned toolkit. Verify dots and scale together. The metric catalog stays. | `m5-huckleberry-text-charts`, `m5-charts-tables` |
-| `m5-huckleberry-data-table` | The browsable table with grouped headers | The metric catalog stays | `m5-huckleberry-plots` |
+| `m5-huckleberry-data-table` | The browsable table with grouped headers | Keep the pin, the metric catalog and the column window on resize. | `m5-huckleberry-plots` |
+
+Land ATK-56 and ATK-63 only after `m5-huckleberry-plots`, preferably
+together. The first scheduled pin update is `m6-huckleberry-tasks`.
+Compare each repair separately from the adopting feature. Keep the same
+check at the first later update if a repair lands later. Decide ATK-70
+after the plots adoption. ATK-57 precedes browsed free-text row labels,
+which these day summaries do not use.
 
 ### M6: `avandar-tui-tasks`
 
@@ -1124,7 +1144,7 @@ answered.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m9a-document-view` | A survey of ratatui viewer and editor crates, recorded with the choice it leads to. Then the crate with `markdown` and `document`, copying from the source. | The survey is the first task and may change the buffer, cursor and settings contracts before any code. Not in the umbrella yet. | `m4-style`, `m4-style-corrections` |
-| `m9a-document-open` | `log`, `target` and `open`, the umbrella's `document` | Read-only, which is a complete capability | `m9a-document-view` |
+| `m9a-document-open` | `log`, `target` and `open`, the umbrella’s `document` with `widgets` for the theme | Read-only, which is a complete capability | `m9a-document-view` |
 | `m9a-dif-documents` | dif's markdown, guide view and opener, and copying from them | dif keeps reading its files itself | `m9a-document-open`, `m10-widget-lab`, `m8-dif-agent` |
 | `m9a-huckleberry-pager` | The pager is `document` without a cursor. Hosted frames, output, notices and summaries travel as ratatui lines. | Old ANSI producers are converted at one boundary | `m9a-document-open`, `m6-huckleberry-tasks` |
 
@@ -1207,7 +1227,7 @@ umbrella's `mouse` glue they share.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `roadmap-acceptance` | Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
-| `m2-first-release` | ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-34 and ATK-44 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
+| `m2-first-release` | Verify or land ATK-69 first. Then ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-34, ATK-44 and ATK-69 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
 | `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
 | `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |
 | `brain-published-crates` | brain builds from one published version | The same. If `m13-brain-mouse` has started, this waits for it and builds on it. | `m2-first-release`, `m13-brain-cleanup` |

@@ -146,6 +146,12 @@ If the base moved, recheck the evidence against it before recording the result.
 
 - [ ] **Step 2: Record item 9**
 
+Check the first publication record, even if it preceded acceptance.
+Require landed ATK-34 and ATK-44 and the ATK-69 Windows proof before
+that publication. Verify the raw and mouse guard followed by the
+mouse-only guard restored each initial input mode on a late retry,
+including the initially raw case. Stop on missing evidence.
+
 For the release used in Task 1, verify the tag against the published SHA
 in its successful CI and Release runs. Check the license test results for
 all publishable packages at that SHA. Record the version, SHA and all
@@ -191,7 +197,8 @@ tag until the first building block has a real user, and that publishing to
 crates.io starts then. dif using `ratatui-mouse` at the end of M1 is that
 user, so **M2 makes the workspace ready to publish**. Whether and when the
 first release happens is a person's decision, and apps pin landed commits
-until then.
+until then. Even an early first release waits for `m6-tasks-reaping` (ATK-34),
+`m7-pty-render` (ATK-44) and Windows mode restoration (ATK-69).
 ```
 
 with:

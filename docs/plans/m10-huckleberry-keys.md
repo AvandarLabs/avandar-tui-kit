@@ -40,7 +40,7 @@ and [the adoption](../specs/avandar-tui-widgets.md#huckleberry-cli).
 | Assumption | How to check | If it differs |
 | --- | --- | --- |
 | `widgets::command` has the items under [Consumes](#consumes) | `cargo doc -p avandar-tui-widgets --all-features --no-deps` in the toolkit, then its index page | Import from the module that holds it. A missing item is a toolkit change: stop and say so. |
-| The app is pinned to a commit that has them | `cargo doc -p avandar-tui-widgets --no-deps`, then the page of `command` | Move the pin as `m9a-huckleberry-pager` does in its task 3, and commit it with task 1. |
+| The app is pinned to a commit that has them | `cargo doc -p avandar-tui-widgets --no-deps`, then the page of `command` | Before Task 1 run the [chart pin check](README.md#checking-a-new-chart-pin), including any newly adopted ATK-56 or ATK-63 changes. Commit the pin with Task 1. |
 | `motion_for` and `forces_quit` in `src/tui/keys.rs` take a `KeyEvent` and are the only two functions there that others call | `grep -rnE "motion_for\|forces_quit" src` | Keep the signatures that the callers need. |
 
 ## Interfaces

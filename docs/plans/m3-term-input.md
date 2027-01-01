@@ -16,32 +16,83 @@
 
 ## Before you start
 
-**Hard gate (MS-3).** Stop before any edits unless `m3-term-guard` has
-landed the ATK-30 repair. Read the task's evidence for each cause, the
-regressions, 20 successful loaded Orca tmux probes and 20 successful
-iTerm2 full tmux probes. Check the recorded repair is in this base with
-`git merge-base --is-ancestor "$ATK30_FIX" HEAD` after setting `ATK30_FIX`
-to the landed revision. Missing evidence or a fresh failure keeps the
-gate closed. This slice owns ATK-32 in Task 13a, before `m3-term-labs`.
+**MS-3 prerequisite, before input work.** Wait for `m3-term-guard` to land.
+The guard may finish with ATK-30 open. Keep this plan on hold for input
+until the separate repair below has landed and its evidence is verified.
+Use the [toolkit checks](README.md#toolkit-checks) on each prepared
+base, including the lab setup and the Python check.
 
-Follow the [toolkit checks](README.md#toolkit-checks) first, including the lab setup and the Python check for iTerm2.
+### Complete the color proof before Task 1
 
-`m3-term-guard` has landed. Its crate has the errors and the environment this slice uses, and its laboratory passes:
+- [ ] **Keep the full Task 11a procedure available after guard lands.**
+
+Read the landed terminal spec, especially the probe prerequisites.
+If its table still assigns the color repair to guard, move that proof
+to this prerequisite and include ATK-68 and ATK-72. Preserve all
+landed guard behavior. Retain ATK-32 as the gate before moving the probe.
+Check the color wording again in Task 6.
+
+Use [Task 11a at the reviewed base](https://github.com/AvandarLabs/avandar-tui-kit/blob/f11dfb316f25636c2fd51f9cdee763adeb171f99/docs/plans/m3-term-guard.md#task-11a-restore-reliable-color-answers-before-input-work-atk-30).
+Read the commands, including the four build directories and separate VM
+runs, directly from this repository even after the plan has gone.
 
 ```sh
-cargo test -p avandar-tui-term --all-features 2>&1 | grep '^test result'
-node rig/xterm/src/describe_lab.mjs term_lab
+git show f11dfb316f25636c2fd51f9cdee763adeb171f99:docs/plans/m3-term-guard.md |
+  sed -n '/^### Task 11a:/,/^### Task 12:/p'
 ```
 
-Expected: `57 passed` and `3 passed`, then JSON with `"package":"avandar-tui-term"`.
+- [ ] **Prove the runner and reply checks before relying on them.**
 
-The harness can run here:
+Land ATK-68 and ATK-72 before or with ATK-30. In
+`rig/orca/labs/support/color_gate.mjs` and its tests, require a complete
+OSC 11 value ending with BEL or ST. Split valid replies at each byte.
+Reject a prefix, missing channels, a missing terminator and a device
+reply alone. In `rig/orca` trace an exit without a recorded status under
+load from child exit through status collection. Reproduce the observed
+ordering deterministically before repairing it. Run
+`node --test "rig/orca/test/*.test.mjs"` before and after each fix.
+Require each new case to fail for its intended reason and then pass.
+Keep diagnostics and process exit evidence for every background run.
+
+- [ ] **Diagnose both losses, repair them and run the pinned proof.**
+
+Trace the Orca OSC 11 startup sequence separately from the iTerm2 VM
+OSC 4 exchanges on either side of the clipboard write. Record only the
+events needed to establish each order. Demonstrate each loss with a
+failing regression, fix the responsible boundary and pass all the suites
+in Task 11a. Preserve bounded deadlines and mandatory answers. Stage
+new tests along with the repairs and commit before collecting evidence.
+
+Compare all 40 full tmux reports on one clean repaired revision against
+the unchanged `rig/expected` files. Use five groups of four Orca probes.
+Log ready and end times and check the intersection of the four live
+intervals in **each** group. A simultaneous launch alone cannot prove
+overlap. Then complete 20 serial iTerm2 VM probes. Require a positive
+background reply in every run and both palette replies in every VM run.
+Keep the first failure and resume diagnosis. A retry cannot replace a
+failed run. Record both causes, regression names, fix revision, overlap,
+counts and report locations with ATK-30. Keep the gate closed on any gap.
+
+- [ ] **Verify the landed revision before starting input.**
+
+Set `ATK30_FIX` to the verified fix and run
+`git merge-base --is-ancestor "$ATK30_FIX" HEAD` on the prepared input
+branch. Check the two supporting repairs are included, the complete
+evidence still applies and ATK-30 is closed. A recurrence blocks input.
+ATK-32 belongs to Task 13a, before `m3-term-labs`.
 
 ```sh
-npm --prefix rig/xterm test
+cargo test --locked -p avandar-tui-term --all-features || exit 1
+node rig/xterm/src/describe_lab.mjs term_lab || exit 1
+npm --prefix rig/xterm test || exit 1
 ```
 
-Expected: no failing test.
+Record the actual unit, documentation and lab baselines on the landed
+revision. The guard review counted 80 unit tests and 3 documentation
+tests. Retain every landed test. Expect the descriptor to name
+`avandar-tui-term` and no failing tests. Later counts refer to additions
+on the same platform. Confirm the guard's imports, dependencies, frame
+identifiers and test fixtures before moving any code.
 
 ### Assumptions about earlier slices
 
@@ -310,6 +361,8 @@ What other slices build on in the laboratory:
 | `src/clipboard/{routes,osc52,report,tools,tmux}.rs` | Create | Which ways are worth trying, the escape sequence, what is known afterwards, the system's tools, what tmux says |
 | `src/clipboard/tests.rs`, `src/clipboard/tests/{stub_tools,unix_tools}.rs` | Create | Their tests, with programs in the place of the tools |
 | `src/lib.rs`, `Cargo.toml`, `README.md` | Change | The new modules, `ratatui`, the front page |
+| `docs/specs/avandar-tui-term.md` | Change after guard lands | The second query in tmux 3.8 |
+| `rig/orca`, `rig/probe`, `rig/iterm2` and their tests | Separate prerequisite before input | ATK-68, ATK-72 and the ATK-30 proof |
 | `examples/term_lab/{copying,stub_tools}.rs`, `examples/term_lab/args/input.rs` | Create | Copying with a record of it, the lab in the place of a clipboard tool, the new options |
 | `examples/term_lab/{args,interface,main,record,supervisor,terminal_state}.rs`, `examples/term_lab/terminal_state/{unix,windows}.rs` | Change | The reader in the loop, and the keys `b`, `c`, `C` and `d` |
 | `rig/xterm/src/labs/term_lab/{run_parts,records,input_runs,input_checks,system_clipboard}.mjs` | Create | The new scenarios and checks, and what the old ones share with them |
@@ -876,7 +929,7 @@ fn calculate_remaining(deadline: Option<Instant>, now: Instant) -> Duration {
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
-Expected: PASS, 66 tests and 4 documentation tests.
+Expected: PASS, 9 more unit tests and one more documentation test than the guard baseline.
 
 - [ ] **Step 6: Commit**
 
@@ -1701,7 +1754,7 @@ fn calculate_remaining(deadline: Option<Instant>, now: Instant) -> Duration {
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
-Expected: PASS, 80 tests and 4 documentation tests.
+Expected: PASS, 14 more unit tests than Task 1 and all documentation tests.
 
 - [ ] **Step 6: Commit**
 
@@ -1719,6 +1772,13 @@ git commit -m "feat(term): join a paste that arrives as keys"
 - Test: `rig/xterm/test/unit/term_lab/input_checks.test.mjs`, `rig/xterm/test/unit/term_lab/evidence.test.mjs`
 
 - [ ] **Step 1: Tests that spoil the evidence of each new scenario**
+
+Add `drain requires the frame after i` to `evidence.test.mjs`. Keep the
+screen at the first frame while the records advance through the drain
+and the `i` press. Require rejection even with correct discarded keys.
+Then let the screen show the frame for `Char('i')` and require success.
+Exercise both the wait and the saved evidence check. A resize, a key
+release or an earlier press cannot satisfy the look.
 
 Create `rig/xterm/test/unit/term_lab/input_checks.test.mjs`:
 
@@ -1816,57 +1876,18 @@ test('a terminal gets the scenarios that it can take part in', () => {
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
-Expected: FAIL, 3 of 19: twice ``TypeError: RUN_LISTS[scenarioName] is not a function``, and `evidence.test.mjs` with ``does not provide an export named 'listScenarios'``.
+Expected: FAIL, missing scenarios and exports, including ``TypeError: RUN_LISTS[scenarioName] is not a function``, and `evidence.test.mjs` with ``does not provide an export named 'listScenarios'``.
 
 - [ ] **Step 3: What the old and the new scenarios share**
 
-Create `rig/xterm/src/labs/term_lab/run_parts.mjs`:
-
-```js
-/** What the runs of the terminal laboratory are made of. */
-
-/** What the lab prints, and what the harness types after it has ended. */
-export const TEXTS = Object.freeze({
-  result: 'term_lab result: é 界 🦀',
-  child: 'term_lab child: é 界 🦀',
-  interfaceError: 'the interface was told to fail',
-  interfacePanic: 'the interface was told to panic',
-  backgroundPanic: 'the worker was told to panic',
-  writerError: 'the writer was told to fail',
-  appStepError: 'the app step was told to fail',
-  afterExit: 'typed after the exit',
-});
-
-/** The modes the full profile holds. */
-export const FULL_MODES = Object.freeze({
-  'alternate-screen': true, 'hidden-cursor': true, paste: true, focus: true, mouse: true,
-});
-
-/** Presses one key, and waits for a record like `until` after it. */
-export const press = (key, until = null) => ({ action: 'press', value: key, until });
-/** Waits until the last frame is on the screen, and keeps what is seen by name. */
-export const lookAs = (name) => ({ action: 'look', value: name });
-/** The record of any pressed key. */
-export const PRESSED = Object.freeze({ kind: 'event', event: { kind: 'Key', key_kind: 'Press' } });
-
-/**
- * Fills in what most runs share: the full profile, a first look at the frame,
- * and a normal end that shows the result.
- */
-export function createRun(name, overrides = {}) {
-  const { args = [], steps = [press('q')], ...rest } = overrides;
-  return {
-    name,
-    args: ['--supervise', ...args],
-    isReadyExpected: true,
-    modes: FULL_MODES,
-    steps: [lookAs('entered'), ...steps],
-    exitCode: 0,
-    finalText: TEXTS.result,
-    ...rest,
-  };
-}
-```
+Move `TEXTS`, `FULL_MODES`, `press`, `PRESSED`, `lookAs` and `createRun`
+from the landed `rig/xterm/src/labs/term_lab/runs.mjs` into
+`run_parts.mjs` beside it. Export each one. Keep all helpers that assign
+a frame to a particular key press, including repeated presses. Preserve
+the first look, mode changes, timeouts and exit checks. Import the moved
+names in `runs.mjs` and re-export `TEXTS` and every other public name. Below, `lookAs(name, code)`
+denotes the landed helper for a look after the given key. Use its actual
+signature and press identity throughout.
 
 Create `rig/xterm/src/labs/term_lab/records.mjs`:
 
@@ -1938,7 +1959,7 @@ function listDrainRuns() {
   const drained = { kind: 'drained' };
   return [
     createRun('drain', {
-      args, steps: [waitForKeys, type('fgh', drained), press('i', PRESSED), lookAs('drained'), press('q')],
+      args, steps: [waitForKeys, type('fgh', drained), press('i', PRESSED), lookAs('drained', "Char('i')"), press('q')],
     }),
     // The lab ends by itself, and the key after Ctrl+Q does not reach the shell.
     createRun('drain-force-quit', {
@@ -1953,52 +1974,14 @@ export const INPUT_RUN_LISTS = Object.freeze({
 });
 ```
 
-In `rig/xterm/src/labs/term_lab/runs.mjs`, replace:
+In `runs.mjs` import `INPUT_RUN_LISTS` and `INPUT_SCENARIO_SUMMARIES`
+from `./input_runs.mjs`. Spread the summaries into `SCENARIO_SUMMARIES`.
+Keep all existing restrictions when adding the lists below.
 
 ```js
-/** What the lab prints, and what the harness types after it has ended. */
-export const TEXTS = Object.freeze({
-  result: 'term_lab result: é 界 🦀',
-  child: 'term_lab child: é 界 🦀',
-  interfaceError: 'the interface was told to fail',
-  interfacePanic: 'the interface was told to panic',
-  backgroundPanic: 'the worker was told to panic',
-  writerError: 'the writer was told to fail',
-  appStepError: 'the app step was told to fail',
-  afterExit: 'typed after the exit',
-});
-```
-
-with:
-
-```js
-import { INPUT_RUN_LISTS, INPUT_SCENARIO_SUMMARIES } from './input_runs.mjs';
-import { createRun, FULL_MODES, lookAs, press, PRESSED, TEXTS } from './run_parts.mjs';
-
-export { TEXTS };
-```
-
-In `rig/xterm/src/labs/term_lab/runs.mjs`, replace:
-
-```js
-});
-
-/** The modes the full profile holds. */
-const FULL_MODES = Object.freeze({
-  'alternate-screen': true, 'hidden-cursor': true, paste: true, focus: true, mouse: true,
-});
-```
-
-with:
-
-```js
-  ...INPUT_SCENARIO_SUMMARIES,
-});
-
 const EVERYWHERE = Object.freeze({
   terminals: ['xterm', 'orca', 'iterm2'], tmux: ['none', 'stock', 'full'], platforms: ['linux', 'macos', 'windows'],
 });
-/** Where a scenario cannot run in every terminal, or proves nothing new there. */
 const LIMITS = Object.freeze({
   // Orca's command line cannot paste.
   paste: { terminals: ['xterm', 'iterm2'] },
@@ -2009,39 +1992,6 @@ export function listScenarios(terminal) {
   return Object.entries(SCENARIO_SUMMARIES)
     .map(([name, summary]) => ({ name, summary, ...EVERYWHERE, ...LIMITS[name] }))
     .filter(({ terminals }) => terminals.includes(terminal));
-}
-```
-
-In `rig/xterm/src/labs/term_lab/runs.mjs`, delete:
-
-```js
-
-const press = (key, until = null) => ({ action: 'press', value: key, until });
-/** Waits until the last frame is on the screen, and keeps what is seen by name. */
-const lookAs = (name) => ({ action: 'look', value: name });
-const PRESSED = Object.freeze({ kind: 'event', event: { kind: 'Key', key_kind: 'Press' } });
-```
-
-In `rig/xterm/src/labs/term_lab/runs.mjs`, delete:
-
-```js
-
-/**
- * Fills in what most runs share: the full profile, a first look at the frame,
- * and a normal end that shows the result.
- */
-function createRun(name, overrides = {}) {
-  const { args = [], steps = [press('q')], ...rest } = overrides;
-  return {
-    name,
-    args: ['--supervise', ...args],
-    isReadyExpected: true,
-    modes: FULL_MODES,
-    steps: [lookAs('entered'), ...steps],
-    exitCode: 0,
-    finalText: TEXTS.result,
-    ...rest,
-  };
 }
 ```
 
@@ -2161,7 +2111,7 @@ with:
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
-Expected: PASS, 25 tests.
+Expected: PASS, including paste, drain and the frozen-frame check.
 
 - [ ] **Step 7: Let the browser type, and see the laboratory fail**
 
@@ -2394,27 +2344,11 @@ fn read_milliseconds(value: &str) -> Result<Duration, String> {
 }
 ```
 
-In `crates/avandar-tui-term/examples/term_lab/interface.rs`, replace:
-
-```rust
-
-use avandar_tui_term::guard::TerminalGuard;
-use avandar_tui_term::panic::take_background_panics;
-use avandar_tui_term::screen::TerminalOutput;
-use crossterm::event::{Event, KeyCode, KeyEventKind};
-```
-
-with:
-
-```rust
-use std::time::{Duration, Instant};
-
-use avandar_tui_term::guard::TerminalGuard;
-use avandar_tui_term::input::{CrosstermEvents, InputReader};
-use avandar_tui_term::panic::take_background_panics;
-use avandar_tui_term::screen::TerminalOutput;
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-```
+In `crates/avandar-tui-term/examples/term_lab/interface.rs` merge the new
+imports into the landed groups. Keep the existing guard, frame and panic
+imports. Add `std::time::{Duration, Instant}`,
+`avandar_tui_term::input::{CrosstermEvents, InputReader}` and
+`crossterm::event::{KeyEvent, KeyModifiers}` where absent.
 
 In `crates/avandar-tui-term/examples/term_lab/interface.rs`, replace:
 
@@ -2844,7 +2778,7 @@ pub fn write_background_query(writer: &mut impl Write) -> Result<(), TermError> 
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
-Expected: PASS, 83 tests and 4 documentation tests. `git status` shows no change of `Cargo.lock`.
+Expected: PASS, 3 more unit tests and at least 4 documentation tests. `git status` shows no change of `Cargo.lock`.
 
 - [ ] **Step 5: Commit**
 
@@ -3583,7 +3517,7 @@ impl Default for BackgroundSettings {
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
-Expected: PASS, 96 tests and 4 documentation tests.
+Expected: PASS, 13 more unit tests and at least 4 documentation tests.
 
 - [ ] **Step 6: Commit**
 
@@ -3593,6 +3527,12 @@ git commit -m "feat(term): pick a color answer out of the typed keys"
 ```
 
 ### Task 6: The reader asks
+
+After the guard lands, update the Colors section of
+`docs/specs/avandar-tui-term.md` with the tmux 3.8 startup case described
+in Task 14. Distinguish a lost query from a delayed answer. Test both
+paths independently, including a successful second query without a
+late event from the first one. Include the spec in this task's commit.
 
 **Files:**
 
@@ -3748,6 +3688,18 @@ fn an_answer_that_waited_for_a_busy_app_is_still_one() {
     script.stay_busy(400);
     assert_eq!(reader.next_event(Duration::ZERO).unwrap(), None);
     assert_eq!(reader.take_late_background(), Some(DARK_BLUE));
+}
+
+#[test]
+fn a_second_query_works_when_the_first_never_gets_an_answer() {
+    let script = ScriptedEvents::new([]);
+    let mut reader = create_reader(&script);
+    assert_eq!(request(&mut reader), None);
+    assert_eq!(reader.take_late_background(), None);
+    script.add(220, create_answer("1212/2727/3838"));
+    assert_eq!(request(&mut reader), Some(DARK_BLUE));
+    assert_eq!(reader.take_late_background(), None);
+    assert!(read_all(&mut reader).is_empty());
 }
 
 #[test]
@@ -4196,12 +4148,12 @@ with:
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
-Expected: PASS, 105 tests and 5 documentation tests.
+Expected: PASS, 10 more unit tests and at least 5 documentation tests.
 
 - [ ] **Step 7: Commit**
 
 ```sh
-git add crates/avandar-tui-term
+git add crates/avandar-tui-term docs/specs/avandar-tui-term.md
 git commit -m "feat(term): ask for the background and lose no key"
 ```
 
@@ -4216,25 +4168,9 @@ Terminals differ here, so the runs and the checks get what `rig/expected` measur
 
 - [ ] **Step 1: The failing tests**
 
-In `rig/xterm/test/fixtures/term_lab_evidence.mjs`, replace:
-
-```js
-const MEASURED = {
-  modes: { bracketed_paste: { after_enable: 'set' } },
-  kitty_keyboard: { pushed_flags: null },
-};
-```
-
-with:
-
-```js
-/** The answers of a terminal like the one above. */
-export const MEASURED = Object.freeze({
-  modes: { bracketed_paste: { after_enable: 'set' } },
-  kitty_keyboard: { pushed_flags: null },
-  background_color: { answered: true, is_dark: true },
-});
-```
+Extend the landed `MEASURED` in `rig/xterm/test/fixtures/term_lab_evidence.mjs`.
+Export it and add `background_color: { answered: true, is_dark: true }`
+without removing any of the mode or keyboard measurements.
 
 In `rig/xterm/test/unit/term_lab/cli.test.mjs`, replace:
 
@@ -4399,7 +4335,7 @@ test('a late answer comes once, after the wait', () => {
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
-Expected: FAIL, 5 of 28, three of them with ``TypeError: RUN_LISTS[scenarioName] is not a function``.
+Expected: FAIL, missing background scenarios, including ``TypeError: RUN_LISTS[scenarioName] is not a function``.
 
 - [ ] **Step 3: Runs that know what was measured**
 
@@ -4669,7 +4605,7 @@ with:
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
-Expected: PASS, 28 tests.
+Expected: PASS, including the background checks and all earlier scenarios.
 
 Run: `just xterm term_lab background`
 
@@ -5697,7 +5633,7 @@ pub use tmux::TmuxClipboard;
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
-Expected: PASS, 115 tests and 5 documentation tests.
+Expected: PASS, 10 more unit tests and at least 5 documentation tests.
 
 - [ ] **Step 7: Commit**
 
@@ -6484,7 +6420,7 @@ fn write_osc52(
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
-Expected: PASS, 126 tests and 6 documentation tests. Two of them run on Unix only.
+Expected: PASS, 11 more unit tests and at least 6 documentation tests. Two of them run on Unix only.
 
 - [ ] **Step 6: Commit**
 
@@ -6720,7 +6656,7 @@ pub use tmux::{TmuxClipboard, probe_tmux_clipboard};
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
-Expected: PASS, 128 tests and 6 documentation tests.
+Expected: PASS, 2 more unit tests and at least 6 documentation tests.
 
 - [ ] **Step 5: Commit**
 
@@ -6753,34 +6689,21 @@ with:
   assert.deepEqual([tools.tmux, tools.platforms], [['none'], ['linux', 'macos', 'windows']]);
 ```
 
-In `rig/xterm/test/unit/term_lab/evidence.test.mjs`, replace:
+In `rig/xterm/test/unit/term_lab/evidence.test.mjs` add `a copy needs
+its own frame and the complete clipboard`. Use the landed fake session.
+Start with a visible first frame, log the copy and its new frame, then
+leave the screen at frame one. Require rejection even when the clipboard
+is correct. Also swap only the saved screen back to frame one and require
+`checkRun` to reject it. Test both cases in the drain scenario too.
 
-```js
-
-test('a step waits for a record that comes after it, not for one from before', async () => {
-```
-
-with:
-
-```js
-
-test('a look at a copy goes on until every clipboard named has its text', async () => {
-  const [run] = listRuns('clipboard', DIRECT_CONFIGURATION, MEASURED);
-  const session = createFakeSession(
-    createRecordsUntilReady(),
-    { c: [{ kind: 'clipboard' }], q: createRecordsAfterExit(0), Enter: [LINE_AFTER_EXIT] },
-    { ...createEvidence(run).looks.after, rows: null },
-  );
-  const answers = [null, 'half', run.steps.at(-2).clipboards.terminal];
-  session.readClipboards = async (names) => ({ [names[0]]: answers.shift() });
-  const { looks } = await collectEvidence(session, run);
-  assert.deepEqual(looks.copied.clipboards, run.steps.at(-2).clipboards);
-  assert.equal(answers.length, 0);
-  assert.equal(looks.after.clipboards, undefined);
-});
-
-test('a step waits for a record that comes after it, not for one from before', async () => {
-```
+For the passing case show the matching frame. Return `null`, then
+`'half'`, then the expected text from `session.readClipboards`. Assert
+three reads, the complete text in `looks.copied.clipboards` and no
+clipboard data in `looks.after`. Keep the clipboard and frame waits
+under the same deadline. Cover ordinary `c`, oversized `C` and the
+iTerm2 run whose last press before the look is `b`. In the shared
+fixture `createEvidence` generate matching key records, frames and
+looks for these cases and `drained`, preserving the landed frame format.
 
 In `rig/xterm/test/unit/term_lab/input_checks.test.mjs`, replace:
 
@@ -6805,7 +6728,7 @@ with:
 ```js
   const evidence = { ...createEvidence(run, records), configuration, measured };
   const { clipboards } = run.steps.find(({ value }) => value === 'copied') ?? {};
-  if (clipboards) evidence.looks.copied = { ...evidence.looks.entered, clipboards: { ...clipboards } };
+  if (clipboards) evidence.looks.copied.clipboards = { ...clipboards };
   alter(evidence);
 ```
 
@@ -6866,7 +6789,7 @@ test('a tool gets the text once, with its own arguments', () => {
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
-Expected: FAIL, 5 of 32, four of them with ``TypeError: RUN_LISTS[scenarioName] is not a function``.
+Expected: FAIL, missing clipboard scenarios, including ``TypeError: RUN_LISTS[scenarioName] is not a function``.
 
 - [ ] **Step 3: Who gets a copy, by terminal and tmux**
 
@@ -6913,7 +6836,7 @@ with:
 ```js
 const type = (keys, until = null) => ({ action: 'type', value: keys, until });
 /** Looks once the frame after a copy is shown, and at each clipboard named. */
-const lookAtCopy = (clipboards) => ({ ...lookAs('copied'), clipboards });
+const lookAtCopy = (clipboards, key = 'c') => ({ ...lookAs('copied', `Char('${key}')`), clipboards });
 const setVariables = (...assignments) => assignments.flatMap((assignment) => ['--environment', assignment]);
 ```
 
@@ -6973,7 +6896,7 @@ function listClipboardRuns(configuration) {
   return [
     createCopyRun('clipboard-not-allowed', configuration, isBlocked ? {} : {
       // Without tmux, the answer to a color question shows that iTerm2 has read the copy.
-      steps: [COPY, press('b', { kind: 'background', phase: 'again' }), lookAtCopy(refused), press('q')],
+      steps: [COPY, press('b', { kind: 'background', phase: 'again' }), lookAtCopy(refused, 'b'), press('q')],
     }),
     createCopyRun('clipboard-allowed', configuration, { isClipboardAllowed: true }),
   ];
@@ -6985,7 +6908,7 @@ function listRefusedRuns(configuration) {
   return [createRun('clipboard-refused', {
     args: [...REMOTE_SESSION, '--log-output'],
     steps: [
-      ...(form === null ? [COPY] : []), copyTooLong, lookAtCopy(nameClipboards(configuration, null)), press('q'),
+      ...(form === null ? [COPY] : []), copyTooLong, lookAtCopy(nameClipboards(configuration, null), 'C'), press('q'),
     ],
     copies: [...(form === null ? [BLOCKED_COPY] : []), refusedCopy(form)],
   })];
@@ -7065,51 +6988,14 @@ with:
 
 - [ ] **Step 4: Clipboards as evidence**
 
-In `rig/xterm/src/labs/term_lab/evidence.mjs`, replace:
-
-```js
-/** Looks until the terminal has caught up, and returns the last look either way. */
-async function lookUntil(session, isExpected) {
-  const deadline = Date.now() + session.timeoutMs;
-  let look = await session.look();
-  while (!isExpected(look) && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, LOOK_INTERVAL_MS));
-    look = await session.look();
-```
-
-with:
-
-```js
-/**
- * Looks until the terminal has caught up, and returns the last look either way.
- * With `clipboards`, a look also has what each clipboard of that name holds.
- */
-async function lookUntil(session, isExpected, clipboards = null) {
-  const deadline = Date.now() + session.timeoutMs;
-  const lookOnce = async () => {
-    const look = await session.look();
-    if (clipboards === null) return look;
-    return { ...look, clipboards: await session.readClipboards(Object.keys(clipboards)) };
-  };
-  const isDone = (look) => isExpected(look)
-    && (clipboards === null || matchesPattern(look.clipboards, clipboards));
-  let look = await lookOnce();
-  while (!isDone(look) && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, LOOK_INTERVAL_MS));
-    look = await lookOnce();
-```
-
-In `rig/xterm/src/labs/term_lab/evidence.mjs`, replace:
-
-```js
-      isShown(look, { frameRows: findLastFrameRows(session.readRecords()) })));
-```
-
-with:
-
-```js
-      isShown(look, { frameRows: findLastFrameRows(session.readRecords()) })), step.clipboards);
-```
+Extend `takeStep` and the existing wait in `rig/xterm/src/labs/term_lab/evidence.mjs`.
+Pass the entire look step to the landed `isFrameShown` check. On each
+sample with `step.clipboards`, attach
+`await session.readClipboards(Object.keys(step.clipboards))` to that look.
+Return only when the key's own frame is visible **and**
+`matchesPattern(look.clipboards, step.clipboards)` holds on that sample.
+Preserve the failure on timeout and the independent frame check when
+examining saved evidence. Leave other looks free of clipboard fields.
 
 Create `rig/xterm/src/labs/term_lab/system_clipboard.mjs`:
 
@@ -7299,7 +7185,7 @@ with:
 
 Run: `node --test "rig/xterm/test/unit/term_lab/*.test.mjs"`
 
-Expected: PASS, 32 tests.
+Expected: PASS, including the clipboard checks, including the frozen-frame case.
 
 Run: `just xterm term_lab clipboard`
 
@@ -8064,31 +7950,15 @@ with:
         self.assertEqual(capital, lab_session.build_chord_tokens("c", ("shift",)))
 ```
 
-In `rig/iterm2/tests/term_scenarios/test_lab_session.py`, replace:
-
-```python
-
-class PatternTests(unittest.TestCase):
-```
-
-with:
-
-```python
-
-    def test_a_look_at_a_copy_waits_until_each_clipboard_named_has_its_text(self) -> None:
-        self._record({"kind": "frame", "rows": ["a", "b"]})
-        step = {"action": "look", "value": "copied", "clipboards": {"system": None, "tmux": "copy"}}
-        self.context.vm.read_guest_clipboard.return_value = lab_session.UNTOUCHED_CLIPBOARD
-        with (
-            mock.patch.object(lab_session, "read_tmux_rows", return_value=["a", "b"]),
-            mock.patch.object(lab_session, "read_tmux_buffer", side_effect=[None, "copy"]),
-        ):
-            self.session.take_step(step)
-        self.assertEqual(self.session.looks["copied"]["clipboards"], step["clipboards"])
-
-
-class PatternTests(unittest.TestCase):
-```
+Before `PatternTests` add
+`test_a_look_at_a_copy_waits_until_each_clipboard_named_has_its_text`
+in the session tests. Feed the real look step for `Char('c')` and the
+matching press and frame records. With a guest clipboard at the untouched
+sentinel, return `None` and then `"copy"` from `read_tmux_buffer`.
+Assert the saved look holds `{"system": None, "tmux": "copy"}` only
+after the second read. With correct clipboards but rows frozen at the
+first frame, require a timeout. Check a frozen `drained` look for
+`Char('i')` the same way.
 
 In `rig/iterm2/tests/term_scenarios/test_run_term_scenario.py`, replace:
 
@@ -8193,93 +8063,24 @@ NAMED_KEYS = {"Enter": "enter", "Escape": "esc", "F2": "f2"}
 UNTOUCHED_CLIPBOARD = "TUIKIT_UNTOUCHED"
 ```
 
-In `rig/iterm2/driver/labs/term_scenarios/lab_session.py`, replace:
+In `rig/iterm2/driver/labs/term_scenarios/lab_session.py` extend the
+landed `look_at_frame` with a trailing optional keyword argument
+`clipboards: Mapping[str, str | None] | None = None`. Pass it through
+to `_look`. Preserve the guard's frame predicate, key identity, press
+count and timeout behavior in both methods.
 
-```python
-    def look_at_frame(self, name: str) -> None:
-        """Waits until the last frame is on the screen, and keeps what is seen."""
-```
+Extend `_look` with the same keyword. Keep every field of the landed
+look. When `clipboards` is present, add the values read by name to the
+sample. Read `tmux` through `read_tmux_buffer(self.context.vm, self.session)`
+and the system clipboard through `self.context.vm.read_guest_clipboard()`,
+mapping only `UNTOUCHED_CLIPBOARD` to `None`. Accept the sample when
+the frame predicate and the clipboard comparison hold together. Keep
+the existing deadline and reject a stale or missing frame.
 
-with:
-
-```python
-    def look_at_frame(self, name: str, clipboards: Mapping[str, str | None] | None = None) -> None:
-        """Waits until the last frame is on the screen, and keeps what is seen.
-
-        With `clipboards` it also waits until each clipboard of that name holds its text.
-        """
-```
-
-In `rig/iterm2/driver/labs/term_scenarios/lab_session.py`, replace:
-
-```python
-        self._look(name, is_frame_shown)
-```
-
-with:
-
-```python
-        self._look(name, is_frame_shown, clipboards)
-```
-
-In `rig/iterm2/driver/labs/term_scenarios/lab_session.py`, replace:
-
-```python
-    def _look(self, name: str, is_expected: Callable[[list[str] | None], bool]) -> None:
-```
-
-with:
-
-```python
-    def _read_clipboard(self, name: str) -> str | None:
-        """Returns the text of the guest's clipboard or of tmux's buffer, or None if a run set neither."""
-        if name == "tmux":
-            return read_tmux_buffer(self.context.vm, self.session)
-        text = self.context.vm.read_guest_clipboard()
-        return None if text == UNTOUCHED_CLIPBOARD else text
-
-    def _look(
-        self,
-        name: str,
-        is_expected: Callable[[list[str] | None], bool],
-        clipboards: Mapping[str, str | None] | None = None,
-    ) -> None:
-```
-
-In `rig/iterm2/driver/labs/term_scenarios/lab_session.py`, replace:
-
-```python
-            self.looks[name] = {"rows": rows, "terminalState": None, "paneFlags": None}
-            return is_expected(rows) or None
-```
-
-with:
-
-```python
-            look: dict[str, object] = {"rows": rows, "terminalState": None, "paneFlags": None}
-            if clipboards is not None:
-                look["clipboards"] = {place: self._read_clipboard(place) for place in clipboards}
-            self.looks[name] = look
-            return (is_expected(rows) and look.get("clipboards") == clipboards) or None
-```
-
-In `rig/iterm2/driver/labs/term_scenarios/lab_session.py`, replace:
-
-```python
-            self.look_at_frame(str(step["value"]))
-            return
-        num_records = len(self.read_records())
-        getattr(self, f"_{step['action']}")(step.get("value"))
-```
-
-with:
-
-```python
-            self.look_at_frame(str(step["value"]), step.get("clipboards"))  # type: ignore[arg-type]
-            return
-        num_records = len(self.read_records())
-        getattr(self, f"_{str(step['action']).replace('-', '_')}")(step.get("value"))
-```
+In `take_step` forward `clipboards=step.get("clipboards")` on the existing
+call to `look_at_frame`. Retain all arguments that select the frame.
+When dispatching other actions, translate hyphens to underscores in
+the method name. Keep the count of earlier records before dispatch.
 
 In `rig/iterm2/driver/labs/term_scenarios/lab_session.py`, replace:
 
@@ -8519,22 +8320,11 @@ after a clean exit, an error or a panic. Between the two: pastes as one event,
 the background color, and the clipboard.
 ```
 
-In `crates/avandar-tui-term/README.md`, replace:
-
-```markdown
-There are no default features. The only dependency is crossterm 0.29, and Rust
-1.88 is required. The `mouse` feature adds a step that turns on mouse reporting
-through `ratatui-mouse`. macOS, Linux and Windows are supported.
-```
-
-with:
-
-```markdown
-There are no default features. The dependencies are crossterm 0.29 and, for its
-color type, ratatui 0.30 without its default features. Rust 1.88 is required.
-The `mouse` feature adds a step that turns on mouse reporting through
-`ratatui-mouse`. macOS, Linux and Windows are supported.
-```
+Update the existing dependency paragraph of `crates/avandar-tui-term/README.md`.
+Keep its platform-specific dependencies, Windows guidance, Rust floor
+and mouse feature description. Add ratatui 0.30 without defaults for
+the color type. Verify the paragraph against
+`cargo tree -p avandar-tui-term --target all --depth 1 -e normal`.
 
 In `crates/avandar-tui-term/README.md`, replace:
 
@@ -8707,6 +8497,10 @@ on catching an answer that comes late, which `take_late_background` returns. Suc
 an answer ends no wait: an app that waits for minutes at a time keeps its waits
 short for those two seconds, or draws the new theme with the next event.
 `BackgroundListener` is the same for an app with a loop of its own.
+
+In tmux 3.8 a query sent before the attached terminal has reported its
+color can be dropped. No late reply follows that query. After `None`
+inside tmux, ask again when the terminal is ready.
 
 Until `11;rgb:` is complete the keys may be a person's, so they are held for 50 ms
 at most and then given back. That is the longest an Esc can be late, and only
@@ -8905,7 +8699,7 @@ with:
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
-Expected: PASS, 128 tests and 8 documentation tests.
+Expected: PASS, all unit tests through Task 10 and at least 8 documentation tests.
 
 ```sh
 git add docs crates/avandar-tui-term
@@ -8924,7 +8718,7 @@ just lint-targets
 npm --prefix rig/xterm test
 ```
 
-Expected: every command exits 0. The crate has 128 tests and 8 documentation tests, and `npm test` includes the 32 of the laboratory. CI's Linux job lints with Rust 1.88, so run the second command once more as `cargo +1.88.0 clippy` with the same arguments. Fix what they report, then run all of them again.
+Expected: every command exits 0. Keep the recorded Rust and lab baselines, all new cases and at least 8 documentation tests. CI's Linux job lints with Rust 1.88, so run the second command once more as `cargo +1.88.0 clippy` with the same arguments. Fix what they report, then run all of them again.
 
 - [ ] **Step 3: Terminal layers**
 

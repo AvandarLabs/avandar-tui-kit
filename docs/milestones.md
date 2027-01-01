@@ -410,6 +410,9 @@ Engineering, which needs nobody:
 
 After a person authorizes publishing:
 
+- Verify ATK-69 before the first publication, including an early one.
+  On Windows restore the exact console mode at entry for each successive
+  guard, including a late retry and a caller already in raw mode.
 - One reviewed change before the first version commit. Every publishable
   package carries the workspace license (ATK-18), all release actions name
   commits (ATK-19), and only a verified squash can publish (ATK-21).
@@ -538,12 +541,20 @@ probe migration change the rig in that order.
 
 - `m3-term-guard` begins with ATK-25 and ATK-33. Keep the runner's usage
   status and complete diagnostics under load (ATK-38, delivered with
-  `m6-tasks-process`). Before input starts,
-  resolve ATK-30 with a diagnosed fix and 20 successful runs each under
-  parallel Orca tmux load and in iTerm2 full tmux.
+  `m6-tasks-process`).
+- After guard lands, the prerequisite in `m3-term-input` requires ATK-68
+  and ATK-72 before or with ATK-30. Before any input work, reproduce and
+  repair both lost replies. Match unchanged full tmux baselines in five
+  groups of four overlapping Orca probes and 20 serial iTerm2 VM probes.
+  Require background replies and both fences around the clipboard write.
 - `m3-term-input` resolves ATK-32 before the probe moves. Require a
   diagnosed fix and 20 consecutive plain iTerm2 VM probes with the full
   drag. Keep both sets of regression tests through the migration.
+- `m3-term-labs` retains the unchanged thirteen-way migration proof
+  including Windows CI. Only then measure ▼ and ◦ in all thirteen
+  configurations. Preserve the earlier answers and require one cell
+  everywhere for both marks before listing either in the widgets crate.
+  Recheck the evidence at the `m5-huckleberry-text-charts` pin.
 - Layers 1 to 7, with what the architecture spec's testing table asserts: the
   probe's answers match `rig/expected` in all thirteen configurations; every
   mode the guard set is reset after a clean exit, an error and a panic; each
@@ -694,7 +705,9 @@ M4.
   At an exact boundary the dots and their number align with the top of
   a bar of the same value. Verify this on the daily summary screen and
   preserve piped output. Check dashboard marks and their legend against
-  the measured glyphs.
+  the measured glyphs. On resize after the last-column motion, keep the
+  selected column and the window's left edge. Schedule ATK-56 and ATK-63
+  after plot adoption. Check any approved piped changes at the next pin.
 - Feature checks: no features, every feature.
 - huckleberry-cli's adoption merged, with its tests passing.
 - Docs: the spec, `architecture.md`, the recipes.
@@ -1013,6 +1026,8 @@ once to original graphemes. dif's selection in documents also needs the umbrella
   glyph check, and each opener's command line asserted per platform as a pure
   function, with nothing launched.
 - Feature checks: no features, `markdown`, `mouse`, every feature.
+  At opening, draw through the umbrella with defaults off and only
+  `document` selected. Get the theme through its `widgets` export.
 - dif and huckleberry-cli adoptions merged, with their tests passing.
 - Docs: the spec, `architecture.md`, and a crate README that credits wrapped
   crates honestly without naming personal source apps.
@@ -1393,8 +1408,8 @@ tag until the first building block has a real user, and that publishing to
 crates.io starts then. dif using `ratatui-mouse` at the end of M1 is that
 user, so **M2 makes the workspace ready to publish**. Whether and when the
 first release happens is a person's decision, and apps pin landed commits
-until then. Even an early first release waits for `m6-tasks-reaping` (ATK-34)
-and `m7-pty-render` (ATK-44).
+until then. Even an early first release waits for `m6-tasks-reaping` (ATK-34),
+`m7-pty-render` (ATK-44) and Windows mode restoration (ATK-69).
 
 | Milestone | Release | Done by |
 | --- | --- | --- |

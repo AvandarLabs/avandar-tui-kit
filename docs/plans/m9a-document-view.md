@@ -36,13 +36,17 @@ spec: [the survey](../specs/avandar-tui-document.md#the-survey),
 ## Before you start
 
 Follow the [toolkit checks](README.md#toolkit-checks) on the prepared base.
-This slice needs `m4-style` and `m4-style-corrections`. Stop before the
-survey until ATK-37 is on main. Require the named flag and differential
-tests to pass, including the split at byte 7.
+Both `m4-style` and `m4-style-corrections` have landed. Check selection
+contrast (ATK-35), the split flag at byte 7 and the seeded differential
+cases (ATK-37) on this checkout before the survey. Require all three
+named tests to run and pass.
 
 ```sh
 test ! -e docs/plans/m4-style-corrections.md || exit 1
-git grep -q 'fn drawn_flag_owns_one_range' -- crates/avandar-tui-widgets/src/style || exit 1
+cargo +1.88.0 --version || exit 1
+for name in near_black_bands_meet_contrast drawn_flag_owns_one_range portable_rows_match_the_seeded_reference; do
+  git grep -q "fn $name(" -- crates/avandar-tui-widgets/src/style || exit 1
+done
 cargo test --locked -p avandar-tui-widgets --lib style:: || exit 1
 grep -c 'pub struct WrappedRow' crates/avandar-tui-widgets/src/style/wrap.rs   # 1
 grep -c '^avandar-tui-widgets = { path' Cargo.toml                             # 1
@@ -84,7 +88,7 @@ impl WrappedRow {
 
 impl Theme {
     pub const fn from_palette(palette: Palette) -> Self;
-    pub fn from_background(background: Option<Color>, has_no_color: bool) -> Self;
+    pub fn from_background(background: Option<Color>, is_color_disabled: bool) -> Self;
     pub const fn palette(&self) -> Palette;
     pub const fn style(&self, role: Role) -> Style;
 }
@@ -434,7 +438,8 @@ Paths without a directory of their own start at `crates/avandar-tui-document/`.
 - **No type of `pulldown-cmark` in a public signature.**
 - The crate stays `publish = false`, out of the umbrella, and out of the crate
   table in the root `README.md`. `m9a-document-open` changes all three.
-- `docs/decisions.md` is edited by one slice at a time: rebase before Task 1.
+- Coordinate the survey entry in `docs/decisions.md` before Task 1.
+  Keep the reviewed base and preserve all landed decisions when integrating.
 - The compiler names private functions that nothing calls yet after Tasks 2, 3
   and 4. Each is called by the next tasks, and none is left after Task 5.
 
@@ -464,13 +469,14 @@ Question 8 was answered from release dates only, so read the issues as well.
 Run:
 
 ```sh
+set -o pipefail
 for name in ratatui-textarea tui-textarea edtui rat-text modalkit-ratatui \
   ratatui-code-editor tui-markdown ratatui-markdown tui-scrollview tui-logger \
   tui-textarea-2; do
-  cargo info "$name" 2>/dev/null | grep -E '^(version|license|rust-version|repository):' | paste -sd' ' -
+  cargo info "$name" | grep -E '^(version|license|rust-version|repository):' | paste -sd' ' - || exit 1
 done
 for words in "ratatui editor" "ratatui viewer" "ratatui pager" "ratatui markdown"; do
-  cargo search --limit 30 "$words"
+  cargo search --limit 30 "$words" || exit 1
 done
 ```
 
@@ -487,27 +493,34 @@ use. Give it a row in Step 5.
 Run:
 
 ````sh
-export SURVEY="${TMPDIR:-/tmp}/document-survey"
-mkdir "$SURVEY"
+SURVEY="$(mktemp -d "${TMPDIR:-/tmp}/document-survey.XXXXXXXX")" || exit 1
+export SURVEY
 cat > "$SURVEY/survey.sh" <<'SCRIPT'
 #!/usr/bin/env bash
 # One throwaway project per candidate: does it build on Rust 1.88 next to
 # ratatui 0.30 and crossterm 0.29, and with which copies of them?
-set -u
+set -euo pipefail
 survey="$1"
 export CARGO_TARGET_DIR="$survey/target"
 while read -r name version flags; do
   project="$survey/$name"
-  cargo init --quiet --vcs none --lib --name "probe-$name" "$project"
+  cargo init --quiet --edition 2024 --vcs none --lib --name "probe-$name" "$project"
+  sed -i.bak '/^edition = /a\
+rust-version = "1.88"
+' "$project/Cargo.toml"
   (
     cd "$project" || exit 1
     cargo add --quiet ratatui@0.30 --no-default-features
     cargo add --quiet crossterm@0.29
+    # Allow the exact candidate into the manifest even when it declares
+    # a newer compiler. The unmodified 1.88 check below judges the build.
     # shellcheck disable=SC2086
-    cargo add --quiet "$name@=$version" $flags
+    cargo add --quiet --ignore-rust-version "$name@=$version" $flags
     if cargo +1.88.0 check --quiet 2>"$survey/$name.log"; then builds=yes; else builds=no; fi
-    copies="$(cargo tree --prefix none --format '{p}' | cut -d' ' -f1,2 | grep -E '^(ratatui|crossterm) v' | sort -u | paste -sd, -)"
-    crates="$(cargo tree --prefix none --format '{p}' | cut -d' ' -f1,2 | sort -u | wc -l | tr -d ' ')"
+    cargo tree --locked --prefix none --format '{p}' > "$survey/$name.tree"
+    grep -F "$name v$version" "$survey/$name.tree" >/dev/null || exit 1
+    copies="$(cut -d' ' -f1,2 "$survey/$name.tree" | grep -E '^(ratatui|crossterm) v' | sort -u | paste -sd, -)"
+    crates="$(cut -d' ' -f1,2 "$survey/$name.tree" | sort -u | wc -l | tr -d ' ')"
     echo "$name $version | builds on 1.88: $builds | $copies | $crates crates"
   )
 done <<'CANDIDATES'
@@ -524,8 +537,13 @@ tui-logger 0.18.3 --features crossterm
 tui-textarea-2 0.14.1
 CANDIDATES
 SCRIPT
-bash "$SURVEY/survey.sh" "$SURVEY"
+bash "$SURVEY/survey.sh" "$SURVEY" || exit 1
 ````
+
+Check the named candidate appears at its intended version in each tree.
+An unavailable registry, failed setup or dependency listing is inconclusive.
+Read the compiler log before attributing a failure to the Rust floor.
+Use another fresh directory if the survey has to be repeated.
 
 Expected: one line per candidate. `tui-textarea` brings ratatui 0.29 and
 crossterm 0.28 along. `ratatui-code-editor` and `ratatui-markdown` do not build
@@ -546,6 +564,7 @@ cat > "$SURVEY/probe/Cargo.toml" <<'FILE'
 name = "probe"
 version = "0.0.0"
 edition = "2024"
+rust-version = "1.88"
 
 [workspace]
 
@@ -747,7 +766,7 @@ fn main() {
 }
 FILE
 for editor in textarea edtui rat_text; do
-  (cd "$SURVEY/probe" && cargo +1.88.0 run --quiet --bin "$editor")
+  (cd "$SURVEY/probe" && cargo +1.88.0 run --quiet --bin "$editor") || exit 1
 done
 ````
 
@@ -2900,6 +2919,18 @@ fn assert_widget_draws_its_lines(
 
 #[test]
 fn the_widget_draws_its_lines_at_every_size() {
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(5, 1)).unwrap();
+    let text = Document::from_text(format!("界{FAMILY}X"));
+    let mut state = common::create_view_without_cursor(text, 5, 1);
+    let theme = dark_theme();
+    terminal
+        .draw(|frame| frame.render_widget(state.to_widget_mut(&theme), frame.area()))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(0, 0)].symbol(), "界");
+    assert_eq!(buffer[(2, 0)].symbol(), common::FIRST_PERSON);
+    assert_eq!(buffer[(4, 0)].symbol(), "X");
+
     let document = styled_document();
     let mut settings = DocumentSettings::default();
     settings.has_cursor = false;
@@ -8122,6 +8153,9 @@ published and not in the umbrella until opening files is in it.
 Run:
 
 ```sh
+cargo test --locked -p avandar-tui-document --all-features --test copying the_document_widens_only_the_final_copy
+cargo test --locked -p avandar-tui-document --all-features --test rows_as_lines
+cargo +1.88.0 test --locked -p avandar-tui-document --all-features
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
@@ -8130,7 +8164,9 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-document` has 122 tests and 2 doc tests, and
+Require named passes for `the_document_widens_only_the_final_copy`,
+`document_cells_follow_graphemes` and `the_widget_draws_its_lines_at_every_size`.
+Expect at least 122 tests and 2 doc tests with all features, and
 `check-features.sh` checks it with no feature, `markdown`, `mouse` and all. If
 one fails, fix what it reports, then run all of them again.
 
@@ -8158,8 +8194,8 @@ run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 
 gh run watch "$run" --exit-status
 ```
 
-Expected: every job succeeds, and the Windows job shows the 122 tests of
-`avandar_tui_document`.
+Expected: every job succeeds, and the Windows job includes all three named
+regressions for `avandar-tui-document`.
 
 Landing gives `m9a-document-open` its base. No app uses the crate before that
 slice has landed too.

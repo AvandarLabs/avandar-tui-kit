@@ -335,12 +335,16 @@ for agents. This crate's share of the
 [platform row](architecture.md#platform-policy) is finding the program and
 running a `.cmd`.
 
+For `m7-pty-pane`, resolve the child directory to an absolute path before
+looking up the program. Return `MissingDirectory` if it remains relative,
+including drive-relative paths on Windows.
+
 `spawn` checks the directory and finds the program itself, because
 `portable-pty` replaces a missing directory with the home directory and
 reports a missing program only as text. The search reads the `PATH` the child
 will have, skips empty and relative entries, and hands an absolute path on. On
 Windows it tries the name as given when it has an extension, then each
-extension in `PATHEXT` (`.COM;.EXE;.BAT;.CMD` when unset). There it also reads
+extension in `PATHEXT` (`.COM;.EXE;.BAT;.CMD` if no extension is supplied or usable). There it also reads
 in the file's header whether the program is one for a console. One that is not,
 or whose header cannot be read, is `Unsupported`:
 [containment](#windows-a-job-before-the-first-instruction) depends on it.
@@ -626,9 +630,8 @@ impl PaneEnvironment {
     #[must_use]
     pub fn cleared() -> Self;
 
-    /// Everything the app has. Secrets included, so an app asks for it by
-    /// name, and leaves variables out with
-    /// [`PaneEnvironment::with_excluded_names`].
+    /// Inherits the parent environment, including secrets, subject to the
+    /// pane’s reserved names and [`PaneEnvironment::with_excluded_names`].
     #[must_use]
     pub fn inherited() -> Self;
 
@@ -690,8 +693,14 @@ pub const DEFAULT_ENVIRONMENT_PREFIXES: &[&str];
   as `LC_TERMINAL`, passes only when the app allows it.
 - `portable-pty` adds `SHELL` on Unix even when it was left out. The
   docs say so.
-- The child gets exactly the resolved list. On Windows the crate clears what
-  `portable-pty` would add from the registry.
+- In `m7-pty-pane`, `resolve` leaves out parent names beginning with
+  `AVANDAR_TUI_PTY_` in either mode, even when allowed explicitly.
+  Apply the platform comparison above. Values the app sets with
+  `with_variable` still take precedence. A launch replaces only the
+  transport names it actually uses.
+- On Windows start with the resolved list, clear registry additions and
+  apply the script rules below when applicable. Descendants can inherit
+  the resulting values.
 - `NUL` in a name, a value or an argument is `Unsupported`. So is `=` in a
   name or an empty name.
 
@@ -773,8 +782,8 @@ impl Pane {
     #[must_use]
     pub fn size(&self) -> Size;
 
-    /// Changes the size of the screen and tells the child. `false` when the
-    /// size was already this one, so it can be called on every frame. Less
+    /// Changes the screen size and tells the child. Returns `false` for
+    /// an unchanged size with no pending notification. Less
     /// than 2 columns or 2 rows counts as 2.
     ///
     /// # Errors
@@ -805,7 +814,10 @@ impl Pane {
   with the cursor.
 - **Order of a resize.** The screen changes first, then the child is told,
   outside the screen's lock. On Windows, telling the console can wait for
-  output to be read, and the reader needs that lock.
+  output to be read, and the reader needs that lock. If notification
+  fails, keep it pending for this child. Retry even on an equal size.
+  Once it succeeds, the next equal size returns `false` without another
+  notification. A new child never inherits this pending work.
 - **Narrowing across a wide character.** Check the new edge on live rows of
   both grids, including the one hidden by mode 47 or 1049. Clear only a wide
   lead whose second cell would be cut off. Use a temporary decoder with the
@@ -955,6 +967,18 @@ A **look** answers "what is left?" with two sources:
 | --- | --- | --- |
 | The process list | `/bin/ps -A -o pid=,pgid=,stat=` with an empty environment, and `getsid` for each process | `/proc/<pid>/stat`: state, group and session |
 | The group test, signal 0 to the child's group | "Not permitted" means that no member can be signalled: only the ended child is left, or members of another user | Succeeds for an ended child alone, so it proves nothing |
+
+For a complete Linux list require a readable session leader and PID 1.
+For visibility across users, accept a different owner of PID 1 or an
+effective UID of zero. Otherwise inspect the last mount for `/proc` in
+`/proc/self/mounts`. Absent `hidepid`, `0`, `off`, `1` and `noaccess`
+allow enumeration. For `2` or `invisible` require the mount's exempt
+group (default 0) among the effective or supplementary groups and a
+full identity map in `/proc/self/gid_map`. An unknown setting or missing
+required evidence means uncertain. Only a vanished entry can be skipped.
+An unreadable live entry or an expired deadline is uncertain even if
+enumeration was allowed. The pane keeps the two looks and group check,
+including after drop.
 
 | What a look finds, once the child was seen to end | Means |
 | --- | --- |
@@ -1335,6 +1359,18 @@ measurement wrote the command line itself. `portable-pty` does not allow that:
 it quotes every argument it is given, which destroys quotes meant for
 `cmd.exe`.
 
+For scripts, convert a verbatim local drive path to its ordinary
+absolute form only when both identify the same object. Check both the
+script and its working directory. Return `Unsupported` before spawning
+for a lossy conversion or a working directory still beginning with `\\`.
+
+Add `NoDefaultCurrentDirectoryInExePath=1` to a script's environment
+only when the name is absent under Windows comparison. Preserve existing
+values, including `0`. Its presence skips implicit current-directory
+lookup in `cmd.exe`. An explicit `.\` or an entry in `PATH` still applies.
+This default is inherited by descendants and does not apply to direct
+native launches.
+
 So the command line does not travel as an argument:
 
 1. The program is found, and its extension is `.cmd` or `.bat`.
@@ -1348,7 +1384,9 @@ So the command line does not travel as an argument:
 
 `cmd.exe` replaces the variable once and does not look for variables in the
 result, so a percent sign needs no escaping here. `/V:OFF` keeps `!` literal
-even where the registry turned delayed expansion on.
+even where the registry turned delayed expansion on. These rules cover
+delivery to the script. The script can reparse `%*`, including in
+`set ARGS=%*`, or replace `!NAME!` if it enables delayed expansion.
 
 | Argument | Result |
 | --- | --- |
@@ -1594,7 +1632,7 @@ the Windows and Linux targets. CI checks no features, `mouse`, and all.
 | P3 | pane | A paste of two lines, with `bracketed-paste` | One marked paste with both lines, and nothing outside the markers | X T O I W |
 | P4 | pane | The same with a child that never asks, and `--paste-wait 1000`, 10 s in iTerm2, measured from the `start` record | Nothing until the wait is over, then both lines typed | X T O I W |
 | P5 | pane | `--ask` | Each answer arrives, the split one too. On Windows only position and device: the console keeps the color questions. | X W |
-| P6 | pane | The window changes size | The child logs the new size, once for each change of the window. iTerm2 passes several sizes on the way, and the last one counts. | X T I W |
+| P6 | pane | The window changes size | The child logs the new size, once for each change of the window. Check the final size in iTerm2 after intermediate changes. On a height reduction keep the cursor row visible and append displaced rows once, in order, to history. Record the console's post-resize output on Windows. | X T I W |
 | P7 | pane | `w` with a 400 ms wait, `w` again and a key typed meanwhile | The records of each sequence at least 400 ms apart, the second sequence after the first, the key last, two results `Written` | X W |
 | P8 | pane | `w`, and the child ends during the wait | One `PartlySent`, one `NotSent` for the sequence behind it | X W |
 | P9 | pane | `r` | The first child's rows are still there, the second logs `ready` | X W |

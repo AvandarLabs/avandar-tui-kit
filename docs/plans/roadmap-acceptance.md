@@ -162,6 +162,13 @@ unix abandoned_runs_collect_once_when_listing_is_unavailable
 unix a_live_owner_or_conflicting_evidence_keeps_retries
 unix macos_signal_requires_an_independent_recheck
 every average_dots_follow_exact_boundaries
+every a_marker_above_the_line_raises_the_axis
+every a_dashed_point_that_stands_alone_is_drawn_at_every_size
+every a_chart_draws_with_the_umbrella_theme
+every a_document_draws_with_the_umbrella_theme
+every the_widget_draws_its_lines_at_every_size
+every a_second_query_works_when_the_first_never_gets_an_answer
+every a_character_is_covered_exactly_when_it_was_measured_as_one_cell
 every near_black_bands_meet_contrast
 every drawn_flag_owns_one_range
 every portable_rows_match_the_seeded_reference
@@ -181,7 +188,7 @@ every no_line_comes_after_the_report_that_says_settled
 every a_drop_waits_for_all_work_that_notices
 every cancelling_a_finished_result_runs_its_panic_hook_here
 every a_replacement_keeps_one_cell_at_every_byte_split
-every a_narrower_screen_may_cut_a_wide_character_on_either_screen
+every a_narrower_screen_empties_a_cut_wide_character_and_stays_usable
 every a_shrink_keeps_a_split_command_and_origin_relative_positioning
 every a_shrink_without_a_cut_keeps_both_edges_and_saved_cursors
 every a_copy_reads_the_replacement_and_the_next_column
@@ -232,19 +239,28 @@ eight crates and the umbrella.
 - [ ] **Step 2: One feature brings one crate's dependencies**
 
 ```sh
+set -o pipefail
 list_packages() {
-  cargo tree --quiet -p avandar-tui-kit --no-default-features --features "$1" \
+  cargo tree --locked --quiet -p avandar-tui-kit --no-default-features --features "$1" \
     --edges normal --target all --prefix none | cut -d ' ' -f 1 | sort -u
 }
-list_packages charts > "$EVIDENCE/charts.txt"
-list_packages mouse > "$EVIDENCE/mouse.txt"
-grep -xE 'vt100|vte|portable-pty|pulldown-cmark|tokio|clap|clap_builder' "$EVIDENCE/charts.txt"
-grep -xE 'vt100|vte|portable-pty' "$EVIDENCE/mouse.txt"
-grep -c . "$EVIDENCE/charts.txt" "$EVIDENCE/mouse.txt"
+for feature in charts document; do
+  cargo test --locked -p avandar-tui-kit --no-default-features \
+    --features "$feature" --test "$feature" || exit 1
+  list_packages "$feature" > "$EVIDENCE/$feature.txt" || exit 1
+  grep -x avandar-tui-widgets "$EVIDENCE/$feature.txt" || exit 1
+  if grep -xE 'vt100|vte|portable-pty|pulldown-cmark|tokio|clap|clap_builder' "$EVIDENCE/$feature.txt"; then
+    exit 1
+  fi
+done
+list_packages mouse > "$EVIDENCE/mouse.txt" || exit 1
+if grep -xE 'vt100|vte|portable-pty' "$EVIDENCE/mouse.txt"; then exit 1; fi
+grep -c . "$EVIDENCE"/{charts,document,mouse}.txt
 ```
 
-Expected: neither `grep -x` prints anything. The last line prints the two
-counts, for the record.
+Require both umbrella drawing tests to pass using the theme they
+re-export. Expect two widget matches, no excluded packages and three
+counts. The document parser requires `markdown`.
 
 - [ ] **Step 3: See that the check can fail**
 
@@ -276,6 +292,15 @@ app. With 10, 8, 6, 8 in five plot rows, expect 10.0 on the first row,
 8.0 and the dots on the second. Require the integer comparison across
 exact boundaries and their neighbors, unchanged piped bytes for the
 correction, and measured screen marks and legend in the stripe panel.
+Verify that the unchanged probe migration passed first, including
+Windows CI. Check the subsequent U+25BC and U+25E6 measurements at
+the text-chart pin. Each must be one cell in all thirteen answers.
+Check the same pin through plots and table adoption. After a jump
+to the last column at 20 cells, widening to 200 keeps that column
+alone until a move left reveals its neighbor. For ATK-56 and ATK-63,
+check the first pin that includes each change against the approved
+curve differences. Require a separate zero-difference comparison for
+the feature. Keep deferred repairs separate from adoption evidence.
 
 Check the pane evidence by task. For ATK-50 require marker-free error
 formatting with retrievable sources. Check Linux visibility, the failed
@@ -287,8 +312,15 @@ split and the three limits in `docs/pty.md`. Require the Brain adoption's
 delayed-observer and tiny-screen results (BR-63 and BR-64), including
 continued input and the panel and reply text at two columns.
 
-Check the MS-3 evidence first. ATK-30 must have the cause and 20 passes
-per tmux path. ATK-32 must have the cause and 20 consecutive direct VM
+Check the MS-3 evidence first. Require ATK-68 split and incomplete
+reply tests and the ATK-72 lost-status regression before or with
+ATK-30. Require a diagnosis and a failing then passing test for each
+lost reply, five groups of four overlapping Orca full tmux runs and
+20 serial full tmux iTerm2 VM runs on one revision. All 40 must match
+unchanged baselines and include the expected replies, including both
+clipboard fences on iTerm2. Check that a frozen initial frame fails
+both the drained and copied scenarios. ATK-32 must have the cause and
+20 consecutive direct VM
 passes. A recurrence reopens the affected check. Save fresh evidence for
 `KIT` below. Use a subshell for each block so a failing pipe stops the
 block without losing the evidence directory variable. Stop at any failure.
@@ -575,8 +607,10 @@ Expected: `searched` and nothing else.
 - [ ] **Step 5: The bugs and the changes on purpose have their tests**
 
 One or more lines per bug that brain's [inventory](../inventory/brain.md) lists
-(item 7), and per row of "Behavior that changes on purpose" (item 8). Each test failed before the slice
-that added it: the slice's own red step showed that.
+(item 7), and per row of "Behavior that changes on purpose" (item 8).
+Check the original failure for each repair. For preserved behavior,
+including the table's left edge, require the same result before and
+after the switch. Use the pin comparisons above for later chart repairs.
 
 ```sh
 while read -r app test; do
@@ -680,6 +714,7 @@ huckleberry-cli a_picture_in_a_name_is_plain_on_a_screen_and_as_typed_in_a_pipe
 huckleberry-cli a_shared_heading_is_cut_only_where_it_does_not_fit_and_says_so
 huckleberry-cli a_shared_heading_that_fits_exactly_stays_whole
 huckleberry-cli the_table_in_a_pipe_is_byte_for_byte_what_it_always_was
+huckleberry-cli visible_edge_shortcuts_keep_the_rendered_window_and_vertical_scroll
 huckleberry-cli the_hours_beside_the_stripes_end_in_one_column
 huckleberry-cli a_note_breaks_between_words_on_every_panel_that_has_room_for_them
 huckleberry-cli the_lines_between_columns_take_the_color_of_their_day
@@ -893,7 +928,7 @@ check. The criteria are in [`specs/roadmap.md`](specs/roadmap.md#integrated-acce
 | # | What was checked | Shown by | Result |
 | --- | --- | --- | --- |
 | 1 | All eight crates and the umbrella can be published, together, with nothing published | `cargo publish --workspace --dry-run`: 9 packages. CI run `<run>`. | Holds |
-| 2 | `charts` alone compiles no emulator, pseudo-terminal library, markdown parser, async runtime or command-line parser, and `mouse` alone no emulator | `cargo tree`: `<count>` and `<count>` packages, none of them named above | Holds |
+| 2 | `charts` and `document` each supply the drawing theme alone, with no emulator, pseudo-terminal library, markdown parser, async runtime or command-line parser. `mouse` alone brings no emulator. | Drawing tests passed. `cargo tree` counts for charts, document and mouse are `<count>`, `<count>` and `<count>`. | Holds |
 | 3 | Every feature compiles alone and all compile together, on three platforms, at Rust 1.88 | CI run `<run>` | Holds |
 | 4 | `mouse_lab`, `term_lab`, `pane_lab`, `widget_lab` and `document_lab` pass in their supported configurations | xterm.js CI run `<run>`. Orca `<version>` direct for all five, plus stock and full tmux for term, widget and document. iTerm2 `<version>` direct, stock and full for all five. All 13 probe baselines matched. | Holds |
 | 5 | No lab leaves a terminal mode set, and a cleanup that reports success leaves no process | The labs' own records, and `<count>` named tests on three platforms in CI run `<run>` | Holds |

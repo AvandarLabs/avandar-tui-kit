@@ -20,7 +20,9 @@
 `m3-term-input` and the cause, regression test and 20 consecutive
 complete direct iTerm2 VM passes recorded with the task. Set `ATK32_FIX`
 to the landed fix revision and check `git merge-base --is-ancestor "$ATK32_FIX" HEAD`.
-Confirm the ATK-30 color checks still pass. Stop on missing evidence or
+Confirm the ATK-68 reply tests, ATK-72 exit regression and ATK-30
+color checks still pass. Keep the separate evidence for five overlapping
+quartets in Orca and 20 serial VM runs, including both palette fences. Stop on missing evidence or
 a recurrence. Carry any probe-side fixes and regression tests into the
 example or their replacement modules before deleting the old files.
 
@@ -29,11 +31,13 @@ Follow the [toolkit checks](README.md#toolkit-checks) first, including the lab s
 `m3-term-input` has landed, and with it every scenario of `term_lab`:
 
 ```sh
-cargo test -p avandar-tui-term --all-features 2>&1 | grep '^test result'
+cargo test --locked -p avandar-tui-term --all-features || exit 1
 ls crates/avandar-tui-term/src/input crates/avandar-tui-term/src/clipboard
 ```
 
-Expected: `128 passed` and `8 passed`, then the files of both modules.
+Compare unit and documentation results with the landed input totals on
+this platform. Require the lost-query and late-answer tests to pass
+separately, plus both module listings.
 
 `m4-style` has landed. The umbrella has its crate, and `rig/expected` has an answer for each of its glyphs:
 
@@ -109,6 +113,7 @@ What other slices build on:
 | `examples/capability_probe/widths.rs` | Create | The width samples, without their tests |
 | `examples/capability_probe/{main,raw_queries,guards,background,interactive}.rs` | Create | The program, questions to the terminal, the two guards of a run, the color, and the event loop |
 | `rig/probe/` | Delete | |
+| `rig/width-samples.json`, `rig/expected/*.json`, `crates/avandar-tui-widgets/src/style/glyph.rs` | Extend after migration | Two measured dashboard markers only |
 | `rig/checks/tests/width_samples.rs` | Create | The samples are a valid catalog, the same one as in `rig/width-samples.json` |
 | `rig/checks/Cargo.toml`, `rig/checks/src/cmd_shim.rs`, `rig/checks/tests/{expected_baselines,m0_docs_invariants,windows_runner_cli}.rs` | Change | The probe's new place |
 | `rig/xterm/src/labs/capability_probe.mjs`, `rig/xterm/test/mouse.test.mjs`, `rig/orca/test/run_lab.test.mjs` | Change | The package the probe is built from |
@@ -120,7 +125,8 @@ What other slices build on:
 
 [`CLAUDE.md`](../../CLAUDE.md), [`docs/rules/rust.md`](../rules/rust.md) and [`docs/rules/tui.md`](../rules/tui.md) hold. Beyond them:
 
-- **No file in `rig/expected` changes.** The new probe has to get the recorded answers. A difference is a mistake in the probe.
+- **Keep the catalog and baselines unchanged through Task 5.** Record
+  every comparison before Task 6 adds just two width results per file.
 - **The probe keeps its command line and its records.** Two things nothing reads are gone: the record of a color has no `channels`, and what a guard writes is no `write` record any more.
 - **Raw answers stay in the example.** crossterm hides them from an app, and no app needs them.
 - **`git mv` for every file that moves**, so that its history stays with it.
@@ -2552,7 +2558,7 @@ git add rig/checks
 git commit -m "test(rig): look for the probe in the crate it belongs to"
 ```
 
-### Task 5: Finish
+### Task 5: Prove the migration
 
 **Files:**
 
@@ -2713,7 +2719,7 @@ This is the proof the crate waited for. `capability_probe` compares its answers 
 | --- | --- |
 | `xterm-macos`, `xterm-tmux-stock-macos`, `xterm-tmux-full-macos` | Block A |
 | `xterm-linux`, `xterm-tmux-stock-linux`, `xterm-tmux-full-linux` | Block B |
-| `xterm-windows` | CI, in Step 5 |
+| `xterm-windows` | CI, in Step 4 |
 | `orca`, `orca-tmux` | Block C |
 | `iterm2`, `iterm2-tmux-stock`, `iterm2-tmux-full`, `iterm2-tmux-cc` | Block D |
 
@@ -2771,19 +2777,141 @@ Passes when the four comparisons report no difference and the other commands exi
 
 A probe that differs from its file is wrong, not the file. `expected_compare.mjs` names the field, and the section of that name in `probe_sections.rs` asks for it.
 
-- [ ] **Step 4: Remove this plan**
+- [ ] **Step 4: Keep the migration proof, including Windows**
+
+Retain this plan. Save the revision, the catalog, the thirteen baseline
+files and the comparison logs separately from the next task. Set
+`BASE` to the reviewed revision before this slice. Use the approved CI path
+for this branch. Select the run for this exact revision.
+
+```sh
+git diff --exit-code "${BASE:?set the reviewed base}" HEAD -- rig/expected rig/width-samples.json || exit 1
+export MIGRATION="$(git rev-parse HEAD)"
+gh run list --workflow ci.yml --commit "$MIGRATION" --json databaseId,headSha,status
+```
+
+Set `RUN` to its ID. Require all jobs to succeed and the Windows job to
+show the moved probe matched `xterm-windows.json`.
+
+```sh
+test "$(gh run view "$RUN" --json headSha --jq .headSha)" = "$MIGRATION" &&
+  gh run watch "$RUN" --exit-status &&
+  just windows --run-id "$RUN" --output-dir "target/windows-ci/$MIGRATION"
+```
+
+Do not start Task 6 until that proof and every unchanged comparison in
+Step 3 are available. A new measurement cannot replace this evidence.
+
+### Task 6: Measure the two dashboard markers
+
+- [ ] **Step 1: Collect the two new widths separately**
+
+Keep the migration revision reachable. First use a measurement commit
+that adds only these samples at the end of the moved probe's
+`run_widths_section` loop. Keep the normalizer, expected files, shared
+catalog, widget list and all assertions intact for this run. This lets
+the Windows job reach the real probe before checking in any widths.
+
+In `examples/capability_probe/probe_sections.rs` replace
+`for sample in WIDTH_SAMPLES {` with the following, retaining the body.
+
+```rust
+    let markers = [
+        crate::widths::WidthSample {
+            name: "black_down_triangle",
+            category: "toolkit_glyph",
+            text: "\u{25BC}",
+        },
+        crate::widths::WidthSample {
+            name: "white_bullet",
+            category: "toolkit_glyph",
+            text: "\u{25E6}",
+        },
+    ];
+    for sample in WIDTH_SAMPLES.iter().chain(&markers) {
+```
+
+```sh
+cargo fmt --all --check
+git add crates/avandar-tui-term/examples/capability_probe/probe_sections.rs
+git commit -m "test(term): measure the two dashboard markers"
+export MEASUREMENT="$(git rev-parse HEAD)"
+```
+
+Run each Task 5 Step 3 probe separately and collect the raw reports
+in a fresh directory for this revision. For Blocks C and D insert `tee`
+before each comparison. For Blocks A and B keep the new
+`capability_probe/report.json` for each mode. Check the failing output
+of each command before starting the next configuration. The old comparator must report
+exactly two added keys under `widths.samples`. Record this as a failing
+comparison. Any other difference stops the run. Collect Windows on the
+same revision through CI. Set `RUN` to its new ID and download
+its report even when the comparison fails.
+
+```sh
+test "$(gh run view "$RUN" --json headSha --jq .headSha)" = "$MEASUREMENT" &&
+  gh run download "$RUN" -n windows-event-logs -D "target/windows-ci/$MEASUREMENT" || exit 1
+node rig/xterm/src/expected_compare.mjs \
+  "target/windows-ci/$MEASUREMENT/labs/capability_probe/report.json" \
+  rig/expected/xterm-windows.json
+```
+
+Require both new values to be exactly 1 in each actual report, including
+both Orca tmux modes. Keep all reports. A missing reading blocks this
+task. If either marker takes another width, stop for a decision. Keep
+the printed markers and legend intact.
+
+- [ ] **Step 2: Record only proven answers**
+
+Restore the ordinary loop. Append these same entries to `WIDTH_SAMPLES`
+in `examples/capability_probe/widths.rs`.
+
+```rust
+    sample("black_down_triangle", "toolkit_glyph", "\u{25BC}"),
+    sample("white_bullet", "toolkit_glyph", "\u{25E6}"),
+```
+
+Append the matching objects to `rig/width-samples.json`.
+
+```json
+[
+  { "name": "black_down_triangle", "category": "toolkit_glyph", "code_points": ["25BC"] },
+  { "name": "white_bullet", "category": "toolkit_glyph", "code_points": ["25E6"] }
+]
+```
+
+Append the two observed widths under `widths.samples` in each of the
+thirteen expected files. Compare every saved report with its file again
+using `expected_compare.mjs`. Require zero differences. Verify no prior
+answer or sample moved or changed.
+
+```sh
+git diff "$MIGRATION" -- rig/width-samples.json rig/expected
+cargo test --locked -p rig-checks --test width_samples --test expected_baselines
+cargo test --locked -p avandar-tui-widgets --test measured_glyphs
+```
+
+The rig tests must pass. The widget test must fail on an unlisted
+one-cell marker. Add only `'▼'` and `'◦'` to the punctuation and markers
+in `crates/avandar-tui-widgets/src/style/glyph.rs`. Rerun both test
+commands and require success.
+
+- [ ] **Step 3: Verify the final catalog and finish**
+
+```sh
+git add crates/avandar-tui-term/examples/capability_probe \
+  crates/avandar-tui-widgets/src/style/glyph.rs rig/width-samples.json rig/expected
+git commit -m "feat(widgets): list the two measured dashboard markers"
+```
+
+Repeat Task 5 Steps 2 to 4 on the final revision, comparing to the
+extended answers. In place of the unchanged-file check verify the only
+additions since `MIGRATION` are those two samples and their results.
+Keep the original revision and evidence separate. Require all thirteen
+comparisons and CI to pass. Only then remove the plan and require CI
+on the final branch head before landing.
 
 ```sh
 git rm docs/plans/m3-term-labs.md
 git commit -m "docs: remove the finished m3-term-labs plan"
 ```
-
-- [ ] **Step 5: Push and wait for CI**
-
-```sh
-git push -u origin HEAD
-run=$(until gh run list --commit "$(git rev-parse HEAD)" --event push --limit 1 --json databaseId --jq '.[0].databaseId' | grep .; do sleep 2; done)
-gh run watch "$run" --exit-status
-```
-
-Expected: every job succeeds. The Windows job is where the new probe meets the console for the first time, and it completes the thirteen. The slice has landed when `main` has these commits, and the crate is complete.

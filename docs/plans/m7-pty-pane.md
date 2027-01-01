@@ -304,7 +304,7 @@ longer tests has them in `<module>/tests.rs`.
 | `src/shutdown/unix.rs`, `src/shutdown/unix/process_list.rs`, `src/shutdown/unix/process_list/*.rs` | Create | Sessions, signals and the process list |
 | `src/shutdown/windows.rs` | Create | Two jobs and the console |
 | `src/error.rs`, `src/lookup/cmd_shim/tests.rs` | Change | Error formatting and marker checks before Task 3 (ATK-50) |
-| `docs/specs/avandar-tui-pty.md` | Change | Launch rules, Linux visibility, resize retries and P6 after encoding lands |
+| `docs/specs/avandar-tui-pty.md` | Verify | Launch rules, Linux visibility, resize retries and P6 |
 | `src/lookup.rs`, `src/screen.rs` | Change | One mark each for what a platform or this slice does not use |
 | `tests/lifecycle.rs`, `tests/input.rs`, `tests/shutdown.rs`, `tests/unix.rs` | Create | Real children in a pane, through the public API |
 | `examples/pane_lab.rs`, `examples/pane_lab/*.rs` | Create | A pane and a status line |
@@ -8196,6 +8196,9 @@ In `crates/avandar-tui-pty/src/lib.rs`, replace:
 ```rust
 //! The parts here need no child. They are the bytes a child gets, the variables
 //! it starts with, its screen, and what follows when it ends.
+//!
+//! Built on `vt100`, which turns output into a screen. The crate cannot start a
+//! child yet.
 ```
 
 with:
@@ -8219,6 +8222,8 @@ with:
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! Built on `vt100`, which turns output into a screen.
 ```
 
 In `crates/avandar-tui-pty/src/lib.rs`, replace:
@@ -10797,9 +10802,10 @@ A value that starts with `1b4f41` has `ESC O A`, and one that starts with
 
 - [ ] **Step 1: Write the docs**
 
-Reconcile `docs/specs/avandar-tui-pty.md` with the landed encoding spec.
-Check each rule before its task and keep the resulting wording through
-the last commit.
+The launch, process and resize rules are in `docs/specs/avandar-tui-pty.md`
+on the planning base. Verify each against the landed encoding API and its
+tests before the corresponding task. Carry these rules into `docs/pty.md`
+and the crate docs. Keep the spec current through the last commit.
 
 - Under **The pane**, require an absolute resolved directory before lookup.
   The Windows extension list defaults when unset or when it yields no

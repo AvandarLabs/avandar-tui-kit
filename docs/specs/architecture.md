@@ -492,7 +492,8 @@ named for the block. Nothing is on by default.
 | `charts` | `avandar-tui-charts` | `avandar_tui_kit::charts` |
 | `tasks` | `avandar-tui-tasks` | `avandar_tui_kit::tasks` |
 
-`charts` also turns on `widgets`.
+Both `charts` and `document` turn on `widgets`. A caller can construct the
+`Theme` each drawing API takes through the same umbrella import.
 
 Features that pass through to a block's heavy option, each turning its block
 on as well:

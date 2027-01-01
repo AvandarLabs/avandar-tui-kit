@@ -40,18 +40,39 @@ path is relative to that repository.
 | The build from before the change | `cargo build && mkdir -p "$BEFORE" && cp target/debug/huckleberry-cli "$BEFORE/"`, after `export BEFORE="$(mktemp -d)"` | The copy is there, outside this repository |
 
 Verify the checkout **before** pinning it. Require one passing ATK-42
-boundary test. The next adoption keeps this same revision. Check the
-measured glyphs for the feed and diaper markers (U+25BC and U+25E6) in
-`crates/avandar-tui-widgets/src/style/glyph.rs`. If either is missing,
-report it for the toolkit to measure as described in
-[Glyphs](../widgets.md#glyphs). Verify the one-cell results from all
-thirteen configurations and the glyph test at the revision to pin.
-Keep the printed markers intact.
+boundary test and the umbrella drawing test with only `charts` enabled.
+The next two adoptions keep this revision. Check the two markers measured
+at the end of `m3-term-labs` against the [glyph rules](../widgets.md#glyphs)
+at this exact pin. Require the widget list, both code points and one cell
+in all thirteen configurations. Missing proof blocks adoption. On a
+different width, stop for a decision. Keep the printed markers, legend
+and piped bytes intact.
+
+```sh
+(cd "$TOOLKIT" && python3 - <<'PY'
+import json
+from pathlib import Path
+
+samples = json.loads(Path("rig/width-samples.json").read_text())
+files = sorted(Path("rig/expected").glob("*.json"))
+assert len(files) == 13
+glyphs = Path("crates/avandar-tui-widgets/src/style/glyph.rs").read_text()
+for point in ("25BC", "25E6"):
+    sample, = [s for s in samples if s["code_points"] == [point]]
+    assert sample["category"] == "toolkit_glyph"
+    assert chr(int(point, 16)) in glyphs
+    for path in files:
+        widths = json.loads(path.read_text())["widths"]["samples"]
+        assert widths[sample["name"]] == 1, (point, path)
+PY
+) || exit 1
+```
 
 ```sh
 git -C "$TOOLKIT" grep -n 'fn average_dots_follow_exact_boundaries' -- crates/avandar-tui-charts/tests &&
   (cd "$TOOLKIT" && unset RUSTUP_TOOLCHAIN CARGO_TARGET_DIR &&
     cargo test --locked -p avandar-tui-charts --test parts average_dots_follow_exact_boundaries &&
+    cargo test --locked -p avandar-tui-kit --no-default-features --features charts --test charts &&
     cargo test --locked -p avandar-tui-widgets --test measured_glyphs)
 ```
 

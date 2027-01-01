@@ -73,6 +73,9 @@ The README also names `tui-markdown` for someone who wants only a markdown to
   adds.
 - Two features, `markdown` and `mouse`, both off by default. Each adds items
   and changes none.
+- At `m9a-document-open` the umbrella's `document` feature also enables
+  `widgets` for its `Theme`. Check drawing with `document` alone and
+  default features off. Only `markdown` adds the parser.
 - In the umbrella, `document` with `mouse` turns on this crate's `mouse`. That
   key also carries the glue of other crates, so the roadmap spec says which
   slice adds the entry.

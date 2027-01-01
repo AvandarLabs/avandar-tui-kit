@@ -34,6 +34,7 @@ spec: [what it is, honestly](../specs/avandar-tui-document.md#what-it-is-honestl
 
 ## Before you start
 
+Follow the [toolkit checks](README.md#toolkit-checks) on the reviewed base.
 This slice needs `m9a-document-view`. Both commands show that it has landed:
 
 ```sh
@@ -460,7 +461,8 @@ impl std::fmt::Display for DocumentError { /* one sentence */ }
 impl std::error::Error for DocumentError { /* `source` where there is one */ }
 ```
 
-In the umbrella: feature `document` for `avandar_tui_kit::document`, and feature
+In the umbrella, `document` exposes `avandar_tui_kit::document` and
+`widgets`, including the theme needed for drawing. The other feature is
 `markdown`, which turns on `document` and this crate's `markdown`. The umbrella's
 `mouse` does not turn on this crate's: that entry comes with `m10-widget-lab`.
 
@@ -4781,7 +4783,18 @@ Create `crates/avandar-tui-kit/tests/document.rs`:
 //! The umbrella document feature exposes the standalone document crate.
 #![cfg(feature = "document")]
 
-use avandar_tui_kit::document::{Document, DocumentSettings, DocumentState, PathStyle, Target};
+use avandar_tui_kit::{
+    document::{Document, DocumentSettings, DocumentState, PathStyle, Target},
+    widgets::style::{Palette, Theme, WidthLimit},
+};
+
+#[test]
+fn a_document_draws_with_the_umbrella_theme() {
+    let theme = Theme::from_palette(Palette::NoColor);
+    let document = Document::from_text("read");
+    let lines = document.to_lines(WidthLimit::Cells(4), &theme);
+    assert_eq!(lines[0].to_string(), "read");
+}
 
 #[test]
 fn umbrella_document_reexport_is_usable() {
@@ -4812,7 +4825,7 @@ fn umbrella_markdown_reexport_is_usable() {
 
 - [ ] **Step 2: Run them**
 
-Run: `cargo test -p avandar-tui-kit --features document`
+Run: `cargo test -p avandar-tui-kit --no-default-features --features document`
 
 Expected: FAIL: "the package 'avandar-tui-kit' does not contain this feature:
 document".
@@ -5055,7 +5068,7 @@ with:
 
 ```toml
 default = []
-document = ["dep:avandar-tui-document"]
+document = ["dep:avandar-tui-document", "widgets"]
 markdown = ["document", "avandar-tui-document/markdown"]
 ```
 
@@ -5109,12 +5122,15 @@ Run:
 
 ```sh
 cargo test -p avandar-tui-document -p avandar-tui-kit --all-features
-cargo test -p avandar-tui-kit --features document
-cargo test -p avandar-tui-kit --features markdown
+cargo test -p avandar-tui-kit --no-default-features --features document
+cargo test -p avandar-tui-kit --no-default-features --features markdown
 ```
 
 Expected: PASS. This crate has at least 201 tests, 3 README examples among its doc tests. The
-umbrella has 1 new test in each of its two files.
+umbrella runs both tests in `document.rs` with `document` alone, including
+`a_document_draws_with_the_umbrella_theme`. With `markdown` it runs both
+again and the parser test in `markdown.rs`. No other feature or direct
+dependency may supply the theme in the test.
 
 - [ ] **Step 5: Commit**
 
@@ -5302,7 +5318,8 @@ that keep coming. A `Target` is the file or address a text names, and an
 `Opener` opens it.
 
 Modules are private and the crate root re-exports the public items. The umbrella
-has it as `document`. Its feature `markdown` turns on the crate's own.
+exposes it as `document` and enables `widgets` for the drawing theme.
+Its `markdown` feature also turns on the crate's parser.
 ```
 
 In `docs/architecture.md`, after:
