@@ -1,4 +1,4 @@
-//! The one widget every part draws itself with.
+//! The one widget behind every `to_widget`.
 
 use avandar_tui_widgets::style::{theme::Theme, width::cell_width};
 use ratatui::{buffer::Buffer, layout::Rect, text::Line};

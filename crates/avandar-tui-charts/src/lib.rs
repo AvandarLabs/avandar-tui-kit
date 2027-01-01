@@ -1,7 +1,7 @@
 //! Text charts for ratatui apps, laid out as rows of ratatui `Line`s.
 //!
-//! Each part takes numbers and finished text, and returns its rows. Its widget
-//! draws exactly those rows, so a chart looks the same in a panel, in an inline
+//! Each part takes numbers and finished text. A chart returns its rows, which
+//! its widget draws exactly, so it looks the same in a panel, in an inline
 //! prompt and in a pipe.
 //!
 //! | Part | Draws |

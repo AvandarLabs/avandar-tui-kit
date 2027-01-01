@@ -31,7 +31,7 @@ const SMALLEST_MAXIMUM: f64 = 0.1;
 pub struct ColumnLabel {
     /// Used when the slot has a cell to spare.
     pub full: String,
-    /// Used when only this one fits.
+    /// Used when the full one leaves no cell to spare and this one fits.
     pub short: String,
 }
 
@@ -99,7 +99,8 @@ impl ColumnChart {
         self
     }
 
-    /// The app decides what the average covers.
+    /// Draws `average` as a dotted row, with its number on the scale. The app
+    /// decides what it covers. `None` or a number that is not finite draws none.
     #[must_use]
     pub fn with_average(mut self, average: Option<f64>) -> Self {
         self.average = average.filter(|average| average.is_finite());
@@ -166,8 +167,10 @@ impl ColumnChart {
 
     /// [`Self::minimum_size`]'s width before it is capped.
     fn measure_minimum_width(&self) -> usize {
-        let slots = self.values.len().saturating_mul(2);
-        self.measure_scale().saturating_add(1).saturating_add(slots)
+        let num_slot_cells = self.values.len().saturating_mul(2);
+        self.measure_scale()
+            .saturating_add(1)
+            .saturating_add(num_slot_cells)
     }
 
     fn maximum(&self) -> f64 {
@@ -176,16 +179,16 @@ impl ColumnChart {
             .max(SMALLEST_MAXIMUM)
     }
 
-    fn number(&self, value: f64) -> String {
+    fn value_to_scale_text(&self, value: f64) -> String {
         number_to_text(Some(value), self.settings.num_scale_decimals)
     }
 
     /// The width of the scale's numbers.
     fn measure_scale(&self) -> usize {
-        let maximum = self.number(self.maximum());
+        let maximum = self.value_to_scale_text(self.maximum());
         let average = self
             .average
-            .map(|average| self.number(average))
+            .map(|average| self.value_to_scale_text(average))
             .unwrap_or_default();
         measure_column([&*maximum, &*average], self.settings.minimum_scale_width)
     }
@@ -208,8 +211,8 @@ impl ColumnChart {
         let average_style = self.settings.average_paint.to_style(theme);
         let average = self.average.filter(|_| plot.average_row == Some(row));
         let (number, number_style) = match average {
-            Some(average) => (self.number(average), average_style),
-            None if row == 0 => (self.number(plot.maximum), scale_style),
+            Some(average) => (self.value_to_scale_text(average), average_style),
+            None if row == 0 => (self.value_to_scale_text(plot.maximum), scale_style),
             None if row == plot.height - 1 => ("0".to_owned(), scale_style),
             None => (String::new(), scale_style),
         };
@@ -251,14 +254,14 @@ impl ColumnChart {
         let mut line = RowBuilder::default();
         line.push(&" ".repeat(self.measure_scale() + 1), Style::new());
         for index in 0..self.values.len() {
-            let slot = grid::find_slot(index, self.values.len(), plot_width).len();
+            let slot_width = grid::find_slot(index, self.values.len(), plot_width).len();
             let label = self
                 .labels
                 .get(index)
-                .map(|label| label.fit(slot))
+                .map(|label| label.find_fitting_form(slot_width))
                 .unwrap_or_default();
             // Centered by hand: only the label's own text takes the style.
-            let num_spare = slot.saturating_sub(cell_width(&label));
+            let num_spare = slot_width.saturating_sub(cell_width(&label));
             line.push(&" ".repeat(num_spare / 2), Style::new());
             line.push(&label, muted);
             line.push(&" ".repeat(num_spare - num_spare / 2), Style::new());
@@ -269,7 +272,7 @@ impl ColumnChart {
 
 impl ColumnLabel {
     /// The form that fits in `width` cells, or nothing.
-    fn fit(&self, width: usize) -> String {
+    fn find_fitting_form(&self, width: usize) -> String {
         let (full, short) = (text_to_portable(&self.full), text_to_portable(&self.short));
         if cell_width(&full) < width {
             full.into_owned()

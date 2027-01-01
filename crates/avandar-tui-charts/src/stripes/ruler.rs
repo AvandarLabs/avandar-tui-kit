@@ -39,7 +39,7 @@ impl Ruler {
 
     fn write(&mut self, start: usize, label: &str) {
         let mut column = start;
-        let mut held = String::new();
+        let mut held_text = String::new();
         for cluster in split_clusters(label) {
             let width = cell_width(&cluster);
             if column + width > self.cells.len() {
@@ -47,15 +47,15 @@ impl Ruler {
             }
             if width == 0 {
                 let written = self.cells[start..column].iter_mut().rev().flatten().next();
-                written.unwrap_or(&mut held).push_str(&cluster);
+                written.unwrap_or(&mut held_text).push_str(&cluster);
                 continue;
             }
             self.clear(column..column + width);
-            self.cells[column] = Some(std::mem::take(&mut held) + &cluster);
+            self.cells[column] = Some(std::mem::take(&mut held_text) + &cluster);
             self.cells[column + 1..column + width].fill(None);
             column += width;
         }
-        self.unplaced[start].push_str(&held);
+        self.unplaced[start].push_str(&held_text);
     }
 
     /// Blanks `range`, and the other half of a wide character it cuts.

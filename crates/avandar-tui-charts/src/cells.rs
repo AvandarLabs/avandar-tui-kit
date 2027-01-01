@@ -2,10 +2,9 @@
 
 /// `value` rounded down to a whole number of cells from 0 to `limit`. A value
 /// that is not a number is 0.
-///
-/// The standard library has no checked conversion from a float, so this
-/// searches for the answer among the numbers it can be.
 pub fn to_whole_cells(value: f64, limit: u16) -> u16 {
+    // The standard library has no checked conversion from a float, so this
+    // searches for the answer among the numbers it can be.
     let (mut low, mut high) = (0, limit);
     while low < high {
         let middle = high - (high - low) / 2;

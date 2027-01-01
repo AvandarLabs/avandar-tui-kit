@@ -116,7 +116,7 @@ fn a_span_with_a_missing_or_crossed_end_is_skipped() {
 }
 
 #[test]
-fn a_whole_day_lands_where_it_did_before() {
+fn a_day_of_bands_blocks_and_ticks_draws_each_in_its_cells() {
     let marks = [
         (band(0.0, 0.45), 'n'),
         (block(0.05, 0.43), 's'),

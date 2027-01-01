@@ -7,7 +7,6 @@ mod raster;
 mod ruler;
 
 use avandar_tui_widgets::style::{
-    fit::truncate_line,
     theme::{Paint, Role, Theme},
     width::WidthLimit,
 };
@@ -24,7 +23,7 @@ use crate::{
     cells::to_u16,
     format::pad_to_width,
     glyph::VERTICAL_LINE,
-    row::{RowBuilder, measure_column, to_drawn_symbol, to_drawn_text},
+    row::{RowBuilder, fit_line, measure_drawn_column, to_drawn_symbol, to_drawn_text},
     widget::{ChartWidget, draw_lines},
 };
 
@@ -160,7 +159,7 @@ impl StripeChart {
         self
     }
 
-    /// The ruler, then one line per row.
+    /// The ruler, then one line per row. Nothing for `Cells(0)`.
     #[must_use]
     pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>> {
         if width == WidthLimit::Cells(0) {
@@ -175,10 +174,7 @@ impl StripeChart {
         ruler
             .into_iter()
             .chain(rows)
-            .map(|line| match width {
-                WidthLimit::Natural => line,
-                WidthLimit::Cells(width) => truncate_line(&line, usize::from(width)),
-            })
+            .map(|line| fit_line(line, width))
             .collect()
     }
 
@@ -190,43 +186,35 @@ impl StripeChart {
 
     fn measure(&self, limit: WidthLimit) -> Widths {
         let settings = &self.settings;
-        let labels: Vec<_> = self
-            .rows
-            .iter()
-            .map(|row| to_drawn_text(&row.label, limit))
-            .collect();
-        let figures: Vec<_> = self
-            .rows
-            .iter()
-            .map(|row| to_drawn_text(&row.figure, limit))
-            .collect();
-        let label = measure_column(
-            labels.iter().map(AsRef::as_ref),
+        let label_width = measure_drawn_column(
+            self.rows.iter().map(|row| row.label.as_str()),
+            limit,
             settings.minimum_label_width,
         );
-        let figure = measure_column(
-            figures.iter().map(AsRef::as_ref),
+        let figure_width = measure_drawn_column(
+            self.rows.iter().map(|row| row.figure.as_str()),
+            limit,
             settings.minimum_figure_width,
         );
         let WidthLimit::Cells(width) = limit else {
             return Widths {
-                label,
+                label: label_width,
                 strip: settings.num_cells,
-                figure: Some(figure),
+                figure: Some(figure_width),
             };
         };
         // Beside the label and the two borders.
-        let num_free = usize::from(width).saturating_sub(label + 2);
-        let full = num_free
-            .checked_sub(figure)
+        let num_free = usize::from(width).saturating_sub(label_width + 2);
+        let widths_with_figure = num_free
+            .checked_sub(figure_width)
             .and_then(|num_free| settings.fit_strip(num_free))
             .map(|strip| Widths {
-                label,
+                label: label_width,
                 strip,
-                figure: Some(figure),
+                figure: Some(figure_width),
             });
-        full.unwrap_or_else(|| Widths {
-            label,
+        widths_with_figure.unwrap_or_else(|| Widths {
+            label: label_width,
             strip: settings
                 .fit_strip(num_free)
                 .unwrap_or_else(|| settings.cell_multiple.clamp(1, settings.num_cells.max(1))),

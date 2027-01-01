@@ -21,11 +21,11 @@ pub fn build_sparkline(values: &[Option<f64>], width: WidthLimit) -> String {
     let maximum = find_peak(drawn.iter().copied()).unwrap_or(1.0);
     drawn
         .iter()
-        .map(|value| to_drawn_value(*value).map_or(' ', |value| choose_block(value, maximum)))
+        .map(|value| to_drawn_value(*value).map_or(' ', |value| value_to_block(value, maximum)))
         .collect()
 }
 
-fn choose_block(value: f64, maximum: f64) -> char {
+fn value_to_block(value: f64, maximum: f64) -> char {
     let step = to_whole_cells((value / maximum * 7.0).round(), 7);
     VERTICAL_EIGHTHS[usize::from(step)]
 }

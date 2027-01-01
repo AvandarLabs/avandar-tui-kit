@@ -2,7 +2,10 @@
 
 use std::borrow::Cow;
 
-use avandar_tui_widgets::style::width::{WidthLimit, cell_width, text_to_portable};
+use avandar_tui_widgets::style::{
+    fit::truncate_line,
+    width::{WidthLimit, cell_width, text_to_portable},
+};
 use ratatui::{
     style::Style,
     text::{Line, Span},
@@ -24,7 +27,9 @@ impl RowBuilder {
             return;
         }
         match self.spans.last_mut() {
-            Some(last) if last.style == style => last.content.to_mut().push_str(text),
+            Some(last_span) if last_span.style == style => {
+                last_span.content.to_mut().push_str(text);
+            }
             _ => self.spans.push(Span::styled(text.to_owned(), style)),
         }
     }
@@ -43,6 +48,14 @@ pub fn to_drawn_text(text: &str, limit: WidthLimit) -> Cow<'_, str> {
     }
 }
 
+/// `line` as `limit` wants it: cut to a screen's width, whole otherwise.
+pub fn fit_line(line: Line<'static>, limit: WidthLimit) -> Line<'static> {
+    match limit {
+        WidthLimit::Natural => line,
+        WidthLimit::Cells(width) => truncate_line(&line, usize::from(width)),
+    }
+}
+
 /// `symbol` as `limit` wants it: on a screen it takes one cell or is replaced.
 pub fn to_drawn_symbol(symbol: char, limit: WidthLimit) -> char {
     let is_kept = limit == WidthLimit::Natural || cell_width(symbol.encode_utf8(&mut [0; 4])) == 1;
@@ -54,6 +67,19 @@ pub fn measure_column<'a>(texts: impl IntoIterator<Item = &'a str>, minimum: u16
     texts
         .into_iter()
         .map(cell_width)
+        .fold(usize::from(minimum), usize::max)
+}
+
+/// The width of a column of `texts` as `limit` draws them, and at least
+/// `minimum`.
+pub fn measure_drawn_column<'a>(
+    texts: impl IntoIterator<Item = &'a str>,
+    limit: WidthLimit,
+    minimum: u16,
+) -> usize {
+    texts
+        .into_iter()
+        .map(|text| cell_width(&to_drawn_text(text, limit)))
         .fold(usize::from(minimum), usize::max)
 }
 

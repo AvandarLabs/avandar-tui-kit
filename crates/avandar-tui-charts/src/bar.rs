@@ -1,7 +1,6 @@
 //! Horizontal bars, one per row.
 
 use avandar_tui_widgets::style::{
-    fit::truncate_line,
     theme::{Paint, Role, Theme},
     width::WidthLimit,
 };
@@ -16,16 +15,18 @@ use crate::{
     cells::{find_peak, to_u16, to_whole_cells},
     format::pad_to_width,
     glyph::HORIZONTAL_EIGHTHS,
-    row::{RowBuilder, measure_column, to_drawn_text},
+    row::{RowBuilder, fit_line, measure_drawn_column, to_drawn_text},
     widget::{ChartWidget, draw_lines},
 };
 
 /// Bars narrower than this say nothing, so they are left out.
 const MINIMUM_BAR_WIDTH: u16 = 4;
 
-/// A horizontal bar `width` cells wide, filled to `value / maximum` at an
-/// eighth of a cell. Empty for zero, and at least one eighth for anything
-/// above it.
+/// A horizontal bar that fills `value / maximum` of `width` cells, at most all
+/// of them, rounded up to an eighth of a cell.
+///
+/// Only the filled cells are returned. Empty when `width` is 0, or unless both
+/// numbers are finite and above zero.
 #[must_use]
 pub fn build_bar(value: f64, maximum: f64, width: u16) -> String {
     let is_drawable = |number: f64| number.is_finite() && number > 0.0;
@@ -142,7 +143,8 @@ impl BarChart {
         find_peak(self.rows.iter().map(|row| row.value))
     }
 
-    /// One line per row. Bars and then text give way when `width` is narrow.
+    /// One line per row, and none for `Cells(0)`. Bars and then text give way
+    /// when `width` is narrow.
     #[must_use]
     pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>> {
         if width == WidthLimit::Cells(0) {
@@ -153,10 +155,7 @@ impl BarChart {
         self.rows
             .iter()
             .map(|row| row.to_line(peak, widths, width, theme))
-            .map(|line| match width {
-                WidthLimit::Natural => line,
-                WidthLimit::Cells(width) => truncate_line(&line, usize::from(width)),
-            })
+            .map(|line| fit_line(line, width))
             .collect()
     }
 
@@ -168,34 +167,31 @@ impl BarChart {
 
     fn measure(&self, limit: WidthLimit) -> Widths {
         let settings = &self.settings;
-        let labels: Vec<_> = self
-            .rows
-            .iter()
-            .map(|row| to_drawn_text(&row.label, limit))
-            .collect();
-        let figures: Vec<_> = self
-            .rows
-            .iter()
-            .map(|row| to_drawn_text(&row.figure, limit))
-            .collect();
-        let label = measure_column(
-            labels.iter().map(AsRef::as_ref),
+        let label_width = measure_drawn_column(
+            self.rows.iter().map(|row| row.label.as_str()),
+            limit,
             settings.minimum_label_width,
         );
-        let figure = measure_column(
-            figures.iter().map(AsRef::as_ref),
+        let figure_width = measure_drawn_column(
+            self.rows.iter().map(|row| row.figure.as_str()),
+            limit,
             settings.minimum_figure_width,
         );
-        let bar = match limit {
+        let bar_width = match limit {
             WidthLimit::Natural => settings.bar_width,
             WidthLimit::Cells(width) => {
-                let num_free = to_u16(usize::from(width).saturating_sub(label + figure + 2));
+                let num_free =
+                    to_u16(usize::from(width).saturating_sub(label_width + figure_width + 2));
                 Some(num_free.min(settings.bar_width))
                     .filter(|bar| *bar >= MINIMUM_BAR_WIDTH)
                     .unwrap_or_default()
             }
         };
-        Widths { label, figure, bar }
+        Widths {
+            label: label_width,
+            figure: figure_width,
+            bar: bar_width,
+        }
     }
 }
 

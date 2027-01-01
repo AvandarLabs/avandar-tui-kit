@@ -71,9 +71,9 @@ pub fn rasterize_stripe<Kind: Copy>(
 
 /// The cells `span` covers, or `None` when it covers none.
 fn find_cells(span: StripeSpan, num_cells: u16) -> Option<Range<usize>> {
-    let cells = f64::from(num_cells);
+    let cell_count = f64::from(num_cells);
     let to_cell = |cell: f64| usize::from(to_whole_cells(cell, num_cells));
-    let (first, end) = match span {
+    let (first_cell, end_cell) = match span {
         StripeSpan::Band { from, to } => {
             let (from, to) = clamp_ends(from, to)?;
             (
@@ -83,15 +83,18 @@ fn find_cells(span: StripeSpan, num_cells: u16) -> Option<Range<usize>> {
         }
         StripeSpan::Block { from, to } => {
             let (from, to) = clamp_ends(from, to)?;
-            (to_cell(from * cells), to_cell((to * cells).ceil()))
+            (
+                to_cell(from * cell_count),
+                to_cell((to * cell_count).ceil()),
+            )
         }
         StripeSpan::Tick { at } => {
-            let last = usize::from(num_cells).checked_sub(1)?;
-            let cell = to_cell(clamp_position(at)? * cells).min(last);
+            let last_cell = usize::from(num_cells).checked_sub(1)?;
+            let cell = to_cell(clamp_position(at)? * cell_count).min(last_cell);
             (cell, cell + 1)
         }
     };
-    (first < end).then_some(first..end)
+    (first_cell < end_cell).then_some(first_cell..end_cell)
 }
 
 /// How many cells have their middle before `position`.
