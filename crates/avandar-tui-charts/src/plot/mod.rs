@@ -269,7 +269,10 @@ impl LinePlot {
         // Without a point nothing is drawn, so no marker counts either.
         let markers = self.series.iter().flat_map(PlotSeries::find_markers);
         let markers = markers.filter(|_| !points.is_empty());
-        let drawn = points.iter().copied().chain(markers.map(|marker| marker.point));
+        let drawn = points
+            .iter()
+            .copied()
+            .chain(markers.map(|marker| marker.point));
         let largest = find_peak(drawn.map(|point| Some(point.y)));
         axis_maximum_for(largest.unwrap_or_default())
     }

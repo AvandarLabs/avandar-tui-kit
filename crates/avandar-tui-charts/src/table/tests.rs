@@ -7,8 +7,10 @@ use avandar_tui_widgets::style::{
 use ratatui::{layout::Size, text::Line};
 
 use super::{
-    DataTable, DataTableMotion, DataTableState, RecordTable, TableColumn, TableRow, record::BOXED_ROWS,
-    sheet::DRAWN_ROWS, window::{Boundary, ColumnWidths, SUMMED_COLUMNS},
+    DataTable, DataTableMotion, DataTableState, RecordTable, TableColumn, TableRow,
+    record::BOXED_ROWS,
+    sheet::DRAWN_ROWS,
+    window::{Boundary, ColumnWidths, SUMMED_COLUMNS},
 };
 
 /// The text of each line, without outer spaces.

@@ -377,9 +377,12 @@ fn a_dashed_point_that_stands_alone_is_drawn_at_every_size() {
     }
 }
 
+/// Points drawn up to the cutoff, and one point that lies past it.
+type CutoffCase = (&'static [(f64, f64)], (f64, f64));
+
 #[test]
 fn a_point_after_the_cutoff_changes_nothing() {
-    let cases: [(&[(f64, f64)], (f64, f64)); 3] = [
+    let cases: [CutoffCase; 3] = [
         (&[(0.0, 0.0), (5.0, 5.0)], (10.0, 10.0)),
         (&[(0.0, 10.0), (5.0, 5.0)], (10.0, 0.0)),
         (&[(0.0, 0.0), (5.0, 0.0), (5.0, 5.0)], (10.0, 5.0)),

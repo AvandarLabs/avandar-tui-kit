@@ -273,8 +273,8 @@ fn a_draw_never_moves_the_selection() {
 
 /// `num_rows` rows of one column without shared headings.
 fn create_plain_grid(num_rows: usize) -> DataTable {
-    let rows = (0..num_rows)
-        .map(|row| TableRow::new(format!("row {row}"), vec![Some(row.to_string())]));
+    let rows =
+        (0..num_rows).map(|row| TableRow::new(format!("row {row}"), vec![Some(row.to_string())]));
     DataTable::new(vec![TableColumn::new("c", 3)], rows.collect())
 }
 

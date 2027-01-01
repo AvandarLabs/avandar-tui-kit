@@ -169,15 +169,11 @@ impl RecordTable {
         lines.push((build_border(widths, BOX_TOP), Role::Muted));
         lines.push((build_row(&self.headers, widths), Role::Accent));
         lines.push((build_border(widths, BOX_MIDDLE), Role::Muted));
-        lines.extend(
-            self.rows
-                .iter()
-                .map(|row| {
-                    #[cfg(test)]
-                    BOXED_ROWS.set(BOXED_ROWS.get() + 1);
-                    (build_row(row, widths), Role::Value)
-                }),
-        );
+        lines.extend(self.rows.iter().map(|row| {
+            #[cfg(test)]
+            BOXED_ROWS.set(BOXED_ROWS.get() + 1);
+            (build_row(row, widths), Role::Value)
+        }));
         lines.push((build_border(widths, BOX_BOTTOM), Role::Muted));
         lines.extend(
             self.find_empty_text()

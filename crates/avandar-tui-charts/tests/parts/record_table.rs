@@ -213,7 +213,11 @@ fn a_record_never_shows_more_cells_than_headers() {
         let table = create_table(headers, rows).with_stacked_labels(StackedLabels::FirstColumn);
         for width in [2, 8, 80] {
             let drawn = draw(&table, width).join("\n");
-            assert_eq!(drawn.contains("EXTRA") || drawn.contains("EX"), headers.len() >= 2, "{headers:?} at {width}: {drawn}");
+            assert_eq!(
+                drawn.contains("EXTRA") || drawn.contains("EX"),
+                headers.len() >= 2,
+                "{headers:?} at {width}: {drawn}"
+            );
         }
     }
 }
