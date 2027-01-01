@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 use ratatui::widgets::Widget;
 
 use super::state::DocumentState;
-use crate::row_window::render_lines;
+use crate::row_paint::render_lines;
 
 /// Draws a [`DocumentState`]. Made by [`DocumentState::to_widget_mut`].
 /// `Debug` shows what the state's does.

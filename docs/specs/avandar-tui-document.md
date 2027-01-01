@@ -227,6 +227,7 @@ Modules are private. The crate root re-exports every public item, as
 | `log/view.rs` | `LogView` |
 | `log/tail.rs` | `LogTail`, `TailSettings` |
 | `row_window.rs` | Scroll arithmetic and `positions_between`, shared by documents and logs. Private. |
+| `row_paint.rs` | Cutting rows to the view and drawing them. Private. |
 | `surface.rs` | `DocumentSurface`, behind `mouse` |
 | `target/mod.rs` | `Target`, `PathTarget`, `PathStyle` |
 | `target/token.rs` | The token under a column |

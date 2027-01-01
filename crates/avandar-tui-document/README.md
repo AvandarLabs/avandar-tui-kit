@@ -86,7 +86,9 @@ let Target::Path(target) = target.resolved_against(Path::new("/work")) else {
 };
 let editor = EditorCommand::from_environment_values(None, Some("nvim")).unwrap();
 let command = CommandLine::from_tmux_window(&editor, &target.path, target.line);
-assert_eq!(command.arguments.last().unwrap(), "/work/src/main.rs");
+// Compared as paths: Windows joins with `\`.
+let file = Path::new(command.arguments.last().unwrap());
+assert_eq!(file, Path::new("/work/src/main.rs"));
 ```
 
 `SystemOpener` uses the system's own program, `RevealOpener` shows a file in the

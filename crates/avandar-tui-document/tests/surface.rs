@@ -137,6 +137,12 @@ fn a_selection_in_a_log_stays_on_its_text_while_old_lines_go() {
     assert_eq!(log.to_surface_mut().text(range), "fi");
     log.lay_out(size, &dark_theme());
     assert_eq!(log.to_surface_mut().text(range), "fi");
+    // The same part, when the range ends on the line that went.
+    let reversed = ContentRange {
+        start: range.end,
+        end: range.start,
+    };
+    assert_eq!(log.to_surface_mut().text(reversed), "fi");
     log.push_line("nine");
     log.lay_out(size, &dark_theme());
     let mut surface = log.to_surface_mut();

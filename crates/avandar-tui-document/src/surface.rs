@@ -224,7 +224,7 @@ impl SelectableSurface for DocumentSurface<'_> {
     }
 
     fn text(&mut self, range: ContentRange) -> String {
-        if range.end.line < self.source.first_row() {
+        if range.start.max(range.end).line < self.source.first_row() {
             return String::new();
         }
         let positions = self

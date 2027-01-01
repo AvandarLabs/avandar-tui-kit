@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 use ratatui::widgets::Widget;
 
 use super::LogState;
-use crate::row_window::render_lines;
+use crate::row_paint::render_lines;
 
 /// Draws a [`LogState`]. Made by [`LogState::to_widget_mut`]. `Debug` shows
 /// what the state's does.

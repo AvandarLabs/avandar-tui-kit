@@ -94,6 +94,7 @@ mod log;
 #[cfg(feature = "markdown")]
 mod markdown;
 mod open;
+mod row_paint;
 mod row_window;
 #[cfg(feature = "mouse")]
 mod surface;
