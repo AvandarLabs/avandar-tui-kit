@@ -4,10 +4,9 @@
 //! success while the ended child is uncollected, and macOS says "not permitted"
 //! both for that child alone and for a survivor of another user.
 
-#[cfg(any(not(target_os = "macos"), test))]
 use std::io;
 
-use super::Left;
+use super::{Left, ListEvidence};
 
 /// One process in the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,18 +19,54 @@ pub struct Entry {
     has_ended: bool,
 }
 
+/// What the system shows of its processes.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub entries: Vec<Entry>,
+    /// Why some are missing. `None` when everybody is there.
+    pub gap: Option<ListEvidence>,
+}
+
+impl Listing {
+    /// A list that shows nobody, for this reason.
+    pub const fn without_entries(gap: ListEvidence) -> Self {
+        Self {
+            entries: Vec::new(),
+            gap: Some(gap),
+        }
+    }
+
+    /// Adds an entry, or the gap in its place when it could not be understood.
+    pub fn add(&mut self, entry: Option<Entry>) {
+        match entry {
+            Some(entry) => self.entries.push(entry),
+            None => self.add_gap(ListEvidence::Inconsistent),
+        }
+    }
+
+    /// Something is missing. That the app lacks access is the reason only when
+    /// it is the one reason.
+    pub fn add_gap(&mut self, gap: ListEvidence) {
+        if self.gap != Some(ListEvidence::Inconsistent) {
+            self.gap = Some(gap);
+        }
+    }
+}
+
 /// Who is left of the group of `child`, which has ended and is uncollected.
 ///
-/// A list without the child cannot be trusted. It is there until it is
-/// collected, so the list hides something.
-pub fn who_is_left(entries: &[Entry], child: i32) -> Left {
-    let mut members = entries.iter().filter(|entry| entry.group == child);
-    if !members.clone().any(|entry| entry.id == child) {
-        Left::Unclear
-    } else if members.any(|entry| !entry.has_ended) {
-        Left::Somebody
-    } else {
-        Left::Nobody
+/// The child is listed until it is collected, so a list of others without it
+/// cannot be trusted, whatever else is missing. A survivor that is listed counts
+/// also when others are missing.
+pub fn who_is_left(listing: &Listing, child: i32) -> Left {
+    let mut members = listing.entries.iter().filter(|entry| entry.group == child);
+    let has_child = members.clone().any(|entry| entry.id == child);
+    match listing.gap {
+        None if !has_child => Left::Unclear(ListEvidence::Inconsistent),
+        _ if members.any(|entry| !entry.has_ended) => Left::Somebody,
+        None => Left::Nobody,
+        Some(gap) if has_child || listing.entries.is_empty() => Left::Unclear(gap),
+        Some(_) => Left::Unclear(ListEvidence::Inconsistent),
     }
 }
 
@@ -40,9 +75,18 @@ pub fn who_is_left(entries: &[Entry], child: i32) -> Left {
 /// before that process was gone.
 pub fn discount_early_list(left: Left, is_macos: bool, has_reached_somebody: bool) -> Left {
     if is_macos && left == Left::Nobody && has_reached_somebody {
-        Left::Unclear
+        Left::Unclear(ListEvidence::Inconsistent)
     } else {
         left
+    }
+}
+
+/// Why the system gave no list at all. One that is refused or does not exist is
+/// out of reach. Anything else, such as too many open files, may pass.
+pub fn explain_missing_list(error: &io::Error) -> ListEvidence {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound => ListEvidence::Unavailable,
+        _ => ListEvidence::Inconsistent,
     }
 }
 
@@ -53,21 +97,16 @@ pub fn is_already_collected(error: &io::Error, no_such_process: i32) -> bool {
     error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(no_such_process)
 }
 
-/// Reads the output of `ps -A -o pid=,pgid=,stat=`. `None` when a line is not
-/// what it should be.
+/// Reads a line of `ps -A -o pid=,pgid=,stat=`. `None` when it is not what it
+/// should be.
 #[cfg(any(target_os = "macos", test))]
-pub fn read_entries_from_ps(output: &str) -> Option<Vec<Entry>> {
-    output
-        .lines()
-        .map(|line| {
-            let mut fields = line.split_whitespace();
-            Some(Entry {
-                id: fields.next()?.parse().ok()?,
-                group: fields.next()?.parse().ok()?,
-                has_ended: fields.next()?.starts_with('Z'),
-            })
-        })
-        .collect()
+pub fn read_entry_from_ps(line: &str) -> Option<Entry> {
+    let mut fields = line.split_whitespace();
+    Some(Entry {
+        id: fields.next()?.parse().ok()?,
+        group: fields.next()?.parse().ok()?,
+        has_ended: fields.next()?.starts_with('Z'),
+    })
 }
 
 /// Reads one `/proc/<id>/stat`. `None` when it is not what it should be.
@@ -99,17 +138,35 @@ pub mod tests {
     use super::*;
 
     const CHILD: i32 = 4242;
+    /// The ended child alone, as `ps` shows it.
+    const CHILD_IN_PS: &str = " 4242  4242 Z   \n";
+
+    const UNAVAILABLE: Left = Left::Unclear(ListEvidence::Unavailable);
+    const INCONSISTENT: Left = Left::Unclear(ListEvidence::Inconsistent);
+
+    fn create_listing(entries: impl Iterator<Item = Option<Entry>>) -> Listing {
+        let mut listing = Listing::default();
+        for entry in entries {
+            listing.add(entry);
+        }
+        listing
+    }
 
     fn left_in_ps(output: &str) -> Left {
-        read_entries_from_ps(output).map_or(Left::Unclear, |entries| who_is_left(&entries, CHILD))
+        let listing = create_listing(output.lines().map(read_entry_from_ps));
+        who_is_left(&listing, CHILD)
     }
 
     fn left_in_stats(stats: &[&str]) -> Left {
-        stats
-            .iter()
-            .map(|stat| read_entry_from_stat(stat))
-            .collect::<Option<Vec<_>>>()
-            .map_or(Left::Unclear, |entries| who_is_left(&entries, CHILD))
+        let listing = create_listing(stats.iter().map(|stat| read_entry_from_stat(stat)));
+        who_is_left(&listing, CHILD)
+    }
+
+    /// Who is left by this output of `ps`, when something is missing from it.
+    fn left_with_gap(output: &str, gap: ListEvidence) -> Left {
+        let mut listing = create_listing(output.lines().map(read_entry_from_ps));
+        listing.add_gap(gap);
+        who_is_left(&listing, CHILD)
     }
 
     /// A line of `/proc/<id>/stat` as Linux 6 writes it.
@@ -178,22 +235,79 @@ pub mod tests {
 
     #[test]
     fn a_list_without_the_child_is_unclear() {
-        assert_eq!(left_in_ps(""), Left::Unclear);
-        assert_eq!(left_in_ps(" 4243  4242 S   \n"), Left::Unclear);
+        assert_eq!(left_in_ps(""), INCONSISTENT);
+        assert_eq!(left_in_ps(" 4243  4242 S   \n"), INCONSISTENT);
         assert_eq!(
             left_in_stats(&[&build_stat(4243, "fixture", 'S', CHILD, 1)]),
-            Left::Unclear
+            INCONSISTENT
         );
     }
 
     #[test]
+    fn the_one_thing_missing_from_a_list_is_why_it_is_unclear() {
+        for gap in [ListEvidence::Unavailable, ListEvidence::Inconsistent] {
+            assert_eq!(left_with_gap(CHILD_IN_PS, gap), Left::Unclear(gap));
+            // No list at all does not have to show the child.
+            assert_eq!(left_with_gap("", gap), Left::Unclear(gap));
+            // One that shows others does.
+            assert_eq!(left_with_gap("  977   977 S+  \n", gap), INCONSISTENT);
+        }
+    }
+
+    #[test]
+    fn a_survivor_counts_in_a_list_that_misses_others() {
+        const SURVIVOR: &str = " 4243  4242 S   \n";
+
+        for gap in [ListEvidence::Unavailable, ListEvidence::Inconsistent] {
+            let with_child = format!("{CHILD_IN_PS}{SURVIVOR}");
+            assert_eq!(left_with_gap(&with_child, gap), Left::Somebody);
+            assert_eq!(left_with_gap(SURVIVOR, gap), Left::Somebody);
+        }
+        let malformed = format!("{CHILD_IN_PS}{SURVIVOR} 4244\n");
+        assert_eq!(left_in_ps(&malformed), Left::Somebody);
+    }
+
+    #[test]
+    fn a_lack_of_access_does_not_outweigh_anything_else_that_is_wrong() {
+        use ListEvidence::{Inconsistent, Unavailable};
+
+        for (gaps, expected) in [
+            ([Unavailable, Unavailable], Unavailable),
+            ([Unavailable, Inconsistent], Inconsistent),
+            ([Inconsistent, Unavailable], Inconsistent),
+        ] {
+            let mut listing = Listing::default();
+            for gap in gaps {
+                listing.add_gap(gap);
+            }
+            assert_eq!(listing.gap, Some(expected), "{gaps:?}");
+        }
+        let malformed = format!("{CHILD_IN_PS} 4243\n");
+        assert_eq!(left_with_gap(&malformed, Unavailable), INCONSISTENT);
+    }
+
+    #[test]
+    fn only_a_list_that_is_refused_or_does_not_exist_is_unavailable() {
+        for (kind, expected) in [
+            (io::ErrorKind::PermissionDenied, UNAVAILABLE),
+            (io::ErrorKind::NotFound, UNAVAILABLE),
+            (io::ErrorKind::WouldBlock, INCONSISTENT),
+            (io::ErrorKind::OutOfMemory, INCONSISTENT),
+            (io::ErrorKind::Other, INCONSISTENT),
+        ] {
+            let listing = Listing::without_entries(explain_missing_list(&kind.into()));
+            assert_eq!(who_is_left(&listing, CHILD), expected, "{kind}");
+        }
+    }
+
+    #[test]
     fn only_macos_doubts_an_empty_group_after_a_signal_that_reached_somebody() {
-        for left in [Left::Nobody, Left::Somebody, Left::Unclear] {
+        for left in [Left::Nobody, Left::Somebody, UNAVAILABLE, INCONSISTENT] {
             for (is_macos, has_reached_somebody) in
                 [(false, false), (false, true), (true, false), (true, true)]
             {
                 let expected = if is_macos && has_reached_somebody && left == Left::Nobody {
-                    Left::Unclear
+                    INCONSISTENT
                 } else {
                     left
                 };
@@ -235,8 +349,8 @@ pub mod tests {
 
     #[test]
     fn text_that_cannot_be_read_is_unclear() {
-        assert_eq!(left_in_ps(" 4242  4242 Z   \n 4243\n"), Left::Unclear);
-        assert_eq!(left_in_ps("ps: illegal option\n"), Left::Unclear);
+        assert_eq!(left_in_ps(" 4242  4242 Z   \n 4243\n"), INCONSISTENT);
+        assert_eq!(left_in_ps("ps: illegal option\n"), INCONSISTENT);
         assert_eq!(read_entry_from_stat("4243 (fixture"), None);
         assert_eq!(read_entry_from_stat("4243 (fixture) S 1 4242"), None);
         assert_eq!(read_entry_from_stat(""), None);

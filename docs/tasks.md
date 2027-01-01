@@ -147,7 +147,8 @@ PID 1 that the app can read is proof enough, unless PID 1 belongs to the app's
 own user, as it does in many containers. Then the options of the last mount on
 `/proc` decide, and what they do not tell counts as hidden. Inside a user
 namespace that renumbers groups nobody is known to be in the exempt group,
-because the mount names it by its number outside.
+because the mount names it by its number outside. Such a list can still show a
+survivor, and that one is reported as `ProcessesLeft::Descendants`.
 
 **A budget that runs out is an error**, `CleanupIncomplete`, never a finished
 run. It says what is left and carries what the run came to. The keeper goes on,

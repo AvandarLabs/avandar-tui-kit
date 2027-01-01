@@ -41,7 +41,7 @@ fn wait_for_end(group: &mut dyn Group) -> ExitStatus {
 /// not be, because what was signaled can still be ending.
 fn find_left(group: &mut dyn Group) -> Left {
     wait_for("a conclusive answer", || match group.who_is_left() {
-        Left::Unclear => None,
+        Left::Unclear(_) => None,
         left => Some(left),
     })
 }
@@ -56,7 +56,7 @@ fn end_and_collect(group: &mut dyn Group) -> ExitStatus {
         }
         num_looks = match group.who_is_left() {
             Left::Nobody => num_looks + 1,
-            Left::Somebody | Left::Unclear => 0,
+            Left::Somebody | Left::Unclear(_) => 0,
         };
         (num_looks == group.num_looks_needed()).then_some(())
     });
@@ -133,6 +133,43 @@ fn ending_the_group_ends_the_child_and_the_grandchild() {
 
     family.wait_until_gone();
     assert!(!end_and_collect(&mut *started.group).success());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signal_counts_once_after_a_look_that_found_the_child() {
+    let (mut started, mut family) = start_family("quiet");
+    let group = &mut *started.group;
+
+    assert!(matches!(group.look(), Look::Alive));
+    assert_eq!(group.end(), SignalOutcome::Sent);
+    family.wait_until_gone();
+    wait_for_end(group);
+
+    // Only the ended child is left.
+    let expected = if cfg!(target_os = "macos") {
+        SignalOutcome::MacPermissionDenied
+    } else {
+        SignalOutcome::Sent
+    };
+    assert_eq!(group.end(), expected);
+    assert_eq!(group.end(), SignalOutcome::Ineligible);
+    // A later look makes the next signal count, and not that one.
+    wait_for_end(group);
+    assert_eq!(group.end(), expected);
+    end_and_collect(group);
+}
+
+#[cfg(windows)]
+#[test]
+fn the_end_of_a_job_counts_for_nothing_that_a_signal_does() {
+    let mut started = start(create_fixture_command(&["exit", "7"])).unwrap();
+    let group = &mut *started.group;
+
+    wait_for_end(group);
+
+    assert_eq!(group.end(), SignalOutcome::Ineligible);
+    end_and_collect(group);
 }
 
 #[cfg(unix)]

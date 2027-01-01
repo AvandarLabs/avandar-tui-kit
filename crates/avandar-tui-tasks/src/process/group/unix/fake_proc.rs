@@ -19,8 +19,9 @@ thread_local! {
 pub struct FakeProc {
     /// The app's user and its only group, and the owner of the first process.
     pub user: u32,
-    /// Every file there is below `/proc`, by its whole path.
-    pub files: BTreeMap<PathBuf, String>,
+    /// Every file there is below `/proc`, by its whole path. One that is there
+    /// and cannot be read has the reason in place of its text.
+    pub files: BTreeMap<PathBuf, Result<String, io::ErrorKind>>,
 }
 
 impl FakeProc {
@@ -32,12 +33,22 @@ impl FakeProc {
         list
     }
 
-    fn read(&self, file: &Path) -> io::Result<String> {
-        let text = self.files.get(file).cloned();
-        text.ok_or_else(|| io::ErrorKind::NotFound.into())
+    /// Lets reading `file`, or listing it when it is `/proc`, fail like this.
+    pub fn with_failure(mut self, file: &str, kind: io::ErrorKind) -> Self {
+        self.files.insert(file.into(), Err(kind));
+        self
     }
 
-    fn list(&self, directory: &Path) -> Vec<PathBuf> {
+    fn read(&self, file: &Path) -> io::Result<String> {
+        let text = self.files.get(file).cloned();
+        text.unwrap_or(Err(io::ErrorKind::NotFound))
+            .map_err(Into::into)
+    }
+
+    fn list(&self, directory: &Path) -> io::Result<Vec<PathBuf>> {
+        if let Some(Err(kind)) = self.files.get(directory) {
+            return Err((*kind).into());
+        }
         let mut entries: Vec<_> = self
             .files
             .keys()
@@ -48,7 +59,7 @@ impl FakeProc {
             .map(Path::to_path_buf)
             .collect();
         entries.dedup();
-        entries
+        Ok(entries)
     }
 }
 
@@ -121,6 +132,7 @@ pub mod fs {
 
     /// The lister asks only for the owner of the first process.
     pub fn metadata(directory: &str) -> io::Result<Metadata> {
+        assert_eq!(directory, "/proc/1");
         ask(
             |fake| Ok(Metadata { owner: fake.user }),
             || {
@@ -135,7 +147,7 @@ pub mod fs {
     pub fn read_dir(directory: &str) -> io::Result<Entries> {
         ask(
             |fake| {
-                let paths = fake.list(Path::new(directory)).into_iter();
+                let paths = fake.list(Path::new(directory))?.into_iter();
                 let entries = paths.map(|path| Ok(DirEntry(path)));
                 Ok(Box::new(entries) as Entries)
             },

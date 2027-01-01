@@ -3,7 +3,7 @@
 
 use std::{
     collections::VecDeque,
-    io,
+    io, mem,
     process::ExitStatus,
     sync::{Arc, Mutex},
 };
@@ -11,7 +11,7 @@ use std::{
 use super::{
     common::LONG,
     decision::ChildState,
-    group::{Group, Left, Look, Started},
+    group::{Group, Left, ListEvidence, Look, SignalOutcome, Started},
 };
 use crate::cancel::Flag;
 
@@ -27,6 +27,8 @@ struct Script {
     /// Nobody is told who is left before this is open.
     gate: Option<Arc<Flag>>,
     is_ours: bool,
+    /// Whether the last call was a look that found the child.
+    is_found: bool,
     num_looks_needed: u32,
 }
 
@@ -48,6 +50,7 @@ impl FakeGroup {
             calls: Vec::new(),
             gate: None,
             is_ours: true,
+            is_found: false,
             num_looks_needed: 2,
         })))
     }
@@ -97,7 +100,10 @@ impl Group for FakeGroup {
         if script.calls.last() != Some(&"look") {
             script.calls.push("look");
         }
-        match play(&mut script.looks) {
+        let child = play(&mut script.looks);
+        script.is_found = matches!(child, ChildState::Alive | ChildState::Ended(_));
+        drop(script);
+        match child {
             ChildState::Alive => Look::Alive,
             ChildState::Ended(status) => Look::Ended(status),
             ChildState::Unknown => Look::Unknown(io::Error::other("no clear answer")),
@@ -105,8 +111,16 @@ impl Group for FakeGroup {
         }
     }
 
-    fn end(&mut self) {
-        self.0.lock().unwrap().calls.push("end");
+    fn end(&mut self) -> SignalOutcome {
+        let mut script = self.0.lock().unwrap();
+        script.calls.push("end");
+        let is_found = mem::take(&mut script.is_found);
+        drop(script);
+        if is_found {
+            SignalOutcome::Sent
+        } else {
+            SignalOutcome::Ineligible
+        }
     }
 
     fn who_is_left(&mut self) -> Left {
@@ -142,15 +156,15 @@ impl Group for GatedGroup {
         self.group.look()
     }
 
-    fn end(&mut self) {
-        self.group.end();
+    fn end(&mut self) -> SignalOutcome {
+        self.group.end()
     }
 
     fn who_is_left(&mut self) -> Left {
         if self.is_open.is_set() {
             self.group.who_is_left()
         } else {
-            Left::Unclear
+            Left::Unclear(ListEvidence::Inconsistent)
         }
     }
 

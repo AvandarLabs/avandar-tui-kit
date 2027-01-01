@@ -7,6 +7,7 @@
 
 #[cfg(any(all(unix, not(target_os = "macos")), test))]
 mod mount;
+mod signal;
 #[cfg(any(unix, test))]
 mod table;
 #[cfg(unix)]
@@ -19,6 +20,7 @@ use std::{
     process::{ChildStderr, ChildStdin, ChildStdout, ExitStatus},
 };
 
+pub use signal::SignalOutcome;
 #[cfg(unix)]
 pub use unix::start;
 #[cfg(windows)]
@@ -44,8 +46,21 @@ pub enum Left {
     Nobody,
     /// Something the child started is alive.
     Somebody,
-    /// The system gave no conclusive answer.
-    Unclear,
+    /// The system gave no conclusive answer, for this reason.
+    Unclear(ListEvidence),
+}
+
+/// Why the list of processes does not say who is left. Only the keeper tells
+/// the two apart: to the app both are `ProcessesLeft::Unknown`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListEvidence {
+    /// The system is known to keep the list, or some of it, from the app.
+    /// Nothing that was seen speaks against an empty group.
+    #[cfg(any(unix, test))]
+    Unavailable,
+    /// The list is not what it should be, or why it could not be read is not
+    /// known for sure.
+    Inconsistent,
 }
 
 /// The child and everything attached to it. One thread owns this, so looking,
@@ -55,9 +70,9 @@ pub trait Group: Send {
     fn look(&mut self) -> Look;
 
     /// Ends every process of the group. Call it right after a look that did
-    /// not say [`Look::Lost`]. What the system answers proves nothing, so this
-    /// returns nothing.
-    fn end(&mut self);
+    /// not say [`Look::Lost`]. Only a look that found the child makes the
+    /// signal count, and only the next one.
+    fn end(&mut self) -> SignalOutcome;
 
     /// Asks who is left once the child has ended.
     fn who_is_left(&mut self) -> Left;

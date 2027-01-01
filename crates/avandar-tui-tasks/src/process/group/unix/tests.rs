@@ -1,9 +1,10 @@
-//! What the lister makes of a Linux that hides the processes of other users.
+//! What the lister makes of a Linux that keeps something from the app.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, io};
 
 use super::{
     super::{
+        Left, ListEvidence,
         mount::tests::{ALL_GROUPS, build_mounts},
         table::{self, tests::build_stat},
     },
@@ -11,34 +12,147 @@ use super::{
     list_processes,
 };
 
+const CHILD: i32 = 4242;
+const UNAVAILABLE: Left = Left::Unclear(ListEvidence::Unavailable);
+const INCONSISTENT: Left = Left::Unclear(ListEvidence::Inconsistent);
+
+/// Options of a mount that lists everybody, and of one that hides others.
+const REFUSING: &str = ",hidepid=noaccess";
+const HIDING: &str = ",hidepid=invisible";
+
 /// An app whose user also owns the first process, with `/proc` mounted with
 /// these options and showing these processes.
-fn create_proc(mount_options: &str, stats: &[&str]) -> FakeProc {
+fn create_proc(mount_options: &str, stats: &[String]) -> FakeProc {
     let mut files = BTreeMap::from([
-        ("/proc/self/mounts".into(), build_mounts(mount_options)),
-        ("/proc/self/gid_map".into(), ALL_GROUPS.to_owned()),
+        ("/proc/self/mounts".into(), Ok(build_mounts(mount_options))),
+        ("/proc/self/gid_map".into(), Ok(ALL_GROUPS.to_owned())),
     ]);
     for stat in stats {
         let (id, _) = stat.split_once(' ').unwrap();
-        files.insert(format!("/proc/{id}/stat").into(), (*stat).to_owned());
+        files.insert(format!("/proc/{id}/stat").into(), Ok(stat.clone()));
     }
     FakeProc { user: 1500, files }
 }
 
+/// The entry of the first process.
+fn create_first() -> String {
+    build_stat(1, "init", 'S', 1, 1)
+}
+
+/// The entry of the child, which has ended.
+fn create_child() -> String {
+    build_stat(CHILD, "fixture", 'Z', CHILD, 1)
+}
+
+/// The entry of something the child started, which lives on in its group.
+fn create_survivor() -> String {
+    build_stat(4243, "fixture", 'S', CHILD, 1)
+}
+
+/// Who the lister says is left of the child's group.
+fn find_left(proc: FakeProc) -> Left {
+    table::who_is_left(&proc.answer(list_processes), CHILD)
+}
+
 #[test]
 fn lister_rejects_hidden_users_with_same_owner_init() {
-    let first = build_stat(1, "init", 'S', 1, 1);
-    let child = build_stat(4242, "fixture", 'Z', 4242, 1);
-    // It belongs to another user, and is all that is left of the child's group.
-    let survivor = build_stat(4243, "fixture", 'S', 4242, 1);
-
-    let everybody = [first.as_str(), &child, &survivor];
-    let entries = everybody.map(|stat| table::read_entry_from_stat(stat).unwrap());
+    // The survivor belongs to another user.
+    let everybody = [create_first(), create_child(), create_survivor()];
     let listed = create_proc("", &everybody).answer(list_processes);
-    assert_eq!(listed.as_deref(), Some(&entries[..]));
+    let entries = everybody.iter().map(|stat| table::read_entry_from_stat(stat));
+    let entries: Option<Vec<_>> = entries.collect();
+    assert_eq!(listed.entries, entries.unwrap());
+    assert_eq!(listed.gap, None);
 
     for options in [",hidepid=2", ",hidepid=invisible", ",hidepid=ptraceable"] {
-        let listed = create_proc(options, &[&first, &child]).answer(list_processes);
-        assert_eq!(listed, None, "{options}");
+        let visible = [create_first(), create_child()];
+        let listed = create_proc(options, &visible).answer(list_processes);
+        assert_eq!(listed.gap, Some(ListEvidence::Unavailable), "{options}");
+        assert_eq!(table::who_is_left(&listed, CHILD), UNAVAILABLE, "{options}");
     }
+}
+
+#[test]
+fn a_hidden_first_process_is_a_lack_of_access_only_when_the_mount_hides_it() {
+    for (options, expected) in [
+        (HIDING, UNAVAILABLE),
+        (",hidepid=2", UNAVAILABLE),
+        (",hidepid=ptraceable", UNAVAILABLE),
+        (REFUSING, INCONSISTENT),
+        ("", INCONSISTENT),
+    ] {
+        let proc = create_proc(options, &[create_child()]);
+        assert_eq!(find_left(proc), expected, "{options}");
+    }
+}
+
+#[test]
+fn mounts_that_cannot_be_read_are_not_a_restriction() {
+    for visible in [vec![create_child()], vec![create_first(), create_child()]] {
+        let proc = create_proc(HIDING, &visible);
+        let proc = proc.with_failure("/proc/self/mounts", io::ErrorKind::PermissionDenied);
+        assert_eq!(find_left(proc), INCONSISTENT, "{visible:?}");
+    }
+}
+
+#[test]
+fn a_system_without_proc_or_that_refuses_to_list_it_gives_no_access() {
+    let empty = FakeProc {
+        user: 1500,
+        files: BTreeMap::new(),
+    };
+    assert_eq!(find_left(empty), UNAVAILABLE);
+
+    for (kind, expected) in [
+        (io::ErrorKind::NotFound, UNAVAILABLE),
+        (io::ErrorKind::PermissionDenied, UNAVAILABLE),
+        (io::ErrorKind::Other, INCONSISTENT),
+    ] {
+        let proc = create_proc("", &[create_first(), create_child()]);
+        let left = find_left(proc.with_failure("/proc", kind));
+        assert_eq!(left, expected, "{kind}");
+    }
+}
+
+#[test]
+fn an_entry_that_cannot_be_read_needs_a_mount_that_refuses_it() {
+    const EXEMPT: &str = ",gid=1500,hidepid=noaccess";
+
+    for (options, kind, expected) in [
+        (REFUSING, io::ErrorKind::PermissionDenied, UNAVAILABLE),
+        (EXEMPT, io::ErrorKind::PermissionDenied, INCONSISTENT),
+        ("", io::ErrorKind::PermissionDenied, INCONSISTENT),
+        (REFUSING, io::ErrorKind::Other, INCONSISTENT),
+        // It was collected while the list was read.
+        (REFUSING, io::ErrorKind::NotFound, Left::Nobody),
+    ] {
+        let proc = create_proc(options, &[create_first(), create_child()]);
+        let left = find_left(proc.with_failure("/proc/977/stat", kind));
+        assert_eq!(left, expected, "{options} {kind}");
+    }
+}
+
+#[test]
+fn what_a_restricted_list_shows_still_counts() {
+    let child_and_survivor = [create_child(), create_survivor()];
+    assert_eq!(
+        find_left(create_proc(HIDING, &child_and_survivor)),
+        Left::Somebody
+    );
+    let proc = create_proc("", &[create_first(), create_child(), create_survivor()]);
+    let proc = proc.with_failure("/proc/977/stat", io::ErrorKind::PermissionDenied);
+    assert_eq!(find_left(proc), Left::Somebody);
+
+    let without_child = create_proc(HIDING, &[create_first()]);
+    assert_eq!(find_left(without_child), INCONSISTENT);
+    let malformed = [create_first(), create_child(), "977 (fixture) S".to_owned()];
+    assert_eq!(find_left(create_proc(HIDING, &malformed)), INCONSISTENT);
+}
+
+#[test]
+fn an_exempt_app_sees_everybody() {
+    let visible = [create_first(), create_child()];
+    let proc = create_proc(",gid=1500,hidepid=invisible", &visible);
+
+    assert_eq!(find_left(proc), Left::Nobody);
 }

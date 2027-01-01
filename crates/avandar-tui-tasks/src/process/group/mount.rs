@@ -1,47 +1,102 @@
 //! What the way `/proc` is mounted shows of other users' processes.
 
-/// Whether a list from `/proc` that shows the first process shows those of
-/// every user. `first_owner` is the user of that process, and `user` the app's.
-///
-/// An entry of another user that can be read proves it. The app's own proves
-/// nothing, so then the mount has to. Root is taken to see everybody.
-pub fn has_every_user(first_owner: u32, user: u32, hides_nobody: impl FnOnce() -> bool) -> bool {
-    first_owner != user || user == 0 || hides_nobody()
+use std::io;
+
+use super::ListEvidence;
+
+/// What `/proc` shows the app of the processes of other users.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mount {
+    /// All of them.
+    Open,
+    /// That they are there. Reading the entry of one fails.
+    Refusing,
+    /// Nothing. They are not even listed.
+    Hiding,
+    /// `/proc` is not mounted.
+    Absent,
+    /// The system did not say, or said something that is not known here.
+    Untold,
 }
 
-/// Whether `/proc` shows a member of `groups` that other users' processes
-/// exist. `mounts` is `/proc/self/mounts`, where the last entry for a place
-/// counts, and `group_map` is `/proc/self/gid_map`. Whatever cannot be told
-/// from them counts as hidden.
-pub fn hides_nobody(mounts: &str, groups: &[u32], group_map: &str) -> bool {
+/// Reads `/proc/self/mounts`, where the last entry for a place counts. `groups`
+/// are the app's own, and `group_map` is `/proc/self/gid_map`.
+pub fn read_mount(mounts: Result<&[u8], &io::Error>, groups: &[u32], group_map: &str) -> Mount {
+    let mounts = match mounts {
+        // Not every mount point has a name in UTF-8.
+        Ok(mounts) => String::from_utf8_lossy(mounts),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Mount::Absent,
+        Err(_) => return Mount::Untold,
+    };
     let mut lines = mounts.lines().rev();
     let Some((_, mount)) = lines.find_map(|line| line.split_once(" /proc ")) else {
-        return false;
+        return Mount::Untold;
     };
     let find = |name: &str| {
         let mut options = mount.split([' ', ',']);
         options.find_map(|option| option.strip_prefix(name))
     };
+    // One group is exempt. Its number is the one outside of every user
+    // namespace, so inside of one the app's own numbers say nothing, unless the
+    // namespace keeps them all.
+    let is_exempt = || {
+        let exempt = find("gid=").unwrap_or("0");
+        group_map.split_whitespace().eq(["0", "0", "4294967295"])
+            && groups.iter().any(|group| group.to_string() == exempt)
+    };
     // Linux before 5.8 writes the numbers.
     match find("hidepid=") {
-        // `noaccess` lists everybody, and reading the entry of another user
-        // fails.
-        None | Some("0" | "off" | "1" | "noaccess") => true,
-        // One group is exempt. Its number is the one outside of every user
-        // namespace, so inside of one the app's own numbers say nothing,
-        // unless the namespace keeps them all.
-        Some("2" | "invisible") => {
-            let exempt = find("gid=").unwrap_or("0");
-            group_map.split_whitespace().eq(["0", "0", "4294967295"])
-                && groups.iter().any(|group| group.to_string() == exempt)
-        }
+        None | Some("0" | "off") => Mount::Open,
+        Some("1" | "noaccess" | "2" | "invisible") if is_exempt() => Mount::Open,
+        Some("1" | "noaccess") => Mount::Refusing,
         // `ptraceable` exempts no group.
-        Some(_) => false,
+        Some("2" | "invisible" | "ptraceable") => Mount::Hiding,
+        Some(_) => Mount::Untold,
+    }
+}
+
+/// What a list from `/proc` misses, judged by its first process. `first_owner`
+/// is the user of that process, or why its entry could not be read, and `user`
+/// the app's.
+///
+/// An entry of another user that can be read proves that everybody is there.
+/// The app's own proves nothing, so then the mount has to. Root is taken to see
+/// everybody.
+pub fn find_gap(
+    first_owner: Result<u32, &io::Error>,
+    user: u32,
+    mount: impl FnOnce() -> Mount,
+) -> Option<ListEvidence> {
+    match first_owner {
+        Ok(owner) if owner != user || user == 0 => None,
+        Ok(_) => match mount() {
+            Mount::Open | Mount::Refusing => None,
+            Mount::Hiding => Some(ListEvidence::Unavailable),
+            Mount::Absent | Mount::Untold => Some(ListEvidence::Inconsistent),
+        },
+        Err(error) => Some(explain_unread_entry(error, mount())),
+    }
+}
+
+/// Why the entry of a process that exists could not be read. The failure alone
+/// does not show that the app lacks access: the mount has to account for it.
+pub fn explain_unread_entry(error: &io::Error, mount: Mount) -> ListEvidence {
+    let is_accounted_for = match error.kind() {
+        io::ErrorKind::NotFound => matches!(mount, Mount::Hiding | Mount::Absent),
+        io::ErrorKind::PermissionDenied => matches!(mount, Mount::Refusing | Mount::Hiding),
+        _ => false,
+    };
+    if is_accounted_for {
+        ListEvidence::Unavailable
+    } else {
+        ListEvidence::Inconsistent
     }
 }
 
 #[cfg(test)]
 pub mod tests {
+    use io::ErrorKind::{NotFound, PermissionDenied};
+
     use super::*;
 
     const APP: u32 = 1500;
@@ -64,7 +119,8 @@ pub mod tests {
 
     /// Whether a list is evidence for an app whose user also owns process 1.
     fn is_evidence(mounts: &str, groups: &[u32], group_map: &str) -> bool {
-        has_every_user(APP, APP, || hides_nobody(mounts, groups, group_map))
+        let mount = read_mount(Ok(mounts.as_bytes()), groups, group_map);
+        find_gap(Ok(APP), APP, || mount).is_none()
     }
 
     #[test]
@@ -104,11 +160,82 @@ pub mod tests {
     fn a_first_process_of_another_user_is_evidence_by_itself() {
         let ask = || unreachable!("the mount does not matter");
 
-        assert!(has_every_user(0, APP, ask));
-        assert!(has_every_user(APP + 1, APP, ask));
-        assert!(has_every_user(0, 0, ask));
-        assert!(has_every_user(APP, APP, || true));
-        assert!(!has_every_user(APP, APP, || false));
+        for (first_owner, user) in [(0, APP), (APP + 1, APP), (0, 0)] {
+            assert_eq!(find_gap(Ok(first_owner), user, ask), None);
+        }
+    }
+
+    #[test]
+    fn a_first_process_of_the_app_leaves_it_to_the_mount() {
+        for (mount, gap) in [
+            (Mount::Open, None),
+            (Mount::Refusing, None),
+            (Mount::Hiding, Some(ListEvidence::Unavailable)),
+            (Mount::Absent, Some(ListEvidence::Inconsistent)),
+            (Mount::Untold, Some(ListEvidence::Inconsistent)),
+        ] {
+            assert_eq!(find_gap(Ok(APP), APP, || mount), gap, "{mount:?}");
+        }
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_read_needs_a_mount_that_accounts_for_it() {
+        let mounts = [
+            Mount::Open,
+            Mount::Refusing,
+            Mount::Hiding,
+            Mount::Absent,
+            Mount::Untold,
+        ];
+        for (kind, accounting) in [
+            (NotFound, &[Mount::Hiding, Mount::Absent][..]),
+            (PermissionDenied, &[Mount::Refusing, Mount::Hiding]),
+            (io::ErrorKind::Other, &[]),
+        ] {
+            for mount in mounts {
+                let evidence = if accounting.contains(&mount) {
+                    ListEvidence::Unavailable
+                } else {
+                    ListEvidence::Inconsistent
+                };
+                let error = io::Error::from(kind);
+
+                let context = format!("{kind} {mount:?}");
+                assert_eq!(explain_unread_entry(&error, mount), evidence, "{context}");
+                let gap = find_gap(Err(&error), APP, || mount);
+                assert_eq!(gap, Some(evidence), "{context}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_options_that_are_known_restrict_the_app() {
+        for (options, groups, expected) in [
+            ("", &[APP], Mount::Open),
+            (",hidepid=off", &[APP], Mount::Open),
+            (",hidepid=noaccess", &[APP], Mount::Refusing),
+            (",hidepid=1", &[APP], Mount::Refusing),
+            (",hidepid=noaccess", &[0], Mount::Open),
+            (",hidepid=invisible", &[APP], Mount::Hiding),
+            (",hidepid=2", &[APP], Mount::Hiding),
+            (",hidepid=invisible", &[0], Mount::Open),
+            (",hidepid=ptraceable", &[0], Mount::Hiding),
+            (",hidepid=everything", &[APP], Mount::Untold),
+        ] {
+            let mounts = build_mounts(options);
+            let mount = read_mount(Ok(mounts.as_bytes()), groups, ALL_GROUPS);
+            assert_eq!(mount, expected, "{options} for {groups:?}");
+        }
+    }
+
+    #[test]
+    fn mounts_that_cannot_be_read_are_not_a_restriction() {
+        let read = |kind| read_mount(Err(&io::Error::from(kind)), &[APP], ALL_GROUPS);
+
+        assert_eq!(read(NotFound), Mount::Absent);
+        assert_eq!(read(PermissionDenied), Mount::Untold);
+        assert_eq!(read(io::ErrorKind::Other), Mount::Untold);
+        assert_eq!(read_mount(Ok(b""), &[APP], ALL_GROUPS), Mount::Untold);
     }
 
     #[test]

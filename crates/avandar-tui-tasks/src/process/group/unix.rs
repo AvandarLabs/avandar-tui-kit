@@ -4,7 +4,7 @@
 mod fake_proc;
 
 use std::{
-    io,
+    io, mem,
     os::unix::process::{CommandExt, ExitStatusExt},
     process::{Child, Command, ExitStatus},
     sync::{Mutex, PoisonError},
@@ -15,7 +15,10 @@ use rustix::{
     process::{Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus, kill_process_group, waitid},
 };
 
-use super::{Group, Left, Look, Started, table};
+use super::{
+    Group, Left, ListEvidence, Look, SignalOutcome, Started, signal,
+    table::{self, Listing},
+};
 
 // What the lister asks Linux with. A test can answer in its place.
 #[cfg(all(test, not(target_os = "macos")))]
@@ -25,6 +28,8 @@ use rustix::process::{getegid, geteuid, getgroups};
 #[cfg(not(any(test, target_os = "macos")))]
 use std::{fs, os::unix::fs::MetadataExt};
 
+#[cfg(not(target_os = "macos"))]
+use std::cell::LazyCell;
 #[cfg(not(target_os = "macos"))]
 use super::mount;
 
@@ -36,6 +41,7 @@ pub fn start(mut command: Command) -> io::Result<Started> {
     let group = UnixGroup {
         leader: Pid::from_child(&child),
         child,
+        is_found: false,
         has_reached_somebody: false,
     };
     Ok(Started::new(Box::new(group), id, stdin, stdout, stderr))
@@ -56,6 +62,8 @@ struct UnixGroup {
     child: Child,
     /// The child's id, which is its group's id too.
     leader: Pid,
+    /// Whether the last look found the child, and no signal followed it yet.
+    is_found: bool,
     /// Whether the last signal reached a living process. Only macOS says.
     has_reached_somebody: bool,
 }
@@ -63,7 +71,7 @@ struct UnixGroup {
 impl Group for UnixGroup {
     fn look(&mut self) -> Look {
         let options = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT | WaitIdOptions::NOHANG;
-        match waitid(WaitId::Pid(self.leader), options) {
+        let look = match waitid(WaitId::Pid(self.leader), options) {
             Ok(None) => Look::Alive,
             Ok(Some(status)) => to_exit_status(&status).map_or_else(
                 || Look::Unknown(io::Error::other("the child changed, and did not end")),
@@ -71,21 +79,29 @@ impl Group for UnixGroup {
             ),
             Err(Errno::CHILD) => Look::Lost,
             Err(error) => Look::Unknown(error.into()),
-        }
+        };
+        self.is_found = matches!(look, Look::Alive | Look::Ended(_));
+        look
     }
 
-    fn end(&mut self) {
+    fn end(&mut self) -> SignalOutcome {
         // To the system, group 1 is every process there is.
         if self.leader.is_init() {
-            return;
+            return SignalOutcome::Ineligible;
         }
-        self.has_reached_somebody = kill_process_group(self.leader, Signal::KILL).is_ok();
+        let result = kill_process_group(self.leader, Signal::KILL);
+        self.has_reached_somebody = result.is_ok();
+        signal::classify_signal(
+            result.map_err(Errno::raw_os_error),
+            Errno::PERM.raw_os_error(),
+            cfg!(target_os = "macos"),
+            mem::take(&mut self.is_found),
+        )
     }
 
     fn who_is_left(&mut self) -> Left {
-        let left = list_processes().map_or(Left::Unclear, |entries| {
-            table::who_is_left(&entries, self.leader.as_raw_nonzero().get())
-        });
+        let leader = self.leader.as_raw_nonzero().get();
+        let left = table::who_is_left(&list_processes(), leader);
         table::discount_early_list(left, cfg!(target_os = "macos"), self.has_reached_somebody)
     }
 
@@ -110,78 +126,98 @@ fn to_exit_status(status: &WaitIdStatus) -> Option<ExitStatus> {
     code.or(signal).map(ExitStatus::from_raw)
 }
 
-/// Every process of every user, or `None` when the system would not say.
+/// What `ps` shows of the processes of every user.
 ///
 /// The list counts however long `ps` took, which is seconds on a busy machine.
 /// Only members of a group start new ones, so a group that was empty once stays
 /// empty. The app does not wait for this, only the keeper does.
 #[cfg(target_os = "macos")]
-fn list_processes() -> Option<Vec<table::Entry>> {
+fn list_processes() -> Listing {
+    list_with("/bin/ps")
+}
+
+/// What the program `ps` shows.
+#[cfg(target_os = "macos")]
+fn list_with(ps: &str) -> Listing {
     use std::process::Stdio;
 
     let ps = spawn_alone(
-        Command::new("/bin/ps")
+        Command::new(ps)
             .args(["-A", "-o", "pid=,pgid=,stat="])
             .env_clear()
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null()),
-    )
-    .ok()?;
-    let output = ps.wait_with_output().ok()?;
-    if !output.status.success() {
-        return None;
+    );
+    let ps = match ps {
+        Ok(ps) => ps,
+        Err(error) => return Listing::without_entries(table::explain_missing_list(&error)),
+    };
+    // It ran, so what goes wrong from here on may have any reason.
+    let Ok(output) = ps.wait_with_output() else {
+        return Listing::without_entries(ListEvidence::Inconsistent);
+    };
+    let mut listing = Listing::default();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        listing.add(table::read_entry_from_ps(line));
     }
-    table::read_entries_from_ps(std::str::from_utf8(&output.stdout).ok()?)
+    if !output.status.success() {
+        listing.add_gap(ListEvidence::Inconsistent);
+    }
+    listing
 }
 
-/// Every process of every user, or `None` when the system would not say.
+/// What `/proc` shows of the processes of every user.
 #[cfg(not(target_os = "macos"))]
-fn list_processes() -> Option<Vec<table::Entry>> {
+fn list_processes() -> Listing {
+    let directories = match fs::read_dir("/proc") {
+        Ok(directories) => directories,
+        Err(error) => return Listing::without_entries(table::explain_missing_list(&error)),
+    };
     // The first process belongs to root on a normal system. When its entry is
     // hidden, those of other users are too, and a survivor could be one of
     // them. In a container it may be the app's own user's. Reading it shows
     // nothing about the rest then, and the way `/proc` is mounted decides.
-    fs::read_to_string("/proc/1/stat").ok()?;
-    let first_owner = fs::metadata("/proc/1").ok()?.uid();
-    let user = geteuid().as_raw();
-    if !mount::has_every_user(first_owner, user, hides_nobody) {
-        return None;
-    }
-    let mut entries = Vec::new();
-    for directory in fs::read_dir("/proc").ok()? {
-        let directory = directory.ok()?;
+    let first = fs::read_to_string("/proc/1/stat").and_then(|_| fs::metadata("/proc/1"));
+    let first_owner = first.as_ref().map(|first| first.uid());
+    let mount = LazyCell::new(read_mount);
+    let mut listing = Listing {
+        entries: Vec::new(),
+        gap: mount::find_gap(first_owner, geteuid().as_raw(), || *mount),
+    };
+    for directory in directories {
+        let Ok(directory) = directory else {
+            listing.add_gap(ListEvidence::Inconsistent);
+            break;
+        };
         let name = directory.file_name();
         if !name.as_encoded_bytes().iter().all(u8::is_ascii_digit) {
             continue;
         }
         match fs::read(directory.path().join("stat")) {
-            Ok(stat) => entries.push(table::read_entry_from_stat(&String::from_utf8_lossy(
-                &stat,
-            ))?),
+            Ok(stat) => listing.add(table::read_entry_from_stat(&String::from_utf8_lossy(&stat))),
             Err(error) if table::is_already_collected(&error, Errno::SRCH.raw_os_error()) => {}
-            Err(_) => return None,
+            Err(error) => listing.add_gap(mount::explain_unread_entry(&error, *mount)),
         }
     }
-    Some(entries)
+    listing
 }
 
-/// Whether `/proc` is mounted so that the app sees the processes of every user.
-///
-/// What cannot be read is left empty. Without the mounts the answer is no, and
-/// without the groups or their map nobody is exempt.
+/// How `/proc` is mounted for the app. Without its groups or their map it
+/// counts as exempt from nothing.
 #[cfg(not(target_os = "macos"))]
-fn hides_nobody() -> bool {
+fn read_mount() -> mount::Mount {
     use rustix::process::Gid;
 
-    // Not every mount point has a name in UTF-8.
-    let mounts = fs::read("/proc/self/mounts").unwrap_or_default();
+    let mounts = fs::read("/proc/self/mounts");
     let group_map = fs::read_to_string("/proc/self/gid_map").unwrap_or_default();
     let mut groups = getgroups().unwrap_or_default();
     groups.push(getegid());
     let groups: Vec<_> = groups.into_iter().map(Gid::as_raw).collect();
-    mount::hides_nobody(&String::from_utf8_lossy(&mounts), &groups, &group_map)
+    mount::read_mount(mounts.as_deref(), &groups, &group_map)
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod ps_tests;
 #[cfg(all(test, not(target_os = "macos")))]
 mod tests;

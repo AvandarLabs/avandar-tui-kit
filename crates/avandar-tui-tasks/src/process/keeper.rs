@@ -67,7 +67,7 @@ fn find_left(child: ChildState, group: &mut dyn Group) -> Option<ProcessesLeft> 
         ChildState::Ended(_) => match group.who_is_left() {
             Left::Nobody => None,
             Left::Somebody => Some(ProcessesLeft::Descendants),
-            Left::Unclear => Some(ProcessesLeft::Unknown),
+            Left::Unclear(_) => Some(ProcessesLeft::Unknown),
         },
     }
 }
@@ -103,13 +103,15 @@ mod tests {
         common::LONG,
         decision::Cleanup,
         fake::FakeGroup,
-        group::Look,
+        group::{ListEvidence, Look, SignalOutcome},
         settings::{ProcessSettings, StreamMode},
     };
 
     const ALIVE: ChildState = ChildState::Alive;
     const UNKNOWN: ChildState = ChildState::Unknown;
     const LOST: ChildState = ChildState::Lost;
+    const UNAVAILABLE: Left = Left::Unclear(ListEvidence::Unavailable);
+    const INCONSISTENT: Left = Left::Unclear(ListEvidence::Inconsistent);
 
     /// What the keeper does for a pass that has to signal, for the second
     /// clean look, and at the end.
@@ -155,7 +157,7 @@ mod tests {
 
     #[test]
     fn one_clean_look_is_not_enough() {
-        for in_between in [Left::Somebody, Left::Unclear] {
+        for in_between in [Left::Somebody, UNAVAILABLE, INCONSISTENT] {
             let answers = [Left::Nobody, in_between, Left::Nobody];
             let fake = FakeGroup::new(&[create_ended_child()], &answers);
 
@@ -218,8 +220,8 @@ mod tests {
             self.fake.look()
         }
 
-        fn end(&mut self) {
-            self.fake.end();
+        fn end(&mut self) -> SignalOutcome {
+            self.fake.end()
         }
 
         fn who_is_left(&mut self) -> Left {
@@ -330,7 +332,12 @@ mod tests {
             ),
             (
                 create_ended_child(),
-                Left::Unclear,
+                UNAVAILABLE,
+                Some(ProcessesLeft::Unknown),
+            ),
+            (
+                create_ended_child(),
+                INCONSISTENT,
                 Some(ProcessesLeft::Unknown),
             ),
             (create_ended_child(), Left::Nobody, None),

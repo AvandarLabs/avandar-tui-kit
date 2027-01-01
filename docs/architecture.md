@@ -196,12 +196,16 @@ runtime](tasks.md#on-tokio). The umbrella passes both features on under the same
 names.
 
 A child belongs to one thread, the keeper. It alone looks at the child, signals
-it and collects it, and follows orders that are left on a board for it. Two
+it and collects it, and follows orders that are left on a board for it. Four
 pure files hold the judgment: `decision.rs` says when a run is over and what it
-came to, and `group/table.rs` reads the system's list of processes. The files
-under `group/` are the only ones with platform branches. On Unix they use
-`rustix`, and on Windows `process-wrap`, so neither is compiled where the other
-is, and no type of them is public.
+came to, `group/table.rs` reads the system's list of processes,
+`group/mount.rs` says what the way `/proc` is mounted keeps from that list, and
+`group/signal.rs` says what the answer to a signal counts for. An unclear answer
+about who is left carries its reason inside the crate: the app has no access to
+the list, or the list is not what it should be. Both are `Unknown` to the app.
+The files under `group/` are the only ones with platform branches. On Unix they
+use `rustix`, and on Windows `process-wrap`, so neither is compiled where the
+other is, and no type of them is public.
 
 ## avandar-tui-widgets
 
