@@ -4,6 +4,8 @@ mod average;
 mod bar;
 mod columns;
 mod format;
+mod plot;
+mod plot_width;
 mod smooth_curve;
 mod sparkline;
 mod stripe_chart;

@@ -1,0 +1,68 @@
+//! The labels under a plot, on as many rows as they need.
+
+use avandar_tui_widgets::style::width::{cell_width, text_to_portable};
+
+use super::{PlotTick, scale::Scale};
+
+/// A label and the cells it takes.
+struct PlacedLabel {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
+/// The tick rows, each as wide as the plot. The first and the last label come
+/// first, so both ends of the axis are on the first row.
+pub fn build_tick_rows(ticks: &[PlotTick], scale: &Scale) -> Vec<String> {
+    let mut order: Vec<_> = ticks.iter().filter(|tick| tick.x.is_finite()).collect();
+    if let Some(after_first) = order.get_mut(1..) {
+        after_first.rotate_right(usize::from(!after_first.is_empty()));
+    }
+    let mut rows: Vec<Vec<PlacedLabel>> = Vec::new();
+    for tick in order {
+        let Some(label) = place_label(tick, scale) else {
+            continue;
+        };
+        match rows.iter_mut().find(|row| has_room(row, &label)) {
+            Some(row) => row.push(label),
+            None => rows.push(vec![label]),
+        }
+    }
+    rows.into_iter()
+        .map(|row| write_row(row, usize::from(scale.num_columns)))
+        .collect()
+}
+
+/// The label centered on its position and moved inside the plot. `None` when
+/// it is empty or wider than the plot.
+fn place_label(tick: &PlotTick, scale: &Scale) -> Option<PlacedLabel> {
+    let text = text_to_portable(&tick.label).into_owned();
+    let width = cell_width(&text);
+    let last_start = usize::from(scale.num_columns).checked_sub(width)?;
+    let center = usize::from(scale.find_column(tick.x));
+    let start = center.saturating_sub(width / 2).min(last_start);
+    (width > 0).then_some(PlacedLabel {
+        start,
+        end: start + width,
+        text,
+    })
+}
+
+/// Whether the label's cells and one on each side are blank.
+fn has_room(row: &[PlacedLabel], label: &PlacedLabel) -> bool {
+    row.iter()
+        .all(|other| other.end < label.start || other.start > label.end)
+}
+
+fn write_row(mut row: Vec<PlacedLabel>, width: usize) -> String {
+    row.sort_by_key(|label| label.start);
+    let mut text = String::new();
+    let mut column = 0;
+    for label in row {
+        text.push_str(&" ".repeat(label.start - column));
+        text.push_str(&label.text);
+        column = label.end;
+    }
+    text.push_str(&" ".repeat(width - column));
+    text
+}
