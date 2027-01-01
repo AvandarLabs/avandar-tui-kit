@@ -20,7 +20,6 @@ struct ReadmeExamples;
 #[cfg(feature = "mouse")]
 pub use ratatui_mouse as mouse;
 
-/// Theme roles, text width, wrapping and fitting, split panes, tabs, modals and
-/// a status line.
+/// Theme roles, text width, wrapping and fitting.
 #[cfg(feature = "widgets")]
 pub use avandar_tui_widgets as widgets;

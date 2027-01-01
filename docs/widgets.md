@@ -234,8 +234,8 @@ focus moved, so an app can hand the key to the pane when it did not.
 ### Tabs
 
 - The id is the app's: an enum of views, a name, or a `TabId`. A `TabId` is
-  never given out twice, so an event that arrives late for a closed tab finds
-  nothing.
+  never given out twice by one `TabIds`, so keep one for the whole app: an event
+  that arrives late for a closed tab then finds nothing.
 - There is always one tab, and one of them is active. `insert` does not select
   the new one: opening a tab in the background never takes the focus.
 - The active label is `Accent` and bold, and so stands out without color.
@@ -260,7 +260,7 @@ border and the others a light one, so the difference is there without color.
 
 ### Status line and banner
 
-| Tier | For | Style |
+| Tier | For | Default style |
 | --- | --- | --- |
 | `Flash` | An answer to something the person just did | `Value` |
 | `Background` | Something running | `Info` |

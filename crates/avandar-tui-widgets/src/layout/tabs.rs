@@ -15,7 +15,8 @@ mod tests;
 
 use strip::TabStrip;
 
-/// An id for a tab, given out once and never again.
+/// An id for a tab. A `TabId` is never given out twice by one [`TabIds`], so
+/// keep one for the whole app.
 ///
 /// An event that arrives late for a closed tab finds no tab with its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
