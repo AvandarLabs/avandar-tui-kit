@@ -137,8 +137,9 @@ pub fn wrap_line(line: &Line<'_>, width: u16) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// `line` wrapped with `indent` spaces before every row but the first. The
-/// rows, indent included, are no wider than `width`. An indent of `width` or
+/// `line` wrapped with `indent` spaces before every row but the first.
+///
+/// The rows, indent included, are no wider than `width`. An indent of `width` or
 /// more is one less than it. When the indent leaves one cell, characters two
 /// cells wide are not drawn after the first row.
 #[must_use]
@@ -238,11 +239,7 @@ fn find_row(clusters: &[PortableCluster<'_>], start: usize, width: usize) -> Row
     let next_row_cluster = start + last_space + 1;
     let end = next_row_cluster - count_trailing_spaces(&clusters[start..next_row_cluster]);
     RowSplit {
-        drawn: start..if end > start {
-            end
-        } else {
-            next_row_cluster
-        },
+        drawn: start..if end > start { end } else { next_row_cluster },
         next_row_cluster,
     }
 }
