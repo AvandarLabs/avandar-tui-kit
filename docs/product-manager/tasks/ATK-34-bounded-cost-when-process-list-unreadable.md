@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: []
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ATK-34: Bound the cost of a run where the process list cannot be read
@@ -33,6 +33,7 @@ Two remedies were considered: tell "the list could not be read" apart from "the 
 ## Acceptance criteria
 
 - [ ] Many runs with a fake whose `who_is_left` is always `Unclear` and whose child has ended, each dropped after its error, leave a bounded number of live keepers, and their children are collected.
+- [ ] Before the repair changes the code: an automatic Linux test fails if the process lister (`list_processes` in `crates/avandar-tui-tasks/src/process/group/unix.rs`) gives a list although `/proc` may hide other users and the first process belongs to the app's own user. Today the suite stays green if `has_every_user` gives a wrong yes.
 
 ## Notes
 
@@ -43,3 +44,4 @@ Two remedies were considered: tell "the list could not be read" apart from "the 
 ### Log
 
 - 2026-12-31 created.
+- 2027-01-01 placed in the next milestone; added the lister test as a first step.
