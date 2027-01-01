@@ -116,8 +116,7 @@ fn wait_for_child_end(board: &Board) {
     }
 }
 
-/// Says when it is asked a second time, and answers only once `gate` is
-/// open.
+/// Says when it is asked a second time, and answers only once `gate` is open.
 struct SlowSecondAnswer {
     fake: FakeGroup,
     num_asks: u32,

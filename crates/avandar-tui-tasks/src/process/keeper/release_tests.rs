@@ -103,7 +103,7 @@ fn a_signal_to_a_child_nobody_was_sure_of_is_sent_again() {
 }
 
 #[test]
-fn a_list_that_is_gone_or_one_clean_look_settles_nothing() {
+fn after_contrary_evidence_a_missing_list_or_one_clean_look_settles_nothing() {
     for contrary in [Left::Somebody, INCONSISTENT] {
         let lists = [contrary, UNAVAILABLE, UNAVAILABLE, Left::Nobody];
         assert_proved(&FakeGroup::new(&[create_ended_child()], &lists), 3);

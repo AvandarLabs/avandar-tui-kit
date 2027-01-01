@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn the_owner_is_gone_and_its_budget_is_spent() {
+    fn only_an_abandoned_run_with_a_spent_budget_may_release() {
         for (is_abandoned, is_budget_spent) in
             [(false, false), (false, true), (true, false), (true, true)]
         {

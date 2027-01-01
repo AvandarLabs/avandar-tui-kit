@@ -22,6 +22,7 @@ pub struct Entry {
 /// What the system shows of its processes.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Listing {
+    /// The processes whose entry was read and understood.
     pub entries: Vec<Entry>,
     /// Processes that are there, and whose entry was not read this time.
     pub unread: Vec<i32>,

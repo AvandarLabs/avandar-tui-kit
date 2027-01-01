@@ -183,8 +183,8 @@ fn list_processes() -> Listing {
     // hidden, those of other users are too, and a survivor could be one of
     // them. In a container it may be the app's own user's. Reading it shows
     // nothing about the rest then, and the way `/proc` is mounted decides.
-    let first = fs::read_to_string("/proc/1/stat").and_then(|_| fs::metadata("/proc/1"));
-    let first_owner = first.as_ref().map(fs::Metadata::uid);
+    let first_metadata = fs::read_to_string("/proc/1/stat").and_then(|_| fs::metadata("/proc/1"));
+    let first_owner = first_metadata.as_ref().map(fs::Metadata::uid);
     let mount = LazyCell::new(read_mount);
     let mut listing = Listing {
         gap: mount::find_gap(first_owner, geteuid().as_raw(), || *mount),

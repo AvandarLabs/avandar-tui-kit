@@ -67,7 +67,7 @@ fn a_mount_that_hides_others_from_the_app_is_no_evidence() {
         (",gid=1700,hidepid=invisible", &[170, 17000], false),
         (",hidepid=ptraceable", &[0], false),
         (",gid=1700,hidepid=ptraceable", &[APP, 1700], false),
-        // Options that do not exist yet count as hiding.
+        // A value that is not known here is no evidence either.
         (",hidepid=7", &[0], false),
         (",hidepid=everything", &[0], false),
     ];

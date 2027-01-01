@@ -55,16 +55,12 @@ pub fn read_mount(
     let Some((_, mount)) = lines.find_map(|line| line.split_once(" /proc ")) else {
         return Mount::Untold;
     };
-    let find = |name: &str| {
-        let mut options = mount.split([' ', ',']);
-        options.find_map(|option| option.strip_prefix(name))
-    };
     let find_exemption = || {
-        let exempt = find("gid=").unwrap_or("0");
+        let exempt = find_option(mount, "gid=").unwrap_or("0");
         find_exemption(exempt, effective_group, groups, group_map)
     };
     // Linux before 5.8 writes the numbers.
-    match find("hidepid=") {
+    match find_option(mount, "hidepid=") {
         None | Some("0" | "off") => Mount::Open,
         Some("1" | "noaccess") => match find_exemption() {
             Exemption::Restricted => Mount::Refusing,
@@ -85,14 +81,21 @@ pub fn read_mount(
     }
 }
 
+/// The value of the option `name` among those of the mount.
+fn find_option<'a>(mount: &'a str, name: &str) -> Option<&'a str> {
+    let mut options = mount.split([' ', ',']);
+    options.find_map(|option| option.strip_prefix(name))
+}
+
 /// Whether `effective_group` or one of `groups` is `exempt`, the group that a
 /// mount hides nothing from.
 ///
 /// The mount names the group by its number outside of every user namespace. In
 /// one that renumbers groups the app's own numbers say nothing, and that never
 /// changes. What the mount hides is then refused as evidence for good, which is
-/// a restriction, and an abandoned run must not wait for it to end. So the
-/// answer is no there.
+/// a restriction, and an abandoned run must not wait for it to end. So where
+/// the app's groups were read, the answer is no there. Where they were not, it
+/// is not told.
 fn find_exemption(
     exempt: &str,
     effective_group: u32,
@@ -113,7 +116,8 @@ fn find_exemption(
     } else if groups.is_some() {
         Exemption::Restricted
     } else {
-        // It may be one of those that could not be read.
+        // Without the other groups it is not said that the app is outside the
+        // exempt one, even where no number could match.
         Exemption::Untold
     }
 }

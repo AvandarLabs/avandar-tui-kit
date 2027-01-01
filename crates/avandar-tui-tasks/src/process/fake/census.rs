@@ -22,13 +22,17 @@ struct Shared {
     has_changed: Condvar,
 }
 
+/// A snapshot of a census, which tests read and wait on to see what keepers
+/// did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Counts {
     /// Threads that looked at a child and have not ended.
     pub live_keepers: usize,
     /// Children that nobody collected.
     pub uncollected_children: usize,
+    /// Children that were collected.
     pub num_collected: usize,
+    /// Times a child's group was told to end.
     pub num_signals: usize,
 }
 
@@ -56,6 +60,7 @@ impl Census {
         })
     }
 
+    /// The numbers as they are now.
     pub fn counts(&self) -> Counts {
         *self.0.counts.lock().unwrap_or_else(PoisonError::into_inner)
     }

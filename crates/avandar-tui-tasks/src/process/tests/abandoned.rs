@@ -1,5 +1,4 @@
-//! What becomes of a keeper when the system never shows who is left of its
-//! run.
+//! What becomes of a keeper when the system never shows who is left of its run.
 
 use std::{sync::Arc, thread};
 
