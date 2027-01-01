@@ -19,6 +19,7 @@
 struct ReadmeExamples;
 
 mod char_boundary;
+pub mod colors;
 pub mod environment;
 pub mod error;
 pub mod guard;

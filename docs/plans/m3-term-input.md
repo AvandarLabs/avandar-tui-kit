@@ -2657,7 +2657,7 @@ without tmux and 3 elsewhere.
 - Modify: `crates/avandar-tui-term/Cargo.toml`, `crates/avandar-tui-term/src/lib.rs`
 - Test: `crates/avandar-tui-term/src/colors/tests.rs`
 
-- [ ] **Step 1: The failing tests**
+- [x] **Step 1: The failing tests**
 
 In `crates/avandar-tui-term/src/lib.rs`, replace:
 
@@ -2720,13 +2720,13 @@ fn a_background_is_a_ratatui_color() {
 }
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: FAIL with ``cannot find type `BackgroundColor` in this scope`` and ``cannot find function `write_background_query` in this scope``.
 
-- [ ] **Step 3: The color and the query**
+- [x] **Step 3: The color and the query**
 
 In `crates/avandar-tui-term/Cargo.toml`, replace:
 
@@ -2820,13 +2820,13 @@ pub fn write_background_query(writer: &mut impl Write) -> Result<(), TermError> 
 }
 ```
 
-- [ ] **Step 4: See them pass**
+- [x] **Step 4: See them pass**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: PASS, 3 more unit tests and at least 4 documentation tests. `git status` shows no change of `Cargo.lock`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-term
