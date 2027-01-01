@@ -54,7 +54,8 @@ fn a_stand_in_answers_as_the_whole_cluster_does() {
 /// Runs of the two Kirat Rai vowels whose oddness decides what one more does.
 #[test]
 fn a_stand_in_keeps_the_oddness_of_a_run_of_vowels() {
-    let (vowel_e, vowel_ai) = ("\u{16D67}", "\u{16D68}");
+    let vowel_e = "\u{16D67}";
+    let vowel_ai = "\u{16D68}";
     let half = vowel_ai.repeat(20);
     let clusters = [
         vowel_e.repeat(40),
