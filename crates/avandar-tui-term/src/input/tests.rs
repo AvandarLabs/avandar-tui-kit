@@ -297,3 +297,22 @@ fn a_long_wait_is_taken_in_steps_that_add_up_to_it() {
         );
     }
 }
+
+/// Whether each waiting console record is an event to crossterm.
+fn poll_records(records: impl IntoIterator<Item = bool>) -> (bool, usize) {
+    let records = RefCell::new(records.into_iter().collect::<VecDeque<_>>());
+    let has_event = source::poll_past_records(
+        || Ok(records.borrow_mut().pop_front().unwrap_or(false)),
+        || Ok(u32::try_from(records.borrow().len()).unwrap()),
+    )
+    .unwrap();
+    (has_event, records.into_inner().len())
+}
+
+#[test]
+fn records_that_are_no_event_do_not_hide_the_ones_behind_them() {
+    // Shift going down and the first half of an emoji are such records.
+    assert_eq!(poll_records([false, false, true, false]), (true, 1));
+    assert_eq!(poll_records([false, false]), (false, 0));
+    assert_eq!(poll_records([]), (false, 0));
+}

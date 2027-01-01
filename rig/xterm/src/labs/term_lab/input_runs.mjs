@@ -61,6 +61,8 @@ function listPasteRuns({ platform }) {
       args: REMOTE_SESSION,
       steps: [
         paste('one line'), paste('first line\nsecond line\n\nfourth line'), paste('é ñ 界 你好 ─ ü'),
+        // Windows types a capital with Shift, which is no event and must not cut the paste.
+        paste('A Big Dog Ran Far'),
         typeKeys, FENCE, createPressStep('q'),
       ],
     }),

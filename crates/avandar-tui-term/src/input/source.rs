@@ -4,6 +4,8 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event};
+#[cfg(windows)]
+use crossterm_winapi::{Console, Handle};
 
 /// The longest single wait asked of the system. macOS refuses one of 2^31
 /// seconds or more.
@@ -43,7 +45,7 @@ impl EventSource for CrosstermEvents {
                 return Ok(true);
             }
             if start.elapsed() >= wait {
-                return Ok(false);
+                return poll_queued();
             }
         }
     }
@@ -56,4 +58,42 @@ impl EventSource for CrosstermEvents {
 /// How long to wait next, with `elapsed` of `wait` already gone.
 pub(super) fn calculate_step(wait: Duration, elapsed: Duration) -> Duration {
     wait.saturating_sub(elapsed).min(LONGEST_STEP)
+}
+
+/// Whether an event is among the console records that are already waiting.
+///
+/// Once its time is up, crossterm's `poll` says no after one record that is no
+/// event to it: Shift, Ctrl or Alt by itself, or the first half of a character
+/// above U+FFFF. It would hide every key queued behind that record.
+#[cfg(windows)]
+fn poll_queued() -> io::Result<bool> {
+    let console = Console::from(Handle::current_in_handle()?);
+    poll_past_records(
+        || event::poll(Duration::ZERO),
+        || console.number_of_console_input_events(),
+    )
+}
+
+/// Only the Windows console has records that hide the ones behind them.
+#[cfg(not(windows))]
+#[allow(clippy::unnecessary_wraps)]
+const fn poll_queued() -> io::Result<bool> {
+    Ok(false)
+}
+
+/// Whether `poll_once` finds an event before `count_waiting` says that the
+/// queue is empty.
+#[cfg(any(windows, test))]
+pub(super) fn poll_past_records(
+    mut poll_once: impl FnMut() -> io::Result<bool>,
+    mut count_waiting: impl FnMut() -> io::Result<u32>,
+) -> io::Result<bool> {
+    loop {
+        if poll_once()? {
+            return Ok(true);
+        }
+        if count_waiting()? == 0 {
+            return Ok(false);
+        }
+    }
 }
