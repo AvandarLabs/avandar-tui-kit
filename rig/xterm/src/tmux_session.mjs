@@ -18,12 +18,19 @@ import {
   releaseSettledPane,
   writePaneWrapperScript,
 } from './tmux_pane_gate.mjs';
+import { toShellQuoted } from './shell_quote.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
 const MODULE_DIRECTORY = path.dirname(MODULE_FILE_PATH);
 const REPOSITORY_ROOT = path.resolve(MODULE_DIRECTORY, '..', '..', '..');
 const RULE_5_ERROR_MESSAGE =
   'Rule 5 violation: cannot spawn child process before browser terminal is listening';
+
+// The session the attached client shows, whose only pane runs the program.
+const PANE_TARGET = 'probe:';
+const PANE_FLAG_NAMES = Object.freeze([
+  'alternate_on', 'cursor_flag', 'mouse_any_flag', 'mouse_button_flag', 'mouse_standard_flag', 'mouse_sgr_flag',
+]);
 
 const ACTIVE_TMUX_SERVERS = new Map();
 let sessionSequenceCounter = 0;
@@ -124,7 +131,7 @@ export function resolveTmuxConfigPath(tmuxMode) {
 }
 
 function buildPosixShellCommand(tokens) {
-  return tokens.map((token) => `'${String(token).replaceAll("'", "'\\''")}'`).join(' ');
+  return tokens.map(toShellQuoted).join(' ');
 }
 
 function startDetachedKeeperSession({ socketName, configPath, cols, rows, sanitizedEnv }) {
@@ -174,6 +181,40 @@ function readTmuxPasteBuffer(socketName, sanitizedEnv) {
   );
 }
 
+function runPaneQuery(socketName, sanitizedEnv, commandArgs) {
+  const queryOutcome = spawnSync('tmux', ['-L', socketName, ...commandArgs], {
+    env: sanitizedEnv,
+    encoding: 'utf8',
+  });
+  if (queryOutcome.status !== 0) {
+    // A tmux that never started printed nothing: the spawn error says why.
+    const failureReason = (queryOutcome.stderr ?? '').trim() || (queryOutcome.error?.message ?? '');
+    throw new Error(`tmux ${commandArgs[0]} failed on '${socketName}': ${failureReason}`);
+  }
+  return queryOutcome.stdout;
+}
+
+function captureScreenRows(socketName, sanitizedEnv) {
+  const screenText = runPaneQuery(socketName, sanitizedEnv, ['capture-pane', '-p', '-t', PANE_TARGET]);
+  return screenText.replace(/\n$/, '').split('\n');
+}
+
+function readPaneFlags(socketName, sanitizedEnv) {
+  const flagsText = runPaneQuery(socketName, sanitizedEnv, [
+    'display-message', '-p', '-t', PANE_TARGET, PANE_FLAG_NAMES.map((flag) => `#{${flag}}`).join(','),
+  ]);
+  const flagValues = flagsText.trim().split(',');
+  // tmux exits 0 and prints empty values when the target pane is gone.
+  const hasEveryFlag = flagValues.length === PANE_FLAG_NAMES.length
+    && flagValues.every((value) => value === '0' || value === '1');
+  if (!hasEveryFlag) {
+    throw new Error(
+      `tmux display-message found no pane on '${socketName}': ${JSON.stringify(flagsText.trim())}`,
+    );
+  }
+  return Object.fromEntries(PANE_FLAG_NAMES.map((flag, index) => [flag, flagValues[index] === '1']));
+}
+
 function queryTmuxServerInfo(socketName, sanitizedEnv) {
   const versionOutcome = spawnSync('tmux', ['-V'], { env: sanitizedEnv, encoding: 'utf8' });
   const versionText = (versionOutcome.stdout ?? '').trim() || 'tmux';
@@ -205,6 +246,17 @@ function createTmuxSessionHandle({
     },
     readTmuxBuffer() {
       return readTmuxPasteBuffer(socketName, sanitizedEnv);
+    },
+    /** Returns the text of each row of the program's pane, as tmux holds it. */
+    captureScreenRows() {
+      return captureScreenRows(socketName, sanitizedEnv);
+    },
+    /**
+     * Returns which modes the pane has on, for a tmux that answers no mode
+     * query.
+     */
+    readPaneFlags() {
+      return readPaneFlags(socketName, sanitizedEnv);
     },
     dispose() {
       if (hasDisposed) {

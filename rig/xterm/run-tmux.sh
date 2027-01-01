@@ -32,7 +32,7 @@ fail_missing_dependency() {
 }
 
 command -v node >/dev/null 2>&1 || fail_missing_dependency \
-  "node" "Install Node.js (>= 20) and ensure 'node' is in PATH, then retry."
+  "node" "Install Node.js (>= 22) and ensure 'node' is in PATH, then retry."
 
 if ! has_help_flag_before_double_dash "$@"; then
   command -v tmux >/dev/null 2>&1 || fail_missing_dependency \

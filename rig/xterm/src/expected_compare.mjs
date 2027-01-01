@@ -10,16 +10,11 @@ import { fileURLToPath } from 'node:url';
 import { CliUsageError, hasHelpFlagBeforeDoubleDash } from './args.mjs';
 import { normalizeProbeReport } from './expected_normalize.mjs';
 import { createCliTheme, isDirectCliExecution } from './harness.mjs';
+import { isPlainObject } from './plain_object.mjs';
 
 export { normalizeProbeReport } from './expected_normalize.mjs';
 
 const MODULE_FILE_PATH = fileURLToPath(import.meta.url);
-
-function isPlainObject(candidateValue) {
-  return (
-    candidateValue !== null && typeof candidateValue === 'object' && !Array.isArray(candidateValue)
-  );
-}
 
 function appendValueDiff(diffs, pathLabel, expectedValue, actualValue) {
   diffs.push(
@@ -125,7 +120,7 @@ export function buildExpectedCompareHelpText(theme) {
     `  ${theme.bold}node rig/xterm/src/expected_compare.mjs${theme.reset} --normalize <input-report-or-->`,
     '',
     `${theme.heading}Purpose:${theme.reset}`,
-    '  Normalize capability_probe reports (JSON or JSONL) and verify exact capability parity against rig/expected/*.json.',
+    '  Normalize capability probe reports (JSON or JSONL) and verify exact capability parity against rig/expected/*.json.',
     '',
     `${theme.heading}Arguments:${theme.reset}`,
     `  ${theme.accent}<actual-report-or-->${theme.reset}   Path to live JSON/JSONL probe output, or '-' to read from stdin`,
@@ -141,8 +136,8 @@ export function buildExpectedCompareHelpText(theme) {
     '  stderr                 Match confirmation, structural capability diffs, errors, and recovery hints',
     '',
     `${theme.heading}Examples:${theme.reset}`,
-    '  node rig/xterm/src/expected_compare.mjs target/ci-event-logs/macos/stdout-xterm.json rig/expected/xterm-macos.json',
-    '  ./rig/orca/run.sh capability_probe | node rig/xterm/src/expected_compare.mjs - rig/expected/orca.json',
+    '  node rig/xterm/src/expected_compare.mjs target/ci-event-logs/macos/labs/<program>/report.json rig/expected/xterm-macos.json',
+    '  ./rig/orca/run.sh <program> | node rig/xterm/src/expected_compare.mjs - rig/expected/orca.json',
     '  node rig/xterm/src/expected_compare.mjs --normalize target/windows-ci/latest-windows-xterm.json',
   ].join('\n');
 }

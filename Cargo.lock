@@ -606,6 +606,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rig-checks"
+version = "0.1.0"
+dependencies = [
+ "rig-probe",
+]
+
+[[package]]
 name = "rig-probe"
 version = "0.1.0"
 dependencies = [

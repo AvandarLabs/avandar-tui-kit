@@ -8,34 +8,39 @@ import { fileURLToPath } from 'node:url';
 
 import { CliUsageError, parseHarnessArgs } from '../src/args.mjs';
 import * as harness from '../src/harness.mjs';
+import { findLab, loadLabs } from '../src/lab_registry.mjs';
 import { describeChildOutcome } from '../src/log_archive.mjs';
 
+const LABS = await loadLabs();
 const harnessPath = fileURLToPath(new URL('../src/harness.mjs', import.meta.url));
 
 test('mouse lab defaults and explicit scenario names preserve forwarded arguments', () => {
-  assert.equal(parseHarnessArgs(['mouse_lab']).scenario, 'mouse');
+  assert.equal(parseHarnessArgs(['mouse_lab'], LABS).scenario, 'mouse');
   for (let scenarioNumber = 1; scenarioNumber <= 14; scenarioNumber += 1) {
     const scenario = `x${scenarioNumber}`;
-    const parsed = parseHarnessArgs(['mouse_lab', scenario, '--', '--query-modes']);
+    const parsed = parseHarnessArgs(['mouse_lab', scenario, '--', '--query-modes'], LABS);
     assert.equal(parsed.scenario, scenario);
     assert.deepEqual(parsed.extraArgs, ['--query-modes']);
   }
-  assert.equal(parseHarnessArgs(['capability_probe']).scenario, 'all');
-  assert.equal(parseHarnessArgs(['custom_example']).scenario, 'passthrough');
+  assert.equal(parseHarnessArgs(['capability_probe'], LABS).scenario, 'all');
+  assert.equal(parseHarnessArgs(['custom_example'], LABS).scenario, 'passthrough');
   for (const program of ['capability_probe', 'custom_example']) {
     for (const scenario of ['mouse', 'x1', 'x14']) {
-      assert.throws(() => parseHarnessArgs([program, scenario]), CliUsageError);
+      assert.throws(() => parseHarnessArgs([program, scenario], LABS), CliUsageError);
     }
   }
 });
 
-test('mouse example build enables only its required feature and keeps probe builds unchanged', () => {
-  assert.deepEqual(harness.buildCargoExampleArgs('mouse_lab', '/repo/Cargo.toml'), [
+test('each lab builds its own package and features, and any other program the workspace', () => {
+  assert.deepEqual(harness.buildCargoExampleArgs('mouse_lab', '/repo/Cargo.toml', findLab(LABS, 'mouse_lab')), [
     'build', '--manifest-path', '/repo/Cargo.toml', '-p', 'ratatui-mouse',
     '--example', 'mouse_lab', '--features', 'vt100',
   ]);
-  assert.deepEqual(harness.buildCargoExampleArgs('capability_probe', '/repo/Cargo.toml'), [
-    'build', '--manifest-path', '/repo/Cargo.toml', '--workspace', '--example', 'capability_probe',
+  assert.deepEqual(harness.buildCargoExampleArgs('capability_probe', '/repo/Cargo.toml', findLab(LABS, 'capability_probe')), [
+    'build', '--manifest-path', '/repo/Cargo.toml', '-p', 'rig-probe', '--example', 'capability_probe',
+  ]);
+  assert.deepEqual(harness.buildCargoExampleArgs('custom_example', '/repo/Cargo.toml', null), [
+    'build', '--manifest-path', '/repo/Cargo.toml', '--workspace', '--example', 'custom_example',
   ]);
 });
 
@@ -46,9 +51,11 @@ test('mouse help precedes invalid arguments and build checks outside a repositor
       cwd: scratch, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', RIG_XTERM_PROGRAM_BIN: '/missing' },
     });
     assert.equal(outcome.status, 0);
-    assert.match(outcome.stdout, /mouse_lab/);
-    assert.match(outcome.stdout, /x1.*x14/);
-    assert.match(outcome.stdout, /default:.*mouse/);
+    assert.match(outcome.stdout, /mouse_lab: .*\(default: 'mouse'\)/);
+    assert.match(outcome.stdout, /capability_probe: .*\(default: 'all'\)/);
+    for (const scenario of ['batch', 'osc52', 'interactive', 'panic', 'mouse', 'x1', 'x14']) {
+      assert.match(outcome.stdout, new RegExp(`^    ${scenario} +\\S`, 'm'));
+    }
     assert.equal(outcome.stderr, '');
     assert.doesNotMatch(outcome.stdout, /\x1b\[/);
     assert.deepEqual(fs.readdirSync(scratch), []);
@@ -69,7 +76,7 @@ test('invalid lab scenario use prints usage and recovery only to stderr', () => 
   assert.doesNotMatch(outcome.stderr, /\x1b\[/);
 });
 
-const mouseAssertions = await import('../src/mouse_assertions.mjs');
+const mouseAssertions = await import('../src/labs/mouse_lab/assertions.mjs');
 
 test('lifecycle assertions reject wrong Unix or Windows tracking and non-SGR encoding', () => {
   mouseAssertions.assertMouseSetup({ mouseTrackingMode: 'drag', mouseEncoding: 'SGR' }, 'darwin');

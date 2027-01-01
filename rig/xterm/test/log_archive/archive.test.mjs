@@ -10,7 +10,7 @@ import {
   archiveSessionProbeLog,
   resetArchiveSessionSequence,
 } from '../../src/log_archive.mjs';
-import { runScenario } from '../../src/scenarios/scenarios.mjs';
+import { runScenario } from '../../src/scenario_runner.mjs';
 import { withTempDirectory } from '../fixtures/temp_directory.mjs';
 
 async function withProcessEnvOverrides(envOverrides, callback) {

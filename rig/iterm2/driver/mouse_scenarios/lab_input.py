@@ -1,4 +1,4 @@
-"""Pointer and key input for mouse_lab, aimed at logged cells and fenced by F2."""
+"""Pointer and key input for the mouse lab, aimed at logged cells and fenced by F2."""
 from __future__ import annotations
 
 from driver.iterm_window import dismiss_popup_menus_if_any
@@ -45,7 +45,7 @@ def lab_step(context, session, action, dismiss_menu=False):
         result = ready()
         return (result,) if result is not None else None
 
-    result = poll_until(fenced, context.timeout_seconds, 'mouse_lab F2 event and report')
+    result = poll_until(fenced, context.timeout_seconds, 'mouse lab F2 event and report')
     return result[0]
 
 
@@ -154,7 +154,7 @@ class LabInput:
                     return trailing
             return None
 
-        return poll_until(arrived, self.context.timeout_seconds, f'mouse_lab {kind} and report')
+        return poll_until(arrived, self.context.timeout_seconds, f'mouse lab {kind} and report')
 
     def click(self, target, column=0, row=0, click_count=1):
         """Clicks a logged content cell and scopes repeated clicks to the last."""

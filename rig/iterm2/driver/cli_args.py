@@ -6,29 +6,24 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import re
 
-# Supported private tmux configuration modes accepted by `--tmux`.
-VALID_TMUX_MODES: tuple[str, ...] = ("stock", "full", "cc-stock", "cc-full")
-
-# Supported scenario names accepted by the Layer 6 CLI.
-VALID_SCENARIOS: tuple[str, ...] = (
-    "all",
-    "batch",
-    "osc52",
-    "interactive",
-    "panic",
-    "matrix",
-    "passthrough",
-    "mouse",
-    *(f"x{index}" for index in range(1, 15)),
+from driver.lab_registry import (
+    EVERY_TMUX_MODE,
+    PASSTHROUGH_SCENARIO,
+    find_lab,
+    is_lab_of_another_driver,
+    list_lab_names,
 )
+
+# Supported private tmux configuration modes accepted by `--tmux`.
+VALID_TMUX_MODES: tuple[str, ...] = tuple(mode for mode in EVERY_TMUX_MODE if mode is not None)
 
 # Default bounded per-phase condition timeout in milliseconds.
 DEFAULT_TIMEOUT_MS = 45000
 
-# Boolean `capability_probe` flags deduplicated during managed argument merging.
+# Boolean probe flags deduplicated during managed argument merging.
 BOOLEAN_PROBE_FLAGS = frozenset({"--batch", "--push-kitty"})
 
-# Value-taking `capability_probe` flags deduplicated during managed argument merging.
+# Value-taking probe flags deduplicated during managed argument merging.
 VALUE_PROBE_FLAGS = frozenset({"--log", "--osc52", "--osc52-form"})
 
 # Allowed Cargo example binary name characters.
@@ -93,23 +88,30 @@ def create_cli_theme(is_tty: bool, environment: Mapping[str, str]) -> dict[str, 
     }
 
 
-def _help_scenarios_and_options(theme: Mapping[str, str]) -> list[str]:
+def _help_labs(theme: Mapping[str, str]) -> list[str]:
     accent = theme["accent"]
-    heading = theme["heading"]
+    reset = theme["reset"]
+    lines = [
+        f"{theme['heading']}Scenarios:{reset}",
+        f"  {accent}all{reset}                    Run the lab's own list in one cold-booted VM",
+        f"  {accent}passthrough{reset}            Run any <program> with --log managed by the driver",
+    ]
+    for lab in filter(None, map(find_lab, list_lab_names())):
+        lines.append(f"  {theme['bold']}{lab.name}{reset} (default: '{lab.default_scenario}')")
+        for name in lab.scenarios:
+            modes = lab.get_tmux_modes(name)
+            limits = "" if modes == EVERY_TMUX_MODE else f"(tmux: {', '.join(mode or 'none' for mode in modes)})"
+            description = " ".join(filter(None, (lab.get_summary(name), limits)))
+            lines.append(f"    {accent}{name}{reset}{' ' * (21 - len(name))}{description}".rstrip())
+    return lines
+
+
+def _help_options(theme: Mapping[str, str]) -> list[str]:
+    accent = theme["accent"]
     muted = theme["muted"]
     reset = theme["reset"]
     return [
-        f"{heading}Scenarios:{reset}",
-        f"  {accent}all{reset}                    Run batch, osc52, interactive, and panic in one cold-booted VM",
-        f"  {accent}batch{reset}                  Run non-interactive capability_probe sections and verify teardown",
-        f"  {accent}osc52{reset}                  Verify OSC 52 clipboard and tmux buffer behavior",
-        f"  {accent}interactive{reset}            Drive VNC pointer, keyboard, paste, focus, and Kitty Enter checks",
-        f"  {accent}panic{reset}                  Trigger F12 panic and verify terminal mode teardown",
-        f"  {accent}matrix{reset}                 Sweep M0 rows 1, 4, 5, 6, 7, 9, 10, 11, 12, 13 and restore guest defaults",
-        f"  {accent}mouse, x1..x14{reset}        Run mouse_lab VM scenarios (default for mouse_lab)",
-        f"  {accent}passthrough{reset}            Run a custom <program> with --log managed by the driver",
-        "",
-        f"{heading}Options:{reset}",
+        f"{theme['heading']}Options:{reset}",
         f"  {accent}-h, --help{reset}             Show this help text on stdout and exit 0",
         f"  {accent}--tmux <mode>{reset}          Run inside private tmux: stock, full, cc-stock, or cc-full",
         f"  {accent}--timeout-ms <ms>{reset}      Bounded per-phase condition timeout in milliseconds (default: 45000)",
@@ -135,21 +137,23 @@ def build_help_text(theme: Mapping[str, str]) -> str:
             "  or in tmux -CC), and emit a single machine-parseable JSON report on stdout (Layer 6).",
             "",
             f"{heading}Arguments:{reset}",
-            f"  {accent}<program>{reset}              Cargo example binary name (for example: capability_probe)",
-            f"  {accent}[scenario]{reset}             Scenario name (default: 'all' for capability_probe, 'mouse' for mouse_lab, 'passthrough' otherwise)",
+            f"  {accent}<program>{reset}              Cargo example binary name: a lab listed below, or any with 'passthrough'",
+            f"  {accent}[scenario]{reset}             Scenario name (default: the lab's own, 'passthrough' for a program that is no lab)",
             "",
-            *_help_scenarios_and_options(theme),
+            *_help_labs(theme),
+            "",
+            *_help_options(theme),
             "",
             f"{heading}Streams:{reset}",
             "  stdout                 Single machine-parseable JSON report object",
             "  stderr                 VM/scenario progress, warnings, errors, and final status summary",
             "",
             f"{heading}Examples:{reset}",
-            "  just iterm2 capability_probe",
-            "  just iterm2 capability_probe matrix",
-            "  just iterm2 mouse_lab mouse -- --query-modes",
-            "  just iterm2 --tmux full capability_probe all",
-            "  ./rig/iterm2/run.sh capability_probe all --tmux cc-full",
+            *(
+                example
+                for name in list_lab_names()
+                for example in (f"  just iterm2 {name}", f"  just iterm2 --tmux full {name}")
+            ),
         ]
     )
 
@@ -232,6 +236,33 @@ def _consume_option_token(
     )
 
 
+def _select_scenario(program: str, explicit_scenario: str | None, tmux_mode: str | None) -> str:
+    """Returns the scenario to run, or refuses one the program's lab does not have here."""
+    lab = find_lab(program)
+    if explicit_scenario == PASSTHROUGH_SCENARIO:
+        return explicit_scenario
+    if lab is None:
+        if explicit_scenario is None and not is_lab_of_another_driver(program):
+            return PASSTHROUGH_SCENARIO
+        raise CliUsageError(
+            f"'{program}' has no lab file for iTerm2.",
+            f"Add 'rig/iterm2/driver/labs/{program}.py', or run it with the scenario 'passthrough'.",
+        )
+    scenario = explicit_scenario or lab.default_scenario
+    if scenario not in lab.scenario_names:
+        raise CliUsageError(
+            f"Invalid scenario '{scenario}' for '{program}'.",
+            f"Expected one of: {', '.join((*lab.scenario_names, PASSTHROUGH_SCENARIO))}.",
+        )
+    accepted_modes = lab.get_tmux_modes(scenario)
+    if tmux_mode not in accepted_modes:
+        raise CliUsageError(
+            f"Scenario '{scenario}' of '{program}' does not run with tmux mode '{tmux_mode or 'none'}'.",
+            f"It runs with: {', '.join(mode or 'none' for mode in accepted_modes)}.",
+        )
+    return scenario
+
+
 def _validate_positionals_and_modes(
     positionals: Sequence[str],
     tmux_mode: str | None,
@@ -241,37 +272,21 @@ def _validate_positionals_and_modes(
     if not positionals:
         raise CliUsageError(
             "Missing required <program> argument.",
-            "Run 'just iterm2 capability_probe' or pass '--help' for full usage.",
+            "Pass a lab listed by './rig/iterm2/run.sh --help'.",
         )
     program = positionals[0]
     if not VALID_PROGRAM_PATTERN.match(program):
         raise CliUsageError(
             f"Invalid <program> name '{program}'.",
-            "Pass a valid Cargo example binary name such as 'capability_probe'.",
-        )
-    explicit_scenario = positionals[1] if len(positionals) >= 2 else None
-    if explicit_scenario is not None and explicit_scenario not in VALID_SCENARIOS:
-        raise CliUsageError(
-            f"Invalid scenario '{explicit_scenario}'.",
-            f"Expected one of: {', '.join(VALID_SCENARIOS)}.",
+            "Pass a valid Cargo example binary name: letters, digits, dashes and underscores.",
         )
     if len(positionals) > 2:
         raise CliUsageError(
             f"Unexpected positional argument '{positionals[2]}'.",
             "Use '--' before forwarding extra positional arguments to <program>.",
         )
-    scenario = explicit_scenario or ({"capability_probe": "all", "mouse_lab": "mouse"}.get(program, "passthrough"))
-    if (scenario == "mouse" or scenario.startswith("x")) and program != "mouse_lab":
-        raise CliUsageError("Mouse scenarios require mouse_lab.", "Run just iterm2 mouse_lab mouse.")
-    if program == "mouse_lab" and scenario not in ("mouse", "passthrough") and not scenario.startswith("x"):
-        raise CliUsageError("mouse_lab requires mouse, x1..x14 or passthrough.", "Run just iterm2 mouse_lab mouse.")
-    if program == "mouse_lab" and tmux_mode and tmux_mode.startswith("cc-"):
-        raise CliUsageError("Mouse scenarios support direct, stock and full sessions.", "Use --tmux stock or --tmux full.")
-    if scenario == "matrix" and tmux_mode is not None:
-        raise CliUsageError(
-            "Cannot combine '--tmux' with the 'matrix' scenario.",
-            "Run 'just iterm2 capability_probe matrix' without '--tmux'; matrix sweeps tmux modes itself.",
-        )
+    explicit_scenario = positionals[1] if len(positionals) == 2 else None
+    scenario = _select_scenario(program, explicit_scenario, tmux_mode)
     return ParsedCliArgs(False, program, scenario, tmux_mode, timeout_ms, extra_args)
 
 

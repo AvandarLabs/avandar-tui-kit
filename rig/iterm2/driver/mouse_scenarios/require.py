@@ -1,4 +1,4 @@
-"""The one failure check every mouse_lab scenario module uses."""
+"""The one failure check every mouse lab scenario module uses."""
 from __future__ import annotations
 
 from driver.cli_args import DriverRuntimeError
@@ -13,5 +13,5 @@ def require(condition, description):
     if not condition:
         raise DriverRuntimeError(
             description,
-            'Inspect the archived native mouse_lab JSONL and VM screenshot.',
+            'Inspect the archived native mouse lab JSONL and VM screenshot.',
         )

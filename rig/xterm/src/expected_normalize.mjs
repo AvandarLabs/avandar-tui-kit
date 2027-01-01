@@ -1,3 +1,5 @@
+import { isPlainObject } from './plain_object.mjs';
+
 /**
  * Pure report normalizer converting raw JSON and JSONL capability probe outputs
  * across terminal runners into a host-portable capability baseline object.
@@ -80,10 +82,6 @@ function parseTextInput(rawText) {
   }
 }
 
-function isPlainObject(candidateValue) {
-  return candidateValue !== null && typeof candidateValue === 'object' && !Array.isArray(candidateValue);
-}
-
 function requirePlainSection(sectionValue, sectionName, recoveryHint = 'Verify probe output.') {
   if (!isPlainObject(sectionValue)) {
     throw createInvalidInputError(`Missing '${sectionName}' section in probe report.`, recoveryHint);
@@ -105,7 +103,7 @@ function normalizeIdentitySection(identityRecord) {
   requirePlainSection(
     identityRecord,
     'identity',
-    'Run capability_probe to completion so all batch sections are recorded.',
+    'Run the capability probe to completion so all batch sections are recorded.',
   );
   return {
     os: String(identityRecord.os ?? ''),
@@ -357,7 +355,7 @@ export function normalizeProbeReport(rawInput) {
   const primaryBackgroundRecord = sectionsMap.background_color;
   const cellSizeRecord = sectionsMap.cell_size;
   if (!isPlainObject(primaryBackgroundRecord) || !isPlainObject(cellSizeRecord)) {
-    const missingHint = 'Ensure capability_probe completed all automated batch sections.';
+    const missingHint = 'Ensure the capability probe completed all automated batch sections.';
     throw createInvalidInputError("Missing 'background_color' or 'cell_size' section in probe report.", missingHint);
   }
   const backgroundColorRecord =

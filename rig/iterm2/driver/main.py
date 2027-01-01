@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 from driver import DEFAULT_VM_NAME
+from driver import REPOSITORY_ROOT
 from driver.cli_args import (
     CliUsageError,
     DriverError,
@@ -22,7 +23,6 @@ from driver.cli_args import (
     parse_cli_args,
 )
 from driver.iterm_window.guest_defaults import backup_guest_defaults, restore_guest_defaults
-from driver.matrix_probes import run_iterm2_matrix
 from driver.scenarios import ScenarioRuntimeContext, run_named_scenario
 from driver.tart_vm import (
     BOOT_PHASE_TIMEOUT_SECONDS,
@@ -34,9 +34,6 @@ from driver.vnc_input import VncController
 
 # Directory containing the `driver` Python package.
 DRIVER_DIRECTORY = Path(__file__).resolve().parent
-
-# Repository root resolved two levels above `rig/iterm2/driver`.
-REPOSITORY_ROOT = DRIVER_DIRECTORY.parents[2]
 
 
 def log_progress(theme: Mapping[str, str], message: str) -> None:
@@ -58,6 +55,22 @@ def log_error_with_hint(theme: Mapping[str, str], message: str, recovery_hint: s
     sys.stderr.flush()
 
 
+def _read_cargo_arguments(program_name: str, environment: Mapping[str, str]) -> list[str]:
+    """Asks the xterm.js harness's lab files for the `cargo` arguments that build a program."""
+    describe_script = REPOSITORY_ROOT / "rig" / "xterm" / "src" / "describe_lab.mjs"
+    completed = subprocess.run(
+        [resolve_host_binary("node", environment), str(describe_script), program_name, "--cargo-args"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=dict(environment), text=True, check=False,
+    )
+    cargo_arguments = completed.stdout.splitlines()
+    if completed.returncode != 0 or not cargo_arguments:
+        raise DriverRuntimeError(
+            f"Could not read how to build '{program_name}'.",
+            "Read the error above: correct the lab file it names, or use Node 22 or later, then retry.",
+        )
+    return cargo_arguments
+
+
 def _build_workspace_example(
     program_name: str, environment: Mapping[str, str], theme: Mapping[str, str]
 ) -> Path:
@@ -68,11 +81,11 @@ def _build_workspace_example(
             f"Workspace Cargo.toml not found at '{manifest_path}'.",
             "Run this script from an intact avandar-tui-kit checkout.",
         )
+    cargo_arguments = _read_cargo_arguments(program_name, environment)
     log_progress(theme, f"Building workspace example '{program_name}'...")
-    cargo_scope = ["-p", "ratatui-mouse", "--features", "vt100"] if program_name == "mouse_lab" else ["--workspace"]
     try:
         completed = subprocess.run(
-            [cargo_binary, "build", "--manifest-path", str(manifest_path), *cargo_scope, "--example", program_name],
+            [cargo_binary, *cargo_arguments],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             env=dict(environment),
@@ -86,7 +99,7 @@ def _build_workspace_example(
     if completed.returncode != 0:
         raise DriverRuntimeError(
             f"Cargo failed to build example '{program_name}' (exit {completed.returncode}).",
-            "Check available example names under rig/probe/examples/ and fix any compile errors above.",
+            f"Check that '{program_name}' is an example of the workspace and fix any compile errors above.",
         )
     target_root = (
         Path(environment["CARGO_TARGET_DIR"]).resolve()
@@ -138,16 +151,14 @@ def _stage_guest_binaries_and_configs(
     }
 
 
-def _install_lab_signal_handlers(program):
-    """Ensures lab interrupts unwind guest defaults before Tart stops the VM."""
+def _install_interrupt_handlers():
+    """Makes an interrupt unwind the scenario, so guest defaults come back before Tart stops the VM."""
     previous_handlers = {}
-    if program != "mouse_lab":
-        return previous_handlers
-    def interrupt_lab(signal_number, _frame):
+    def interrupt_scenario(signal_number, _frame):
         raise SystemExit(128 + signal_number)
     for signal_number in (signal.SIGINT, signal.SIGTERM):
         previous_handlers[signal_number] = signal.getsignal(signal_number)
-        signal.signal(signal_number, interrupt_lab)
+        signal.signal(signal_number, interrupt_scenario)
     return previous_handlers
 
 
@@ -175,24 +186,15 @@ def _run_booted_vm_payload(
         artifact_dir=artifact_directory,
         is_initial_natural_scrolling=backup.is_natural_swipe_direction,
     )
-    is_defaults_restored = False
-    previous_handlers = _install_lab_signal_handlers(parsed.program)
-    def _restore_defaults_once() -> None:
-        nonlocal is_defaults_restored
-        if not is_defaults_restored:
-            restore_guest_defaults(vm, backup)
-            is_defaults_restored = True
-
+    previous_handlers = _install_interrupt_handlers()
     try:
         log_progress(
             theme, f"Running Layer 6 scenario '{parsed.scenario}' (tmux={parsed.tmux_mode or 'none'})..."
         )
-        if parsed.scenario == "matrix":
-            return run_iterm2_matrix(context, restore_callback=_restore_defaults_once)
         return run_named_scenario(parsed.scenario, context)
     finally:
         try:
-            _restore_defaults_once()
+            restore_guest_defaults(vm, backup)
         finally:
             for signal_number, previous_handler in previous_handlers.items():
                 signal.signal(signal_number, previous_handler)
@@ -228,6 +230,17 @@ def _execute_with_vm(
         vm.stop()
 
 
+def _report_usage_error(usage_error: CliUsageError, theme: Mapping[str, str]) -> int:
+    """Writes the help text and the usage error, or why the help text cannot be built."""
+    failure: DriverError = usage_error
+    try:
+        sys.stderr.write(f"{build_help_text(theme)}\n\n")
+    except DriverError as driver_error:
+        failure = driver_error
+    log_error_with_hint(theme, failure.message, failure.recovery_hint)
+    return failure.exit_code
+
+
 def run_cli(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
     """Main CLI execution returning process exit status."""
     active_environment = dict(os.environ if env is None else env)
@@ -258,9 +271,7 @@ def run_cli(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
         log_success(stderr_theme, f"Layer 6 '{parsed.scenario}' completed cleanly.")
         return 0
     except CliUsageError as usage_error:
-        sys.stderr.write(f"{build_help_text(stderr_theme)}\n\n")
-        log_error_with_hint(stderr_theme, usage_error.message, usage_error.recovery_hint)
-        return usage_error.exit_code
+        return _report_usage_error(usage_error, stderr_theme)
     except DriverError as driver_error:
         log_error_with_hint(stderr_theme, driver_error.message, driver_error.recovery_hint)
         return driver_error.exit_code

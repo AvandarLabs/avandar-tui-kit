@@ -1,4 +1,4 @@
-"""Pure checks of what mouse_lab logged, independent of VM IO.
+"""Pure checks of what the mouse lab logged, independent of VM IO.
 
 The session runner calls `assert_lifecycle`, `assert_exit_snapshot` and
 `assert_gesture` on the records each scenario collects.

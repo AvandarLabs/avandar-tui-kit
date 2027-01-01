@@ -35,6 +35,7 @@ docs/
 ├── rules/              how code is written here
 └── skills.md           how the agent skills are installed
 rig/
+├── checks/             tests of the rig itself: its runners, its docs, its recorded answers
 ├── expected/           normalized capability baselines for all 13 configurations
 ├── iterm2/             Layer 6 Tart + VNC macOS virtual machine driver
 ├── linux/              Linux floor container (Rust 1.88, Node, Chromium, tmux 3.3a)

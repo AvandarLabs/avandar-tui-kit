@@ -9,15 +9,15 @@ import { fileURLToPath } from 'node:url';
 import { createBridgeServer, startBrowserBridge } from '../src/bridge_server.mjs';
 import {
   assertPointerStepResults,
-  isTmux33Version,
   shouldExpectOuterMouseEvents,
   waitForReadyOuterTerminalModes,
-} from '../src/interactive_scenario.mjs';
+} from '../src/labs/capability_probe/interactive.mjs';
 import {
   buildUniqueTmuxSocketName,
   createTmuxSession,
   resolveTmuxConfigPath,
 } from '../src/tmux_session.mjs';
+import { isTmux33Version } from '../src/tmux_version.mjs';
 
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const XTERM_ROOT = path.resolve(TEST_DIRECTORY, '..');

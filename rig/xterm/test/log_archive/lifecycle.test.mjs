@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import * as diagnosticsModule from '../../src/log_archive.mjs';
 import { runHarnessCliMain } from '../../src/harness.mjs';
-import { cleanupManagedSession, withManagedSession } from '../../src/scenarios/managed_session.mjs';
+import { cleanupManagedSession, withManagedSession } from '../../src/labs/support/managed_session.mjs';
 import { startPtySession } from '../../src/pty_session.mjs';
 import { withTempDirectory } from '../fixtures/temp_directory.mjs';
 

@@ -1,0 +1,18 @@
+[package]
+name = "rig-checks"
+description = "Tests of the test rig itself: its runners, its docs, and its recorded answers."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dev-dependencies]
+# The width samples every recorded answer holds one value for.
+rig-probe = { path = "../probe" }
+
+[lints]
+workspace = true
