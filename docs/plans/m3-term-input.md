@@ -2645,6 +2645,10 @@ One that still does not hold stops this slice: that requirement waits until the 
 
 `paste-emoji` accepts the text without the emoji on Windows. The console sends such a character in two halves there, and crossterm does not always join them.
 
+Note: `--drain-after 3` is not enough for `drain-force-quit` everywhere, as
+Ctrl+Q can count for more than one. The run asks for 4 on Windows, 10 in iTerm2
+without tmux and 3 elsewhere.
+
 ### Task 4: The background color and the question for it
 
 **Files:**

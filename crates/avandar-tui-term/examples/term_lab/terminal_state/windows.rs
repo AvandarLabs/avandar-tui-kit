@@ -20,13 +20,14 @@ pub fn read_line_settings() -> io::Result<LineSettings> {
     })
 }
 
-/// Answers nothing: the console has no modes to be asked about.
-/// The console has a press and a release for each key.
+/// Counts half the input records. A plain key has two, a press and a release,
+/// and Ctrl+Q has two more for Ctrl.
 pub fn count_typed_keys() -> io::Result<u64> {
     let console = Console::from(Handle::current_in_handle()?);
     Ok(u64::from(console.number_of_console_input_events()? / 2))
 }
 
+/// Answers nothing: the console has no modes to be asked about.
 #[expect(
     clippy::unnecessary_wraps,
     reason = "matches the other platforms, where asking can fail"

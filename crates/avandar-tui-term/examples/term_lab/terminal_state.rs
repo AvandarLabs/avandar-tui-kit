@@ -33,7 +33,7 @@ pub fn record_line_settings(log: &Log, phase: &str) -> io::Result<()> {
     }))
 }
 
-/// How many keys were typed and not read yet.
+/// How much was typed and not read yet, in the units of the platform.
 pub fn count_typed_keys() -> io::Result<u64> {
     platform::count_typed_keys()
 }

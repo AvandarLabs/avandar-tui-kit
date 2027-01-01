@@ -41,17 +41,29 @@ function listPasteRuns({ platform }) {
   ];
 }
 
-function listDrainRuns() {
-  const args = ['--drain-after', '3'];
+/**
+ * What the lab counts once f, Ctrl+Q and g have all arrived. It counts bytes, or
+ * on Windows half the console records.
+ */
+function countForceQuitKeys({ terminal, platform, tmux }) {
+  // The console also has a press and a release of Ctrl.
+  if (platform === 'windows') return 4;
+  // iTerm2 itself has the lab's keyboard flags, so Ctrl+Q is eight bytes.
+  return terminal === 'iterm2' && tmux === 'none' ? 10 : 3;
+}
+
+function listDrainRuns(configuration) {
+  const createArgs = (count) => ['--drain-after', String(count)];
   const waitForKeys = createPressStep('d', { kind: 'drain_waiting' });
   const drained = { kind: 'drained' };
   return [
     createRun('drain', {
-      args, steps: [waitForKeys, type('fgh', drained), createPressStep('i', PRESSED), createLookStep('drained', { last_event: "Char('i')" }), createPressStep('q')],
+      args: createArgs(3), steps: [waitForKeys, type('fgh', drained), createPressStep('i', PRESSED), createLookStep('drained', { last_event: "Char('i')" }), createPressStep('q')],
     }),
     // The lab ends by itself, and the key after Ctrl+Q does not reach the shell.
     createRun('drain-force-quit', {
-      args, steps: [waitForKeys, createPressStep('f'), createPressStep('Control+q'), createPressStep('g', drained)],
+      args: createArgs(countForceQuitKeys(configuration)),
+      steps: [waitForKeys, createPressStep('f'), createPressStep('Control+q'), createPressStep('g', drained)],
     }),
   ];
 }

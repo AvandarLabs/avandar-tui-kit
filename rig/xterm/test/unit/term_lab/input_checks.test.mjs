@@ -38,3 +38,24 @@ test('keys thrown away reach nothing, and Ctrl+Q among them quits', () => {
   check('drain', [...before, drained(['f', 'q', 'g'], true)], options);
   assert.throws(() => check('drain', [...before, drained(['f', 'q', 'g'], false)], options), /Ctrl\+Q among them/);
 });
+
+test('the drain with Ctrl+Q in it cannot start before g has arrived', () => {
+  // What the lab counts for f, Ctrl+Q and g: bytes, or on Windows console records, halved.
+  const bytes = (...sizes) => sizes.reduce((sum, size) => sum + size, 0);
+  const records = (...sizes) => Math.floor(bytes(...sizes) / 2);
+  const cases = [
+    // The console adds a press and a release of Ctrl around those of q.
+    [{ terminal: 'xterm', platform: 'windows', tmux: 'none' }, records(2, 4, 1), records(2, 4, 2)],
+    // With keyboard flags on, Ctrl+Q is ESC [113;5u.
+    [{ terminal: 'iterm2', platform: 'macos', tmux: 'none' }, bytes(1, 8), bytes(1, 8, 1)],
+    [{ terminal: 'iterm2', platform: 'macos', tmux: 'stock' }, bytes(1, 1), bytes(1, 1, 1)],
+    [{ terminal: 'xterm', platform: 'linux', tmux: 'full' }, bytes(1, 1), bytes(1, 1, 1)],
+    // Orca sends the bytes itself, whatever flags are on.
+    [{ terminal: 'orca', platform: 'macos', tmux: 'none' }, bytes(1, 1), bytes(1, 1, 1)],
+  ];
+  cases.forEach(([configuration, countBeforeG, countWithG]) => {
+    const run = listRuns('drain', configuration).find(({ name }) => name === 'drain-force-quit');
+    const threshold = Number(run.args[run.args.indexOf('--drain-after') + 1]);
+    assert.ok(countBeforeG < threshold && threshold <= countWithG, `${JSON.stringify(configuration)}: ${threshold}`);
+  });
+});
