@@ -1,0 +1,30 @@
+[package]
+name = "avandar-tui-document"
+description = "Markdown, scrollable documents, logs and opening files for ratatui apps."
+keywords = ["ratatui", "tui", "markdown", "viewer", "pager"]
+categories = ["command-line-interface"]
+# Reading documents is not complete yet: `m9a-document-open` removes this line.
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[features]
+default = []
+
+[dependencies]
+avandar-tui-widgets.workspace = true
+crossterm.workspace = true
+ratatui.workspace = true
+unicode-segmentation.workspace = true
+
+[lints]
+workspace = true

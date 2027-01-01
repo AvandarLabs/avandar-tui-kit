@@ -1,0 +1,120 @@
+//! Places in a document's own text, and the text between them.
+
+use std::borrow::Cow;
+use std::ops::Range;
+
+use unicode_segmentation::UnicodeSegmentation;
+
+use super::Document;
+use super::logical_line::LogicalLine;
+
+/// A place in a document that does not depend on the width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct DocumentPosition {
+    /// The logical line, from 0.
+    pub line: usize,
+    /// Byte offset in [`Document::line_text`]. Cell selections can end at
+    /// any UTF-8 character boundary. Cursors use original grapheme boundaries.
+    /// The text's length means after its last character.
+    pub offset: usize,
+}
+
+impl Document {
+    /// How many logical lines there are.
+    #[must_use]
+    pub const fn num_lines(&self) -> usize {
+        self.lines.len()
+    }
+
+    /// What one logical line says, without its line ending.
+    #[must_use]
+    pub fn line_text(&self, line: usize) -> Option<&str> {
+        self.lines.get(line).map(|line| line.text.as_str())
+    }
+
+    /// The text from one position to another, in the app's own characters.
+    ///
+    /// For [`Document::from_text`] this is a piece of the source, line
+    /// endings included. Otherwise lines are joined with `\n`. An end inside
+    /// a grapheme cluster takes the whole cluster, and one past the end of
+    /// the document stops there. A range that is empty or runs backward is
+    /// empty text.
+    #[must_use]
+    pub fn source_text(&self, range: Range<DocumentPosition>) -> Cow<'_, str> {
+        let lines = self.lines.as_slice();
+        let Some(range) = snap_range(lines, range) else {
+            return Cow::Borrowed("");
+        };
+        if let (Some(source), Some(starts)) = (&self.source, &self.line_starts) {
+            let start = starts[range.start.line] + range.start.offset;
+            let end = starts[range.end.line] + range.end.offset;
+            return Cow::Borrowed(&source[start..end]);
+        }
+        join_lines(lines, range)
+    }
+}
+
+/// `range` with whole clusters at both ends. `None` when nothing is in it.
+pub fn snap_range(
+    lines: &[LogicalLine],
+    range: Range<DocumentPosition>,
+) -> Option<Range<DocumentPosition>> {
+    if lines.is_empty() || range.start >= range.end {
+        return None;
+    }
+    let start = clamp_position(lines, range.start, false);
+    let end = clamp_position(lines, range.end, true);
+    (start < end).then_some(start..end)
+}
+
+/// The text of a snapped range, its lines joined with `\n`.
+pub fn join_lines(lines: &[LogicalLine], range: Range<DocumentPosition>) -> Cow<'_, str> {
+    let (start, end) = (range.start, range.end);
+    if start.line == end.line {
+        return Cow::Borrowed(&lines[start.line].text[start.offset..end.offset]);
+    }
+    let mut text = lines[start.line].text[start.offset..].to_owned();
+    for line in &lines[start.line + 1..end.line] {
+        text.push('\n');
+        text.push_str(&line.text);
+    }
+    text.push('\n');
+    text.push_str(&lines[end.line].text[..end.offset]);
+    Cow::Owned(text)
+}
+
+/// The nearest place that exists. An offset inside a cluster becomes its end
+/// when `is_end`, and its start otherwise.
+pub fn clamp_position(
+    lines: &[LogicalLine],
+    position: DocumentPosition,
+    is_end: bool,
+) -> DocumentPosition {
+    let Some(last_line) = lines.len().checked_sub(1) else {
+        return DocumentPosition::default();
+    };
+    if position.line > last_line {
+        return DocumentPosition {
+            line: last_line,
+            offset: lines[last_line].text.len(),
+        };
+    }
+    let text = &lines[position.line].text;
+    DocumentPosition {
+        line: position.line,
+        offset: snap_offset(text, position.offset, is_end),
+    }
+}
+
+/// Round a selection endpoint outwards in its original line.
+pub fn snap_offset(text: &str, offset: usize, is_end: bool) -> usize {
+    let cluster = text
+        .grapheme_indices(true)
+        .map(|(start, cluster)| start..start + cluster.len())
+        .find(|cluster| offset < cluster.end);
+    match cluster {
+        Some(cluster) if is_end && offset > cluster.start => cluster.end,
+        Some(cluster) => cluster.start,
+        None => text.len(),
+    }
+}
