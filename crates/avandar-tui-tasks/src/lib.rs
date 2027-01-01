@@ -2,7 +2,7 @@
 //!
 //! The app owns its event loop. It starts work, goes on drawing, and on each
 //! pass of the loop collects what is there. Nothing it calls on that path
-//! waits, and every way work can end arrives as a value.
+//! waits for background work, and every way work can end arrives as a value.
 //!
 //! | To | Use |
 //! | --- | --- |
@@ -17,6 +17,11 @@
 //! # What holds everywhere
 //!
 //! - Reading a result never waits.
+//! - A cancel never joins the task's worker. A drop's configured wait applies
+//!   to the workers that its owner started itself.
+//! - A value dropped on the calling thread, including a result that is ready
+//!   and not collected, runs its destructor there. Such a destructor must not
+//!   block, or the caller waits for it, outside every configured wait.
 //! - Time is an argument, except in parts whose job is a thread. A part with a
 //!   `next_deadline` says when it wants to be called again.
 //! - Threads are named, and each part's docs say how many it starts: [`Task`]

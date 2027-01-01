@@ -35,9 +35,13 @@ stopped from outside. Work that must not overlap goes through a lane.
 
 ## Rules every part follows
 
-- **Nothing waits** except stopping and dropping, and their waits for threads
-  have a bound the app can change. A cancel never waits, because it happens on
-  a key press.
+- **Nothing waits for a thread** except stopping and dropping, and those
+  waits have a bound the app can change. The bound applies to the workers the
+  owner started itself. A cancel never joins the task's worker, because it
+  happens on a key press.
+- **Destructors of values dropped on the calling thread must not block.** That
+  includes a result that is ready and not collected: a cancel or a drop runs
+  its destructor on the thread that called it, outside every configured wait.
 - **Only pending work is cancelled.** A task whose result was collected leaves
   that work's token alone, because a clone of it may still be in use. Job work
   gets no token: a lane never stops a running job.

@@ -23,6 +23,11 @@ use crate::worker::{discard, run_caught, wait_for_all};
 /// [`JobSettings::drop_wait`] for running jobs that hold quitting. Ask
 /// [`Self::num_holding_quit`] first and let the person decide.
 ///
+/// That wait covers only the workers of those jobs. Requests, targets, lane
+/// names, the worker function and results nobody collected can be dropped on
+/// the thread that drops the lanes, and their destructors run there. They must
+/// not block.
+///
 /// ```
 /// use avandar_tui_tasks::{JobLanes, JobMode, JobRequest, JobSettings, JobStart};
 ///

@@ -14,12 +14,13 @@ says what is built when.
 ## Goals
 
 1. **The UI never waits.** Everything the app calls on a pass of its loop
-   returns at once, whatever the background work is doing.
+   returns at once, whatever the background work is doing. This holds as long
+   as the destructors of values dropped on the calling thread do not block.
 2. **A result is always a value.** A panic, a thread that would not start, a
    child that ran too long: each comes back from the call that collects the
    work. No request is lost, and nothing takes the app down.
-3. **Work has an owner.** Dropping the owner asks the work to end and returns
-   within a stated time. A child counts as gone only on evidence that it and
+3. **Work has an owner.** Dropping the owner asks the work to end and waits
+   a stated time for the workers it owns directly. A child counts as gone only on evidence that it and
    everything attached to it are gone. Anything less is reported as an error.
 4. **No work happens twice by accident.** A job whose worker died is checked,
    not repeated.
@@ -253,8 +254,8 @@ impl<T: Send + 'static> Task<T> {
     /// Whether work is running or its result is waiting.
     pub fn is_pending(&self) -> bool;
 
-    /// Cancels the work and forgets its result, without waiting. New work may
-    /// start at once.
+    /// Cancels the work and forgets its result. It never joins the task's
+    /// worker. New work may start at once.
     pub fn cancel(&mut self);
 }
 
@@ -266,6 +267,10 @@ impl<T> Debug for Task<T>; // whether work is pending
   begins. Its result has nowhere to go, so an old answer can never be taken
   for a new one. Two runs can overlap: work that must not overlap with itself
   belongs in a [job lane](#jobs).
+- **Destructors.** A result that is ready and not collected is normally
+  dropped by the thread that cancels or drops the task. Any value dropped on
+  the calling thread runs its destructor there, outside every configured wait,
+  so such a destructor must not block.
 - **Drop** cancels pending work, and waits until every thread this task started
   has ended, including those of work cancelled earlier, or the drop wait is
   over. Work whose result was collected is over, so its token is left alone.
@@ -617,7 +622,9 @@ impl<L, K, R, S> Debug for JobLanes<L, K, R, S>; // the two counts
   of the dialog, the revision of the data it was looking at.
 - **Dropping** the lanes never starts what is queued. It waits up to
   `drop_wait` for running jobs that hold quitting. An app asks
-  `num_holding_quit()` first and lets the person decide.
+  `num_holding_quit()` first and lets the person decide. The wait covers only
+  those workers: values dropped on the thread that drops the lanes, including
+  results nobody collected, must have destructors that do not block.
 
 ```rust
 /// Changes shown before they are known to be saved, laid over the last data
@@ -1313,7 +1320,7 @@ is left, and answers the probe or the share from the `run` in the error.
 | Past the limit, output is read and dropped by default | A child that is no longer read blocks, or dies of a closed pipe, and the reason is hard to see | Stopping to read; failing by default |
 | Old lines are dropped, never the child held up | A progress line is only useful when it is new | A bounded queue that blocks the child |
 | A panic's message is a field and is not printed | A message can quote the value that caused it. The app's panic hook has printed it already. | Printing it in the error |
-| Cancelling a thread task never waits, dropping it waits up to 500 ms | The first happens on a key press, the second when the app leaves | Waiting in both; waiting in neither |
+| Cancelling a thread task never joins its worker, dropping it waits up to 500 ms for its workers | The first happens on a key press, the second when the app leaves | Waiting in both; waiting in neither |
 | `start` returns an enum, and a thread that would not start is reported by `collect` | Every failure of the work arrives in one place | A `bool`; a `Result` as well as a status |
 | Watchers hand out `Arc<T>` | Reading happens on every pass | Cloning the value, which would also run under the lock |
 | Two debouncers | One reacts to events with no value, the other to a value and its retries. Joined, each would carry the other's empty half. | One type with options |

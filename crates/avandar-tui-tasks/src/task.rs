@@ -118,12 +118,15 @@ impl<T: Send + 'static> Task<T> {
         self.pending.is_some()
     }
 
-    /// Cancels the work and forgets its result, without waiting. New work may
-    /// start at once.
+    /// Cancels the work and forgets its result. It never joins the task's
+    /// worker. New work may start at once.
     ///
     /// A result that is ready and not collected is dropped by whichever side
     /// lets go of it last, normally the thread that cancels or drops the task.
-    /// If its destructor panics there, the panic is swallowed, but the panic
+    /// Its destructor runs there, so it must not block: a cancel or a drop
+    /// waits for it, and the drop wait does not bound that. A result that
+    /// owns a [`crate::Watch`], for one, waits for that watcher's own
+    /// `stop_wait`. If its destructor panics there, the panic is swallowed, but the panic
     /// hook has run on that thread. If the app's hook gives the terminal back,
     /// the app must set it up again afterwards.
     pub fn cancel(&mut self) {
@@ -154,6 +157,9 @@ impl<T> Drop for Task<T> {
     /// Cancels pending work, then waits within the drop wait for every thread
     /// this task started. What is left finishes unwatched. Work whose result
     /// was collected is not cancelled.
+    ///
+    /// The drop wait covers only those threads. A result that is ready and not
+    /// collected is dropped here first, and its destructor must not block.
     fn drop(&mut self) {
         self.let_go();
         wait_for_all(&self.earlier, self.drop_wait);
@@ -178,6 +184,7 @@ mod tests {
             atomic::{AtomicUsize, Ordering},
             mpsc,
         },
+        thread::{self, ThreadId},
     };
 
     use super::*;
@@ -368,6 +375,25 @@ mod tests {
         task.cancel();
 
         assert!(!task.is_pending());
+    }
+
+    #[test]
+    fn a_ready_result_nobody_takes_is_dropped_by_the_thread_that_cancels() {
+        struct SayWhereDropped(mpsc::Sender<ThreadId>);
+        impl Drop for SayWhereDropped {
+            fn drop(&mut self) {
+                let _ = self.0.send(thread::current().id());
+            }
+        }
+        let (say_dropped, dropped_on) = mpsc::channel();
+        let mut task = Task::new();
+        let work = move |_: &CancelToken| SayWhereDropped(say_dropped);
+        assert_eq!(task.start(work), TaskStart::Started);
+        wait_for_answer(&task);
+
+        task.cancel();
+
+        assert_eq!(dropped_on.try_recv(), Ok(thread::current().id()));
     }
 
     #[test]

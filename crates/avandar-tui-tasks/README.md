@@ -2,7 +2,7 @@
 
 Background work for terminal apps, on plain threads. The app owns its event
 loop: it starts work, goes on drawing, and collects what is there on each pass.
-Nothing it calls on that path waits.
+Nothing it calls on that path waits for background work.
 
 It has no dependencies, draws nothing, and is of use to any program with a
 loop. If your app already runs on an async runtime and never blocks its
@@ -48,7 +48,11 @@ assert_eq!(readings.get(), Some(&42));
 - **Dropping waits a bounded time** for threads. A task and a watcher ask their
   work to stop. A thread cannot be stopped from outside, so that work looks at
   its `CancelToken` between steps. A job is not asked to stop: one that is
-  still running finishes unwatched.
+  still running finishes unwatched. A cancel never joins the task's worker,
+  and the bound applies to the workers an owner started itself.
+- **Destructors must not block** for values dropped on the calling thread,
+  including a result that is ready and not collected. A cancel or a drop runs
+  them there, outside every configured wait.
 - **Private text stays out of print.** This covers input in an `InputQueue`,
   failure notes and panic messages. `Debug` shows typed input as a count, and
   `Debug` and errors show notes and panic messages as lengths. Values you hand
