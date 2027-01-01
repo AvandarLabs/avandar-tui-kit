@@ -147,6 +147,36 @@ fn each_line_of_a_box_has_one_paint() {
 }
 
 #[test]
+fn each_stacked_line_has_the_paint_of_its_text() {
+    let paints = |table: &RecordTable| -> Vec<_> {
+        let lines = table.to_lines(WidthLimit::Cells(9), &theme());
+        lines
+            .iter()
+            .map(|line| {
+                let styles: Vec<_> = line.spans.iter().map(|span| span.style).collect();
+                (to_texts(std::slice::from_ref(line)).concat(), styles)
+            })
+            .collect()
+    };
+    let painted = |text: &str, role| (text.to_owned(), vec![theme().style(role)]);
+    let blank = (String::new(), Vec::new());
+
+    let table = create_table(&["Tree"], &[&["old oak"]]).with_title("Trees planted");
+    assert_eq!(
+        paints(&table),
+        [
+            painted("Trees", Role::Heading),
+            painted("planted", Role::Heading),
+            blank,
+            painted("Tree: old", Role::Value),
+            painted("oak", Role::Value),
+        ]
+    );
+    let table = create_table(&["Tree", "Height"], &[]).with_empty_text("none yet");
+    assert_eq!(paints(&table), [painted("none yet", Role::Muted)]);
+}
+
+#[test]
 fn text_is_untouched_when_printed_except_for_control_characters() {
     for text in TRICKY_TEXTS {
         let table = create_table(&[text], &[&[text]]).with_title(text);

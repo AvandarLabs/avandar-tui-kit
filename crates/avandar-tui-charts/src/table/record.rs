@@ -53,7 +53,8 @@ impl RecordTable {
         }
     }
 
-    /// A line above the table, with a blank one below it.
+    /// A line above the table, with a blank one before the table or
+    /// each record.
     #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
@@ -75,8 +76,9 @@ impl RecordTable {
     }
 
     /// The box, or the stacked records when any line of it is wider than
-    /// `width`. No text is lost in either form: stacked values wrap, and only
-    /// the cells a row does not have are left out.
+    /// `width`. Values wrap and are never cut. Cells past the last header are
+    /// ignored, and the stacked form leaves out missing cells and any header
+    /// that labels no value.
     ///
     /// A control character in any text, a line break or tab included, is drawn
     /// as one space, [`WidthLimit::Natural`] too. Natural is always a box and
