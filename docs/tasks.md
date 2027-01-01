@@ -148,10 +148,11 @@ panics, the hook runs on that thread before the panic is caught.
 limits, cleanup and errors are the same code.
 
 It holds that one thread for the whole run. While no thread is free, nothing
-follows the child: no timeout, no cleanup and no wake-up for `next_line`. Once
-it has a thread, a cancel starts the cleanup within 25 ms. That takes at most
-the cleanup budget. A reader more than `num_lines_kept` lines behind misses the
-oldest lines.
+follows the child: no timeout, no cleanup, no wake-up for `next_line` and no
+result from `finish`. So do not wait for `finish` on the last thread of that
+pool. Once it has a thread, a cancel starts the cleanup within 25 ms. That takes
+at most the cleanup budget. A reader more than `num_lines_kept` lines behind
+misses the oldest lines.
 
 An app drops it before the runtime: a runtime that is dropped waits for its
 blocking threads.
