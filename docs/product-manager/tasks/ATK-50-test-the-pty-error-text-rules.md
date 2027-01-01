@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [tech-debt, tests]
 estimate: 2
 project: PROJ-1
-milestone:
+milestone: MS-7
 cycle:
 parent:
 github:
@@ -40,3 +40,4 @@ Remedy: `Debug` shows the source's kind and raw OS number, the real error stays 
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 placed in slice `m7-pty-pane`, before its Task 3.
