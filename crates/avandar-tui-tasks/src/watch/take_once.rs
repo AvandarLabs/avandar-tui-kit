@@ -127,7 +127,11 @@ mod tests {
             // find the slot empty for good.
             let is_last_take = producers.try_recv() == Err(TryRecvError::Disconnected);
             match slot.take() {
-                Some(mut items) => taken.append(&mut items),
+                Some(mut items) => {
+                    // Looked at per take: joined up, a split batch would pass.
+                    assert_eq!(items.len() % 3, 0, "a take split a batch");
+                    taken.append(&mut items);
+                }
                 None if is_last_take => return taken,
                 None => {}
             }
