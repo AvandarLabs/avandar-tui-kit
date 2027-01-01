@@ -7,6 +7,8 @@
 
 #[cfg(test)]
 mod corpus;
+pub mod elide;
+pub mod fit;
 pub mod oklab;
 mod palette;
 mod portable;
@@ -15,6 +17,8 @@ pub mod theme;
 pub mod width;
 pub mod wrap;
 
+pub use elide::{elide_directory, elide_file_name};
+pub use fit::{allocate_column_widths, join_to_width, truncate_line, truncate_to_width};
 pub use oklab::{Oklab, shift_lightness};
 pub use theme::{Paint, Palette, Role, Theme};
 pub use width::{WidthLimit, cell_width, line_to_portable, text_to_portable};
