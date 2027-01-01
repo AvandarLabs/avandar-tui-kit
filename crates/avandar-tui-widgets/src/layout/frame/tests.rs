@@ -182,3 +182,60 @@ fn borders_are_drawn_with_measured_glyphs() {
         }
     }
 }
+
+/// The border of a panel without texts, with each cut text placed over it
+/// cluster by cluster between its two spaces.
+fn draw_expected_panel(text: &str, width: u16, is_focused: bool, theme: &Theme) -> Buffer {
+    let bare = Panel::new("").with_focus(is_focused);
+    let mut buffer = draw_panel(&bare, width, theme);
+    let cut = truncate_to_width(text, usize::from(width.saturating_sub(4)));
+    if cut.is_empty() {
+        return buffer;
+    }
+    let border_role = if is_focused {
+        Role::Accent
+    } else {
+        Role::Muted
+    };
+    let border_style = theme.style(border_role);
+    assert_eq!(border_style.bg, None);
+    let clean = Style::new()
+        .fg(Color::Reset)
+        .remove_modifier(border_style.add_modifier);
+    for (y, role) in [(0, Role::Heading), (2, Role::Muted)] {
+        let span = Span::styled(format!(" {cut} "), clean.patch(theme.style(role)));
+        buffer.set_span(1, y, &span, width - 2);
+    }
+    buffer
+}
+
+#[test]
+fn title_and_hint_are_drawn_cluster_by_cluster() {
+    let theme = Theme::from_palette(Palette::Dark);
+    let texts = [
+        "Menu",
+        "\u{6F22}\u{5B57}X",
+        "\u{644}\u{627}\u{644}\u{627}X",
+        "\u{627}\u{644}\u{633}\u{644}\u{627}\u{645} \u{644}\u{627} \u{644}\u{627} END",
+        "\u{FF76}\u{FF9E}X",
+        "\u{FF76}\u{FF9E}\u{644}\u{627}X",
+        "\u{644}\u{627}\u{FF76}\u{FF9E}X",
+    ];
+    for text in texts {
+        for is_focused in [false, true] {
+            let panel = Panel::new(text).with_hint(text).with_focus(is_focused);
+            for width in 2..=40 {
+                assert_eq!(
+                    draw_panel(&panel, width, &theme),
+                    draw_expected_panel(text, width, is_focused, &theme),
+                    "{text:?} at width {width}, focused: {is_focused}"
+                );
+            }
+        }
+    }
+    let panel = Panel::new("\u{644}\u{627}\u{644}\u{627}X");
+    assert_eq!(
+        drawn_rows(&draw_panel(&panel, 14, &theme))[0],
+        "┌ \u{644}\u{627}\u{644}\u{627}X ─────┐"
+    );
+}

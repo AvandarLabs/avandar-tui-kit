@@ -3,11 +3,13 @@
 
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::style::fit::truncate_to_width;
 use crate::style::theme::{Role, Theme};
+use crate::style::width::cell_width;
 
 #[cfg(test)]
 mod tests;
@@ -179,7 +181,7 @@ fn create_border_text(
     width: u16,
     border_style: Style,
     style: Style,
-) -> Option<Span<'static>> {
+) -> Option<Line<'static>> {
     // Two corners and the two spaces.
     let text = truncate_to_width(text, usize::from(width.saturating_sub(4)));
     // ratatui draws the text over the border, which would shine through.
@@ -188,5 +190,30 @@ fn create_border_text(
         .remove_modifier(border_style.add_modifier);
     // A background of the border's would hide the text. The text's own stays.
     clean.bg = border_style.bg.map(|_| Color::Reset);
-    (!text.is_empty()).then(|| Span::styled(format!(" {text} "), clean.patch(style)))
+    let style = clean.patch(style);
+    (!text.is_empty()).then(|| create_cluster_line(&format!(" {text} "), style))
+}
+
+/// `text` as a line ratatui gives `cell_width` cells.
+///
+/// ratatui sizes a title, and places what follows a span, by the width of the
+/// span as one string, but places the clusters inside it one by one. So each
+/// cluster is its own span. A cluster that is wider than its span counts is
+/// followed by blanks, which land in cells it already covers and make the sum
+/// right.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "ratatui places spans by its own measure of them"
+)]
+fn create_cluster_line(text: &str, style: Style) -> Line<'static> {
+    let mut spans = Vec::new();
+    for cluster in text.graphemes(true) {
+        let span = Span::styled(cluster.to_owned(), style);
+        let num_missing_cells = cell_width(cluster).saturating_sub(span.width());
+        spans.push(span);
+        if num_missing_cells > 0 {
+            spans.push(Span::raw(" ".repeat(num_missing_cells)));
+        }
+    }
+    Line::from(spans)
 }
