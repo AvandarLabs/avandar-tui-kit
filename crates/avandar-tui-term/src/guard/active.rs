@@ -102,11 +102,13 @@ pub(super) fn take_steps(session_id: SessionId) -> Result<(), TermError> {
     if is_held_elsewhere {
         return Err(TermError::AlreadyActive);
     }
-    sessions
+    let result = sessions
         .entries
         .iter_mut()
         .find(|(entry_id, _)| *entry_id == session_id)
-        .map_or(Ok(()), |(_, session)| take_session_steps(session))
+        .map_or(Ok(()), |(_, session)| take_session_steps(session));
+    drop(sessions);
+    result
 }
 
 fn take_session_steps(session: &mut Session) -> Result<(), TermError> {
@@ -131,6 +133,7 @@ pub(super) fn undo_steps(session_id: SessionId) -> Vec<StepFailure> {
         .unwrap_or_default();
     // Also with nothing to undo: a resume that panicked can leave an owner.
     clear_owner_unless_any_held(&sessions);
+    drop(sessions);
     failures
 }
 
@@ -153,6 +156,7 @@ pub fn try_undo_active_steps() {
     }
     // Also with nothing held: a resume that panicked can leave an owner.
     clear_owner_unless_any_held(&sessions);
+    drop(sessions);
 }
 
 /// The thread whose panic restores the terminal, or `None` with no guard
@@ -189,7 +193,11 @@ fn set_owner(owner: Option<ThreadId>) {
 }
 
 fn clear_owner_unless_any_held(sessions: &Sessions) {
-    if !sessions.entries.iter().any(|(_, session)| session.is_held()) {
+    if !sessions
+        .entries
+        .iter()
+        .any(|(_, session)| session.is_held())
+    {
         set_owner(None);
     }
 }

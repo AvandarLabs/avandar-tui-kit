@@ -51,7 +51,6 @@ fn a_drop_during_unwinding_keeps_the_first_panic_and_undoes_every_step() {
         let _guard = guard;
         panic!("the app panicked");
     }))
-    .map(|()| ())
     .unwrap_err();
     assert_eq!(payload.downcast_ref(), Some(&"the app panicked"));
     assert_eq!(recording.take_events(), UNDONE_FULL_SCREEN);

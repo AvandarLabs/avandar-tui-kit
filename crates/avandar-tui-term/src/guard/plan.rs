@@ -25,36 +25,36 @@ pub(super) const STEP_ORDER: &[TerminalStep] = &[
 #[derive(Debug, Clone, Copy)]
 pub struct PlatformRules {
     /// Steps that are not taken, and why.
-    skipped_steps: &'static [(TerminalStep, SkipReason)],
+    skipped: &'static [(TerminalStep, SkipReason)],
     /// Steps that count as in force only once they were written. Every other
     /// one does from before, so that a write that failed halfway is undone.
-    late_steps: &'static [TerminalStep],
+    armed_late: &'static [TerminalStep],
     /// Steps whose undo writes back a console mode saved while raw mode was
     /// on, so that raw mode is undone again after any late try.
-    mode_restoring_steps: &'static [TerminalStep],
+    mode_restoring: &'static [TerminalStep],
 }
 
 /// macOS, Linux and every other Unix.
-pub(crate) const UNIX_RULES: PlatformRules = PlatformRules {
-    skipped_steps: &[],
+pub const UNIX_RULES: PlatformRules = PlatformRules {
+    skipped: &[],
     // One pop too many takes an entry that belongs to someone else.
-    late_steps: &[TerminalStep::KeyboardFlags],
-    mode_restoring_steps: &[],
+    armed_late: &[TerminalStep::KeyboardFlags],
+    mode_restoring: &[],
 };
 
 /// Windows, where the console reports input and not the terminal.
-pub(crate) const WINDOWS_RULES: PlatformRules = PlatformRules {
-    skipped_steps: &[
+pub const WINDOWS_RULES: PlatformRules = PlatformRules {
+    skipped: &[
         (TerminalStep::Paste, SkipReason::Unsupported),
         (TerminalStep::Focus, SkipReason::AlwaysOn),
         (TerminalStep::KeyboardFlags, SkipReason::Unsupported),
     ],
     // Turning the mouse off without having turned it on is an error there.
-    late_steps: &[
+    armed_late: &[
         #[cfg(feature = "mouse")]
         TerminalStep::Mouse,
     ],
-    mode_restoring_steps: &[
+    mode_restoring: &[
         #[cfg(feature = "mouse")]
         TerminalStep::Mouse,
         TerminalStep::App,
@@ -71,7 +71,7 @@ pub(super) const CURRENT_RULES: PlatformRules = if cfg!(windows) {
 impl PlatformRules {
     /// Why this platform does not take `step`, if it does not.
     pub(super) fn skip_reason(self, step: TerminalStep) -> Option<SkipReason> {
-        self.skipped_steps
+        self.skipped
             .iter()
             .find(|(skipped_step, _)| *skipped_step == step)
             .map(|(_, reason)| reason.clone())
@@ -79,12 +79,12 @@ impl PlatformRules {
 
     /// Whether undoing `step` can put raw mode back on.
     pub(super) fn is_mode_restoring(self, step: TerminalStep) -> bool {
-        self.mode_restoring_steps.contains(&step)
+        self.mode_restoring.contains(&step)
     }
 
     /// Whether `step` counts as in force from before it writes.
     pub(super) fn is_armed_early(self, step: TerminalStep) -> bool {
-        !self.late_steps.contains(&step)
+        !self.armed_late.contains(&step)
     }
 }
 

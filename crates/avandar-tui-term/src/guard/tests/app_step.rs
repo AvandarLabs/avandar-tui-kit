@@ -109,11 +109,7 @@ fn on_windows_a_leave_that_runs_again_is_followed_by_raw_mode() {
     let error = guard.restore().unwrap_err();
     assert_eq!(error.to_string(), "Could not undo the app's own step");
     // Raw mode is undone once, after the step.
-    let undone = [
-        &["-the app's own step", "leave"],
-        &UNDONE_FULL_SCREEN[1..],
-    ]
-    .concat();
+    let undone = [&["-the app's own step", "leave"], &UNDONE_FULL_SCREEN[1..]].concat();
     assert_eq!(recording.take_events(), undone);
 
     recording.fail_undos(&[]);

@@ -210,7 +210,9 @@ impl TerminalGuard {
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.session_id
-            .and_then(|session_id| active::with_session(session_id, |session| session.has_active_steps()))
+            .and_then(|session_id| {
+                active::with_session(session_id, |session| session.has_active_steps())
+            })
             .unwrap_or(false)
     }
 

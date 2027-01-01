@@ -57,7 +57,7 @@ fn each_mode_flushes_what_it_writes() {
     for write_mode in cases {
         let mut writer = BufWriter::new(Vec::new());
         write_mode(&mut writer).unwrap();
-        assert!(!writer.get_ref().is_empty());
+        assert_ne!(writer.get_ref().as_slice(), b"");
     }
 }
 
