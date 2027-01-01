@@ -98,16 +98,13 @@ setup_theme 2
 
 log_info() { printf '%s==>%s %s\n' "$COLOR_ACCENT" "$COLOR_RESET" "$1" >&2; }
 
-# On the failure path a diagnostic write is best effort: macOS Bash 3.2 can
-# fail an interrupted one, which must not replace the intended exit status.
 fail_error() {
-  local exit_status="${3:-1}"
-  printf '%s❌ run.sh: %s%s\n' "$COLOR_ERROR" "$1" "$COLOR_RESET" >&2 || :
-  printf '  %s⚠️ %s%s\n' "$COLOR_WARN" "$2" "$COLOR_RESET" >&2 || :
-  exit "$exit_status"
+  printf '%s❌ run.sh: %s%s\n' "$COLOR_ERROR" "$1" "$COLOR_RESET" >&2
+  printf '  %s⚠️ %s%s\n' "$COLOR_WARN" "$2" "$COLOR_RESET" >&2
+  exit "${3:-1}"
 }
 
-fail_usage() { print_usage_block >&2 || :; printf '\n' >&2 || :; fail_error "$1" "$2" 2; }
+fail_usage() { print_usage_block >&2; printf '\n' >&2; fail_error "$1" "$2" 2; }
 
 program_name=""
 tmux_mode=""

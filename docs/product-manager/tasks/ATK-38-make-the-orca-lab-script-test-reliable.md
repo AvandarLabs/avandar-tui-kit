@@ -38,4 +38,3 @@ updated: 2027-01-01
 
 - 2027-01-01 created.
 - 2027-01-01 taken into slice `m3-term-guard`.
-- 2027-01-01 fixed in 6c93e82. macOS system Bash 3.2.57: the injected write failures keep their status, and 6000 of 6000 direct invalid calls (8 at a time, stderr piped) exited 2.
