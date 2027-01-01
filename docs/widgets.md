@@ -160,3 +160,118 @@ each crate that draws runs it over its constants in a test. To add a glyph:
 3. Add the character to the list in `style/glyph.rs`.
    `tests/measured_glyphs.rs` compares the list with the answers in both
    directions, so it cannot be listed without them.
+
+## Parts that draw
+
+`style` answers with lines and numbers. A part of another family that draws
+rows of its own does it this way:
+
+- `to_lines(width, theme)` gives the rows. With `WidthLimit::Cells` none is
+  wider than the width, and a width of 0 gives none. `WidthLimit::Natural` is
+  the app's own text, for a pipe or a file.
+- `to_widget(theme)` gives a ratatui widget that draws exactly those lines. It
+  exists because ratatui's `render` has no place for a theme.
+- `to_widget_mut(theme)` is the same for a part that remembers something about
+  its last draw. A draw changes nothing else, so drawing twice gives the same
+  cells.
+- What a part stores and returns is the app's text. Only what goes into cells
+  is made portable, a whole line at a time.
+- Positions a part takes or returns start at zero. Numbers people read or type
+  start at one.
+- Nothing panics: not with an empty list, a size of zero or a position past the
+  end.
+- A settings type has `Default` and a `with_*` method per field, since another
+  crate cannot write one as a literal.
+
+`Panel` draws no rows: it gives a ratatui `Block`.
+
+`draw.rs` is the one place where these lines meet a buffer. With
+`tests/support/drawing.rs`, each widget is compared with its lines, cell by
+cell, at every size from 0 by 0 to 40 by 12, and at a few of those sizes with
+every theme. A new part joins the integration test of its family, and a new
+settings type joins `tests/settings.rs`.
+
+## Layout
+
+`layout` is where things go on the screen. It reads no key: the app decides
+which key focuses a pane or closes a tab, and calls the method.
+
+| Module | What it has |
+| --- | --- |
+| `rect` | `centered_rect` for a dialog, `inset_rect` |
+| `scroll` | The two rules of every list and every scrolling text |
+| `split` | `SplitState`: two panes, the focus, exchanged sides |
+| `tabs` | `TabsState`, `TabIds`, and the row tabs are drawn on |
+| `modal` | `ModalHost`: at most one window on top |
+| `frame` | Header, body and footer, a drawer, two columns, `Panel` |
+| `status` | `StatusLine`: the strongest of four messages, and a pinned text |
+| `banner` | `Banner`: a message that stays, on as many rows as it needs |
+
+### Keeping a row in view
+
+`first_row_to_show` moves a list as little as possible for a row to be on
+screen, and leaves no blank rows after the last one. `scroll_offset_by` moves a
+text and says how far it went, so a wheel over a text that is at its end can be
+handed on. The first is the rule for a list and the second for a scrolling
+text.
+
+### What gives way in a small window
+
+| Helper | In this order |
+| --- | --- |
+| `split_frame` | The footer, then the header, then the body |
+| `split_drawer` | The drawer, then what is above it |
+| `split_columns` | The second column, below the width the app names |
+| `SplitState` | The gutter, then the secondary pane |
+
+### Splits
+
+The panes are primary and secondary, and the sides are start and end: left and
+right, or top and bottom. `swap_sides` moves the panes and leaves the focus with
+its pane. `focus_side` goes by what is on the screen now, and says whether the
+focus moved, so an app can hand the key to the pane when it did not.
+
+### Tabs
+
+- The id is the app's: an enum of views, a name, or a `TabId`. A `TabId` is
+  never given out twice, so an event that arrives late for a closed tab finds
+  nothing.
+- There is always one tab, and one of them is active. `insert` does not select
+  the new one: opening a tab in the background never takes the focus.
+- The active label is `Accent` and bold, and so stands out without color.
+  Numbers and the other labels are `Muted`.
+- A strip wider than its row shows the active tab whole, or from its start
+  when it does not fit, and `…` at each cut end. It moves no further than it has to, so going to a tab that is already
+  visible does not shift it.
+- With a prefix, no numbers and another separator, the same strip is a row of
+  views: `view · list · board`.
+
+### Modals
+
+One field of the app holds a `ModalHost` over the app's enum of modals. `open`
+gives a modal back when another one is open, so none is lost or stacked by
+accident. `close` returns what was open. The app then has its whole state in
+hand, and puts the modal back with `replace` when it is not done.
+
+### Panels
+
+`Panel::to_block` gives a ratatui `Block`. The panel with the focus has a heavy
+border and the others a light one, so the difference is there without color.
+
+### Status line and banner
+
+| Tier | For | Style |
+| --- | --- | --- |
+| `Flash` | An answer to something the person just did | `Value` |
+| `Background` | Something running | `Info` |
+| `Warning` | Something wrong that stays wrong | `Warning` |
+| `Hint` | What keys do | `Muted` |
+
+A flash ends with the next key or at a moment. The app calls `clear_on_key` on
+every key press, before it handles the key, and `tick` when `next_deadline` has
+come. Both say whether to draw again. The pinned text is at the right end beside
+any message, and it is the last to go in a narrow window. The status line
+ignores the alignment of its messages and of the pinned text.
+
+A `Banner` is for what must not go away by itself. It names its kind in a word,
+and `num_rows` tells the app how tall to make its area.

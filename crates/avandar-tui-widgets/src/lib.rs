@@ -1,7 +1,9 @@
 //! Parts for terminal apps built with [ratatui](https://ratatui.rs).
 //!
 //! [`style`] has a theme of semantic roles, one way to measure text, and
-//! wrapping and fitting that give the same rows in every terminal.
+//! wrapping and fitting that give the same rows in every terminal. [`layout`]
+//! has what a screen is made of: rectangles, splits, tabs, modals and a status
+//! line.
 //!
 //! Each part is something an app calls. None of them owns the event loop, the
 //! terminal or the app's state, and none of them starts a thread.

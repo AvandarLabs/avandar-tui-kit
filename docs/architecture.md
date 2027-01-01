@@ -18,7 +18,7 @@ justfile                one-command entry points for every check and test layer
 crates/
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
 ├── avandar-tui-tasks/  background work on threads: tasks, watchers, debouncers, jobs
-├── avandar-tui-widgets/ theme roles, text width, wrapping and fitting
+├── avandar-tui-widgets/ theme, text width, splits, tabs, modals and the status line
 └── ratatui-mouse/      reporting, selection, keyboard select mode, pane routing
 docs/
 ├── archive/            completed specs, moved from specs/ for reference
@@ -190,12 +190,20 @@ umbrella until it can also run child processes.
 
 ## avandar-tui-widgets
 
-The [widgets building block](widgets.md) has one family so far. `style` is the
-shared home of theme roles, cell width, wrapping, fitting and the list of
-measured glyphs. The charts, document and pty crates are to depend on this
-crate for `style` alone, so it imports nothing from the rest of the crate, and
-without features the crate stays at three dependencies. Both are checked: the
-first by `rig/style-alone`, which compiles the module alone, and the second by
+The [widgets building block](widgets.md) is a crate of families of modules. A
+family may import from the ones above it in this table and never from one below:
+
+| Family | What it has |
+| --- | --- |
+| `style` | Theme roles, cell width, wrapping, fitting, the list of measured glyphs |
+| `layout` | Rectangles, splits, tabs, modals, frames, the status line and the banner |
+
+`draw.rs` is private and puts the lines of a part into a buffer. A part that
+draws rows makes lines first, and its widget draws those lines and nothing else.
+
+The charts, document and pty crates are to depend on this crate for `style`
+alone, so it imports nothing from the rest of the crate, and without features
+the crate stays at three dependencies. Both are checked: the first by `rig/style-alone`, which compiles the module alone, and the second by
 `./scripts/ci/check-features.sh`.
 
 `style/portable.rs` holds the rules for text that terminals measure
