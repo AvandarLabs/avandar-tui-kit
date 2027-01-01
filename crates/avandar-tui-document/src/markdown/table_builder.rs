@@ -7,15 +7,13 @@ use avandar_tui_widgets::style::{cell_width, text_to_portable, truncate_to_width
 use ratatui::layout::Alignment;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::table::{Table, TableRow};
+use super::table::{CUT, Table, TableRow};
 use crate::document::logical_line::{LineKind, LogicalLine, PieceStyle};
 
 /// The most cells of a header in the `Header: value` label of a stacked cell.
 const MAX_LABEL_CELLS: usize = 32;
 /// The most bytes of such a header, which marks that take no cells add to.
 const MAX_LABEL_BYTES: usize = 256;
-/// What ends a header that was cut.
-const CUT: &str = "…";
 
 /// Collects the cells of a table while it is read.
 pub struct TableBuilder {

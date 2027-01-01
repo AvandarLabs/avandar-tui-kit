@@ -111,3 +111,40 @@ fn a_word_is_found_behind_what_draws_nothing_in_its_first_cell() {
         assert_eq!(word, Some(expected), "{text:?}");
     }
 }
+
+#[test]
+fn a_reversed_range_is_the_same_text() {
+    let mut state = create_view(Document::from_text("one two\nthree"), 20, 2);
+    let mut surface = state.to_surface_mut();
+    let reversed = ContentRange {
+        start: create_point(1, 2),
+        end: create_point(0, 4),
+    };
+    assert_eq!(surface.text(reversed), "two\nthr");
+}
+
+#[test]
+fn there_is_nothing_below_the_last_row() {
+    let mut state = create_view(Document::from_text("one\ntwo"), 20, 5);
+    let mut surface = state.to_surface_mut();
+    let below = create_point(4, 1);
+    let collapsed = ContentRange::new(below, below);
+    let past = ContentRange::new(below, create_point(5, 3));
+    assert_eq!(surface.text(past), "");
+    let into = ContentRange::new(create_point(1, 0), below);
+    assert_eq!(surface.text(into), "two");
+    assert_eq!(surface.character_at(below), collapsed);
+    assert_eq!(surface.word_at(below, &WordCharacters::default()), None);
+    let start = create_point(4, 0);
+    assert_eq!(surface.line_at(4), ContentRange::new(start, start));
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn an_added_cell_is_no_character() {
+    let document = Document::from_markdown("> ab", MarkdownSettings::default());
+    let mut state = create_view(document, 20, 2);
+    let mut surface = state.to_surface_mut();
+    let bar = create_point(0, 0);
+    assert_eq!(surface.character_at(bar), ContentRange::new(bar, bar));
+}

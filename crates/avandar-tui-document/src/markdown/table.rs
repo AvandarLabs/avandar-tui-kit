@@ -23,7 +23,8 @@ const TOP: [&str; 3] = ["┌", "┬", "┐"];
 const MIDDLE: [&str; 3] = ["├", "┼", "┤"];
 const BOTTOM: [&str; 3] = ["└", "┴", "┘"];
 const SIDE: &str = "│";
-const CUT: &str = "…";
+/// What stands for the rest of a cut cell, and ends a cut header in a label.
+pub const CUT: &str = "…";
 
 /// Every glyph drawn here that is not text of the document.
 #[cfg(test)]

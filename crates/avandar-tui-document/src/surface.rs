@@ -55,14 +55,23 @@ impl SurfaceSource for DocumentState {
     }
 }
 
-/// A document or a log as something text can be selected in. Made by
+/// A document as something text can be selected in. Made by
 /// [`DocumentState::to_surface_mut`]. `Debug` shows counts and no text.
+///
+/// A content line is a row of the last layout, not a logical line of the
+/// document. There is nothing to select before [`DocumentState::lay_out`].
+/// A change of width makes other rows, so the points of a selection made
+/// before it go stale.
 pub struct DocumentSurface<'a> {
     source: &'a mut dyn SurfaceSource,
 }
 
 impl DocumentState {
     /// The document as something text can be selected in.
+    ///
+    /// A content line is a row of the last layout, so there is nothing to
+    /// select before [`DocumentState::lay_out`]. The points of a selection go
+    /// stale when the width changes: drop the selection then.
     pub fn to_surface_mut(&mut self) -> DocumentSurface<'_> {
         DocumentSurface { source: self }
     }
