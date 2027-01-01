@@ -152,9 +152,15 @@ fn without_a_width_equal_neighbors_are_one_span_with_or_without_a_pin() {
     let mut status = StatusLine::new();
     status.set_hint(Some(Line::from(vec!["a".red(), "b".red()]).bold()));
     let merged = Line::from(vec!["ab".red()]).bold();
-    assert_eq!(status.to_lines(WidthLimit::Natural, &THEME), [merged.clone()]);
+    assert_eq!(
+        status.to_lines(WidthLimit::Natural, &THEME),
+        std::slice::from_ref(&merged)
+    );
     for pinned in [Line::default(), Line::from(Span::raw(""))] {
         status.set_pinned(Some(pinned));
-        assert_eq!(status.to_lines(WidthLimit::Natural, &THEME), [merged.clone()]);
+        assert_eq!(
+            status.to_lines(WidthLimit::Natural, &THEME),
+            std::slice::from_ref(&merged)
+        );
     }
 }

@@ -181,7 +181,7 @@ impl StatusLine {
             with_default_style(pinned, theme.style(Role::Muted))
         });
         match width {
-            WidthLimit::Natural => vec![join_natural(message, &pinned)],
+            WidthLimit::Natural => vec![join_natural(&message, &pinned)],
             WidthLimit::Cells(0) => Vec::new(),
             WidthLimit::Cells(width) => vec![join_to_row(&message, &pinned, width)],
         }
@@ -227,15 +227,19 @@ fn count_portable_cells(line: &Line<'static>) -> usize {
 }
 
 /// Both texts as the app gave them.
-fn join_natural(message: Line<'static>, pinned: &Line<'static>) -> Line<'static> {
+fn join_natural(message: &Line<'static>, pinned: &Line<'static>) -> Line<'static> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     if pinned.spans.iter().all(|span| span.content.is_empty()) {
         for span in &message.spans {
             push_text(&mut spans, &span.content, span.style);
         }
-        return Line { spans, ..message };
+        return Line {
+            spans,
+            style: message.style,
+            alignment: message.alignment,
+        };
     }
-    for (index, line) in [&message, pinned].into_iter().enumerate() {
+    for (index, line) in [message, pinned].into_iter().enumerate() {
         if index > 0 && !spans.is_empty() {
             push_text(&mut spans, NATURAL_GAP, Style::new());
         }
