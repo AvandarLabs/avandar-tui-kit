@@ -61,7 +61,7 @@ impl Tool {
             .stderr(Stdio::null())
             .spawn();
         let mut child = spawned.map_err(to_failure)?;
-        let deadline = Instant::now() + timeout;
+        let started_at = Instant::now();
         let written = write_on_thread(&mut child, (self.encode)(text))
             .inspect_err(|_| {
                 // A tool that never gets its text is not left behind.
@@ -78,7 +78,7 @@ impl Tool {
         }
         // A tool that ended well has to have taken all of it.
         written
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .recv_timeout(timeout.saturating_sub(started_at.elapsed()))
             .map_err(|_| RouteFailureKind::TimedOut)?
             .map_err(to_failure)
     }

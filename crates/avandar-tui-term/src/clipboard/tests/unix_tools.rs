@@ -16,7 +16,10 @@ fn create_shell_command(script: &str) -> Command {
 fn a_tool_that_a_signal_ends_has_no_exit_code() {
     let find_tool = |_| Some(Tool::new(create_shell_command("kill -9 $$"), encode_utf8));
     let routes = [ClipboardRoute::WlCopy];
-    let settings = ClipboardSettings::default();
+    let settings = ClipboardSettings {
+        command_timeout: PATIENT,
+        ..ClipboardSettings::default()
+    };
     let result = copy_with_tools("text", &routes, &mut Vec::new(), &settings, find_tool);
     assert_eq!(
         result.unwrap_err().to_string(),

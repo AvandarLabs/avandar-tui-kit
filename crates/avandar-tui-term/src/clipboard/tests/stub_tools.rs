@@ -87,6 +87,12 @@ fn a_tool_gets_the_whole_text_and_confirms_it() {
 }
 
 #[test]
+fn a_timeout_too_long_to_add_to_the_clock_is_no_limit() {
+    let (report, _) = copy_with_stub(Behavior::ReadsAll(4), "text", Duration::MAX);
+    assert_eq!(report.delivery, CopyDelivery::Confirmed);
+}
+
+#[test]
 fn every_failure_goes_on_to_the_next_route_and_is_listed() {
     let cases = [
         (

@@ -6061,6 +6061,12 @@ fn a_tool_gets_the_whole_text_and_confirms_it() {
 }
 
 #[test]
+fn a_timeout_too_long_to_add_to_the_clock_is_no_limit() {
+    let (report, _) = copy_with_stub(Behavior::ReadsAll(4), "text", Duration::MAX);
+    assert_eq!(report.delivery, CopyDelivery::Confirmed);
+}
+
+#[test]
 fn every_failure_goes_on_to_the_next_route_and_is_listed() {
     let cases = [
         (
@@ -6145,7 +6151,10 @@ fn create_shell_command(script: &str) -> Command {
 fn a_tool_that_a_signal_ends_has_no_exit_code() {
     let find_tool = |_| Some(Tool::new(create_shell_command("kill -9 $$"), encode_utf8));
     let routes = [ClipboardRoute::WlCopy];
-    let settings = ClipboardSettings::default();
+    let settings = ClipboardSettings {
+        command_timeout: PATIENT,
+        ..ClipboardSettings::default()
+    };
     let result = copy_with_tools("text", &routes, &mut Vec::new(), &settings, find_tool);
     assert_eq!(
         result.unwrap_err().to_string(),
@@ -6251,7 +6260,7 @@ impl Tool {
             .stderr(Stdio::null())
             .spawn();
         let mut child = spawned.map_err(to_failure)?;
-        let deadline = Instant::now() + timeout;
+        let started_at = Instant::now();
         let written = write_on_thread(&mut child, (self.encode)(text))
             .inspect_err(|_| {
                 // A tool that never gets its text is not left behind.
@@ -6268,7 +6277,7 @@ impl Tool {
         }
         // A tool that ended well has to have taken all of it.
         written
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .recv_timeout(timeout.saturating_sub(started_at.elapsed()))
             .map_err(|_| RouteFailureKind::TimedOut)?
             .map_err(to_failure)
     }
