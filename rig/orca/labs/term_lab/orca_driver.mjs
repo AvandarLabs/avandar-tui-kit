@@ -17,6 +17,8 @@ function createActions(session) {
     click: async () => {},
     blur: async () => {},
     focus: async () => {},
+    // Orca answers when it likes, so live Orca only checks that keys typed
+    // after a question arrive in order.
     'hold-background': async () => {},
   };
 }

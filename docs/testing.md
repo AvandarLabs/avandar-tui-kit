@@ -415,8 +415,9 @@ measurement is used or claimed by this layer.
 
 `just orca term_lab` runs the scenarios of [`term_lab`](term.md) alone, and
 `--tmux stock` or `--tmux full` runs them inside a private `tmux` server. Its
-driver sends text only, so no pointer, focus change or modified key is asked
-of it.
+driver sends text only, so no pointer or focus change is asked of it, and no
+modified key but Ctrl+Q, which is a single byte. `clipboard` runs only with
+`--tmux stock`, so that no copy reaches the host clipboard.
 
 ```sh
 just orca term_lab

@@ -1258,9 +1258,9 @@ The configurations are the 13 of `rig/expected`:
 | `paste` | [As measured](#colors-and-pastes-as-measured): one `Paste` with `\n` for short and long, one and many lines, and text outside ASCII. Seven characters typed quickly stay keys. | X W T I |
 | `drain` | Keys typed ahead never reach the next frame. Ctrl+Q among them quits. The `drained` look waits for the frame drawn for `i` or a later frame. | X W T O I |
 | `background` | As measured: a color, or `None` when the 200 ms wait ends, and no part of an answer among the keys | X W T O I |
-| `background-typing` | Esc and letters typed while waiting all arrive, in order | X W T O I |
+| `background-typing` | Esc and letters typed while waiting all arrive, in order. O and I cannot hold the answer back, so they only check that keys typed after a question arrive in order. | X W T O I |
 | `background-late` | An answer held back for 500 ms is swallowed and reported late | X |
-| `clipboard` | Each route's bytes. X and W: the text reaches the outer terminal. T: with the full configuration tmux's buffer and the outer terminal both have it, and with the stock one the route is refused. I: the clipboard is unchanged until iTerm2's setting allows it, and is then read back. O: the bytes are sent and the lab reports them as unconfirmed. | X W T O I |
+| `clipboard` | Each route's bytes. X and W: the text reaches the outer terminal. T: with the full configuration tmux's buffer and the outer terminal both have it, and with the stock one the route is refused. I: the clipboard is unchanged until iTerm2's setting allows it, and is then read back. O: only inside stock tmux, where the route is refused, because Orca writes a copy that reaches it to the host clipboard. | X W T O I |
 | `clipboard-refused` | With `SSH_TTY` set: 74,001 bytes everywhere, and a short text in stock tmux. Each gives its error, and no clipboard sequence reaches the terminal. | X T |
 | `clipboard-tools` | Tools are stubs on `PATH`, so that no run touches the clipboard of the machine it runs on. The real `clip.exe` is read back on the Windows runner, and the real `pbcopy` in the iTerm2 virtual machine. | X W I |
 

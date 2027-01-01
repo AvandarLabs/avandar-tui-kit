@@ -86,6 +86,11 @@ test('Orca gets no scenario that it cannot take part in', () => {
   assert.deepEqual(['drain', 'background', 'background-typing', 'clipboard'].filter((name) => !names.includes(name)), []);
 });
 
+test('no run in Orca sends it a clipboard sequence', () => {
+  // Orca writes OSC 52 to the clipboard of its machine. Stock tmux stops it.
+  assert.deepEqual(termLab.scenarios.clipboard.tmux, ['stock']);
+});
+
 test('a run that fails its checks keeps its log and says where it is', async () => {
   const calls = [];
   const error = await runScenario('exit-clean', calls, { ...LINE_AFTER_EXIT, text: 'more than was typed' })

@@ -7907,6 +7907,11 @@ test('Orca gets no scenario that it cannot take part in', () => {
   assert.deepEqual(['drain', 'background', 'background-typing', 'clipboard'].filter((name) => !names.includes(name)), []);
 });
 
+test('no run in Orca sends it a clipboard sequence', () => {
+  // Orca writes OSC 52 to the clipboard of its machine. Stock tmux stops it.
+  assert.deepEqual(termLab.scenarios.clipboard.tmux, ['stock']);
+});
+
 test('a run that fails its checks keeps its log and says where it is', async () => {
 ```
 
@@ -7914,11 +7919,11 @@ test('a run that fails its checks keeps its log and says where it is', async () 
 
 Run: `node --test "rig/orca/test/*.test.mjs"`
 
-Expected: FAIL only for `Orca gets no scenario that it cannot take part in`.
+Expected: FAIL only for `Orca gets no scenario that it cannot take part in` and `no run in Orca sends it a clipboard sequence`.
 
 - [x] **Step 3: The scenarios it can take part in, and typed keys**
 
-Orca's command line can type and read the screen. It cannot paste, and it shows nobody the clipboard, so a copy there is checked by its bytes and by what the lab reports.
+Orca's command line can type and read the screen. It cannot paste, and it cannot hold a color answer back. Orca writes OSC 52 to the clipboard of its machine, so `clipboard` runs only inside stock tmux, which refuses the copy.
 
 In `rig/orca/labs/term_lab.mjs`, replace:
 
@@ -7940,11 +7945,17 @@ with:
 import { listScenarios } from '../../xterm/src/labs/term_lab/runs.mjs';
 import { createOrcaTermDriver } from './term_lab/orca_driver.mjs';
 
+/**
+ * Orca writes OSC 52 to the clipboard of its machine, which no run may touch.
+ * Only stock tmux keeps a copy from reaching it.
+ */
+const ORCA_TMUX = Object.freeze({ clipboard: ['stock'] });
+
 function createScenario({ name, summary, tmux }) {
   return {
     summary,
     isInAll: true,
-    tmux,
+    tmux: ORCA_TMUX[name] ?? tmux,
     run: (runtime) => runTermScenario(createOrcaTermDriver(runtime), name),
 ```
 
@@ -8001,6 +8012,8 @@ with:
 
 ```js
     focus: async () => {},
+    // Orca answers when it likes, so live Orca only checks that keys typed
+    // after a question arrive in order.
     'hold-background': async () => {},
 ```
 
@@ -8022,7 +8035,7 @@ with:
 
 Run: `node --test "rig/orca/test/*.test.mjs"`
 
-Expected: PASS, including the three existing Orca terminal lab tests and the new scenario check. Preserve the shared `readCommandPaths` import and log cleanup.
+Expected: PASS, including the three existing Orca terminal lab tests and the two new scenario checks. Preserve the shared `readCommandPaths` import and log cleanup.
 
 - [x] **Step 5: Commit**
 
@@ -8346,7 +8359,8 @@ with:
         self.context.vnc.run_tokens([token for key in keys for token in ("key", key)])
 
     def _hold_background(self, _milliseconds: int) -> None:
-        """iTerm2 answers when it likes. The keys arrive in order either way."""
+        """iTerm2 answers when it likes, so live iTerm2 only checks that keys
+        typed after a question arrive in order."""
 ```
 
 In `rig/iterm2/driver/labs/term_scenarios/__init__.py`, replace:
@@ -9126,7 +9140,7 @@ Each passes when it exits 0. Its report lists the 14 scenarios of the guard and 
 | --- | --- |
 | xterm.js on macOS and Linux | All 8 |
 | The same with tmux | 6: not `background-late` and `clipboard-tools` |
-| Orca | 4: `drain`, `background`, `background-typing`, `clipboard` |
+| Orca | 3: `drain`, `background`, `background-typing`. With stock tmux also `clipboard`. |
 | iTerm2 | 6: not `background-late` and `clipboard-refused` |
 
 Layer 7 is CI, in Step 5: on Windows not `background-late` and `clipboard-refused` either.
