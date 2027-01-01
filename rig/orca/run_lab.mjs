@@ -194,7 +194,10 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === MODULE_FILE_PATH) {
+// Node loads a module by its real path, while argv[1] can go through a symlink.
+// The harness has the same check, but it needs packages this script runs without.
+if (process.argv[1] && fs.existsSync(process.argv[1])
+  && fs.realpathSync(process.argv[1]) === fs.realpathSync(MODULE_FILE_PATH)) {
   // The terminal that showed stderr may be gone by the time the run is stopped.
   process.stderr.on('error', () => {});
   process.exitCode = await main(process.argv.slice(2));

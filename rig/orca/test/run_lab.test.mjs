@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -73,6 +73,21 @@ test("a help flag among the program's own arguments is the program's", (t) => {
     assert.equal(run.status, 1, helpFlag);
     assert.equal(run.stdout, '');
     assert.match(run.stderr, /\/no\/orca/);
+  }
+});
+
+test('a path through a symlink does the same work as the real path', (t) => {
+  const directory = createLabDirectory(t, {});
+  const linked = path.join(directory, 'linked-rig');
+  symlinkSync(RIG_DIRECTORY, linked, 'junction');
+  const env = { ...process.env, TMPDIR: directory };
+  for (const script of [SCRIPT_PATH, path.join(linked, 'orca', 'run_lab.mjs')]) {
+    const runScript = (...cliArgs) => spawnSync(process.execPath, [script, ...cliArgs], { encoding: 'utf8', env });
+    assert.match(runScript('list').stdout, /mouse_lab: /, script);
+    assert.equal(runScript('check', 'custom_example', '', 'none').status, 2, script);
+    const failed = runScript('run', 'custom_example', 'passthrough', 'none', '1000', '/no/orca', '', '/no/binary');
+    assert.equal(failed.status, 1, script);
+    assert.match(failed.stderr, /\/no\/orca/);
   }
 });
 
