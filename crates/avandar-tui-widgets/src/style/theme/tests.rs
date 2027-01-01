@@ -190,8 +190,9 @@ fn the_band_is_a_background_moved_toward_the_text() {
 }
 
 #[test]
-fn the_band_is_one_step_from_the_background() {
+fn the_band_is_one_step_from_the_background_or_at_the_dark_floor() {
     for (background, band) in [
+        (Color::Rgb(0, 0, 0), Color::Rgb(34, 34, 34)),
         (Color::Rgb(0x28, 0x2C, 0x34), Color::Rgb(72, 76, 85)),
         (Color::Rgb(255, 255, 255), Color::Rgb(214, 214, 214)),
     ] {
@@ -203,15 +204,18 @@ fn the_band_is_one_step_from_the_background() {
 #[test]
 fn near_black_bands_meet_contrast() {
     for index in 0_u16..343 {
-        let [r, g, b] =
+        let [red, green, blue] =
             [index / 49, index / 7 % 7, index % 7].map(|value| u8::try_from(value).unwrap());
-        let background = Color::Rgb(r, g, b);
+        let background = Color::Rgb(red, green, blue);
         let theme = Theme::from_background(Some(background), false);
-        let Some(Color::Rgb(red, green, blue)) = theme.style(Role::Selected).bg else {
+        let Some(Color::Rgb(band_red, band_green, band_blue)) = theme.style(Role::Selected).bg
+        else {
             panic!("expected an RGB selection");
         };
-        let ratio = (super::relative_luminance(red, green, blue) + 0.05)
-            / (super::relative_luminance(r, g, b) + 0.05);
+        let ratio = (relative_luminance(band_red, band_green, band_blue) + 0.05)
+            / (relative_luminance(red, green, blue) + 0.05);
+        // The style spec asks more of pure black (index 0) than of the other
+        // near-black backgrounds.
         let minimum = if index == 0 { 1.30 } else { 1.25 };
         assert!(ratio >= minimum, "{background:?} gave {ratio}");
     }

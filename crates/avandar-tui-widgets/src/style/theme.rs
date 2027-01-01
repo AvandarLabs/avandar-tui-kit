@@ -30,9 +30,13 @@ mod tests;
 /// text read equally well on it.
 const DARK_LUMINANCE_LIMIT: f64 = 0.179;
 
-/// How far the band behind a selected row is from the background, in Oklab
-/// lightness.
+/// The step from the background to the band behind a selected row, in Oklab
+/// lightness. [`DARK_BAND_LIGHTNESS_FLOOR`] can put a dark band further away.
 const BAND_LIGHTNESS_STEP: f64 = 0.125;
+
+/// The least Oklab lightness of a band on a dark background. A fixed step from
+/// black cannot be seen.
+const DARK_BAND_LIGHTNESS_FLOOR: f64 = 0.25;
 
 /// What a piece of text is for. The theme decides how it looks.
 #[non_exhaustive]
@@ -128,7 +132,7 @@ impl Theme {
         };
         let color = if palette == Palette::Dark {
             Oklab::from_color(color).map_or(color, |lab| {
-                let lightness = (lab.lightness + step).clamp(0.25, 1.0);
+                let lightness = (lab.lightness + step).clamp(DARK_BAND_LIGHTNESS_FLOOR, 1.0);
                 Oklab { lightness, ..lab }.to_color()
             })
         } else {
