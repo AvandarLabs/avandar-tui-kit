@@ -49,6 +49,11 @@ impl Banner {
     }
 
     /// The label and the message, one or more lines per line of the message.
+    ///
+    /// A line break ends a row, so one at the end of the message adds no empty
+    /// row. With `WidthLimit::Natural`, write a line break after every row, the
+    /// last one too: a message that ends in a line break then comes out as it
+    /// was given.
     #[must_use]
     pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>> {
         let lines = self.create_lines(theme);

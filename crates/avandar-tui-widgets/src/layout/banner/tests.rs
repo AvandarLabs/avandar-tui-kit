@@ -1,5 +1,7 @@
 //! Tests for the rows of a banner.
 
+use std::fmt::Write as _;
+
 use super::*;
 
 const THEME: Theme = Theme::from_palette(Palette::Dark);
@@ -50,4 +52,29 @@ fn without_a_width_the_message_is_as_it_was_given() {
     let lines = banner.to_lines(WidthLimit::Natural, &THEME);
     let text: Vec<String> = lines.iter().map(Line::to_string).collect();
     assert_eq!(text.join("\n"), format!("note: {message}"));
+}
+
+#[test]
+fn a_line_break_after_every_natural_row_gives_the_message_back() {
+    let cases = [
+        ("", "\n"),
+        ("\n", "\n"),
+        ("\n\n", "\n\n"),
+        ("abc", "abc\n"),
+        ("abc\n", "abc\n"),
+        ("abc\r\n", "abc\r\n"),
+        ("abc\n\n", "abc\n\n"),
+        ("a\nb", "a\nb\n"),
+        ("a\nb\n", "a\nb\n"),
+    ];
+    for (label, prefix) in [("", ""), ("note", "note: ")] {
+        for (message, expected) in cases {
+            let banner = Banner::new(Role::Info, label, message);
+            let mut written = String::new();
+            for line in banner.to_lines(WidthLimit::Natural, &THEME) {
+                writeln!(written, "{line}").expect("a string takes any text");
+            }
+            assert_eq!(written, format!("{prefix}{expected}"), "{message:?}");
+        }
+    }
 }
