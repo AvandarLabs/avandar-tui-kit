@@ -46,6 +46,8 @@ pub fn run_process(
         return Err(ProcessError::Cancelled);
     }
     let mut process = Process::spawn(command, settings, Instant::now())?;
+    // Nobody takes lines from this run, so none are kept.
+    process.board.close();
     drive(&mut process, cancel, || {})
 }
 

@@ -435,7 +435,7 @@ mod tests {
     fn a_timeout_counts_while_the_grace_still_runs() {
         let (mut decision, now) = start();
         let _ = decision.advance(ALIVE, now);
-        let _ = decision.advance(held(), now + Duration::from_secs(59));
+        let _ = decision.advance(held(), now + ALMOST_TIMEOUT);
         assert_eq!(decision.order(), Order::Watch);
         let _ = decision.advance(held(), now + TIMEOUT);
         assert!(matches!(

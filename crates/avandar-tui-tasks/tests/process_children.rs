@@ -7,6 +7,7 @@ mod common;
 use std::{
     io::ErrorKind,
     process::Command,
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -418,6 +419,18 @@ fn a_survivor_of_another_user_is_an_incomplete_cleanup() {
     }
 }
 
+/// Starts `run_process` on a thread of its own, so a run that never returns
+/// fails its test. The result comes over the channel.
+fn start_run(
+    command: Command,
+    settings: ProcessSettings,
+    cancel: CancelToken,
+) -> mpsc::Receiver<Result<ProcessOutput, ProcessError>> {
+    let (send, receive) = mpsc::channel();
+    thread::spawn(move || send.send(run_process(command, settings, &cancel)));
+    receive
+}
+
 #[test]
 fn a_run_on_this_thread_returns_its_result() {
     let command = fixture(&["write", "to output", "to error"]);
@@ -434,13 +447,12 @@ fn a_run_on_this_thread_can_be_cancelled_from_another() {
     let listener = Listener::new();
     let command = fixture(&["parent", &listener.address(), "loud"]);
     let cancel = CancelToken::new();
-    let run_cancel = cancel.clone();
-    let run = thread::spawn(move || run_process(command, patient(), &run_cancel));
+    let run = start_run(command, patient(), cancel.clone());
     let mut family = Family::accept(&listener);
 
     cancel.cancel();
 
-    let error = run.join().unwrap().unwrap_err();
+    let error = run.recv_timeout(LONG).expect("no result").unwrap_err();
     assert!(matches!(error, ProcessError::Cancelled));
     family.wait_until_gone();
 }
@@ -463,7 +475,8 @@ fn a_run_on_this_thread_reads_the_clock_itself() {
     let mut settings = patient();
     settings.timeout = Some(Duration::from_millis(1));
 
-    let error = run_process(command, settings, &CancelToken::new()).unwrap_err();
+    let run = start_run(command, settings, CancelToken::new());
 
+    let error = run.recv_timeout(LONG).expect("no result").unwrap_err();
     assert!(matches!(error, ProcessError::TimedOut { .. }));
 }
