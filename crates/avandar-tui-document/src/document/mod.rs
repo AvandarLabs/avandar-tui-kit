@@ -49,7 +49,8 @@ impl Document {
         }
     }
 
-    /// Lines the app styled itself. Each is one logical line.
+    /// Lines the app styled itself. Each is one logical line: a line feed
+    /// inside a span does not split it.
     pub fn from_lines(lines: impl IntoIterator<Item = Line<'static>>) -> Self {
         Self {
             source: None,

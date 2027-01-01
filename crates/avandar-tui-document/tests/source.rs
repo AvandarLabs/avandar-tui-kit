@@ -80,3 +80,15 @@ fn an_empty_or_backward_range_is_empty_text() {
         ""
     );
 }
+
+#[test]
+fn an_offset_inside_a_character_takes_the_cluster_around_it() {
+    // "é" is bytes 1..3, then two flags of 8 bytes each at 3..11 and 11..19.
+    let document = Document::from_text("a\u{E9}\u{1F1EB}\u{1F1F7}\u{1F1E9}\u{1F1EA}z");
+    let text = |start, end| document.source_text(position(0, start)..position(0, end));
+    assert_eq!(text(0, 2), "a\u{E9}");
+    assert_eq!(text(2, 3), "\u{E9}");
+    assert_eq!(text(0, 4), "a\u{E9}\u{1F1EB}\u{1F1F7}");
+    assert_eq!(text(13, 19), "\u{1F1E9}\u{1F1EA}");
+    assert_eq!(text(9, 12), "\u{1F1EB}\u{1F1F7}\u{1F1E9}\u{1F1EA}");
+}

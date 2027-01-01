@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::GraphemeCursor;
 
 use super::Document;
 use super::logical_line::LogicalLine;
@@ -39,6 +39,9 @@ impl Document {
     /// a grapheme cluster takes the whole cluster, and one past the end of
     /// the document stops there. A range that is empty or runs backward is
     /// empty text.
+    ///
+    /// No range reaches a line ending at the very end of the text, so use
+    /// [`Document::source`] for the whole of it.
     #[must_use]
     pub fn source_text(&self, range: Range<DocumentPosition>) -> Cow<'_, str> {
         let lines = self.lines.as_slice();
@@ -106,15 +109,28 @@ pub fn clamp_position(
     }
 }
 
-/// Round a selection endpoint outwards in its original line.
+/// Round a selection endpoint outwards in its original line. It looks only
+/// around the offset, so a long line costs no more than a short one.
 pub fn snap_offset(text: &str, offset: usize, is_end: bool) -> usize {
-    let cluster = text
-        .grapheme_indices(true)
-        .map(|(start, cluster)| start..start + cluster.len())
-        .find(|cluster| offset < cluster.end);
-    match cluster {
-        Some(cluster) if is_end && offset > cluster.start => cluster.end,
-        Some(cluster) => cluster.start,
-        None => text.len(),
+    if offset >= text.len() {
+        return text.len();
     }
+    // A cursor must start on a character, and byte 0 always does.
+    let boundary = (0..=offset)
+        .rev()
+        .find(|&index| text.is_char_boundary(index))
+        .unwrap_or(0);
+    let cursor_at = |index| GraphemeCursor::new(index, text.len(), true);
+    // The whole line is the one chunk, so no cursor asks for more context.
+    let start = if cursor_at(boundary).is_boundary(text, 0) == Ok(true) {
+        boundary
+    } else {
+        let previous = cursor_at(boundary).prev_boundary(text, 0);
+        previous.ok().flatten().unwrap_or(0)
+    };
+    if !is_end || offset == start {
+        return start;
+    }
+    let following = cursor_at(start).next_boundary(text, 0);
+    following.ok().flatten().unwrap_or(text.len())
 }
