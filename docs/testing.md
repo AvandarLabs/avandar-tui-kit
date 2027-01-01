@@ -497,8 +497,12 @@ finished the redraws they scheduled; one after it proves iTerm2 has read
 everything the program forwarded, so the pane may close. A query iTerm2 never
 answers fails the probe with that reason instead of a clipboard that did not
 change. `tmux -CC` runs are not fenced: tmux draws nothing for a control client
-and forwards no query through it. `test_outer_terminal_fence_unit.py` runs the
-real PTY runner against a scripted terminal.
+and forwards no query through it. A reply counts only if its query was written
+before the runner read the reply's first byte, so the runner reads everything
+waiting before each query; a reply arriving between that last read and the write
+cannot be told apart from a real answer, and counts as one.
+`test_outer_terminal_fence_unit.py` runs the real PTY runner against a scripted
+terminal.
 
 The runner's exit record carries `fences`, one entry per answered round trip
 (asked and replied indices, reply bytes, wall-clock and monotonic times), and

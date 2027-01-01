@@ -72,22 +72,27 @@ def write_exit_record(exit_code, signal_number=0, decrqm="", tmux_buffer=None, e
 # tmux gives up on a slow reply, and has nobody to ask before its client attaches, so ask again.
 def has_outer_round_trip(tty_fd, deadline, phase):
     global next_palette_index
-    asked_at, reply_buffer = {}, b""
+    # The unfinished tail of what was read, and for each of its bytes the first index not yet queried when it was read.
+    asked_at, reply_buffer, first_unasked, retry_at = {}, b"", [], 0.0
     while time.monotonic() < deadline:
-        asked_at[next_palette_index] = trace_fence(phase, "query", index=next_palette_index)
-        os.write(tty_fd, b"\\x1b]4;%d;?\\x1b\\\\" % next_palette_index)
-        next_palette_index += 1
-        retry_at = min(deadline, time.monotonic() + launch_spec["outer_fence_retry_seconds"])
-        while time.monotonic() < retry_at:
-            if select.select([tty_fd], [], [], 0.05)[0]:
-                received = os.read(tty_fd, 1024)
-                replied_at, replied_monotonic = trace_fence(phase, "reply", bytes=received.decode("latin1"))
-                reply_buffer += received
-                for reply in re.finditer(rb"\\x1b\\]4;(\\d+);rgb:[0-9a-fA-F/]+(?:\\x07|\\x1b\\\\)", reply_buffer):
-                    reply_index = int(reply.group(1))
-                    if reply_index in asked_at:
-                        fence_round_trips.append({"phase": phase, "replyIndex": reply_index, "askedIndices": list(asked_at), "askedAt": asked_at[reply_index][0], "repliedAt": replied_at, "askedMonotonic": asked_at[reply_index][1], "repliedMonotonic": replied_monotonic, "reply": reply.group(0).decode("latin1")})
-                        return True
+        # Everything waiting is read before a query is written, so it cannot pass as that query's answer.
+        if select.select([tty_fd], [], [], 0.05 if time.monotonic() < retry_at else 0)[0]:
+            received = os.read(tty_fd, 1024)
+            replied_at, replied_monotonic = trace_fence(phase, "reply", bytes=received.decode("latin1"))
+            reply_buffer += received
+            first_unasked += [next_palette_index] * len(received)
+            judged_length = 0
+            for reply in re.finditer(rb"\\x1b\\]4;(\\d+);rgb:[0-9a-fA-F/]+(?:\\x07|\\x1b\\\\)", reply_buffer):
+                reply_index, judged_length = int(reply.group(1)), reply.end()
+                if reply_index in asked_at and reply_index < first_unasked[reply.start()]:
+                    fence_round_trips.append({"phase": phase, "replyIndex": reply_index, "askedIndices": list(asked_at), "askedAt": asked_at[reply_index][0], "repliedAt": replied_at, "askedMonotonic": asked_at[reply_index][1], "repliedMonotonic": replied_monotonic, "reply": reply.group(0).decode("latin1")})
+                    return True
+            reply_buffer, first_unasked = reply_buffer[judged_length:], first_unasked[judged_length:]
+        elif time.monotonic() >= retry_at:
+            asked_at[next_palette_index] = trace_fence(phase, "query", index=next_palette_index)
+            os.write(tty_fd, b"\\x1b]4;%d;?\\x1b\\\\" % next_palette_index)
+            next_palette_index += 1
+            retry_at = time.monotonic() + launch_spec["outer_fence_retry_seconds"]
     return False
 
 def run_fence_round_trips(phase, round_trip_count):
@@ -95,7 +100,8 @@ def run_fence_round_trips(phase, round_trip_count):
     tty_fd = os.open("/dev/tty", os.O_RDWR)
     saved_attributes = termios.tcgetattr(tty_fd)
     try:
-        tty.setraw(tty_fd)
+        # The default would discard what is waiting, which the first query's read must trace.
+        tty.setraw(tty_fd, termios.TCSANOW)
         return all(has_outer_round_trip(tty_fd, deadline, phase) for _ in range(round_trip_count))
     finally:
         termios.tcsetattr(tty_fd, termios.TCSAFLUSH, saved_attributes)
