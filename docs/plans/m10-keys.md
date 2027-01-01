@@ -5194,6 +5194,8 @@ import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { readCommandPaths } from './command_paths.mjs';
+
 import { chordToBytes, textToPasteBytes } from '../labs/widget_lab/key_bytes.mjs';
 import { runArrivalsScenario, runMotionsScenario } from '../labs/widget_lab/scenarios.mjs';
 
@@ -5205,13 +5207,11 @@ function createFakeDriver(answerBytes) {
   const record = (value) => appendFileSync(paths.logPath, `${JSON.stringify(value)}\n`);
   return {
     async create(command) {
-      const [, logPath] = command.match(/'--log' '([^']+)'/);
-      const [, exitPath] = command.match(/> '([^']+)'; exit$/);
-      paths = { logPath, exitPath };
-      writeFileSync(logPath, '');
+      paths = readCommandPaths(command);
+      writeFileSync(paths.logPath, '');
       for (const table of ['typing', 'one_handed', 'vim']) record({ table, chords: { 'Ctrl+J': 'Down(1)' } });
       record({ kind: 'ready' });
-      writeFileSync(`${logPath}.ready`, '');
+      writeFileSync(`${paths.logPath}.ready`, '');
       return 'term_test';
     },
     async send(_handle, text) {
@@ -5255,6 +5255,11 @@ test('a key that arrives as another is refused', async () => {
   await assert.rejects(runArrivalsScenario(createRuntime(answerEnterOnly)), /Alt\+Enter: /);
 });
 ```
+
+Use the runner's `readCommandPaths` for both files. After the fixture
+passes, run `node --test "rig/orca/test/*.test.mjs"`. Require the whole
+suite to pass and check that this fake has no direct or computed matcher
+for the log or exit path. Keep the runner's quoted-directory test.
 
 - [ ] **Step 2: Run them**
 

@@ -44,6 +44,36 @@ curl -s https://raw.githubusercontent.com/AvandarLabs/avandar-tui-kit/main/crate
 Expected: one line that names the toolkit's features, `widgets` among them, and
 one line each for `document`, `term` and `widgets`.
 
+Require the MS-9 toolkit repair ATK-85 on the exact revision used for
+strict log export. Set `ATK85_FIX` to the full toolkit landing commit.
+Keep the checkout and revision through Task 2.
+
+```sh
+export TOOLKIT="$(mktemp -d)/avandar-tui-kit"
+git clone --quiet --branch main https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT"
+export TOOLKIT_REV="$(git -C "$TOOLKIT" rev-parse HEAD)"
+(
+set -eu
+cd "$TOOLKIT"
+git merge-base --is-ancestor "${ATK85_FIX:?}" "$TOOLKIT_REV"
+cargo test --locked -p avandar-tui-document --all-features --test log_tail
+)
+```
+
+Check the passing regressions in `tests/log_tail.rs` under the document
+crate. With `max_bytes = 4` run both `LogTail::read` on a file and
+`LogTail::from_bytes` on the same full bytes with `has_earlier_content = false`.
+
+| Input | Required `is_lossy` |
+| --- | --- |
+| `"éabc"` and `"€abc"`, split only at the limit | `false` |
+| `b"A\x80abc"` and `b"A\xffabc"`, invalid at the cut | `true` |
+| `b"\xc3\xa9\x80ab"`, stray continuation immediately after the split | `true` |
+
+A missing case or mismatch holds adoption. Keep Task 2's strict check.
+The Finder behavior in Task 4 is macOS only. The fake openers test
+routing. Windows file reveal remains unsupported.
+
 ### Assumptions about earlier slices
 
 | Assumption | How to check | If it differs |
@@ -64,7 +94,7 @@ From `avandar_tui_kit::document`:
 LogState::new(LogSettings)                                     // settings.overflow: LineOverflow::{Wrap, Scroll}
 LogState::replace_lines(&mut self, impl IntoIterator<Item = String>)
 LogState::{scroll_by, scroll_to_start, scroll_to_end, scroll_offset, num_lines, page_rows, to_widget_mut}
-LogTail::read(&Path, &TailSettings) -> io::Result<LogTail>     // .text, .is_truncated, .is_lossy
+LogTail::read(&Path, &TailSettings) -> Result<LogTail, DocumentError>     // .text, .is_truncated, .is_lossy
 find_urls(&str) -> Vec<&str>
 trait Opener { fn open(&self, &Target) -> Result<(), DocumentError>; }
 SystemOpener, RevealOpener, CommandLine::new(..).run(), Target::{Path(PathTarget), Url}
@@ -340,12 +370,13 @@ and not the view. The other two fail because drawing read the file.
 
 - [ ] **Step 3: Add the toolkit's `document`**
 
-`TOOLKIT_REV` is the toolkit's newest commit on `main`.
+Use the same `TOOLKIT_REV` checked for ATK-85. Repeat the checks if it changes.
 
 ```sh
-export TOOLKIT_REV="$(git ls-remote https://github.com/AvandarLabs/avandar-tui-kit refs/heads/main | cut -f1)"
+test "${TOOLKIT_REV:?}" = "$(git -C "$TOOLKIT" rev-parse HEAD)" || exit 1
 perl -pi -e 's/(avandar-tui-kit", rev = ")[0-9a-f]{40}(", features = \[[^\]]*"agent", )/$1$ENV{TOOLKIT_REV}$2"document", /' Cargo.toml
 cargo metadata --format-version 1 > /dev/null
+grep -F "#$TOOLKIT_REV" Cargo.lock
 git diff --stat Cargo.lock
 ```
 

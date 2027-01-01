@@ -1125,10 +1125,33 @@ check excludes lab and test directories so tests can name real examples.
 | Slice | Required evidence and timing |
 | --- | --- |
 | `m3-term-guard` | Landed with the early-exit regression (ATK-25) and registry descriptions (ATK-33). Keep the status and diagnostic checks from `m6-tasks-process` (ATK-38). |
-| `m3-term-input`, before input work | Complete ATK-68 and ATK-72 before the loaded runs and land both before or with ATK-30. Demonstrate both color losses with failing regressions and repair them. Meet the [completion bar](../tmux-color-answers.md#completion-bar) on one clean revision. Verify the fixes and evidence on the input base before Task 1. |
-| `m3-term-input`, before the iTerm2 clipboard scenarios | Prove that each session reads its own preferences when clipboard access changes between runs (ATK-74). |
-| `m3-term-input`, before the move | Explain and repair the plain iTerm2 drag (ATK-32). Require 20 consecutive complete VM probes with press, drag and release. |
+| `m3-term-input`, before Task 1 | The rig prerequisite landed at `5f0eda3`. On a fresh branch verify the guard, ATK-68 complete color gate, separate missing-start and missing-status cases and runner suites. Tasks 1 through 13a may then proceed with the original probe still runnable. |
+| Before Task 13 | Prove each iTerm2 session reads its own preferences as clipboard access changes (ATK-74). Keep frame and clipboard evidence tied to the triggering key. |
+| Task 13a (ATK-32) | Trace both the missing plain drag endpoints and the misplaced full tmux drag in the VM. Demonstrate and repair each distinct cause with a failing then passing test. Require 20 consecutive complete runs in each mode, with press, held motion and release in one step at the expected cells. |
+| Before Task 14, input landing or any labs work | After the rig repairs meet the [completion bar](../tmux-color-answers.md#completion-bar) with the original probe. The full tmux VM series may also count for ATK-32 on the same clean repaired revision if it passes every check for both. Plain runs are separate. |
+| `m3-term-labs`, before starting | Verify input landed, the proof revision is an ancestor and intervening changes preserve the evidence. Repeat affected proof after relevant changes. Keep the pinned original probe, traces, diagnostics and negative tests available through migration. |
 | `m3-term-labs`, before removing `publish = false` | On Windows each guard must restore the exact console input mode it found, including a late retry and a caller already in raw mode (ATK-69). This also gates the first release. |
+
+The proof uses one clean commit and unchanged baselines. Trace the iTerm2
+batch background miss before counting runs. If it is the attach race,
+require a complete background reply with a bounded wait before starting
+that batch. Rig synchronization changes no app query policy. Five full
+tmux Orca groups each need four distinct gated sessions at one bounded
+release and evidence of four probes running at once. Require each run's
+own start, report, zero status and terminal exit. Compare every report,
+including all 20 consecutive serial full tmux VM runs. Require 40 positive
+OSC 11 replies and, per VM clipboard form, two matched OSC 4 replies
+before the write and one after.
+
+The input owner keeps ATK-30 and ATK-72 open for diagnosis. Neither
+historical explanation gates starting the series. A recurrence stops
+affected work immediately. Keep the first failure and reproduce and
+repair it before restarting the whole series. The roadmap retains both
+issues after input. Before acceptance or any first release, whichever
+comes first, require demonstrated causes, deterministic regressions that
+failed before the repairs and now pass, and the full proof on the ATK-30
+repair. Repeat loaded verification after a launch repair. Missing causes
+at that boundary require a new decision. See [PX101 through PX104](roadmap.md#made-for-the-user-not-by-them).
 
 Carry the regression tests and fixes through the move. Keep the measured
 width catalog, the `rig/checks/src` scan and the package and feature checks

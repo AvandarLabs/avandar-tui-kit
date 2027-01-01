@@ -41,7 +41,7 @@ docs/
 ├── term.md             borrowing the terminal: the guard, panics, where to draw
 ├── terminals.md        the first-class terminals and platforms, and what each does
 ├── testing.md          the test layers, where each runs, and the rules for them
-├── tmux-color-answers.md  the open color query losses, and what has to hold before input work
+├── tmux-color-answers.md  the live probe proof before input Task 14 and the open terminal investigations
 ├── widgets.md          the guide to the widgets crate, a chapter per family
 ├── rules/              how code is written here
 └── skills.md           how the agent skills are installed

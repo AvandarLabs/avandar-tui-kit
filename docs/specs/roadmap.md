@@ -171,8 +171,9 @@ avandar-tui-kit = { git = "https://github.com/AvandarLabs/avandar-tui-kit", rev 
 ### Release flow
 
 `m2-publish-ready` left the workflow inactive. After the maintainer
-authorizes publishing, `m2-first-release` first verifies the ATK-69
-repair and Windows results from `m3-term-labs`, even on the early path.
+authorizes publishing, `m2-first-release` verifies the [terminal proof](../tmux-color-answers.md#completion-bar)
+and closure of ATK-30 and ATK-72 alongside the ATK-69 repair and Windows
+results from `m3-term-labs`, even on the early path.
 On Windows each guard restores its own initial console input mode even
 on a late retry. Prove this with a raw and mouse guard followed by a
 mouse-only guard in the same process, also starting with raw input.
@@ -222,7 +223,7 @@ A late release delays nothing but the switches. `m2-first-release` comes after
 the last toolkit slice in the plan, and if it is authorized sooner it runs
 between two waves, after `m6-tasks-reaping` and `m7-pty-render` and while
 no other slice has the manifests open. An early authorization cannot waive
-ATK-34, ATK-44 or ATK-69.
+ATK-30, ATK-34, ATK-44, ATK-69 or ATK-72.
 
 ## Shared interfaces and invariants
 
@@ -1067,18 +1068,33 @@ The release itself is under [Releases](#releases), after the engineering.
 `m3-term-guard` needs `m4-style` because both record measurements in
 `docs/terminals.md`. ATK-25 and ATK-33 landed with the guard.
 ATK-38 landed with `m6-tasks-process`. Preserve the runner's slow-reader
-and concurrent-child regressions. ATK-30 stays open after the guard slice
-and blocks `m3-term-input`. Before any input work, follow the independent
-prerequisite in the `m3-term-input` plan. Land ATK-68 and ATK-72 before or
-with ATK-30 and include both fixes in the revision under load. Prove
-both losses with failing regressions and meet the
-[completion bar](../tmux-color-answers.md#completion-bar): repeat the
-unchanged full tmux comparisons on the repaired revision, with five groups
-of four Orca sessions whose logged live intervals overlap in each group
-and 20 serial iTerm2 VM runs with all replies, including both clipboard
-fences. Verify the landed repairs and proof on the input base. Input
-must isolate iTerm2 preferences (ATK-74) before its clipboard scenarios
-and resolve ATK-32 before `m3-term-labs` starts. That slice restores each
+and concurrent-child regressions. The input rig prerequisite landed at
+`5f0eda3` with ATK-68 and diagnostics. It completes no slice. On a fresh
+branch verify the guard, gate, both negative launch tests and runners.
+Proceed with Tasks 1 through 13a. Isolate iTerm2 preferences before
+Task 13 (ATK-74). In Task 13a diagnose and repair the plain and full
+tmux drags (ATK-32) and require 20 consecutive complete VM passes in
+each mode. Trace the iTerm2 batch background miss before the series.
+
+After the rig repairs, before Task 14, input landing or any labs work,
+meet the [completion bar](../tmux-color-answers.md#completion-bar).
+Compare the original probe against unchanged baselines on one clean
+commit. Five groups of four independently gated full tmux Orca sessions
+need a bounded common release and simultaneous live probes. Run 20 serial
+full tmux VM probes with both clipboard fences for each form. These may
+double as the full tmux drag series if every check passes. Check all 40
+background answers and each run's own start, report, status and exit.
+Before labs verify the landed input and the proof's ancestry and inspect
+the intervening diff. Repeat affected proof if its assumptions changed.
+
+The input owner continues ATK-30 and ATK-72. Carry both through the
+roadmap if still open after input. Clean comparisons alone cannot close
+them. Any recurrence stops the affected work immediately. Require both
+diagnoses, failing then passing regressions, landed repairs and fresh
+evidence for the repairs before the earlier of roadmap acceptance and
+any first release. Stop there for a new decision if either is unexplained.
+
+`m3-term-labs` restores each
 Windows guard's own console input mode (ATK-69) before it removes
 `publish = false`. The [terminal spec](avandar-tui-term.md#preconditions-for-the-probe-move)
 defines the required evidence. A recurrence during width measurement
@@ -1152,7 +1168,7 @@ which these day summaries do not use.
 | --- | --- | --- | --- |
 | `m9a-document-view` | A survey of ratatui viewer and editor crates, recorded with the choice it leads to. Then the crate with `markdown` and `document`, copying from the source. | The [survey](avandar-tui-document.md#survey-result) came first and took no crate, so the buffer, view and cursor are the crate's own. Not in the umbrella yet. | `m4-style`, `m4-style-corrections` |
 | `m9a-document-open` | `log`, `target` and `open`, plus ATK-77 and ATK-82 (PX99) in Task 4 | Verify whole records and header selection before Task 8 makes the crate publishable and adds `document` with `widgets` for the theme | `m9a-document-view` |
-| `m9a-dif-documents` | dif's markdown, guide view and opener, and copying from them | dif keeps reading its files itself. Check ATK-77 and PX99 with drags and triple clicks. | `m9a-document-open`, `m10-widget-lab`, `m8-dif-agent` |
+| `m9a-dif-documents` | dif's markdown, guide view and opener, and copying from them | dif keeps reading its files itself. Require ATK-86, ATK-87 and ATK-88 on the toolkit pin before starting. Check ATK-77 and PX99 with drags and triple clicks. | `m9a-document-open`, `m10-widget-lab`, `m8-dif-agent` |
 | `m9a-huckleberry-pager` | The pager is `document` without a cursor. Hosted frames, output, notices and summaries travel as ratatui lines. | Old ANSI producers are converted at one boundary | `m9a-document-open`, `m6-huckleberry-tasks` |
 
 `m9a-dif-documents` needs `m10-widget-lab` because that slice turns on selection
@@ -1225,7 +1241,7 @@ umbrella's `mouse` glue they share.
 | `m13-brain-pickers` | The fuzzy picker, filter, quick-pick, checklist and variable-height list | The second matcher stays out of the toolkit | `m13-brain-commands`, `m11-fuzzy-tree` |
 | `m13-brain-tree` | The file tree and its walker | The tree only | `m13-brain-pickers` |
 | `m13-brain-inputs` | Inputs, compose, confirms, choice dialog and the wizard as a form | Input dialogs only | `m13-brain-tree`, `m12-form` |
-| `m13-brain-documents` | Log viewer, log tail, links, openers and clipboard | Fixes the log modal's stuck `k`. The clipboard keeps preferring tmux's own route inside tmux, as brain does today. | `m13-brain-inputs`, `m9a-document-open` |
+| `m13-brain-documents` | Log viewer, log tail, links, openers and clipboard | Verify ATK-85 before strict log export. Fixes the log modal's stuck `k`. The clipboard keeps preferring tmux's own route inside tmux, as brain does today. | `m13-brain-inputs`, `m9a-document-open` |
 | `m13-brain-background` | The debouncer, job lanes and process worker | A lane whose worker died restarts by checking what was done, never by repeating it | `m13-brain-documents`, `m6-tasks-process`, `m6-tasks-reaping` |
 | `m13-brain-cleanup` | Leftovers deleted, architecture guards on the new boundaries, the inventory checked, and a test for every listed bug that is fixed. Ends brain's engineering. | No release needed | `m13-brain-background` |
 | `m13-brain-mouse` | The toolkit's full mouse step replaces brain's own, so brain sees drags and the wheel works in every terminal | Starts only after the maintainer agrees to reverse the recorded choice. Dropped if they decline. | `m13-brain-cleanup` |
@@ -1234,8 +1250,8 @@ umbrella's `mouse` glue they share.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `roadmap-acceptance` | Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
-| `m2-first-release` | Verify ATK-69 from `m3-term-labs` first. Then ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-34, ATK-44 and ATK-69 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
+| `roadmap-acceptance` | Verify closure of ATK-30 and ATK-72 first. Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
+| `m2-first-release` | Verify ATK-30, ATK-72 and the ATK-69 Windows proof first. Then ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-30, ATK-34, ATK-44, ATK-69 and ATK-72 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
 | `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
 | `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |
 | `brain-published-crates` | brain builds from one published version | The same. If `m13-brain-mouse` has started, this waits for it and builds on it. | `m2-first-release`, `m13-brain-cleanup` |
@@ -1385,6 +1401,10 @@ plans rest on. It was given for the user, not by them.
 | PX79, ATK-34 | Which signal outcomes qualify under PX69? | Count a successful call or macOS `EPERM` for this exception alone | The keeper must actually issue the group signal with confirmed ownership. Keep the independent macOS recheck and every other PX69 guard. | Requiring success on macOS, accepting skips or other errors, or inferring an empty group | Yes | Even a lone ended child can give `EPERM` on macOS. A hidden descendant may survive. |
 | PX80, ATK-42 | Which daily summary row carries the average at an exact boundary? | Keep the formula and align with a bar of equal value | Draw the dots and number on the top filled row of that bar. Preserve clamping and all other rows. | Keeping the earlier screen row, rounding every position to the nearest row or using a broad tolerance | Yes | With 10, 8, 6, 8 over five rows, 10.0 stays on row one and 8.0 accompanies the dots on row two. No piped bytes change. |
 | PX99, ATK-82 | Select the body as shown, draw a separate header, or distinguish drag and triple click | Use the selected source range so identical endpoints agree | A stack with records has no separate header row. Selecting every displayed row starts in the body in either direction. A range from earlier text through the header includes it once. Grid headers and a header shown alone remain selectable. | Repeating a header in a narrow view, adding gesture information to the selection API | Yes | Narrows PX21 and preserves PX32 and PX71. A single stacked record can occupy the whole table. A triple click on it still copies one record. |
+| PX101, terminal proof | Wait for historical failures, keep diagnosing on the original branch, or allow input first | Land the rig prerequisite and wait for a recurrence | Verify the landed prerequisite, then run Tasks 1 through 13a. Prove the original probe before Task 14 and before labs. | Waiting indefinitely, counting exploratory runs or moving proof past migration | In part | Revises the timing in PX85, PX95 and PX98. Current behavior can be measured independently. ATK-30 and ATK-72 still require causes and repairs before acceptance or first release, whichever comes first. |
+| PX102, simultaneous probes | Synchronize runner starts or gated sessions | Bring all four live sessions to one release | Use a bounded rendezvous only for proof groups and separately witness all four running probes. | Launch times alone, pairwise overlap, lengthening intervals or replacing a group | Yes | Gate and cleanup timestamps can cover time outside a probe. |
+| PX103, launch evidence | Resolve ATK-72 before the series or verify each participant | Explain the launch loss first | Keep diagnosis separate. Require each command's own start, complete report, success status and terminal exit. Use isolated run evidence. | A shell change, treating detection as prevention or relying on a shell exit | No | Revises PX95 and PX98. A damaged launch invalidates the run immediately but does not explain a color loss. |
+| PX104, drag and runner fixtures | Check both drag paths and share command parsing or keep separate checks | Cover both paths and reuse the runner helper | Diagnose each drag, keep 20 plain passes separate and reuse qualifying full tmux proof once. Use `readCommandPaths` in the four later Orca fixtures. | Plain checks alone, repeating identical full runs or duplicating the command parser | Yes | Extends PX98. Missing endpoints and displaced cells need independent evidence. |
 
 ### Open, with the default the plans use
 
@@ -1430,6 +1450,7 @@ behavior works.
 
 | Proof | Slice | It has passed when |
 | --- | --- | --- |
+| Original probe, launches, replies and both drag paths | `m3-term-input` | [Full proof](../tmux-color-answers.md#completion-bar) before Task 14. Retain the proof and the open diagnoses through migration. |
 | Long, multi-line and non-ASCII pastes on Windows. One short line arrived as one burst in M0. | `m3-term-input` | Each arrives as one paste, whole |
 | `clip.exe` reads UTF-16 without a mark | `m3-term-input` | Text outside ASCII, down to one character, comes back whole |
 | An abandoned Unix run with an unavailable process list releases its keeper and ended child under the narrow exception | `m6-tasks-reaping` | Repeated runs leave no retained keeper or child. An owner can still retry, contrary evidence prevents release, and no abandoned run reports success on this evidence. |

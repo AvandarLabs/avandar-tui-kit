@@ -1838,7 +1838,7 @@ In `crates/avandar-tui-document/src/row_window.rs`, replace:
 
 ```rust
 
-use crate::document::row::num_cells_to_columns;
+use crate::document::{DocumentCell, DocumentPosition, DocumentRow};
 ```
 
 with:
@@ -1846,7 +1846,7 @@ with:
 ```rust
 
 use crate::document::edit::buffer::LineChange;
-use crate::document::row::num_cells_to_columns;
+use crate::document::{DocumentCell, DocumentPosition, DocumentRow};
 ```
 
 In `crates/avandar-tui-document/src/row_window.rs`, replace:
@@ -1875,12 +1875,7 @@ with:
                 row.move_to_line(row.document_line() - old_end + new_end);
             }
         }
-        self.widest_row = self
-            .rows
-            .iter()
-            .map(DocumentRow::num_cells)
-            .max()
-            .unwrap_or(0);
+        self.widest_row = widest_of(&self.rows);
         self.wanted_row = self.wanted_row.min(self.rows.len().saturating_sub(1));
         self.anchor = self.anchor_of(self.wanted_row);
 ```
@@ -5742,6 +5737,8 @@ import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { readCommandPaths } from './command_paths.mjs';
+
 import { KEY_STEPS, PASTE } from '../../xterm/src/labs/document_lab/expected.mjs';
 import { runExitsScenario, runKeysScenario, runPasteScenario } from '../labs/document_lab/scenarios.mjs';
 import { chordToBytes, textToPasteBytes } from '../labs/widget_lab/key_bytes.mjs';
@@ -5760,11 +5757,9 @@ function createRuntime(answerBytes) {
   const driver = {
     async create(command) {
       commands.push(command);
-      const [, logPath] = command.match(/'--log' '([^']+)'/);
-      const [, exitPath] = command.match(/> '([^']+)'; exit$/);
-      paths = { logPath, exitPath };
-      writeFileSync(logPath, '{"kind":"ready"}\n');
-      writeFileSync(`${logPath}.ready`, '');
+      paths = readCommandPaths(command);
+      writeFileSync(paths.logPath, '{"kind":"ready"}\n');
+      writeFileSync(`${paths.logPath}.ready`, '');
       return 'term_test';
     },
     async send(_handle, text) {
@@ -5837,6 +5832,11 @@ test('an error and a panic must end the laboratory with a failure', async () => 
   await assert.rejects(runExitsScenario(createRuntime(() => '0')), /ended with 0 after Ctrl\+X/);
 });
 ```
+
+Use the runner's `readCommandPaths` for both files. After the fixture
+passes, run `node --test "rig/orca/test/*.test.mjs"`. Require the whole
+suite to pass and check that this fake has no direct or computed matcher
+for the log or exit path. Keep the runner's quoted-directory test.
 
 Create `rig/iterm2/tests/test_document_scenarios_unit.py`:
 

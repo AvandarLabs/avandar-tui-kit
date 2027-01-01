@@ -16,21 +16,48 @@
 
 ## Before you start
 
-**Hard gate (MS-3).** Before any edits, require the ATK-32 repair from
-`m3-term-input` and the cause, regression test and 20 consecutive
-complete direct iTerm2 VM passes recorded with the task. Set `ATK32_FIX`
-to the landed fix revision and check `git merge-base --is-ancestor "$ATK32_FIX" HEAD`.
-Confirm ATK-30 is closed and that the ATK-68 reply tests, ATK-72 exit
-regression, ATK-30 color checks and ATK-74 per-session preferences
-checks still pass. Verify the two iTerm2 clipboard settings took effect
-on consecutive launches. Start with ATK-69 in Task 0. Its Windows proof
-must pass before Task 1 Step 3 removes `publish = false`. Keep separate
-evidence for five groups of four concurrent Orca runs and 20 serial
-VM runs, including both palette fences. Stop on missing evidence or a recurrence. Carry any
-probe-side fixes and regression tests into the example or their replacement
-modules before deleting the old files.
+**Hard gate (MS-3).** Require the complete landed input slice before
+any labs work. The rig prerequisite at `5f0eda3` alone cannot clear
+this gate. Obtain the input landing, the clean pre-Task 14 proof
+revision and the ATK-32 repair revision from the input record. Run the
+[toolkit checks](README.md#toolkit-checks), including the lab setup
+and Python check. Then inspect the actual intervening changes.
 
-Follow the [toolkit checks](README.md#toolkit-checks) first, including the lab setup and the Python check for iTerm2.
+```sh
+test ! -e docs/plans/m3-term-input.md || exit 1
+git merge-base --is-ancestor "${ATK32_FIX:?missing drag repair}" "${PROOF_REV:?missing original proof}" || exit 1
+git merge-base --is-ancestor "$PROOF_REV" "${INPUT_LANDING:?missing input landing}" || exit 1
+git merge-base --is-ancestor "$INPUT_LANDING" HEAD || exit 1
+git diff --exit-code "$PROOF_REV" HEAD -- rig/expected || exit 1
+git diff "$PROOF_REV" HEAD -- rig crates/avandar-tui-term Cargo.toml Cargo.lock
+node --test "rig/orca/test/*.test.mjs" || exit 1
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py' || exit 1
+cargo test --locked -p rig-checks -p rig-probe || exit 1
+```
+
+Check the [completion bar](../tmux-color-answers.md#completion-bar).
+Require repaired plain and full tmux drags and 20 consecutive complete
+VM passes in each mode with the press, held motion and release at the
+expected cells in one step. Check the diagnosis and repair of the
+separate VM background loss. The full series may count for both only
+on the same clean repaired revision with every check intact. On the
+original probe require five bounded four-way releases after independent
+gates, proof of simultaneous probe work and 20 serial full tmux VM
+runs. Check every launch, report, status and exit, all 40 unchanged
+comparisons and positive OSC 11 replies, and two matched OSC 4 replies
+before and one after each VM clipboard write in all three forms.
+
+Require ATK-68, both negative ATK-72 cases, the frame and clipboard
+checks and consecutive guest launches with isolated preferences (ATK-74).
+Preserve the pinned original probe, diagnostics, private traces and
+regressions. Carry any probe-side fixes and tests to the example or
+replacement modules before deletion. Repeat affected proof after a
+relevant change. A recurrence stops work immediately for preservation,
+reproduction and repair before a new series. ATK-30 and ATK-72 may
+remain under investigation through migration. The roadmap must verify
+their closure before acceptance or any first release, whichever comes
+first. Start Task 0 only after this check. ATK-69 must pass before
+Task 1 Step 3 removes `publish = false`.
 
 `m3-term-input` has landed, and with it every scenario of `term_lab`:
 
@@ -2800,6 +2827,10 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 just lint-targets
 ./scripts/ci/check-features.sh
 npm --prefix rig/xterm test
+node --test "rig/orca/test/*.test.mjs"
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
+cargo test --locked -p rig-checks
+cargo test --locked -p avandar-tui-term --features mouse --example capability_probe
 ```
 
 Expected: every command exits 0, and `check-features.sh` names the umbrella with `term` alone. CI's Linux job lints with Rust 1.88, so run the second command once more as `cargo +1.88.0 clippy` with the same arguments. Fix what they report, then run all of them again.
@@ -2814,7 +2845,11 @@ Expected: exit 0, with `avandar-tui-term` among the packages it verified. Nothin
 
 - [ ] **Step 3: Terminal layers: every lab in all thirteen configurations**
 
-This is the proof the crate waited for. `capability_probe` compares its answers with the file named, and `term_lab` and `mouse_lab` run their applicable scenarios in each driver.
+Keep this migration separate from the input proof. Compare
+`capability_probe` with the unchanged files below and run each applicable
+`term_lab` and `mouse_lab` scenario. Verify the Windows ATK-69 cases in
+CI. Require every comparison before the new width measurements in Task 6.
+Stop on a recurrence even when a runner exits successfully.
 
 | Files in `rig/expected` | Commands |
 | --- | --- |

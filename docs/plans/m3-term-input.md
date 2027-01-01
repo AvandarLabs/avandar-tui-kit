@@ -16,102 +16,58 @@
 
 ## Before you start
 
-**Start with Task 11a (MS-3).** The guard has landed. Only the separate
-ATK-30 work below can start now. Keep input changes off that branch.
-Before Task 1, require the repairs and proof to have landed on `main`
-and verify that the evidence meets the
-[completion bar](../tmux-color-answers.md#completion-bar). Use the
-[toolkit checks](README.md#toolkit-checks) on each prepared base,
-including the lab setup and the Python check.
+**Start on a fresh branch.** The rig prerequisite landed at `5f0eda3`.
+It brought ATK-68 and diagnostics. The input slice remains open. Run
+Tasks 1 through 13a after the following checks. Keep `rig/probe` as an
+independent comparison. The [live proof](../tmux-color-answers.md#completion-bar)
+follows the affected repairs in Task 13a and gates Task 14, input landing
+and all `m3-term-labs` work.
 
-### Complete the color proof before Task 1
+- [ ] **Verify the reviewed base and landed prerequisite.**
 
-- [ ] **Verify the guard and the proof setup.**
-
-Read the [probe prerequisites](../specs/avandar-tui-term.md#preconditions-for-the-probe-move).
-Confirm the guard and its Orca startup check are on this base.
+Follow the [toolkit checks](README.md#toolkit-checks) including the lab
+setup. Save `BASE` for the proof. In each new shell unset any program
+binary overrides. Run the guest tests through discovery (ATK-89).
 
 ```sh
-git merge-base --is-ancestor d5502fd488f95098c8134e9debe9c8bd421d4230 HEAD || exit 1
+unset CARGO_TARGET_DIR RIG_XTERM_PROGRAM_BIN RIG_ITERM2_PROGRAM_BIN
+BASE=$(git rev-parse HEAD) || exit 1
+export BASE
+git merge-base --is-ancestor d5502fd488f95098c8134e9debe9c8bd421d4230 "$BASE" || exit 1
+git merge-base --is-ancestor 5f0eda3c865f4a13c6bd6dec87b4b5237bd8e910 "$BASE" || exit 1
 node rig/xterm/src/describe_lab.mjs term_lab --cargo-args || exit 1
+node rig/xterm/src/describe_lab.mjs capability_probe --cargo-args || exit 1
+cargo test --locked -p avandar-tui-term --all-features || exit 1
+cargo test --locked -p rig-checks -p rig-probe || exit 1
 node --test "rig/orca/test/*.test.mjs" || exit 1
-cargo test --locked -p rig-probe || exit 1
+npm --prefix rig/xterm test || exit 1
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_outer_terminal_fence_unit.py' || exit 1
 python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py' || exit 1
 ```
 
-Require `avandar-tui-term`, `term_lab` and `mouse` in the descriptor
-and all suites green. Reserve four background terminals for the loaded
-runs and exclusive VM and VNC access for the serial runs. During input,
-finish ATK-74 before Task 13 and ATK-32 before moving the probe.
+Require `avandar-tui-term` with `term_lab` and `mouse`, and `rig-probe`
+with `capability_probe`. Check the complete and fragmented OSC 11 cases
+in `rig/orca/test/terminal_session.test.mjs` and the two distinct negative
+cases in `run_record.test.mjs` for a command that never started and a
+started command without a status. Require these cases to run and all
+suites to pass. A skipped case cannot demonstrate a prerequisite.
 
-Task 11a is [the procedure](../tmux-color-answers.md#the-procedure), with
-its commands, the four build directories and the separate VM runs. It
-stays in the repository after the guard plan has gone. Start from
-[what is known](../tmux-color-answers.md#what-is-known).
+- [ ] **Keep diagnosis separate from evidence of current behavior.**
 
-- [ ] **Prove the runner and reply checks before relying on them.**
+Read [what is known](../tmux-color-answers.md#what-is-known). The input
+owner may prepare the proof and diagnose the losses now. Keep ATK-30
+and ATK-72 open. Their historical explanations hold neither Task 1 nor
+the start of the series. Hand remaining investigation to the roadmap
+after input. Require the [investigation checks](../tmux-color-answers.md#investigation-checks)
+before the earlier of acceptance or any first release. A recurrence
+stops affected work immediately. Preserve the first failure privately,
+reproduce it, add a failing regression and repair it before resuming.
 
-Include ATK-68 and ATK-72 in the clean revision **before** the 20
-loaded Orca runs. Land both before or with ATK-30. In
-`rig/orca/labs/support/color_gate.mjs` and its tests, require a complete
-OSC 11 value ending with BEL or ST. Split valid replies at each byte.
-Reject a prefix, missing channels, a missing terminator and a device
-reply alone. In `rig/orca/test/terminal_session.test.mjs` use a fake
-terminal that sends a bad value followed by the device reply. Require
-a fresh query and resolve only after a complete color and device reply.
-Keep the never-answered and tmux 3.3 cases.
-
-For ATK-72 trace `buildProgramCommand`, the gate exit, program exit,
-the status file write and `waitForExit` in
-`rig/orca/labs/support/terminal_session.mjs`. Record which event a
-loaded session missed. Replay that order with an injected driver. A
-real missing status must still fail. Reproduce the observed ordering
-deterministically before repairing it. Run
-`node --test "rig/orca/test/*.test.mjs"` before and after each fix.
-Require each new case to fail for its intended reason and then pass.
-Keep diagnostics and process exit evidence for every background run.
-
-- [ ] **Diagnose both losses, repair them and run the pinned proof.**
-
-Trace the Orca OSC 11 startup sequence separately from the iTerm2 VM
-OSC 4 exchanges on either side of the clipboard write. Record only the
-events needed to establish each order. Demonstrate each loss with a
-failing regression, fix the responsible boundary and pass all the suites
-in Task 11a. Preserve bounded deadlines and mandatory answers. Stage
-new tests along with the repairs and commit before collecting evidence.
-
-Compare all 40 full tmux reports on one clean repaired revision against
-the unchanged `rig/expected` files. Use five groups of four Orca probes.
-Log ready and end times and check the intersection of the four live
-intervals in **each** group. A simultaneous launch alone cannot prove
-overlap. Then complete 20 serial iTerm2 VM probes. Require a positive
-background reply in every run and both palette replies in every VM run.
-Keep the first failure and resume diagnosis. A retry cannot replace a
-failed run. Record both causes, regression names, fix revision, overlap,
-counts and report locations with ATK-30. Keep the gate closed on any gap.
-Once the proof is complete, update the status and task link in
-`docs/tmux-color-answers.md` and the open-issue descriptions in
-`docs/testing.md` and `docs/architecture.md`. Keep the proof available
-for the migration and acceptance checks.
-
-- [ ] **Verify the landed revision before starting input.**
-
-Submit the prerequisite and its proof for review and landing separately.
-Keep this plan. Start from the new reviewed `main` only after the
-prerequisite lands. Repeat the [toolkit checks](README.md#toolkit-checks).
-Set `ATK30_FIX` to the clean revision used for all 40 comparisons.
-Confirm that it includes the ATK-68 and ATK-72 repairs. Check the proof
-record against the intervening diff. Any missing evidence, changed
-assumption, recurrence or open ATK-30 keeps input on hold.
-ATK-32 belongs to Task 13a, before `m3-term-labs`.
-
-```sh
-git merge-base --is-ancestor "${ATK30_FIX:?missing proof revision}" HEAD || exit 1
-git diff --stat "$ATK30_FIX"..HEAD -- rig crates/avandar-tui-term Cargo.toml Cargo.lock
-cargo test --locked -p avandar-tui-term --all-features || exit 1
-node rig/xterm/src/describe_lab.mjs term_lab --cargo-args || exit 1
-npm --prefix rig/xterm test || exit 1
-```
+Keep each lab's own checks. Tie drained and copied looks to their key's
+frame or later in both the live driver and saved evidence. Require the
+clipboard values in the same sample. Complete ATK-74 in Task 12a before
+Task 13. Reserve four background terminals for the loaded groups and
+exclusive VM and VNC access for the serial runs.
 
 Record the actual unit, documentation and lab baselines on the landed
 revision. The landed guard passed 87 unit and 3 documentation tests
@@ -388,14 +344,15 @@ What other slices build on in the laboratory:
 | `src/clipboard/tests.rs`, `src/clipboard/tests/{stub_tools,unix_tools}.rs` | Create | Their tests, with programs in the place of the tools |
 | `src/lib.rs`, `Cargo.toml`, `README.md` | Change | The new modules, `ratatui`, the front page |
 | `rig/iterm2/driver/{iterm_window/__init__,guest_scripts}.py`, `rig/iterm2/tests/test_guest_defaults_unit.py` | Change before Task 13 | Separate preferences for each session (ATK-74) |
-| `rig/orca`, `rig/probe`, `rig/iterm2` and their tests | Separate prerequisite before input | ATK-68, ATK-72 and the ATK-30 proof |
+| `rig/orca/proof_group.mjs`, `rig/orca/labs/support/{color_gate,terminal_session,run_record}.mjs` and `rig/orca/test/proof_group.test.mjs` | Add proof support in Task 13a | Four gated sessions and live probes, launch and exit evidence |
+| `rig/iterm2/driver/{scenarios/__init__,guest_scripts,iterm_window/__init__}.py`, `rig/iterm2/tests` and the original `rig/probe` | Trace before measuring and repair the demonstrated cause | VM batch OSC 11 and independent OSC 4 evidence |
 | `examples/term_lab/{copying,stub_tools}.rs`, `examples/term_lab/args/input.rs` | Create | Copying with a record of it, the lab in the place of a clipboard tool, the new options |
 | `examples/term_lab/{args,interface,main,record,supervisor,terminal_state}.rs`, `examples/term_lab/terminal_state/{unix,windows}.rs` | Change | The reader in the loop, and the keys `b`, `c`, `C` and `d` |
 | `rig/xterm/src/labs/term_lab/{run_parts,records,input_runs,input_checks,system_clipboard}.mjs` | Create | The new scenarios and checks, and what the old ones share with them |
 | `rig/xterm/src/labs/term_lab.mjs`, `rig/xterm/src/labs/term_lab/{runs,checks,evidence,cli,run_scenario,xterm_driver}.mjs` | Change | Where each scenario runs, clipboards as evidence, typed keys |
 | `rig/xterm/test/unit/term_lab/input_checks.test.mjs` | Create | Tests that spoil the evidence of each new scenario |
 | `rig/xterm/test/unit/term_lab/{cli,evidence,looks}.test.mjs`, `rig/xterm/test/fixtures/term_lab_evidence.mjs` | Change | The same for what drives them |
-| `rig/iterm2/driver/{vnc_input,interactive_steps}.py` and related tests | Trace and repair the affected path | A complete direct drag in the probe (ATK-32) |
+| `rig/iterm2/driver/{vnc_input,interactive_steps}.py` and related tests | Trace and repair the affected path | Plain and full tmux drags in the probe (ATK-32) |
 | `rig/orca/labs/term_lab.mjs`, `rig/orca/labs/term_lab/orca_driver.mjs`, `rig/orca/test/term_lab.test.mjs` | Change | The scenarios Orca can take part in |
 | `rig/iterm2/driver/labs/term_lab.py`, `rig/iterm2/driver/labs/support/__init__.py`, `rig/iterm2/driver/labs/term_scenarios/*.py`, `rig/iterm2/tests/term_scenarios/*.py` | Change | The same in iTerm2 |
 | `docs/term.md`, `docs/architecture.md`, `docs/terminals.md` | Change | The guide, the dependency, what was measured on Windows |
@@ -7868,7 +7825,7 @@ In `rig/orca/test/term_lab.test.mjs`, replace:
 
 ```js
 
-test('a run whose evidence does not hold fails, and its terminal is closed', async () => {
+test('a run that fails its checks keeps its log and says where it is', async () => {
 ```
 
 with:
@@ -7881,7 +7838,7 @@ test('Orca gets no scenario that it cannot take part in', () => {
   assert.deepEqual(['drain', 'background', 'background-typing', 'clipboard'].filter((name) => !names.includes(name)), []);
 });
 
-test('a run whose evidence does not hold fails, and its terminal is closed', async () => {
+test('a run that fails its checks keeps its log and says where it is', async () => {
 ```
 
 - [ ] **Step 2: See it fail**
@@ -7996,7 +7953,7 @@ with:
 
 Run: `node --test "rig/orca/test/*.test.mjs"`
 
-Expected: PASS, including the four existing Orca terminal lab tests and the new scenario check.
+Expected: PASS, including the three existing Orca terminal lab tests and the new scenario check. Preserve the shared `readCommandPaths` import and log cleanup.
 
 - [ ] **Step 5: Commit**
 
@@ -8409,7 +8366,7 @@ with:
 
 Run: `python3 -m unittest discover -s rig/iterm2/tests -p 'test_*.py'`
 
-Require all cases to pass, including the ATK-30 and ATK-74 regressions.
+Require all cases to pass, including the landed fence tests and the ATK-74 regression.
 Reserve the VM and VNC, then run `just iterm2 term_lab clipboard`.
 Require `clipboard-not-allowed` and `clipboard-allowed` in order.
 The first must leave the sentinel intact and the second must deliver
@@ -8422,76 +8379,205 @@ git add rig/iterm2
 git commit -m "test(term): paste, ask and copy in iTerm2"
 ```
 
-### Task 13a: Prove a complete direct drag before moving the probe (ATK-32)
+### Task 13a. Repair both drags and prove the original probe
 
-**Files:** `rig/iterm2/driver/{vnc_input,interactive_steps}.py` and
-`rig/iterm2/tests/{test_pointer_gesture_unit,test_vm_and_interactive_unit}.py`.
-Follow the evidence if the loss is in the probe's event collection.
+**Files.** Use `rig/iterm2/driver/{vnc_input,interactive_steps,guest_scripts}.py`,
+`driver/iterm_window/__init__.py` and `driver/scenarios/__init__.py`
+under `rig/iterm2`. Test in `rig/iterm2/tests/test_pointer_gesture_unit.py`,
+`test_vm_and_interactive_unit.py` and the guest scenario tests. Follow
+the trace into `rig/probe` if the reader owns the fault. The Orca files
+are listed below. Keep `rig/expected` unchanged.
 
-- [ ] **Step 1. Find the first missing event.**
+- [ ] **Step 1. Trace the two drag paths independently (ATK-32).**
 
-Use the plain iTerm2 VM and the complete probe command in Step 3. Trace
-`build_drag_tokens`, the coordinates from `_build_pointer_step_specs`,
-the VNC button transitions and the records between the F2 fences in
-`run_fenced_vnc_step`. Compare the ordered `left_drag` records with the
-probe's raw events and the neighboring click and wheel steps. Identify
-where the press or release disappears. A successful click proves only
-that click. Preserve the first failure and its geometry and versions.
-
-- [ ] **Step 2. Make that loss deterministic.**
-
-Replay the captured ordering through the responsible driver or reader in
-a unit test. Require the press at (12,6), motion with the left button down
-and release at (18,6) in the same drag step. Include a negative case
-where motion alone must fail `assert_iterm2_pointer_results`. See the
-positive case fail before repairing the proven cause. Keep the original
-checks and baselines. Wait on observed state, with no delay or retry.
+Reserve the VM and VNC. In plain iTerm2 the press and release were
+missing although motion arrived. At `100661e` one of 44 full tmux VM
+runs instead dragged from (7,7) to (12,7) after successful fences.
+Trace both with the complete scenario, recording versions, geometry,
+backing scale, cell and window origins, `_build_pointer_step_specs`,
+`build_drag_tokens`, VNC transitions, raw events and the records on
+both sides of each F2 boundary in `run_fenced_vnc_step`. Use a fresh
+log directory for each run. Keep the first failure and compare it with
+the neighboring click and wheel. Do not infer one cause from the other.
 
 ```sh
-python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_pointer_gesture_unit.py'
-python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_vm_and_interactive_unit.py'
-python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
-cargo test --locked -p rig-probe
+trace=$(mktemp -d) || exit 1
+echo "$trace"
+RIG_ITERM2_LOG_DIR="$trace" ./rig/iterm2/run.sh capability_probe all \
+  > "$trace/report.json" 2> "$trace/run.log" || exit 1
+node rig/xterm/src/expected_compare.mjs "$trace/report.json" rig/expected/iterm2.json || exit 1
 ```
 
-Require all tests to pass after the repair. Commit the repair and its
-regressions together, explicitly staging any new test files.
+For full tmux use [Step 1 of the procedure](../tmux-color-answers.md#the-procedure).
+A run that succeeds after a failure is no explanation.
+
+- [ ] **Step 2. Reproduce and repair the drag losses.**
+
+Replay each distinct failure at the responsible boundary. Check
+`assert_iterm2_pointer_results` rejects motion alone, the misplaced
+coordinates, a release in a different step and events out of order.
+Require one `left_drag` step with a left press at (12,6), motion with
+the button down along row 6 and release at (18,6), in order. Show the
+test for each identified cause failing before its repair. Correct the
+first wrong transition or coordinate using observed state only. Keep
+the other pointer steps and both exit and teardown checks intact.
 
 ```sh
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_pointer_gesture_unit.py' || exit 1
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_vm_and_interactive_unit.py' || exit 1
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py' || exit 1
+cargo test --locked -p rig-probe || exit 1
 git add -A -- rig/iterm2 rig/probe
+git diff --cached --check || exit 1
 git diff --cached --stat
-git commit -m "fix(rig): keep the complete drag in its iTerm2 step"
+git commit -m "fix(rig): keep the complete drag in its iTerm2 step" || exit 1
 ```
 
-- [ ] **Step 3. Run 20 consecutive direct probes.**
+- [ ] **Step 3. Resolve the separate iTerm2 batch background miss.**
 
-Reserve the VM exclusively. Run in a fresh shell without tmux. The
-default scenario includes the interactive checks.
+One of those 44 full tmux VM runs exited zero with no batch background
+answer. Follow [the procedure](../tmux-color-answers.md#the-procedure)
+to trace and repair it before counting any runs. Compare the entire
+report even on exit zero. Test the failing order in the guest runner
+before the repair. If the trace shows the same dropped startup query
+as Orca, pass a batch-only flag through `SessionLaunchSpec` to the
+guest runner. Require a complete OSC 11 reply with a bounded wait
+before starting that full tmux batch. Reject partial and missing replies.
+Do not reuse a clipboard fence as proof of a background reply.
+
+Preserve both OSC 4 rounds before and the one after each clipboard
+write. Keep the tested deadlines, per-launch preferences, and normal
+app and control-mode behavior. Run the affected suites from Step 2
+of the procedure. Commit the demonstrated repair and its tests.
+
+- [ ] **Step 4. Reject a group without four live probes.**
+
+Create `rig/orca/test/proof_group.test.mjs` for
+`rig/orca/proof_group.mjs`. Drive the coordinator with a fake clock,
+four injected sessions and independent append-only logs. Check the
+acceptance predicate with times in host monotonic nanoseconds. For
+example, start the tests with this group and extend the same fixture
+with the failure cases below.
+
+```js
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { verifyGroup } from '../proof_group.mjs';
+
+function createGroup() {
+  return {
+    id: 'one', release: 10n, allStarted: 12n, stillRunning: 13n,
+    lanes: [0, 1, 2, 3].map((id) => ({
+      group: 'one', id, handle: String(id), socket: `s${id}`, directory: `d${id}`,
+      ready: BigInt(id + 1), end: 20n, started: true, gated: true,
+      liveAtRelease: true, sawSection: true, sawSummaryAtCheck: false,
+      complete: true, status: '0\n', exited: true,
+    })),
+  };
+}
+
+test('the same four gated panes must work concurrently and finish', () => {
+  assert.doesNotThrow(() => verifyGroup(createGroup()));
+  for (const change of [
+    { group: 'old' }, { id: 1 }, { ready: 11n }, { end: 10n },
+    { liveAtRelease: false }, { gated: false }, { sawSection: false },
+    { sawSummaryAtCheck: true }, { started: false }, { complete: false },
+    { status: null }, { status: '0extra' }, { exited: false },
+  ]) {
+    const group = createGroup();
+    Object.assign(group.lanes[0], change);
+    assert.throws(() => verifyGroup(group));
+  }
+});
+```
+
+Run `node --test rig/orca/test/proof_group.test.mjs`. First see the
+missing module. With the exported predicate in place require genuine
+failures for bad inputs before completing the checks. Test a missing
+lane, crossed identities, duplicate sockets or logs, a failed gate, an
+early exit, a timeout, touching or disjoint intervals, pairwise overlap
+alone and an absent reply. Exercise cancellation during creation and
+after release. Verify every acquired terminal and server is closed.
+Keep the separate negative tests in `run_record.test.mjs`.
+
+- [ ] **Step 5. Add a bounded rendezvous only for proof groups.**
+
+Implement the [procedure's Step 2](../tmux-color-answers.md#the-procedure)
+in `rig/orca/proof_group.mjs` and
+`rig/orca/labs/support/{terminal_session,color_gate,run_record}.mjs`.
+Keep the module import free of CLI effects. Its two arguments are the
+new group directory and the root of four warmed targets. Start four
+independent `./rig/orca/run.sh --tmux full capability_probe` processes
+together, each with its own `CARGO_TARGET_DIR`, socket and terminal.
+Save each lane's stdout as `0.jsonl` through `3.jsonl` and stderr
+separately. Set a fresh group identity and distinct lane IDs only in
+those runners. Write rendezvous details into each private run directory
+before creation so the gate in the pane can read them beside `interval`.
+Keep the short `d=` command and do not depend on a terminal inheriting
+the runner's environment.
+
+Have the gated panes connect to a group-specific local endpoint after
+a real complete color response. Reject skipped gates. Require four live
+distinct arrivals with matching identities before one common release.
+Use `process.hrtime.bigint()` throughout, decimal strings in saved JSON
+and `BigInt` when reading them. Bound all waits by the existing runner
+deadlines. Mark `allStarted` after seeing a complete flushed section
+in each of the four logs. Mark `stillRunning` before the second sweep
+and reject any summary in that sweep. Preserve both times, log identities
+and counts. Reject a truncated, replaced or reused log. Do not delay any
+probe's exit. Retain records until verified even if a lane exits first.
+
+Build `verifyGroup` inputs from these observations and the validated
+run-local evidence, never from defaults. Check four unique identities
+and paths, one release, `max(ready) <= release < min(end)` and
+`release <= allStarted < stillRunning < min(end)`. Require the intended
+start, gate, completed report with its own status and actual terminal
+exit for every lane. Fail on a missing or mismatched status even if the
+shell succeeds. Compare each report to `rig/expected/orca-tmux.json`.
+Abort and clean up all peers on failure. Verify ordinary runs never
+join a proof group. Keep diagnostics outside compared output.
 
 ```sh
-set -eo pipefail
-proof=$(mktemp -d target/atk-32.XXXXXXXX)
-echo "$proof"
-git rev-parse HEAD > "$proof/revision"
-for run in {1..20}; do
-  ./rig/iterm2/run.sh capability_probe > "$proof/$run.json" 2> "$proof/$run.log"
-  node rig/xterm/src/expected_compare.mjs "$proof/$run.json" rig/expected/iterm2.json
-done
+node --test rig/orca/test/proof_group.test.mjs || exit 1
+node --test "rig/orca/test/*.test.mjs" || exit 1
+cargo test --locked -p rig-checks -p rig-probe || exit 1
+git add -A -- rig/orca
+git diff --cached --check || exit 1
+git diff --cached --stat
+git commit -m "test(rig): verify four concurrent full tmux probes" || exit 1
 ```
 
-Require all 20 complete runs and all 20 matches on the same revision.
-Any failure ends the series. Investigate before repeating the proof.
-Record the cause, regression test, repair revision, counts and evidence
-locations with ATK-32. Keep `m3-term-labs` blocked until all are present.
+- [ ] **Step 6. Prove the repaired revision before Task 14.**
+
+Follow [Step 3](../tmux-color-answers.md#step-3-measure-one-clean-revision)
+with `BASE` from the start of this branch. Require all 40 unchanged full
+tmux matches with OSC 11 replies, validated starts and exits, five
+four-way live witnesses and all VM OSC 4 fences. Require 20 consecutive
+complete plain VM passes separately. Reuse the 20 full tmux reports
+for ATK-32 only after its repair on this same clean commit, with every
+drag and color check passing. No diagnostic run counts.
+
+Save the proof revision, causes, tests, versions, counts and evidence
+locations privately. On the first failure preserve it and stop. Diagnose,
+reproduce and repair it before restarting a complete series. Keep
+Task 14, input landing and labs blocked on missing or invalid evidence.
+Preserve the pinned probe and open investigations through migration.
 
 ### Task 14: Finish
 
 **Files:**
 
-- Modify: `crates/avandar-tui-term/src/lib.rs`, `crates/avandar-tui-term/README.md`, `docs/term.md`, `docs/architecture.md`, `docs/terminals.md`
+- Modify: `crates/avandar-tui-term/src/lib.rs`, `crates/avandar-tui-term/README.md`, `docs/term.md`, `docs/architecture.md`, `docs/terminals.md`, `docs/tmux-color-answers.md`, `docs/testing.md`
 - Delete: `docs/plans/m3-term-input.md`
 
 - [ ] **Step 1: Docs**
+
+Record the measured results and remaining investigations in
+`docs/tmux-color-answers.md` and update `docs/testing.md` for the rig
+changes. Preserve the procedure and the distinct historical findings.
+Do not claim ATK-30 or ATK-72 closed on the strength of clean traffic.
+Review changes since the proof before landing, including any integration
+or test fixes. Repeat affected proof after any relevant change.
 
 The crate's front page, whose examples are compiled:
 
@@ -8928,6 +9014,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 just lint-targets
 ./scripts/ci/check-features.sh
 npm --prefix rig/xterm test
+node --test "rig/orca/test/*.test.mjs"
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
 ```
 
 Expected: every command exits 0. Keep the recorded Rust and lab baselines, all new cases and at least 8 documentation tests. CI's Linux job lints with Rust 1.88, so run the second command once more as `cargo +1.88.0 clippy` with the same arguments. Fix what they report, then run all of them again.
@@ -8976,7 +9064,20 @@ Layer 7 is CI, in Step 5: on Windows not `background-late` and `clipboard-refuse
 
 In iTerm2 `clipboard` runs twice: once as iTerm2 is installed, where the guest's clipboard has to stay as it was, and once with its setting that lets apps in a terminal set the clipboard. The driver changes that setting and puts it back.
 
-- [ ] **Step 4: Remove this plan**
+- [ ] **Step 4: Check proof ancestry and remove this plan**
+
+Set `PROOF_REV` from the revision recorded by the qualifying series.
+Inspect all changes since that commit, including any integration fixes.
+Keep the baselines unchanged and repeat affected proof after relevant
+changes. Recheck before landing if the branch moves.
+
+```sh
+git merge-base --is-ancestor "${PROOF_REV:?missing original proof}" HEAD || exit 1
+git diff --exit-code "$PROOF_REV" HEAD -- rig/expected || exit 1
+git diff "$PROOF_REV" HEAD -- rig crates/avandar-tui-term Cargo.toml Cargo.lock
+```
+
+After verifying the evidence still holds, remove the plan.
 
 ```sh
 git rm docs/plans/m3-term-input.md

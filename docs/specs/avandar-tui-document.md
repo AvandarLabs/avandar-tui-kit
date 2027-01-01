@@ -13,7 +13,7 @@ The crate is built in two parts:
 
 | Part | Milestone | Status of this text |
 | --- | --- | --- |
-| [Viewing and opening](#viewing-and-opening) | M9.a | The contract to build. The [survey](#survey-result) changed nothing in it. |
+| [Viewing and opening](#viewing-and-opening) | M9.a | Landed in the toolkit. App adoption and the checks below remain. |
 | [Editing](#editing-provisional) | M9.b | Provisional. The [survey](#survey-result) took no crate, so the buffer is this crate's own. |
 
 ## Goals
@@ -1547,6 +1547,9 @@ One more test, in the Linux container and on macOS where tmux is installed:
 `from_tmux_window` runs in a private tmux server with a program that writes its
 directory and its arguments to a file. The directory is the app's, not the
 file's, and the arguments arrive unchanged for the paths in the opener row.
+For adoption evidence require a working tmux and a run of the private
+server test on Unix. A skipped case cannot establish argument fidelity.
+Include native argument bytes in ATK-86.
 
 On the Windows runner, `RevealOpener` returns `Unsupported` for a path.
 
@@ -1648,9 +1651,19 @@ move to it keeps an app's own route order.
 | `m9a-document-open` | `m9a-document-view` | `log`, `target`, `open` and `error`, the two methods that read the cursor's token, ATK-77 and ATK-82 checks before publication, the README, the umbrella's `document` and `markdown` | Layers 1 and 2, natively on three platforms |
 | `m9b-document-editing` | `m12-form`, `m9a-document-open` | [Editing](#editing-provisional), `document_lab` and its key fixtures. | Layers 1 to 7 |
 
-The crate is `publish = false` and out of the umbrella until
-`m9a-document-open` lands, when reading and opening documents is complete.
-Editing extends what is then released and changes none of it.
+Reading and opening landed in `e20b671`. The crate is publishable and the
+umbrella exposes `document` and `markdown`. Editing preserves those APIs.
+
+Before `m9a-dif-documents`, land the MS-9 toolkit follow-ups for native
+tmux arguments (ATK-86), home-relative tokens (ATK-87) and grep-style
+line references (ATK-88). Settle the token rules and revise the parsing
+contract and examples with those changes before adopting the pin. Check
+literal colons and tildes, drive letters and the existing line forms.
+Before `m13-brain-documents` uses `is_lossy` for strict export, verify
+ATK-85 on the pin with both `LogTail::read` and `LogTail::from_bytes`.
+A valid UTF-8 character split at the byte limit alone leaves `is_lossy`
+false. A stray continuation byte at the cut or immediately after that
+split sets it to true.
 
 ## Decisions
 

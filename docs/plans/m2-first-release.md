@@ -38,6 +38,9 @@ deleted.
 
 Run the [toolkit checks](README.md#toolkit-checks) on the prepared branch.
 Releases stay off and the registry secret stays unset through Task 2.
+Before starting either path, require ATK-30 and ATK-72 closed with
+the evidence in Task 0. The earlier of acceptance and first release
+is their deadline. Early authorization cannot waive these checks.
 ATK-34 is mandatory even on the early path. Confirm `m6-tasks-reaping`
 landed and its Unix regression passes on this base. A missing plan alone
 does not demonstrate the repair.
@@ -126,7 +129,7 @@ with every feature their manifests require.
 
 ## Rules for this slice
 
-- Verify the landed Windows prerequisite in Task 0 first.
+- Verify the terminal investigations and Windows prerequisite in Task 0 first.
   Then land three reviewed release changes in order. Land ATK-18, ATK-19 and ATK-21
   together in Task 1. Then land the version commit of Task 2. After the
   workflow publishes, land the docs from Tasks 6 and 7.
@@ -139,7 +142,41 @@ with every feature their manifests require.
 
 ## Tasks
 
-### Task 0: Verify Windows console restoration before any first release
+### Task 0. Verify terminal evidence before any first release
+
+- [ ] **Check ATK-30 and ATK-72 even on the early path.**
+
+Follow the [investigation checks](../tmux-color-answers.md#investigation-checks).
+Require demonstrated causes and deterministic regressions that failed
+before and pass after the landed repairs. Verify the full series on
+the repaired ATK-30 revision and repeat loaded verification after any
+launch repair. Confirm the original proof preceded input Task 14 and
+migration. Keep the two records if a repair came after migration.
+Read the actual revisions from the evidence.
+
+```sh
+git merge-base --is-ancestor "${ATK30_FIX:?missing color repair}" "${COLOR_PROOF:?missing repaired proof}" || exit 1
+git merge-base --is-ancestor "${ATK72_FIX:?missing launch repair}" "${LOADED_PROOF:?missing launch proof}" || exit 1
+for revision in "$COLOR_PROOF" "$LOADED_PROOF"; do
+  git merge-base --is-ancestor "$revision" HEAD || exit 1
+  git diff "$revision" HEAD -- rig crates/avandar-tui-term Cargo.toml Cargo.lock
+done
+node --test "rig/orca/test/*.test.mjs" || exit 1
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py' || exit 1
+```
+
+Require the [completion bar](../tmux-color-answers.md#completion-bar),
+including five gated Orca quartets with a bounded common release and
+actual concurrent work, own starts and successful statuses, complete
+reports and terminal exits. Check all 40 full tmux matches and positive
+background answers. Require two matched palette replies before and one
+after each clipboard form in all 20 serial full tmux VM runs. Verify the
+two negative launch cases and that subsequent changes preserve the
+evidence. Repeat affected proof after relevant changes. A recurrence
+stops work immediately. A missing diagnosis requires a new decision.
+Recheck these conditions on the release candidate before enabling the
+workflow. Neither a passing series alone nor early authorization closes
+either investigation.
 
 - [ ] **Check the landed fix and Windows evidence for ATK-69.**
 

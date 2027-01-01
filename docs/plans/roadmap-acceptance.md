@@ -27,6 +27,11 @@ items 1 to 8, and
 
 ## Before you start
 
+Before starting, require the [investigation checks](../tmux-color-answers.md#investigation-checks)
+for ATK-30 and ATK-72. This deadline applies even if publication is
+deferred. If release came first, verify the evidence still holds. Stop
+for a new decision if a cause is unexplained.
+
 This slice needs `m9b-document-editing`, `m12-dif-confirm`,
 `m4-huckleberry-background` and `m13-brain-cleanup`. Run the
 [toolkit checks](README.md#toolkit-checks) on the prepared branch, then
@@ -318,21 +323,35 @@ split and the three limits in `docs/pty.md`. Require the Brain adoption's
 delayed-observer and tiny-screen results (BR-63 and BR-64), including
 continued input and the panel and reply text at two columns.
 
-Check the MS-3 evidence first. Require ATK-68 split and incomplete
-reply tests and the ATK-72 lost-status regression on the revision used
-for ATK-30. Check that both losses have a diagnosis, failing then passing
-tests and a repair. Require the [full proof](../tmux-color-answers.md#completion-bar)
-before input work. Check the ready and end times for a common live interval
-in each of five groups of four Orca full tmux runs, then 20 serial full
-tmux iTerm2 VM runs on the same revision. All 40 must match unchanged
-baselines and show a positive background reply. Verify both clipboard
-fences in each VM run. Require isolated preferences (ATK-74) before
-the clipboard scenarios. A frozen initial frame must fail both drained
-and copied looks in live checks and saved evidence. Require the ATK-32
-diagnosis, repair and 20 consecutive plain VM passes with the full drag.
-Check that ATK-69 was repaired before enabling publication of the crate.
-Verify the Windows results for successive guards, initial raw mode and
-a late retry in the labs matrix. A recurrence reopens the affected check.
+Check the MS-3 record against `KIT`. Require separate demonstrated causes
+for the Orca OSC 11 loss, iTerm2 OSC 4 exhaustion and ATK-72 launch
+damage, regressions that failed and now pass, and landed repairs. Verify
+the [full proof](../tmux-color-answers.md#completion-bar) on the repaired
+ATK-30 revision and fresh loaded evidence after any launch repair.
+Check ancestry and inspect changes since the proof. If repairs followed
+migration, retain both the pre-move and repaired results.
+
+Verify the original probe ran after the VM batch background and drag
+repairs and before input Task 14, landing and labs. For each of five
+Orca quartets require unique live participants, four complete gates,
+one bounded release with `max(ready) <= release < min(end)` and evidence
+of actual simultaneous work. Verify own command start, complete report,
+zero status and terminal exit. Keep the two negative ATK-72 cases and
+ATK-68 reply tests. All 40 full tmux comparisons must match unchanged
+baselines with OSC 11 answers. For each of 20 consecutive serial VM runs
+check two matched OSC 4 replies before and one after each write in all
+three forms.
+
+For ATK-32 require diagnoses, regressions, repairs and 20 consecutive
+complete VM passes each in plain and full tmux. Check ordered press,
+held motion and release at the expected cells in one step. Only the
+same qualifying full series may do double duty. Check ATK-74 before
+Task 13 and the two clipboard settings on consecutive launches. A frozen
+initial frame must fail both drained and copied looks in live and saved
+evidence. Confirm ATK-69 before enabling publication of the crate and
+the Windows results for successive guards, initial raw mode and a late
+retry in the unchanged thirteen-way migration. Stop on any recurrence
+or invalidated evidence and repeat affected proof after repair.
 
 Save fresh evidence for
 `KIT` below. Use a subshell for each block so a failing pipe stops the
@@ -624,6 +643,28 @@ One or more lines per bug that brain's [inventory](../inventory/brain.md) lists
 Check the original failure for each repair. For preserved behavior,
 including the table's left edge, require the same result before and
 after the switch. Use the pin comparisons above for later chart repairs.
+Check that the exact dif adoption pin included ATK-86 through ATK-88
+and the separately reviewed token rules. Require a real private tmux
+window with native argument bytes, including a non-UTF-8 argument ending
+in a semicolon. Check the brain pin for ATK-85 in both log-tail entry
+points. A valid character split alone leaves `is_lossy` false and a
+stray continuation at the cut or after the split sets it. Verify those
+tests still pass on `KIT`.
+
+```sh
+tmux -V || exit 1
+cargo test --locked -p avandar-tui-document --all-features --test log_tail --test targets || exit 1
+cargo test --locked -p avandar-tui-document --test tmux_window -- --nocapture > "$EVIDENCE/tmux-window.log" 2>&1 || exit 1
+grep -F 'an_editor_in_a_tmux_window_gets_its_arguments_unchanged ... ok' "$EVIDENCE/tmux-window.log" || exit 1
+if grep -i 'skipped:' "$EVIDENCE/tmux-window.log"; then exit 1; fi
+```
+
+Inspect the actual byte assertions and require the ATK-86 case to
+have run. The brain opener test checks routing to a stand-in. The
+macOS Finder behavior does not establish Windows file selection.
+Require `a_path_is_not_revealed` in Windows CI. Windows reveal remains
+`Unsupported` until its separate proof succeeds and the spec changes.
+
 For ATK-77 and ATK-82, check that dif's table-copy test below includes
 `check_stacked_copies` with real mouse events. Require both drag directions,
 a triple click on one record and the leading tab on a later record. Under

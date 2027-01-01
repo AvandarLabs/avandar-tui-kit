@@ -1,4 +1,29 @@
 {
+  "snapshot": {
+    "date": "2027-01-01",
+    "base": "e0cd0021d6386fb9ac1d2e3f101b8ddae8d3192c",
+    "retired": [
+      "m2-publish-ready",
+      "brain-ratatui-030",
+      "m3-lab-files",
+      "m6-tasks-core",
+      "m4-style",
+      "m6-tasks-process",
+      "m3-term-guard",
+      "m4-style-corrections",
+      "m5-charts-series",
+      "m6-tasks-reaping",
+      "m7-pty-encoding",
+      "m10-layout",
+      "m5-charts-tables",
+      "m9a-document-view",
+      "m9a-document-open"
+    ],
+    "remaining": 61,
+    "prerequisitesOnly": {
+      "m3-term-input": "5f0eda3c865f4a13c6bd6dec87b4b5237bd8e910"
+    }
+  },
   "slices": [
     "m2-publish-ready",
     "brain-ratatui-030",

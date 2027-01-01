@@ -35,11 +35,53 @@ rebase when it is merged.
 
 | Needs | Command | Expected |
 | --- | --- | --- |
-| `m9a-document-open`, on the toolkit's `main` | `git clone --quiet --depth 1 https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && grep -n 'pub use open' "$TOOLKIT/crates/avandar-tui-document/src/lib.rs"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | At least one line |
-| A tmux window that starts in the app's own directory | `grep -c '"-c"' "$TOOLKIT/crates/avandar-tui-document/src/open/command_line.rs"` | `0` |
+| `m9a-document-open`, on the toolkit's `main` | `git clone --quiet --branch main https://github.com/AvandarLabs/avandar-tui-kit "$TOOLKIT" && grep -n 'pub use open' "$TOOLKIT/crates/avandar-tui-document/src/lib.rs"`, after `export TOOLKIT="$(mktemp -d)/avandar-tui-kit"` | At least one line |
+| A tmux window that starts in the app's own directory | `test "$(grep -c '"-c"' "$TOOLKIT/crates/avandar-tui-document/src/open/command_line.rs")" = 0` | Success |
 | `m10-widget-lab`, on the toolkit's `main` | `grep -n 'avandar-tui-document?/mouse' "$TOOLKIT/crates/avandar-tui-kit/Cargo.toml"` | One line |
 | `m8-dif-agent` | `grep -rn 'type LlmSession' apps/difit-wrapper/src/agent.rs` | One line |
 | dif at its base passes | `cargo test --lib` in `apps/difit-wrapper` | PASS, 650 tests |
+
+Require three MS-9 toolkit repairs before starting this slice. Review
+the token grammar and examples separately before implementing ATK-87
+and ATK-88. Use the adopted signatures and examples throughout this
+plan, including the call to `resolved_against`. Keep parsing and tmux
+argument handling in the toolkit.
+
+From the landing records set `ATK86_FIX`, `ATK87_FIX` and `ATK88_FIX` to
+the full toolkit commits. Keep the same checkout and revision for Task 1.
+Run on macOS or Linux with tmux installed.
+
+```sh
+export TOOLKIT_REV="$(git -C "$TOOLKIT" rev-parse HEAD)"
+(
+set -eu
+cd "$TOOLKIT"
+for repair in "${ATK86_FIX:?}" "${ATK87_FIX:?}" "${ATK88_FIX:?}"; do
+    git merge-base --is-ancestor "$repair" "$TOOLKIT_REV"
+done
+tmux -V
+log=$(mktemp)
+echo "$log"
+cargo test --locked -p avandar-tui-document --all-features --test tmux_window -- --nocapture >"$log" 2>&1
+cat "$log"
+grep -F 'an_editor_in_a_tmux_window_gets_its_arguments_unchanged ... ok' "$log"
+if grep -Ei 'skipped:|[1-9][0-9]* ignored' "$log"; then exit 1; fi
+cargo test --locked -p avandar-tui-document --all-features
+)
+```
+
+Check the regressions in the checkout against the test output. Stop on
+a missing test, skip or mismatch, even with a successful exit.
+
+- ATK-86 requires a real editor fixture in a private tmux server. Compare
+  received native bytes including a non-UTF-8 argument ending in `;`.
+  Check ordinary arguments, embedded and final semicolons and a final
+  semicolon preceded by a backslash. Require the app's working directory.
+- ATK-87 covers `~/a`, `~user/a`, a literal directory named `~` and an
+  ordinary relative path. Never join a home-relative token to the repo.
+- ATK-88 covers `src/a.rs:12:use`, literal colons, `a.rs:twelve`, Windows
+  drives, `:12:5` and ranges. Check the agreed results through token
+  parsing, resolution and the cursor used by dif.
 
 Check ATK-77 and ATK-82 on the exact toolkit pin before adoption.
 Run `cargo test --locked -p avandar-tui-document --all-features --test copying --test targets`
@@ -643,14 +685,15 @@ In `apps/difit-wrapper/Cargo.toml`, delete:
 pulldown-cmark = { version = "0.13", default-features = false }
 ```
 
-- [ ] **Step 4: Pin the toolkit to the newest commit of its `main`**
+- [ ] **Step 4: Pin the toolkit to the revision checked above**
 
 Run:
 
 ```sh
-TOOLKIT_REV="$(git ls-remote https://github.com/AvandarLabs/avandar-tui-kit refs/heads/main | cut -f1)"
+test "${TOOLKIT_REV:?}" = "$(git -C "$TOOLKIT" rev-parse HEAD)" || exit 1
 TOOLKIT_REV="$TOOLKIT_REV" perl -pi -e 's/(avandar-tui-kit", rev = ")[0-9a-f]{40}/$1$ENV{TOOLKIT_REV}/' Cargo.toml
 cargo update -p avandar-tui-kit
+grep -F "#$TOOLKIT_REV" Cargo.lock
 git diff Cargo.toml Cargo.lock
 ```
 

@@ -410,7 +410,7 @@ Engineering, which needs nobody:
 
 After a person authorizes publishing:
 
-- Verify ATK-69 from `m3-term-labs` before any first publication, even an early one.
+- Verify ATK-30 and ATK-72 closure and ATK-69 from `m3-term-labs` before any first publication, even an early one.
   On Windows restore the exact console mode at entry for each successive
   guard, including a late retry and a caller already in raw mode.
 - One reviewed change before the first version commit. Every publishable
@@ -542,18 +542,24 @@ probe migration change the rig in that order.
 - ATK-25 and ATK-33 landed with `m3-term-guard`. Preserve the runner's
   usage status and complete diagnostics under load (ATK-38, delivered
   with `m6-tasks-process`). The guard resolved one Orca cause.
-- Begin `m3-term-input` with the separate ATK-30 prerequisite. Include
-  ATK-68 and ATK-72 before the loaded runs and land them before or with
-  ATK-30. Reproduce and repair both losses, then meet the
-  [completion bar](tmux-color-answers.md#completion-bar) on one revision.
-  Match unchanged full tmux baselines in five groups of four Orca probes
-  and 20 serial iTerm2 VM probes. Log a common live interval in each
-  group. Require background replies and both clipboard fences in the VM.
-  Land the repairs and proof before starting input work.
-- Isolate each iTerm2 session's preferences (ATK-74) before Task 13.
-  Require the drained and copied looks to follow their own key. Resolve
-  ATK-32 before moving the probe, with a diagnosed fix and 20 consecutive
-  plain iTerm2 VM probes with the full drag. Keep the tests through migration.
+- The rig prerequisite landed at `5f0eda3` with ATK-68 and diagnostics.
+  Verify the guard, gate, missing-start and missing-status tests and
+  runner suites before Tasks 1 through 13a of `m3-term-input`.
+- Prove isolated iTerm2 preferences (ATK-74) before Task 13. Tie drained
+  and copied observations to their triggering frame or later. In Task
+  13a trace and repair both drag cases (ATK-32). Require 20 consecutive
+  complete plain VM probes and 20 in full tmux with all drag events.
+- Trace the iTerm2 batch background loss before counting runs. After
+  rig fixes, meet the [completion bar](tmux-color-answers.md#completion-bar)
+  before Task 14, input landing and labs. Use the original probe on one
+  clean commit. Require five synchronized groups of four live Orca probes
+  and 20 serial VM runs in full tmux. The VM runs may also prove the full
+  tmux drag. Check all 40 reports, exits, background replies and every
+  clipboard fence. Before labs check ancestry and intervening changes.
+- The input owner keeps investigating ATK-30 and ATK-72. Carry them
+  forward after input if open. Stop affected work at any recurrence.
+  Demonstrate causes, regressions and repairs with proof on the repaired
+  revision before acceptance or first release, whichever comes first.
 - `m3-term-labs` restores each Windows guard's own console input mode
   (ATK-69) before removing `publish = false`. Retain the unchanged
   thirteen-way migration proof including Windows CI. Only then measure ▼ and ◦ in all thirteen
@@ -1025,11 +1031,14 @@ once to original graphemes. dif's selection in documents also needs the umbrella
 - Feature checks: no features, `markdown`, `mouse`, every feature.
   At opening, draw through the umbrella with defaults off and only
   `document` selected. Get the theme through its `widgets` export.
-- `m9a-document-open` verifies ATK-77 and ATK-82 before Task 8.
+- `m9a-document-open` landed with ATK-77 and ATK-82. The crate is
+  publishable. Revealing files on Windows remains `Unsupported`.
   Preserve leading tabs in whole records and follow PX99 for stacked
   headers. A range reaching the source header copies it once. A drag
   across a stack with records copies only the body.
 - dif and huckleberry-cli adoptions merged, with their tests passing.
+  Before `m9a-dif-documents`, require ATK-86 with the real tmux argument
+  test and the agreed ATK-87 and ATK-88 token rules on the toolkit pin.
   In dif, verify the same ranges with drags and triple clicks.
 - Docs: the spec, `architecture.md`, and a crate README that credits wrapped
   crates honestly without naming personal source apps.
@@ -1377,6 +1386,8 @@ brain's completed move to ratatui 0.30 (see
 - brain's local copies and the tests the toolkit now owns are deleted. Its
   own tests pass, and its source-parsing architecture guards are updated to
   the new boundaries and pass.
+- Require ATK-85 on the toolkit pin before `m13-brain-documents` uses
+  the log tail's loss flag for strict export.
 - In `m13-brain-pane` a child that prints and exits immediately on macOS
   lets startup return while the exit observer is held (BR-63). Test the
   two-by-two minimum through the app, including U+17D8 in two columns
@@ -1409,7 +1420,8 @@ crates.io starts then. dif using `ratatui-mouse` at the end of M1 is that
 user, so **M2 makes the workspace ready to publish**. Whether and when the
 first release happens is a person's decision, and apps pin landed commits
 until then. Even an early first release waits for `m6-tasks-reaping` (ATK-34),
-`m7-pty-render` (ATK-44) and Windows mode restoration (ATK-69).
+`m7-pty-render` (ATK-44), Windows mode restoration (ATK-69) and the
+terminal investigations and repairs (ATK-30 and ATK-72).
 
 | Milestone | Release | Done by |
 | --- | --- | --- |

@@ -2565,6 +2565,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { readCommandPaths } from './command_paths.mjs';
+
 import { CHARACTERS } from '../../xterm/src/labs/pane_lab/printed.mjs';
 import lab from '../labs/pane_lab.mjs';
 
@@ -2607,12 +2609,12 @@ function createFakeDriver({ markOffset = 0, shouldKeepCursor = false, familyEnd 
   };
   return {
     async create(command) {
-      const [logPath, printedPath] = ['--log', '--print'].map((name) => command.match(`'${name}' '([^']+)'`)[1]);
-      paths = { logPath, printedPath, exitPath: command.match(/> '([^']+)'; exit$/)[1] };
+      const printedPath = command.match(/'--print' '([^']+)'/)[1];
+      paths = { ...readCommandPaths(command), printedPath };
       record({ kind: 'ready' });
       record({ kind: 'size', columns: COLUMNS, rows: ROWS }, '.child-1');
       record({ kind: 'ready' }, '.child-1');
-      writeFileSync(`${logPath}.ready`, 'ready');
+      writeFileSync(`${paths.logPath}.ready`, 'ready');
       return 'term_test';
     },
     send: async (handle, text) => commands[text.replace('\x1d', '')](),
@@ -2652,6 +2654,11 @@ test('a family must be copied whole', async () => {
   await assert.rejects(run('p18', { familyEnd: '\n👧' }), /is not a line of/);
 });
 ```
+
+Use the runner's `readCommandPaths` for both files. After the fixture
+passes, run `node --test "rig/orca/test/*.test.mjs"`. Require the whole
+suite to pass and check that this fake has no direct or computed matcher
+for the log or exit path. Keep the runner's quoted-directory test.
 
 Create `rig/iterm2/tests/test_pane_scenarios_unit.py`:
 

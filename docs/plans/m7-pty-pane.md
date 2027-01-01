@@ -8523,6 +8523,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { readCommandPaths } from './command_paths.mjs';
+
 import lab from '../labs/pane_lab.mjs';
 
 const toHex = (text) => Buffer.from(text).toString('hex');
@@ -8547,7 +8549,7 @@ function createFakeDriver({ writeAtMs = 1000, exitCode = 0, hasLostMarks = false
     async create(command) {
       isAskingForMarks = command.includes('bracketed-paste');
       const address = command.match(/'--connect' '([^']+)'/)?.[1];
-      paths = { logPath: command.match(/'--log' '([^']+)'/)[1], exitPath: command.match(/> '([^']+)'; exit$/)[1] };
+      paths = readCommandPaths(command);
       connections = address ? [connect(address, 'child'), connect(address, 'grandchild')] : [];
       record({ kind: 'start', at_ms: 0 });
       record({ kind: 'modes', is_bracketed_paste: isAskingForMarks });
@@ -8607,6 +8609,11 @@ test('both processes must end after quitting and after a panic', async () => {
   await assert.rejects(run('p10', { exitCode: 1 }), /exit status/);
 });
 ```
+
+Use the runner's `readCommandPaths` for both files. After the fixture
+passes, run `node --test "rig/orca/test/*.test.mjs"`. Require the whole
+suite to pass and check that this fake has no direct or computed matcher
+for the log or exit path. Keep the runner's quoted-directory test.
 
 Create `rig/iterm2/tests/test_pane_lab_unit.py`:
 

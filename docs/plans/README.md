@@ -9,16 +9,18 @@ toolkit slice deletes its plan, and a docs change here deletes the plan of an ap
 slice once it has landed there. Keep the slice ID, original plan path and
 dependencies in `waves.json` for the full sequence. A completed path refers
 to the last plan in Git history. Keep these rows even after the plan
-is deleted. The terminal guard and brain's ratatui 0.30 upgrade have
-landed. The [color proof](../tmux-color-answers.md) remains open and
-is the first task in `m3-term-input`.
+is deleted. The dated `snapshot` in [waves.json](waves.json) describes
+the reviewed base. On 2027-01-01 at `e0cd002`, 15 plans had retired and
+61 remained. The terminal guard and brain's ratatui 0.30 upgrade have
+landed. The rig prerequisite at `5f0eda3` leaves `m3-term-input` in wave 5.
+No dependent can start on that prerequisite alone.
 
 The process runner and its reaping checks, style corrections, layout,
-chart series and tables, and pane encoding have landed. Charts are
-publishable and exposed by the umbrella. Pane encoding stays outside
-the umbrella until rendering is complete. Document viewing landed with
-the source map and both optional features. The crate stays private to
-the workspace until `m9a-document-open` completes reading and opening.
+chart series and tables, and pane encoding have landed. Pane encoding
+stays outside the umbrella until rendering is complete. Charts and
+documents are publishable. Document opening landed at `e20b671` with
+`document` enabling `widgets` in the umbrella and `markdown` optional.
+Revealing a file on Windows remains `Unsupported`.
 
 ## Take a slice
 
@@ -111,12 +113,14 @@ The process tests use their own fixture.
 | --- | --- |
 | `m4-style` | The file-based labs and `rig/checks`. Capture any recurrence of ATK-30 or ATK-32 during measurement. |
 | `m3-term-guard` | ATK-25 and ATK-33 landed with the guard. Preserve the ATK-38 runner tests. |
-| `m3-term-input` | Start with the separate ATK-30 prerequisite. Include ATK-68 and ATK-72 before the loaded Orca runs and land them before or with ATK-30. No input work until the fixes and all 40 comparisons have landed. Isolate iTerm2 preferences (ATK-74) before Task 13 and resolve ATK-32 in Task 13a. |
-| `m3-term-labs` | Start from the ATK-32 repair and 20 plain iTerm2 VM passes, with the ATK-30 checks still passing. Complete ATK-69 in Task 0 before Task 1 Step 3 removes `publish = false`. Verify it again in the Windows matrix. |
+| `m3-term-input` | Start Tasks 1 through 13a on a fresh branch after verifying the guard, ATK-68 gate, missing-start and missing-status cases and runner suites. Keep ATK-74 before Task 13. Diagnose and repair both ATK-32 drag cases in Task 13a and the iTerm2 batch background loss before the series. |
+| Before Task 14, input landing or any labs work | Meet the [completion bar](../tmux-color-answers.md#completion-bar) on one clean revision of the original probe. Require 20 complete plain VM drags separately. The 20 full tmux VM runs can also prove that drag with every check intact. Each of five full tmux Orca groups needs a bounded release after four gates and evidence of simultaneous probes. Check all starts, reports, statuses, exits, replies and fences. |
+| `m3-term-labs` | Require the landed input, ATK-32 repairs, both series and still-valid proof after checking ancestry and the intervening diff. Retain diagnostics and the original probe revision. Complete ATK-69 in Task 0 before Task 1 Step 3 removes `publish = false`. Repeat the Windows checks in the unchanged thirteen-way migration. |
+| `roadmap-acceptance` or `m2-first-release`, whichever comes first | ATK-30 and ATK-72 stay with the input owner, carried forward by the roadmap after input. Require demonstrated causes, failing then passing regressions, landed repairs, full proof for the ATK-30 repair and fresh loaded runs for any launch repair. Stop for a new decision on missing causes. |
 
-The last two rows are hard gates. Check the recorded cause, the landed fix
-and the full run counts at each boundary. A passing rerun alone cannot
-clear a gate.
+Any recurrence stops affected work immediately. Keep the failure, reproduce
+and repair it before a new series. Clean runs establish current behavior
+only. Neither historical diagnosis holds Task 1 or the start of the series.
 
 ### Other tracked work
 
@@ -129,17 +133,31 @@ work on its milestone. ATK-15 and ATK-17 remain outside this roadmap.
 
 | Milestone | Placement |
 | --- | --- |
-| MS-2 | `m2-first-release` verifies the landed ATK-69 fix and Windows evidence before ATK-18, ATK-19 and ATK-21, including on the early path. ATK-20 and ATK-22 are separate release workflow follow-ups. ATK-41 is a packaging follow-up without a gate. |
-| MS-3 | ATK-38 landed with `m6-tasks-process`. The [terminal checks](#terminal-checks-before-the-next-slice) place ATK-68, ATK-72, ATK-30, ATK-74 and ATK-32 in `m3-term-input` and ATK-69 in `m3-term-labs`. ATK-69 also blocks ATK-2. ATK-23, ATK-27, ATK-28, ATK-31, ATK-65, ATK-66, ATK-67, ATK-73 and ATK-75 are separate follow-ups. |
+| MS-2 | `m2-first-release` verifies ATK-30 and ATK-72 closure and the landed ATK-69 fix and Windows evidence before ATK-18, ATK-19 and ATK-21, including on the early path. ATK-20 and ATK-22 are separate release workflow follow-ups. ATK-41 is a packaging follow-up without a gate. |
+| MS-3 | ATK-38 landed with `m6-tasks-process`. The [terminal checks](#terminal-checks-before-the-next-slice) place ATK-68, ATK-72, ATK-30, ATK-74 and ATK-32 in `m3-term-input` and ATK-69 in `m3-term-labs`. ATK-30, ATK-72 and ATK-69 also block ATK-2. ATK-23, ATK-27, ATK-28, ATK-31, ATK-65, ATK-66, ATK-67, ATK-73, ATK-75, ATK-89 and ATK-90 are separate follow-ups. Use Python discovery for the fence tests. |
 | MS-4 | ATK-35 and ATK-37 landed in `m4-style-corrections`. Keep their checks at the document, theme, width and picker boundaries. ATK-36 and ATK-76 remain separate follow-ups. |
 | MS-5 | ATK-42 landed with `m5-charts-tables`. Pin that result or later in `m5-huckleberry-text-charts` and keep it through `m5-huckleberry-plots` and `m5-huckleberry-data-table`. Apply the [chart follow-up order](#chart-follow-ups) below. |
 | MS-6 | ATK-29 landed with `m6-tasks-process`. ATK-34, ATK-39 and ATK-40 landed with `m6-tasks-reaping`. ATK-24 stays separate. Keep ATK-53, ATK-54 and ATK-55 together for triage of process evidence. They have no adoption gate. |
 | MS-7 | `m7-pty-pane` owns ATK-50 before Task 3. `m7-pty-render` owns ATK-45 and ATK-47 before Task 1 and ATK-44 before Task 5 and any first release. ATK-46, ATK-48, ATK-49, ATK-51 and ATK-52 stay in the backlog without a milestone or a gate. |
-| MS-9 | `m9a-document-open` owns ATK-77 and ATK-82 (PX99). Task 4 checks empty first cells and the header in the selected source range before Task 8 lifts `publish = false`. `m9a-dif-documents` repeats the checks with drags and triple clicks. ATK-78 and ATK-79 belong together for table measurement triage. ATK-80 and ATK-81 remain separate. None of ATK-78 through ATK-81 gates a slice. |
+| MS-9 | `m9a-document-open` landed with ATK-77 and ATK-82 (PX99). Repeat the copy checks in dif. Land ATK-86, ATK-87 and ATK-88 in the toolkit before `m9a-dif-documents`. Verify ATK-85 before strict log export in `m13-brain-documents`. See [document checks](#document-checks). |
 | MS-14 | `m13-brain-pane` owns the Brain tracker cases BR-63 (immediate exit) and BR-64 (smallest screen). Check BR-65 when replacing the panel renderer. BR-61, BR-62, BR-66, BR-67 and BR-68 stay separate. |
 
 Only the named slice assignments add requirements to those plans.
 The other entries identify the relevant milestone for triage.
+
+### Document checks
+
+- For ATK-86 require native argument bytes in a real private tmux window
+  on the exact pin. A test that bypasses tmux cannot prove the result.
+  Review the token grammar and examples separately before implementing
+  ATK-87 and ATK-88. The app checks all three repairs before adoption.
+- ATK-85 covers both log-tail entry points. A valid split character alone
+  must leave `is_lossy` false. A stray continuation at the cut or just
+  after the split must set it. Keep strict export behind that repair.
+- ATK-78 and ATK-79 belong together for table measurement triage.
+  ATK-80 and ATK-81 stay separate. Address ATK-83 before the first app
+  selecting log text and ATK-84 before the first direct `token_at` call.
+  No planned app does either. Recheck these conditions if an adoption changes.
 
 ### Chart follow-ups
 
@@ -376,7 +394,7 @@ the path and the needs of its plan, and the waves.
 
 The waves show the earliest time each slice can start. `m2-first-release` may run
 sooner, between two waves, only after `m6-tasks-reaping` and `m7-pty-render`
-land and publishing is authorized. ATK-69 still gates publication.
+land and publishing is authorized. ATK-30, ATK-72 and ATK-69 still gate publication.
 Only the acceptance edge can be lifted
 for that release. The three
 `*-published-crates` slices then wait for a release that has everything their app
