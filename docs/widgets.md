@@ -61,7 +61,8 @@ A part asks for a role. The theme has a style for each role in four palettes:
   a color without channels, gives the unknown palette, which uses no black,
   white, bright color or blue. A disabled color wins over any answer.
 - **The band** behind a selected row is the terminal's own background, moved
-  0.125 of Oklab lightness toward the text. It needs a known background:
+  0.125 of Oklab lightness toward the text. On a dark background its lightness
+  is at least 0.25, so it still shows on black. It needs a known background:
   `Theme::from_palette` has none, so its selected rows are reversed.
 - **`selected_over(base)`** keeps the text color of a row under the band.
 

@@ -20,7 +20,7 @@
 
 use ratatui::style::{Color, Style};
 
-use super::oklab::{channel_to_linear, shift_lightness};
+use super::oklab::{Oklab, channel_to_linear, shift_lightness};
 use super::palette::{RoleStyles, role_styles_from_palette};
 
 #[cfg(test)]
@@ -126,7 +126,15 @@ impl Theme {
         } else {
             (Palette::Light, -BAND_LIGHTNESS_STEP)
         };
-        let band = Style::new().bg(shift_lightness(color, step));
+        let color = if palette == Palette::Dark {
+            Oklab::from_color(color).map_or(color, |lab| {
+                let lightness = (lab.lightness + step).clamp(0.25, 1.0);
+                Oklab { lightness, ..lab }.to_color()
+            })
+        } else {
+            shift_lightness(color, step)
+        };
+        let band = Style::new().bg(color);
         Self::from_palette(palette).with_role(Role::Selected, band)
     }
 

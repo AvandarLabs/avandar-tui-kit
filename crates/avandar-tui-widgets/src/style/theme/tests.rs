@@ -201,6 +201,23 @@ fn the_band_is_one_step_from_the_background() {
 }
 
 #[test]
+fn near_black_bands_meet_contrast() {
+    for index in 0_u16..343 {
+        let [r, g, b] =
+            [index / 49, index / 7 % 7, index % 7].map(|value| u8::try_from(value).unwrap());
+        let background = Color::Rgb(r, g, b);
+        let theme = Theme::from_background(Some(background), false);
+        let Some(Color::Rgb(red, green, blue)) = theme.style(Role::Selected).bg else {
+            panic!("expected an RGB selection");
+        };
+        let ratio = (super::relative_luminance(red, green, blue) + 0.05)
+            / (super::relative_luminance(r, g, b) + 0.05);
+        let minimum = if index == 0 { 1.30 } else { 1.25 };
+        assert!(ratio >= minimum, "{background:?} gave {ratio}");
+    }
+}
+
+#[test]
 fn a_selected_row_keeps_its_text_color() {
     let base = Style::new()
         .fg(Color::LightRed)
