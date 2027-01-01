@@ -20,7 +20,7 @@ updated: 2027-01-01
 
 ## Description
 
-A tab inside a Markdown cell gets one space. Found while building slice `m9a-document-view` (head 931683d). The `avandar-tui-document` crate is unpublished and no app uses it yet; fix before publication and app adoption. Paths below are relative to `crates/avandar-tui-document/`.
+A tab inside a Markdown cell gets one space. Found while building slice `m9a-document-view` (head 931683d). The `avandar-tui-document` crate is unpublished and no app uses it yet. Paths below are relative to `crates/avandar-tui-document/`.
 
 `src/markdown/table_builder.rs:67-73`, `TableBuilder::build`, `src/markdown/table.rs:237-259,285-294`, `TableRowLayout::{push_cell,lay_out_stack}` and `src/document/line_map.rs:69-94`, `PreparedLine::{push_copied,push_with_tabs}`. Spec 313-319, 372 and 694.
 

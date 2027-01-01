@@ -20,7 +20,7 @@ updated: 2027-01-01
 
 ## Description
 
-Widening can replace the last visible record with a border. Found while building slice `m9a-document-view` (head 931683d). The `avandar-tui-document` crate is unpublished and no app uses it yet; fix before publication and app adoption. Paths below are relative to `crates/avandar-tui-document/`.
+Widening can replace the last visible record with a border. Found while building slice `m9a-document-view` (head 931683d). The `avandar-tui-document` crate is unpublished and no app uses it yet. Paths below are relative to `crates/avandar-tui-document/`.
 
 `src/row_window.rs:246-282`, `RowWindow::{anchor_of,row_of}` and `src/markdown/table.rs:164-165,295-301`, `TableRowLayout::{lay_out_grid,lay_out_stack}`.
 

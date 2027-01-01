@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [bug]
 estimate: 3
 project: PROJ-1
-milestone:
+milestone: MS-9
 cycle:
 parent:
 github:
@@ -35,7 +35,8 @@ A border or spacer at the start preserves offset zero. Otherwise the first visib
 
 ## Acceptance criteria
 
-- [ ] A test that fails on the behavior above passes after the fix.
+- [ ] For a row with an empty first cell, in the first, a middle and the last body row, `text(line_at(row))` is the whole logical line, leading tab included, in the grid and in the stacked layout, with the two end points in either order.
+- [ ] Partial drags, a lone border, a lone label and trailing trimming behave as before.
 
 ## Notes
 
@@ -46,3 +47,4 @@ A border or spacer at the start preserves offset zero. Otherwise the first visib
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 placed in slice `m9a-document-open`, to land before its Task 8 removes `publish = false`. Wider than first reported: at 60 columns too, every grid row with an empty first cell except the first body row loses its tab.
