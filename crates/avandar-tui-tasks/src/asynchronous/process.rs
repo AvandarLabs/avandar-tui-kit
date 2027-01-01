@@ -33,6 +33,9 @@ use crate::{
 /// something outside the group holds. None of this needs a free thread of
 /// tokio's blocking pool.
 ///
+/// A run that has a result is let go of, also while this value is still there.
+/// There is no second try after `CleanupIncomplete`.
+///
 /// Each run also submits one blocking task to its Tokio runtime. That task may
 /// queue. Once running, it occupies one thread of the blocking pool until the
 /// run ends. If the runtime discards the task, it cancels the run. Only the
@@ -70,7 +73,7 @@ impl AsyncProcess {
         };
         // Asked for before the child is started, so a child is never left
         // without its supervisor, and a refusal leaves no child.
-        let (supervisor, hand_over) = match start_supervision(&runtime) {
+        let supervision = match start_supervision(&runtime) {
             Ok(supervision) => supervision,
             Err(error) => {
                 discard(command);
@@ -78,6 +81,11 @@ impl AsyncProcess {
             }
         };
         let process = Process::spawn(command, settings, Instant::now())?;
+        Ok(Self::supervise(process, supervision))
+    }
+
+    /// Hands `process` to the thread that drives it from now on.
+    fn supervise(process: Process, (supervisor, hand_over): Supervision) -> Self {
         let board = Arc::clone(process.board());
         let cancel = CancelToken::new();
         let has_news = Arc::new(Notify::new());
@@ -88,6 +96,8 @@ impl AsyncProcess {
             cancel: cancel.clone(),
             sender,
             has_news: NotifyOnDrop(Arc::clone(&has_news)),
+            #[cfg(test)]
+            after_look: None,
         };
         let drive_run = move || {
             driver.run();
@@ -98,12 +108,12 @@ impl AsyncProcess {
             run_ended,
         };
         release_tied(&hand_over, tie, || supervisor.give(drive_run));
-        Ok(Self {
+        Self {
             board,
             cancel,
             has_news,
             result,
-        })
+        }
     }
 
     /// As [`Process::child_pid`].
@@ -130,8 +140,10 @@ impl AsyncProcess {
     ///
     /// # Errors
     ///
-    /// As [`run_process`](crate::run_process): after `CleanupIncomplete` a
-    /// reaper goes on. [`ProcessError::Cancelled`] when the runtime discarded
+    /// As [`run_process`](crate::run_process). After `CleanupIncomplete` the
+    /// run is let go of, whether or not this was called: a reaper goes on, and
+    /// on Unix it may collect the ended child without proof that what it
+    /// started is gone. [`ProcessError::Cancelled`] when the runtime discarded
     /// the run's blocking task.
     pub async fn finish(mut self) -> Result<ProcessOutput, ProcessError> {
         let result = (&mut self.result).await;
@@ -163,11 +175,18 @@ struct Driver {
     cancel: CancelToken,
     sender: oneshot::Sender<Result<ProcessOutput, ProcessError>>,
     has_news: NotifyOnDrop,
+    /// What a test does after every look at the run.
+    #[cfg(test)]
+    after_look: Option<Box<dyn Fn() + Send>>,
 }
 
 impl Driver {
     fn run(mut self) {
         let result = drive(&mut self.process, &self.cancel, true, || {
+            #[cfg(test)]
+            if let Some(after_look) = &self.after_look {
+                after_look();
+            }
             self.has_news.0.notify_one();
         });
         drop(self.sender.send(result));
@@ -190,11 +209,13 @@ impl Drop for RuntimeTie {
     }
 }
 
+/// The thread that will drive a run, and where its runtime's task waits for
+/// the tie.
+type Supervision = (IdleThread, mpsc::Sender<RuntimeTie>);
+
 /// Starts the thread that drives a run, and submits the blocking task that
 /// ties it to `runtime`. Each ends when it is given nothing.
-fn start_supervision(
-    runtime: &Handle,
-) -> Result<(IdleThread, mpsc::Sender<RuntimeTie>), ProcessError> {
+fn start_supervision(runtime: &Handle) -> Result<Supervision, ProcessError> {
     let supervisor =
         IdleThread::start("tasks-driver").map_err(|source| ProcessError::Start { source })?;
     let (hand_over, handed_over) = mpsc::channel::<RuntimeTie>();
@@ -233,13 +254,21 @@ impl Drop for NotifyOnDrop {
 }
 
 #[cfg(test)]
+mod release_tests;
+#[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{
+        sync::atomic::{AtomicU32, Ordering},
+        time::Duration,
+    };
 
     use super::*;
     use crate::{
         asynchronous::testing::{LONG, on_both_runtimes},
-        process::common::{Listener, create_fixture_command},
+        process::{
+            common::{Listener, create_fixture_command},
+            tests::{count_looks_of_a_cancelled_run, start_with_an_open_stream},
+        },
         worker::refusal,
     };
 
@@ -261,6 +290,7 @@ mod tests {
             cancel: cancel.clone(),
             sender,
             has_news: NotifyOnDrop(Arc::new(Notify::new())),
+            after_look: None,
         };
         // What a runtime that has shut down leaves: nobody takes the tie.
         let (hand_over, handed_over) = mpsc::channel();
@@ -277,6 +307,38 @@ mod tests {
             matches!(result, Err(ProcessError::Cancelled)),
             "not {result:?}"
         );
+    }
+
+    #[test]
+    fn abandoned_async_run_skips_extra_stream_wait() {
+        let (process, after_look) = start_with_an_open_stream();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let (sender, mut result) = oneshot::channel();
+        let num_looks = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&num_looks);
+        let driver = Driver {
+            process,
+            cancel,
+            sender,
+            has_news: NotifyOnDrop(Arc::new(Notify::new())),
+            after_look: Some(Box::new(move || {
+                after_look(counter.fetch_add(1, Ordering::Relaxed) + 1);
+            })),
+        };
+
+        driver.run();
+
+        let result = result.try_recv().expect("the run has no result");
+        assert!(
+            matches!(result, Err(ProcessError::Cancelled)),
+            "not {result:?}"
+        );
+        // As many as under an owner that is gone, and fewer than under one that
+        // is still there.
+        let num_looks = num_looks.load(Ordering::Relaxed);
+        assert_eq!(num_looks, count_looks_of_a_cancelled_run(true));
+        assert!(num_looks < count_looks_of_a_cancelled_run(false));
     }
 
     #[test]

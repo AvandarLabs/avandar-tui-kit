@@ -7,7 +7,7 @@ use std::{
 
 use process_wrap::std::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
 
-use super::{Group, Left, Look, Started};
+use super::{Group, Left, ListEvidence, Look, SignalOutcome, Started};
 
 /// `CREATE_NO_WINDOW`: a child of a terminal app opens no console window.
 const NO_WINDOW: CreationFlags = CreationFlags(0x0800_0000);
@@ -59,8 +59,13 @@ impl Group for JobGroup {
         }
     }
 
-    fn end(&mut self) {
+    fn end(&mut self) -> SignalOutcome {
         drop(self.child.start_kill());
+        SignalOutcome::Ineligible
+    }
+
+    fn has_reached_somebody(&self) -> bool {
+        false
     }
 
     /// The wrapper around the job gives a status once the child has ended and
@@ -69,7 +74,7 @@ impl Group for JobGroup {
         match self.child.try_wait() {
             Ok(Some(_)) => Left::Nobody,
             Ok(None) => Left::Somebody,
-            Err(_) => Left::Unclear,
+            Err(_) => Left::Unclear(ListEvidence::Inconsistent),
         }
     }
 

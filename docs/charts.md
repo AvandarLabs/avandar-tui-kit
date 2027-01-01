@@ -1,9 +1,10 @@
 # Charts
 
 `avandar-tui-charts` draws numbers as text: labelled bars, a sparkline, strips
-of a timeline, and daily columns with an average. It is a building block with
-no features, and it needs only ratatui and the `style` module of
-`avandar-tui-widgets`.
+of a timeline, daily columns with an average, line plots, a table to browse and
+a table to print. It is a building block with no features, and it needs only
+ratatui and the `style` module of `avandar-tui-widgets`. The umbrella has it as
+`charts`, which turns on `widgets` too.
 
 ## Rows first
 
@@ -17,17 +18,22 @@ inline prompt with no frame, and a pipe, and a test can read it line by line.
 | `build_sparkline` | One, as a `String` | A width |
 | `StripeChart` | One per period, and a ruler above them | A width |
 | `ColumnChart` | As many as the height it is given | A size |
+| `LinePlot` | As many as the height it is given | A size |
+| `DataTable` | Headings and one per row; browsed, as many as the height | A width; browsed, a size and a state |
+| `RecordTable` | A box, or stacked records when the box is too wide | A width |
 
 The width is a `WidthLimit` of the shared styles:
 
 - `Cells(width)` is a screen. The text is made portable, so every terminal
-  agrees on its width, and what does not fit gives way in a fixed order: first
-  bars and strips get shorter, then a column goes, then the row is cut. A narrow
+  agrees on its width. Bars do not make room for a note: a note that runs past
+  the width is cut. Below four available cells the bars disappear, then the row
+  itself is cut. A strip shortens before losing a column. A narrow
   sparkline drops the oldest values and rescales to the ones left, so a value
   can draw a different block at another width.
 - `Natural` is a file or a pipe. Nothing is cut, wrapped or rewritten, and the
-  app's text comes out byte for byte. A ruler label is the one exception: it
-  ends where its strip ends.
+  app's text comes out byte for byte. There are two exceptions: a ruler label
+  ends where its strip ends, and `RecordTable` draws each control character,
+  a line break or tab included, as one space.
 
 ## Honest numbers
 
@@ -39,6 +45,8 @@ The width is a `WidthLimit` of the shared styles:
   to the nearest eighth, so a value under a sixteenth of a row draws nothing.
 - An average does not change the scale. Its row carries its number even at the
   top or bottom of the scale.
+- At an exact row boundary, an average sits on the top row filled by a bar of
+  the same value, also where the division rounds just off the boundary.
 
 ## Stripes
 
@@ -53,6 +61,46 @@ last.
 `StripeChart` draws such strips with labels, figures and a ruler. On a narrow
 screen a strip shrinks in whole steps (`cell_multiple`), so that each cell still
 stands for a round span of time.
+
+## Plots
+
+`LinePlot` settles its layout in one direction: the largest value gives the end
+of the vertical axis, that gives the width of the numbers beside it, that gives
+the width of the plot, and the labels under it take their rows before the lines
+get theirs. So `plot_width` is exact at every height, and an app can ask it how
+many labels to make.
+
+A series stops exactly at its cutoff, between two points if it has to: today's
+line ends now. Lines are ASCII, and a pattern tells them apart without color.
+`smooth_curve` draws a curve through samples that never passes above or below
+the two it runs between, so a sum over time never seems to fall.
+
+## Browsing a table
+
+`DataTableState` keeps two things apart. The selection is what the reader
+chose, and only a motion changes it. The view is the first column, the scroll
+offset and the page, and `record_size` keeps it fitting, once per draw. When
+data loses rows for a moment, the last one is drawn as selected, and the
+reader's own row is back as soon as the data is. `selected_row` takes the table
+for that reason.
+
+The gap before a column depends on the column before it in the table and not on
+screen, so a column looks the same at every place of the window.
+
+Column widths come from headings and minimums on a screen, since a width that
+follows the cells would jump while scrolling. The label column is as wide as
+its longest label, its heading or its minimum width. On a screen narrower than
+that the row is cut and no other column shows. In print the columns follow the
+cells too, because nothing is cut there.
+
+Notes scroll with the rows and are drawn at the left, whatever their alignment.
+The printed table leaves them out.
+
+A panel too short for every heading row and a row of data drops the subgroup
+headings first, then the group headings, then the column headings.
+`split_table_and_chart` shares a panel between a table and the chart below it:
+the chart keeps a share of the height, the table takes the rows it needs of the
+rest, and the chart gets what is left over.
 
 ## When a chart cannot draw
 
@@ -87,4 +135,5 @@ until the [terminal measurements](terminals.md) cover the glyph.
 
 The settings types are `#[non_exhaustive]`: an app starts from `default()` and
 sets fields. The crate has no example program, because it never writes to the
-terminal: test layers 1 and 2 cover all of it.
+terminal: test layers 1 and 2 cover all of it. Its `docs/recipes.md` shows what
+needs no part of its own, and its code is tested with the crate.

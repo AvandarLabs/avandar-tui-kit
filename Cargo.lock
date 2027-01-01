@@ -41,6 +41,7 @@ dependencies = [
 name = "avandar-tui-kit"
 version = "0.1.0"
 dependencies = [
+ "avandar-tui-charts",
  "avandar-tui-tasks",
  "avandar-tui-widgets",
  "crossterm",

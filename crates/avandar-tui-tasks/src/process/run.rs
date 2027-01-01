@@ -36,7 +36,8 @@ const TICK: Duration = Duration::from_millis(25);
 /// # Errors
 ///
 /// Every [`ProcessError`] except `NoRuntime`. After `CleanupIncomplete` a
-/// reaper goes on with what is left.
+/// reaper follows the rules for a run that the app let go of. On Unix it may
+/// collect the ended child without proof that what it started is gone.
 pub fn run_process(
     command: Command,
     settings: ProcessSettings,
@@ -45,7 +46,14 @@ pub fn run_process(
     if cancel.is_cancelled() {
         return Err(ProcessError::Cancelled);
     }
-    let mut process = Process::spawn(command, settings, Instant::now())?;
+    run_to_end(Process::spawn(command, settings, Instant::now())?, cancel)
+}
+
+/// Follows `process` to its result, and lets go of it.
+pub fn run_to_end(
+    mut process: Process,
+    cancel: &CancelToken,
+) -> Result<ProcessOutput, ProcessError> {
     // Nobody takes lines from this run, so none are kept.
     process.board.close();
     drive(&mut process, cancel, false, || {})

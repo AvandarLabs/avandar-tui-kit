@@ -1,7 +1,7 @@
 ---
 id: ATK-61
 title: "avandar-tui-charts: half-cell ties can place a mark one cell early"
-status: backlog
+status: cancelled
 priority: low
 assignee: jpsyx
 labels: [bug]
@@ -35,3 +35,4 @@ Found while reviewing slice `m5-charts-tables`. Half-cell ties can place a strok
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 cancelled: both cells are equally close at an exact tie, and everything shares one function.

@@ -6,10 +6,11 @@ use avandar_tui_widgets::style::{
 use ratatui::{
     layout::Size,
     style::{Color, Style},
-    text::Line,
 };
 
-use crate::support::{TRICKY_TEXTS, assert_edge_untouched, check_part, create_themes, to_texts};
+use crate::support::{
+    TRICKY_TEXTS, assert_edge_untouched, check_part, create_themes, to_cells, to_texts,
+};
 
 const fn theme() -> Theme {
     Theme::from_palette(Palette::Dark)
@@ -29,14 +30,6 @@ fn label(full: &str, short: &str) -> ColumnLabel {
 /// Five days of rain, one of them without a reading.
 fn rainfall() -> ColumnChart {
     ColumnChart::new([Some(3.0), Some(7.5), None, Some(5.2), Some(0.2)])
-}
-
-/// Every cell of a line with its style.
-fn to_cells(line: &Line<'_>) -> Vec<(char, Style)> {
-    let cells = line.spans.iter();
-    cells
-        .flat_map(|span| span.content.chars().map(|symbol| (symbol, span.style)))
-        .collect()
 }
 
 #[test]

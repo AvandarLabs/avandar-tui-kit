@@ -820,7 +820,10 @@ it has seen that the child and every descendant still attached to it are gone.
 A survivor, an answer the system will not give and a spent time budget are
 errors. They keep ownership, so the caller can try again. Dropping a handle
 waits a bounded time, claims nothing, and leaves the rest to a background
-reaper that follows the same rules.
+reaper that follows the same rules. One Unix exception bounds what is kept: an
+abandoned run whose process list cannot be read can have its ended child
+collected without proof about its group, and it still reports no success
+([tasks guide](tasks.md)).
 
 **Why.** A process id can be reused as soon as its owner is collected, so a
 signal sent on a guess can hit a stranger. A report of success that only means

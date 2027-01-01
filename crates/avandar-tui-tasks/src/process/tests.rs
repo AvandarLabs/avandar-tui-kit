@@ -14,7 +14,9 @@ use crate::{
     worker::refusal,
 };
 
+mod abandoned;
 mod gated;
+pub mod runs;
 
 const BUDGET: Duration = Duration::from_secs(1);
 
@@ -150,33 +152,40 @@ fn output_after_a_drop_is_not_kept() {
     assert_eq!(board.take_output(ExitStatus::default()).stdout, b"");
 }
 
-/// Cancels a run whose child is gone while a stream stays open, and counts the
-/// looks it takes to come to its result.
-fn count_looks_of_a_cancelled_run(is_cancel_a_drop: bool) -> u32 {
+/// A run whose child is gone while a stream stays open, and what has to happen
+/// after each look at it. That is called with the number of the look.
+pub fn start_with_an_open_stream() -> (Process, impl Fn(u32) + Send + 'static) {
     let fake = FakeGroup::new(&[create_ended_child()], &[Left::Nobody]);
     let gate = Arc::new(Flag::default());
     fake.answer_late(&gate);
     let mut settings = create_silent_settings();
     // The fake has no output to read, so this stream never ends by itself.
     settings.stdout = StreamMode::Lines;
-    let mut process = Process::start(settings, Instant::now(), || Ok(fake.to_started())).unwrap();
+    let process = Process::start(settings, Instant::now(), || Ok(fake.to_started())).unwrap();
+    let board = Arc::clone(&process.board);
+    let after_look = move |look: u32| match look {
+        // The first look came before the evidence. The next one has it.
+        1 => {
+            gate.set();
+            wait_until_board_is_gone(&board);
+        }
+        // Ends the wait of an owner that is still there.
+        3 => board.end_stream(ProcessStream::Stdout, None),
+        _ => {}
+    };
+    (process, after_look)
+}
+
+/// Cancels such a run, and counts the looks it takes to come to its result.
+pub fn count_looks_of_a_cancelled_run(is_cancel_a_drop: bool) -> u32 {
+    let (mut process, after_look) = start_with_an_open_stream();
     let cancel = CancelToken::new();
     cancel.cancel();
     let num_looks = Cell::new(0);
-    let board = Arc::clone(&process.board);
 
     let result = run::drive(&mut process, &cancel, is_cancel_a_drop, || {
         num_looks.set(num_looks.get() + 1);
-        match num_looks.get() {
-            // The first look came before the evidence. The next one has it.
-            1 => {
-                gate.set();
-                wait_until_board_is_gone(&board);
-            }
-            // Ends the wait of an owner that is still there.
-            3 => board.end_stream(ProcessStream::Stdout, None),
-            _ => {}
-        }
+        after_look(num_looks.get());
     });
 
     assert!(matches!(result, Err(ProcessError::Cancelled)));

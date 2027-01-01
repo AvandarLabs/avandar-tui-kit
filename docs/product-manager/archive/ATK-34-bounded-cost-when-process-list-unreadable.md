@@ -1,7 +1,7 @@
 ---
 id: ATK-34
 title: Bound the cost of a run where the process list cannot be read
-status: backlog
+status: done
 priority: medium
 assignee: jpsyx
 labels: [bug]
@@ -32,8 +32,8 @@ Two remedies were considered: tell "the list could not be read" apart from "the 
 
 ## Acceptance criteria
 
-- [ ] Many runs with a fake whose `who_is_left` is always `Unclear` and whose child has ended, each dropped after its error, leave a bounded number of live keepers, and their children are collected.
-- [ ] Before the repair changes the code: an automatic Linux test fails if the process lister (`list_processes` in `crates/avandar-tui-tasks/src/process/group/unix.rs`) gives a list although `/proc` may hide other users and the first process belongs to the app's own user. Today the suite stays green if `has_every_user` gives a wrong yes.
+- [x] Many runs with a fake whose `who_is_left` is always `Unclear` and whose child has ended, each dropped after its error, leave a bounded number of live keepers, and their children are collected.
+- [x] Before the repair changes the code: an automatic Linux test fails if the process lister (`list_processes` in `crates/avandar-tui-tasks/src/process/group/unix.rs`) gives a list although `/proc` may hide other users and the first process belongs to the app's own user. Today the suite stays green if `has_every_user` gives a wrong yes.
 
 ## Notes
 
@@ -45,3 +45,4 @@ Two remedies were considered: tell "the list could not be read" apart from "the 
 
 - 2026-12-31 created.
 - 2027-01-01 placed in the next milestone; added the lister test as a first step.
+- 2027-01-01 done: delivered by slice `m6-tasks-reaping` (38e2ced).

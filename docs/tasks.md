@@ -147,18 +147,63 @@ PID 1 that the app can read is proof enough, unless PID 1 belongs to the app's
 own user, as it does in many containers. Then the options of the last mount on
 `/proc` decide, and what they do not tell counts as hidden. Inside a user
 namespace that renumbers groups nobody is known to be in the exempt group,
-because the mount names it by its number outside.
+because the mount names it by its number outside. Such a list can still show a
+survivor, and that one is reported as `ProcessesLeft::Descendants`.
 
 **A budget that runs out is an error**, `CleanupIncomplete`, never a finished
 run. It says what is left and carries what the run came to. The keeper goes on,
-down to once a second, and `kill` starts over with a whole budget. After a drop
-the keeper goes on in the same way, as a reaper nobody waits for.
+down to once a second, and `kill` starts over with a whole budget.
 
-Where no answer is ever conclusive, every run takes the whole budget and ends as
-`CleanupIncomplete` with `ProcessesLeft::Unknown`, with its output inside. Each
-one keeps a thread and its ended child until the app exits. That is so under a
-`/proc` that hides other users' processes from the app, and on macOS inside a
-sandbox that may not start `/bin/ps`.
+Where the system never shows its list, every run takes the whole budget and ends
+as `CleanupIncomplete`, with its output inside. What is left is
+`ProcessesLeft::Unknown`, unless the last look still showed a survivor. That is
+so under a `/proc` that hides other users' processes from the app, and on macOS
+inside a sandbox that may not start `/bin/ps`.
+
+**Once the app has let go, the keeper goes on as a reaper nobody waits for.** A
+drop lets go. So does `run_process` when it returns, and an `AsyncProcess` when
+its run has a result, also while the app still holds it. A `Process` that the
+app holds is never let go of, however long ago its budget ran out, because
+`kill` can ask for another try. A reaper ends when nobody is left or the child
+is lost. On Unix it also ends without proof, when all of this holds:
+
+- The cleanup budget is spent.
+- The last signal to the group was sent while the child was known to be ours,
+  and the system took it. On macOS "not permitted" counts too.
+- The child has ended and is still ours. The keeper looks once more right before
+  it collects it.
+- The only thing missing is a list that the system is known to keep from the
+  app. One that was not read this time, as when too many files are open, is no
+  such restriction, and nothing that speaks against an empty group either. The
+  keeper tries again.
+
+It then collects the child, once, and ends. That proves nothing: the error the
+app got stays as it was, and who is left of the group stays `Unknown`. A
+descendant that the app cannot see may still run. Nobody asks about the group or
+signals it any more, because its id may belong to somebody else.
+
+**A keeper still stays when something spoke against an empty group**: a survivor
+seen once, a list that was wrong, or on macOS a signal that reached a living
+process. A list that is refused or was not read never takes that back. Only two
+lists in a row that show nobody do. Where the system never gives those, such a
+run keeps a thread and its ended child until the app exits:
+
+- On Linux, when a list shows a descendant in the child's group that is alive or
+  still dying, even once. Also when the system does not tell how `/proc` is
+  mounted, or refuses something that the mount does not account for. Either
+  makes the list a wrong one. Also when the child itself is hidden from the
+  app, as a setuid or setgid program is under `hidepid=2`.
+- On macOS, when the group still had a living process as it was signaled. That
+  includes every run whose child was still alive when a timeout, a `kill` or a
+  drop ended it. So where `/bin/ps` may not start, each of those runs keeps its
+  thread and child.
+
+A run whose list fails on every try for a reason that is no known restriction,
+such as a `ps` that starts and always exits with an error, keeps its thread and
+child too, even when nothing spoke against an empty group.
+
+On Windows a job counts its processes itself, and a keeper never ends without
+proof.
 
 A child that should outlive the app is not for this crate. The docs of the
 `process` module show how to start one.

@@ -5,6 +5,9 @@
 //! Windows the child is in a job object before it runs, and the job counts its
 //! processes.
 
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
+mod mount;
+mod signal;
 #[cfg(any(unix, test))]
 mod table;
 #[cfg(unix)]
@@ -17,6 +20,7 @@ use std::{
     process::{ChildStderr, ChildStdin, ChildStdout, ExitStatus},
 };
 
+pub use signal::SignalOutcome;
 #[cfg(unix)]
 pub use unix::start;
 #[cfg(windows)]
@@ -42,8 +46,43 @@ pub enum Left {
     Nobody,
     /// Something the child started is alive.
     Somebody,
-    /// The system gave no conclusive answer.
-    Unclear,
+    /// The system gave no conclusive answer, for this reason.
+    Unclear(ListEvidence),
+}
+
+/// Why the list of processes does not say who is left. Only the keeper tells
+/// these apart: to the app all are `ProcessesLeft::Unknown`.
+///
+/// When there is more than one reason, the last of them in this order counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ListEvidence {
+    /// The system is known to keep the list, or some of it, from the app.
+    /// Nothing that was seen speaks against an empty group.
+    #[cfg(any(unix, test))]
+    Unavailable,
+    /// The list, or some of it, was not read this time, as when too many files
+    /// are open. That speaks neither for nor against an empty group, and does
+    /// not show that the app lacks access.
+    #[cfg(any(unix, test))]
+    Unread,
+    /// What was read is not what it should be, or nothing accounts for what the
+    /// system refused.
+    Inconsistent,
+}
+
+impl ListEvidence {
+    /// Whether the list is out of the app's reach, and nothing is known to be
+    /// wrong with what it did see.
+    pub const fn is_unavailable(self) -> bool {
+        match self {
+            #[cfg(any(unix, test))]
+            Self::Unavailable => true,
+            #[cfg(any(unix, test))]
+            Self::Unread | Self::Inconsistent => false,
+            #[cfg(not(any(unix, test)))]
+            Self::Inconsistent => false,
+        }
+    }
 }
 
 /// The child and everything attached to it. One thread owns this, so looking,
@@ -53,9 +92,13 @@ pub trait Group: Send {
     fn look(&mut self) -> Look;
 
     /// Ends every process of the group. Call it right after a look that did
-    /// not say [`Look::Lost`]. What the system answers proves nothing, so this
-    /// returns nothing.
-    fn end(&mut self);
+    /// not say [`Look::Lost`]. Only a look that found the child makes the
+    /// signal count, and only the next one.
+    fn end(&mut self) -> SignalOutcome;
+
+    /// Whether the last signal is known to have reached a living process, also
+    /// when it counts for nothing. Only macOS says.
+    fn has_reached_somebody(&self) -> bool;
 
     /// Asks who is left once the child has ended.
     fn who_is_left(&mut self) -> Left;

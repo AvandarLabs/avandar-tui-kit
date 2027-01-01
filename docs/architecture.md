@@ -16,7 +16,7 @@ release-plz.toml        how a release is versioned, tagged and described
 CHANGELOG.md            one changelog for the whole workspace
 justfile                one-command entry points for every check and test layer
 crates/
-├── avandar-tui-charts/ text charts, as rows to draw or to print
+├── avandar-tui-charts/ text charts and tables, as rows to draw or to print
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
 ├── avandar-tui-pty/    a child program in a pane: its keys, its screen, its end
 ├── avandar-tui-tasks/  background work: tasks, watchers, debouncers, jobs, child processes
@@ -26,7 +26,7 @@ crates/
 docs/
 ├── archive/            completed specs, moved from specs/ for reference
 ├── architecture.md     this file
-├── charts.md           text charts: rows, scales, stripes, and what fits where
+├── charts.md           charts and tables: rows, scales, plots, browsing a table
 ├── code-walkthroughs/  dated code walkthroughs copied from review-prep
 ├── decisions.md        one section per decision worth remembering
 ├── inventory/          every extractable UI element in the source apps
@@ -204,12 +204,33 @@ runtime](tasks.md#on-tokio). The umbrella passes both features on under the same
 names.
 
 A child belongs to one thread, the keeper. It alone looks at the child, signals
-it and collects it, and follows orders that are left on a board for it. Two
+it and collects it, and follows orders that are left on a board for it. Five
 pure files hold the judgment: `decision.rs` says when a run is over and what it
-came to, and `group/table.rs` reads the system's list of processes. The files
-under `group/` are the only ones with platform branches. On Unix they use
-`rustix`, and on Windows `process-wrap`, so neither is compiled where the other
-is, and no type of them is public.
+came to, `evidence.rs` says whether the keeper may collect an abandoned run's
+child without proof about its group, `group/table.rs` reads the system's list of
+processes, `group/mount.rs` says what the way `/proc` is mounted keeps from that
+list, and `group/signal.rs` says what the answer to a signal counts for. An
+unclear answer about who is left carries its reason inside the crate: the app
+has no access to the list, the list was not read this time, or what was read is
+not what it should be. All are `Unknown` to the app, and only the last one
+speaks against an empty group.
+
+The keeper has three ways out, and each leaves something else on the board:
+
+| The keeper ends because | The child | The board says |
+| --- | --- | --- |
+| Nobody is left of the group, on evidence | Collected | Gone, which settles the run |
+| Something else collected the child | Lost, and nothing is signaled any more | Lost |
+| On Unix, nobody waits for a proof that the system never gives | Collected once | What is left stays unknown, and the run's result stays as it was |
+
+The third is open only to a run that its owner let go of and whose budget is
+spent. Both are recorded apart from the order that sets the pace of the retries,
+so a slow retry under an owner that is still there never ends like that. The
+guide says [when a keeper stays](tasks.md#child-processes) all the same.
+
+The files under `group/` are the only ones with platform branches. On Unix they
+use `rustix`, and on Windows `process-wrap`, so neither is compiled where the
+other is, and no type of them is public.
 
 ## avandar-tui-term
 
@@ -265,9 +286,12 @@ The umbrella has the crate as `widgets`.
 
 ## avandar-tui-charts
 
-The [chart building block](charts.md) lays numbers out as rows of ratatui
-`Line`s, and each part's widget draws those rows. It is pure: no terminal, no
-clock, no keys, and so no example program.
+The [chart building block](charts.md) lays numbers and tables out as rows of
+ratatui `Line`s, and each part's widget draws those rows. It is pure: no
+terminal, no clock, no keys, and so no example program. The one state it has is
+where a reader is in a table, which the app keeps and moves.
+
+The umbrella has the crate as `charts`, which turns on `widgets` too.
 
 | Dependency | Charts crate use |
 | --- | --- |

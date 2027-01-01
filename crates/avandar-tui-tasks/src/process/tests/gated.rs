@@ -10,6 +10,7 @@ use crate::{
         common::{Family, LONG, Listener, create_fixture_command},
         decision::Cleanup,
         fake::GatedGroup,
+        group::ListEvidence,
     },
 };
 
@@ -34,6 +35,7 @@ fn start_gated(cleanup_budget: Duration, now: Instant) -> (Process, Family, Arc<
         let group = Box::new(GatedGroup {
             group: started.group,
             is_open,
+            evidence: ListEvidence::Inconsistent,
         });
         Ok(Started { group, ..started })
     });

@@ -12,7 +12,8 @@ pub enum ProcessesLeft {
     Child,
     /// The child ended, and something attached to it is still alive.
     Descendants,
-    /// The system gave no conclusive answer.
+    /// The system gave no conclusive answer. Something attached to the child may
+    /// still be alive, also after the child was collected.
     Unknown,
 }
 
@@ -58,8 +59,13 @@ pub enum ProcessError {
     /// known. Its id was not signaled after that, and what it started may
     /// still run.
     Lost,
-    /// The cleanup budget ended without evidence that everything is gone. The
-    /// processes are still owned.
+    /// The cleanup budget ended without evidence that everything is gone. A
+    /// [`Process`](super::Process) that is still there keeps the processes, and
+    /// its `kill` tries again.
+    ///
+    /// Once the app has let go, a reaper goes on. Where a Unix system does not
+    /// show its processes, it may collect the ended child without that evidence.
+    /// This error stays true then: what the child started may still run.
     CleanupIncomplete {
         /// What is left.
         left: ProcessesLeft,

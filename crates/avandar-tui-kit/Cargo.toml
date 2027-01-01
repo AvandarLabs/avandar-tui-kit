@@ -22,6 +22,8 @@ rustdoc-args = ["--cfg", "docsrs"]
 # by default.
 [features]
 default = []
+# Drawing a chart takes a `Theme` of the widgets crate, so an app needs both.
+charts = ["dep:avandar-tui-charts", "widgets"]
 mouse = ["dep:ratatui-mouse"]
 tasks = ["dep:avandar-tui-tasks"]
 # Parts of `tasks` that bring a dependency of their own.
@@ -30,6 +32,7 @@ tokio = ["tasks", "avandar-tui-tasks/tokio"]
 widgets = ["dep:avandar-tui-widgets"]
 
 [dependencies]
+avandar-tui-charts = { workspace = true, optional = true }
 avandar-tui-tasks = { workspace = true, optional = true }
 avandar-tui-widgets = { workspace = true, optional = true }
 ratatui-mouse = { workspace = true, optional = true }

@@ -579,7 +579,7 @@ the end label's column. Rows, top to bottom: the grid, `+` and a run of `-`,
 then the tick rows. Axes and ticks are `Muted`.
 
 - The vertical maximum is `axis_maximum_for` the largest drawn `y` in any
-  series, where points past a cutoff do not count.
+  series, markers included, where points and markers past a cutoff do not count.
 - The first, middle (`rows / 2`) and last grid rows have a value,
   `maximum * (rows - row - 1) / (rows - 1)`, written with `quantity_to_text`.
 - The value column's width follows from the maximum alone: the width of the
@@ -637,7 +637,8 @@ rows.
   included, rounding each cell. Its stroke is `|` when only the row changes,
   `-` when only the column changes, `/` when it rises and `\` when it falls.
 - A series' first point is drawn as `-`, so a single point shows.
-- `Dashed` leaves out cells where `(column + row) % 4 == 3`.
+- `Dashed` leaves out cells where `(column + row) % 4 == 3`, except the only
+  point of a run.
 - A point that is not finite breaks the line. The next finite one starts again.
 - A marker that is not one cell wide is drawn as `?`. A tick with an empty label
   is skipped. The point where a line is cut counts for the maximum.
@@ -887,7 +888,8 @@ the window, and has a width of 3 or 2:
 - Header rows are `Heading`, and the selected leaf heading is `Prompt`.
 - Separators and gaps take the paint of their own row: a row's paint in a data
   row, `Heading` in the header. The selected paint covers the cell alone.
-- Notes wrap at spaces, with `wrap_line`.
+- Notes wrap at spaces, with `wrap_line`, and are drawn at the left whatever
+  their alignment.
 - The selected cell and the selected heading are in brackets, which is the cue
   without color. Row markers, such as one for an unfinished day, are part of
   the app's label.
