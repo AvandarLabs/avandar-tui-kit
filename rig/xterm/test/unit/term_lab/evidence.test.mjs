@@ -75,14 +75,24 @@ test('a frame has to fill the screen, and a prompt has to be one of its rows', (
   assert.ok(isShown(look(null), { text: 'anything' }), 'rows that cannot be read');
 });
 
-test('inside tmux the shell is not ready while the outer terminal still brackets pastes', () => {
+test('inside tmux a 3.3 shell is not ready while the outer terminal still brackets pastes', () => {
   const paneFlags = {
     alternate_on: false, cursor_flag: true, mouse_any_flag: false,
     mouse_button_flag: false, mouse_standard_flag: false, mouse_sgr_flag: false,
   };
-  const look = { rows: ['$'], terminalState: null, paneFlags };
+  const look = { rows: ['$'], terminalState: null, paneFlags, tmuxVersion: 'tmux 3.3a' };
   assert.ok(!isShellState({ ...look, isOuterPasteOn: true }));
   assert.ok(isShellState({ ...look, isOuterPasteOn: false }));
+});
+
+test('tmux 3.8 keeps its outer pastes on while attached, so they are not waited for', () => {
+  const paneFlags = {
+    alternate_on: false, cursor_flag: true, mouse_any_flag: false,
+    mouse_button_flag: false, mouse_standard_flag: false, mouse_sgr_flag: false,
+  };
+  const look = { rows: ['$'], terminalState: null, paneFlags, tmuxVersion: 'tmux 3.8a', isOuterPasteOn: true };
+  assert.ok(isShellState(look));
+  assert.ok(!isShellState({ ...look, paneFlags: { ...paneFlags, alternate_on: true } }));
 });
 
 test('a run is driven step by step, and looks again until the screen has caught up', async () => {

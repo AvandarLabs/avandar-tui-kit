@@ -40,7 +40,7 @@ in `rig/`.
 | 2 | Cross-target lint | Windows and Linux code type-checks and lints before it leaves a Mac | `cargo clippy --target` for the Windows and Linux targets | No: CI builds natively |
 | 3 | xterm.js harness | A real xterm.js, at the version Orca ships, gets real mouse and key events and the program receives the right bytes | Node and a headless browser, on macOS, Linux and Windows | Yes, on all three |
 | 4 | tmux in the xterm.js harness | The same, through tmux with its stock and its full configuration | macOS and Linux | Yes, on both |
-| 5 | Orca | The capability probe gives the expected answers in a live Orca terminal | Anywhere Orca runs, through Orca's command line | No: it needs Orca |
+| 5 | Orca | The capability probe and `term_lab` give the expected answers in a live Orca terminal | Anywhere Orca runs, through Orca's command line | No: it needs Orca |
 | 6 | iTerm2 in a virtual machine | A real iTerm2 gets real pointer and keyboard events, alone and through tmux | A macOS virtual machine on an Apple Silicon Mac | No: it needs nested virtualization |
 | 7 | Windows on CI runners | The Windows build behaves, through the real pseudo-console | GitHub's hosted Windows runners | Yes: CI is the only place it runs |
 
@@ -390,12 +390,20 @@ the log directory named on stderr.
 
 `--interactive` runs any program, leaves its input to an external controller
 and returns every record of its log after it exits. The keyboard scenario uses
-a direct Orca terminal; private tmux sessions remain available with
-`--interactive`. The capability probe has one scenario, `batch`. No Orca
-desktop pointer, focus control, pointer scenarios, or scroll-preference
+a direct Orca terminal; for `mouse_lab`, private tmux sessions are available
+only with `--interactive`. The capability probe has one scenario, `batch`. No
+Orca desktop pointer, focus control, pointer scenarios, or scroll-preference
 measurement is used or claimed by this layer.
 
+`just orca term_lab` runs the scenarios of [`term_lab`](term.md) alone, and
+`--tmux stock` or `--tmux full` runs them inside a private `tmux` server. Its
+driver sends text only, so no pointer, focus change or modified key is asked
+of it.
+
 ```sh
+just orca term_lab
+just orca --tmux stock term_lab
+just orca --tmux full term_lab
 just orca mouse_lab -- --query-modes
 just orca mouse_lab --interactive -- --query-modes
 node --test "rig/orca/test/*.test.mjs"

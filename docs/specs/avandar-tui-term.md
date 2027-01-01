@@ -251,9 +251,8 @@ impl Write for TerminalOutput { /* writes go straight through */ }
   `crossterm_winapi` instead, and keeps a character split across two writes
   until the rest arrives. A write of bytes that can never be UTF-8 is an
   `InvalidData` error.
-- That raw mode holds while drawing goes to `CONOUT$` is a
-  [pending proof](#pending-proofs) of `m3-term-guard`, which does not land
-  without it.
+- Raw mode holds while drawing goes to `CONOUT$`:
+  `m3-term-guard` [proved it](#pending-proofs).
 
 ## `keyboard`
 
@@ -1361,10 +1360,13 @@ Each is proved in the slice named, before it lands. One that does not hold is
 fixed and proved again, or that one requirement is held until this spec is
 changed for it. A note in the docs never stands in for a proof.
 
+`m3-term-guard` landed its two proofs, and both passed on CI on Windows, macOS
+and Linux: raw mode holds, and characters outside ASCII are whole, while
+drawing goes to `CONOUT$` (`redirected`), and text from another thread in the
+middle of a frame leaves nothing after a repaint (`panic-background`).
+
 | What | Proved in | First thing to try if it does not hold |
 | --- | --- | --- |
-| Raw mode holds, and characters outside ASCII are whole, while drawing goes to `CONOUT$` | `m3-term-guard`, `redirected` on the Windows runner | Set the console's output mode on the handle that draws |
-| Text from another thread in the middle of a frame leaves nothing after a repaint | `m3-term-guard`, `panic-background` | Leave and enter the alternate screen as part of the repaint |
 | Many lines, long text and text outside ASCII arrive on Windows as I4 to I7 say | `m3-term-input`, `paste` on the Windows runner | Record the events that arrive, and correct the rule that misreads them |
 | `clip.exe` reads UTF-16 with no mark, down to one character | `m3-term-input`, `clipboard-tools` on the Windows runner | Write a byte order mark first |
 

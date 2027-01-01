@@ -1385,6 +1385,11 @@ The [process proofs](avandar-tui-tasks.md#process-proofs) landed with
 `m6-tasks-process`, including the Windows job and the macOS survivor.
 Keep their regressions green through the separate abandonment checks.
 
+The two proofs of `m3-term-guard` landed with it and passed on CI on Windows,
+macOS and Linux: raw mode holds, and text outside ASCII is whole, while drawing
+goes to `CONOUT$`, and text another thread prints during a frame leaves nothing
+behind after the next repaint.
+
 Designs that a measurement can still change. Each is the first task of its
 slice, so a surprise arrives before the code that depends on it. A proof has a
 criterion. If the first design misses it, the slice changes the design and
@@ -1394,8 +1399,6 @@ behavior works.
 
 | Proof | Slice | It has passed when |
 | --- | --- | --- |
-| crossterm's raw mode holds, and text outside ASCII is whole, while drawing goes to `CONOUT$` | `m3-term-guard` | The lab's scenario passes on the Windows runner |
-| Text another thread prints during a frame leaves nothing behind | `m3-term-guard` | The screen is clean after the next repaint, in every configuration |
 | Long, multi-line and non-ASCII pastes on Windows. One short line arrived as one burst in M0. | `m3-term-input` | Each arrives as one paste, whole |
 | `clip.exe` reads UTF-16 without a mark | `m3-term-input` | Text outside ASCII, down to one character, comes back whole |
 | An abandoned Unix run with an unavailable process list releases its keeper and ended child under the narrow exception | `m6-tasks-reaping` | Repeated runs leave no retained keeper or child. An owner can still retry, contrary evidence prevents release, and no abandoned run reports success on this evidence. |

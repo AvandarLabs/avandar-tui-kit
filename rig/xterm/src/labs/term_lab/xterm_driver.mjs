@@ -37,6 +37,7 @@ function createSession(context) {
           rows,
           terminalState: null,
           paneFlags: session.readPaneFlags(),
+          tmuxVersion: session.tmuxServerInfo.version,
           isOuterPasteOn: (await bridge.getTerminalState(timeoutMs)).bracketedPasteMode,
         };
     },

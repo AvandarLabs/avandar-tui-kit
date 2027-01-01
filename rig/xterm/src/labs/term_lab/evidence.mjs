@@ -1,5 +1,6 @@
 /** Drives one run of the terminal laboratory and collects what there is to check. */
 
+import { isTmux33Version } from '../../tmux_version.mjs';
 import { STEPS_AFTER_EXIT } from './runs.mjs';
 
 const LOOK_INTERVAL_MS = 50;
@@ -60,17 +61,18 @@ async function takeStep(session, step, looks) {
 
 /**
  * Checks whether the outer terminal and tmux are back at the shell's modes.
- * tmux turns its client's pastes off some time after the pane's, and 3.3 passes
- * the brackets of a pasted text on to a pane that no longer asks for them.
+ * tmux 3.3 turns its client's pastes off some time after the pane's, and passes
+ * the brackets of a pasted text on to a pane that no longer asks for them, so
+ * they are waited for. 3.8 leaves them on while its client is attached.
  */
-export function isShellState({ terminalState, paneFlags, isOuterPasteOn = false }) {
+export function isShellState({ terminalState, paneFlags, isOuterPasteOn = false, tmuxVersion = null }) {
   const isTerminalClean = terminalState === null || (
     terminalState.activeBuffer === 'normal' && !terminalState.isCursorHidden
     && terminalState.mouseTrackingMode === 'none' && !terminalState.bracketedPasteMode);
   const isPaneClean = paneFlags === null || (
     paneFlags.cursor_flag && !paneFlags.alternate_on && !paneFlags.mouse_any_flag
     && !paneFlags.mouse_button_flag && !paneFlags.mouse_standard_flag && !paneFlags.mouse_sgr_flag);
-  return isTerminalClean && isPaneClean && !isOuterPasteOn;
+  return isTerminalClean && isPaneClean && !(isOuterPasteOn && isTmux33Version(tmuxVersion));
 }
 
 /**
