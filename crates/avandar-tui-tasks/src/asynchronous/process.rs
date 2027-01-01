@@ -216,7 +216,9 @@ fn start_supervision(
 fn release_tied(hand_over: &mpsc::Sender<RuntimeTie>, tie: RuntimeTie, release: impl FnOnce()) {
     // A runtime that has shut down discarded the task at once. The run is then
     // cancelled before the driver can decide anything.
-    let sent = hand_over.send(tie).inspect_err(|error| error.0.cancel.cancel());
+    let sent = hand_over
+        .send(tie)
+        .inspect_err(|error| error.0.cancel.cancel());
     release();
     // Dropped last, because dropping a tie waits for the end of the run.
     drop(sent);
@@ -246,9 +248,11 @@ mod tests {
         let listener = Listener::new();
         // It holds, so only the crate ends it.
         let command = fixture(&["hold", &listener.address(), "child"]);
-        let mut settings = ProcessSettings::default();
-        settings.timeout = Some(Duration::ZERO);
-        settings.cleanup_budget = LONG;
+        let settings = ProcessSettings {
+            timeout: Some(Duration::ZERO),
+            cleanup_budget: LONG,
+            ..ProcessSettings::default()
+        };
         let cancel = CancelToken::new();
         let (sender, mut result) = oneshot::channel();
         let (is_running, run_ended) = mpsc::channel();
