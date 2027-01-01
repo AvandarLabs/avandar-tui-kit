@@ -60,3 +60,34 @@ fn keyboard_flags_come_with_their_step() {
     assert!(settings.has_step(TerminalStep::KeyboardFlags));
     assert_eq!(settings.keyboard_flags, flags);
 }
+
+#[cfg(feature = "mouse")]
+#[test]
+fn the_mouse_comes_after_the_keyboard_flags_and_is_never_undone_untried_on_windows() {
+    let settings = TerminalSettings::full_screen()
+        .with_step(TerminalStep::Mouse)
+        .with_step(TerminalStep::KeyboardFlags);
+    let steps = list_steps(&settings);
+    assert_eq!(
+        steps[steps.len() - 2..],
+        [TerminalStep::KeyboardFlags, TerminalStep::Mouse]
+    );
+    assert!(UNIX_RULES.is_armed_early(TerminalStep::Mouse));
+    assert!(!WINDOWS_RULES.is_armed_early(TerminalStep::Mouse));
+
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    recording.fail_takes(&[TerminalStep::Mouse]);
+    recording.enter_on(&settings, WINDOWS_RULES).unwrap_err();
+    let events = recording.take_events();
+    assert!(
+        !events.contains(&"-mouse reporting".to_owned()),
+        "{events:?}"
+    );
+    recording.enter_on(&settings, UNIX_RULES).unwrap_err();
+    assert!(
+        recording
+            .take_events()
+            .contains(&"-mouse reporting".to_owned())
+    );
+}

@@ -18,8 +18,13 @@ publish = false
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+[features]
+default = []
+mouse = ["dep:ratatui-mouse"]
+
 [dependencies]
 crossterm.workspace = true
+ratatui-mouse = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 crossterm_winapi.workspace = true

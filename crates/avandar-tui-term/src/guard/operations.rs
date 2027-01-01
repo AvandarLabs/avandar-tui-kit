@@ -7,6 +7,8 @@ use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use crossterm::{Command, ExecutableCommand};
+#[cfg(feature = "mouse")]
+use ratatui_mouse::MouseError;
 
 use super::{TerminalSettings, TerminalStep};
 use crate::error::TermError;
@@ -44,6 +46,10 @@ impl<W: Write + Send> TerminalOperations for CrosstermOperations<W> {
             TerminalStep::KeyboardFlags => {
                 push_keyboard_flags(writer, settings.keyboard_flags).map_err(into_cause)
             }
+            #[cfg(feature = "mouse")]
+            TerminalStep::Mouse => {
+                ratatui_mouse::enable_mouse_reporting(writer).map_err(into_mouse_cause)
+            }
             TerminalStep::App => settings.app_step.map_or(Ok(()), |app| (app.enter)(writer)),
         }
     }
@@ -57,6 +63,10 @@ impl<W: Write + Send> TerminalOperations for CrosstermOperations<W> {
             TerminalStep::Paste => disable_paste_reporting(writer).map_err(into_cause),
             TerminalStep::Focus => disable_focus_reporting(writer).map_err(into_cause),
             TerminalStep::KeyboardFlags => pop_keyboard_flags(writer).map_err(into_cause),
+            #[cfg(feature = "mouse")]
+            TerminalStep::Mouse => {
+                ratatui_mouse::disable_mouse_reporting(writer).map_err(into_mouse_cause)
+            }
             TerminalStep::App => settings.app_step.map_or(Ok(()), |app| (app.leave)(writer)),
         }
     }
@@ -71,6 +81,15 @@ fn execute(writer: &mut impl Write, command: impl Command) -> io::Result<()> {
 fn into_cause(error: TermError) -> io::Error {
     match error {
         TermError::Write { source } => source,
+        other => io::Error::other(other),
+    }
+}
+
+/// The same for the mouse step.
+#[cfg(feature = "mouse")]
+fn into_mouse_cause(error: MouseError) -> io::Error {
+    match error {
+        MouseError::EnableReporting(source) | MouseError::DisableReporting(source) => source,
         other => io::Error::other(other),
     }
 }

@@ -49,3 +49,26 @@ fn an_inline_prompt_writes_no_screen_and_asks_nothing() {
     drop(TerminalGuard::enter_with(bytes.clone(), &settings).unwrap());
     assert_eq!(bytes.take(), "\x1b[?2004h\x1b[?2004l\x1b[?25h");
 }
+
+#[cfg(feature = "mouse")]
+#[test]
+fn the_mouse_step_is_the_one_of_ratatui_mouse() {
+    let _terminal = lock_terminal();
+    let bytes = SharedBytes::default();
+    let settings = TerminalSettings::inline_prompt()
+        .without_step(TerminalStep::RawMode)
+        .without_step(TerminalStep::Paste)
+        .with_step(TerminalStep::Mouse);
+    let guard = TerminalGuard::enter_with(bytes.clone(), &settings).unwrap();
+    assert_eq!(
+        bytes.take().as_bytes(),
+        ratatui_mouse::ENABLE_MOUSE_REPORTING
+    );
+    drop(guard);
+    let undone = bytes.take();
+    assert!(
+        undone
+            .as_bytes()
+            .starts_with(ratatui_mouse::DISABLE_MOUSE_REPORTING)
+    );
+}

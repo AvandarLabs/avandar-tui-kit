@@ -22,6 +22,9 @@ pub enum TerminalStep {
     Focus,
     /// Keys that share a byte become different keys.
     KeyboardFlags,
+    /// Clicks, drags and the wheel are events, set by `ratatui-mouse`.
+    #[cfg(feature = "mouse")]
+    Mouse,
     /// The app's own, from [`TerminalSettings::with_app_step`].
     App,
 }
@@ -36,6 +39,8 @@ impl TerminalStep {
             Self::Paste => "paste reporting",
             Self::Focus => "focus reporting",
             Self::KeyboardFlags => "keyboard flags",
+            #[cfg(feature = "mouse")]
+            Self::Mouse => "mouse reporting",
             Self::App => "the app's own step",
         }
     }

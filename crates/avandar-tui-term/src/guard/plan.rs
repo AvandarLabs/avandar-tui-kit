@@ -1,7 +1,10 @@
 //! Which steps are taken, in which order, and which a platform leaves out.
 //!
-//! Undoing is the exact reverse. Keyboard flags depend on it: they have a stack
-//! for each screen, so they are taken off before the alternate screen is left.
+//! Undoing is the exact reverse. Two steps depend on it. On Windows crossterm
+//! saves the console mode when mouse capture starts and puts it back when it
+//! stops, and with raw mode already on, that saved mode is a raw one. And
+//! keyboard flags have a stack for each screen, so they are taken off before
+//! the alternate screen is left.
 
 use super::{SkipReason, SkippedStep, TerminalSettings, TerminalStep};
 
@@ -13,6 +16,8 @@ pub(super) const STEP_ORDER: &[TerminalStep] = &[
     TerminalStep::Paste,
     TerminalStep::Focus,
     TerminalStep::KeyboardFlags,
+    #[cfg(feature = "mouse")]
+    TerminalStep::Mouse,
     TerminalStep::App,
 ];
 
@@ -44,8 +49,16 @@ pub(super) const WINDOWS_RULES: PlatformRules = PlatformRules {
         (TerminalStep::Focus, SkipReason::AlwaysOn),
         (TerminalStep::KeyboardFlags, SkipReason::Unsupported),
     ],
-    late_steps: &[],
-    mode_restoring_steps: &[TerminalStep::App],
+    // Turning the mouse off without having turned it on is an error there.
+    late_steps: &[
+        #[cfg(feature = "mouse")]
+        TerminalStep::Mouse,
+    ],
+    mode_restoring_steps: &[
+        #[cfg(feature = "mouse")]
+        TerminalStep::Mouse,
+        TerminalStep::App,
+    ],
 };
 
 /// The rules of this build.

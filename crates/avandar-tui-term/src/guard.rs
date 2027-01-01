@@ -175,11 +175,28 @@ impl TerminalGuard {
         self.session_id.map_or(Ok(()), active::take_steps)
     }
 
+    /// Turns [`TerminalStep::Paste`] on or off while the guard is held, and
+    /// remembers it for `resume`. The guard undoes it like any other step.
+    /// Asking for what is already so writes nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`TermError::Write`]. Turning it on counts as in force even then, so
+    /// that `restore` still turns it off.
+    pub fn set_paste_enabled(&mut self, is_enabled: bool) -> Result<(), TermError> {
+        self.session_id
+            .and_then(|session_id| {
+                active::with_session(session_id, |session| session.set_paste_enabled(is_enabled))
+            })
+            .unwrap_or(Ok(()))
+            .map_err(|source| TermError::Write { source })
+    }
+
     /// Whether any step is in force.
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.session_id
-            .and_then(|session_id| active::with_session(session_id, |session| session.is_held()))
+            .and_then(|session_id| active::with_session(session_id, |session| session.has_active_steps()))
             .unwrap_or(false)
     }
 

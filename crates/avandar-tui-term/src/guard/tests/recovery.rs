@@ -140,3 +140,22 @@ fn a_resume_with_everything_still_held_shows_the_cursor_again_later() {
     guard.restore().unwrap();
     assert_eq!(recording.take_events(), ["-the hidden cursor", "-raw mode"]);
 }
+
+/// Turning the mouse off writes back the console mode saved when it went on,
+/// which was a raw one.
+#[cfg(feature = "mouse")]
+#[test]
+fn a_late_mouse_undo_on_windows_undoes_raw_mode_again() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let settings = TerminalSettings::inline_prompt().with_step(TerminalStep::Mouse);
+    let mut guard = recording.enter_on(&settings, WINDOWS_RULES).unwrap();
+    recording.take_events();
+    recording.fail_undos(&[TerminalStep::Mouse]);
+    guard.restore().unwrap_err();
+    recording.take_events();
+
+    recording.fail_undos(&[]);
+    drop(guard);
+    assert_eq!(recording.take_events(), ["-mouse reporting", "-raw mode"]);
+}

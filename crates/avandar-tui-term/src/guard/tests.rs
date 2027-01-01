@@ -7,6 +7,7 @@ use super::*;
 mod app_step;
 #[cfg(unix)]
 mod bytes;
+mod paste;
 mod recovery;
 mod settings;
 
@@ -284,6 +285,7 @@ fn an_inactive_guard_holds_nothing_and_never_will() {
     let _terminal = lock_terminal();
     let mut guard = TerminalGuard::inactive();
     guard.resume().unwrap();
+    guard.set_paste_enabled(true).unwrap();
     assert!(!guard.is_active());
     assert_eq!(guard.report(), GuardReport::default());
     guard.restore().unwrap();

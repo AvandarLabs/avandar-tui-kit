@@ -39,8 +39,15 @@ impl Session {
     }
 
     /// Whether any step is in force.
-    pub(super) const fn is_held(&self) -> bool {
+    pub(super) const fn has_active_steps(&self) -> bool {
         !self.active_steps.is_empty()
+    }
+
+    /// Whether the terminal was taken and not given back. It still is with no
+    /// step in force when pastes were the only one and were turned off: the
+    /// cursor has yet to be shown.
+    pub(super) const fn is_held(&self) -> bool {
+        self.has_active_steps() || self.is_cursor_due
     }
 
     /// Whether every step the settings ask for is in force.
@@ -121,6 +128,32 @@ impl Session {
 
     fn is_due(&self, step: TerminalStep) -> bool {
         self.is_active(step) || (step == TerminalStep::HiddenCursor && self.is_cursor_due)
+    }
+
+    /// Remembers whether pastes are wanted, and changes it now if the guard
+    /// holds the terminal.
+    pub(super) fn set_paste_enabled(&mut self, is_enabled: bool) -> io::Result<()> {
+        let step = TerminalStep::Paste;
+        self.settings = if is_enabled {
+            self.settings.with_step(step)
+        } else {
+            self.settings.without_step(step)
+        };
+        if let Some(reason) = self.rules.skip_reason(step) {
+            self.skipped_steps.retain(|skipped| skipped.step != step);
+            if is_enabled {
+                self.skipped_steps.push(SkippedStep { step, reason });
+            }
+            return Ok(());
+        }
+        if !self.is_held() || self.is_active(step) == is_enabled {
+            return Ok(());
+        }
+        if is_enabled {
+            self.take_step(step)
+        } else {
+            self.undo_step(step)
+        }
     }
 
     fn take_step(&mut self, step: TerminalStep) -> io::Result<()> {
