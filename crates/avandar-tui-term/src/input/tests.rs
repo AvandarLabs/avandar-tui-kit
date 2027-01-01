@@ -280,7 +280,11 @@ fn a_long_wait_is_taken_in_steps_that_add_up_to_it() {
         (Duration::ZERO, Duration::ZERO, Duration::ZERO),
         (LONG_WAIT, Duration::ZERO, LONG_WAIT),
         (day * 3, Duration::ZERO, day),
-        (day * 3, day * 2 + LONG_WAIT, day - LONG_WAIT),
+        (
+            day * 3,
+            day * 2 + LONG_WAIT,
+            day.checked_sub(LONG_WAIT).unwrap(),
+        ),
         (LONG_WAIT, LONG_WAIT * 2, Duration::ZERO),
         (Duration::MAX, Duration::ZERO, day),
         (Duration::MAX, day * 30_000, day),

@@ -256,9 +256,7 @@ fn what_was_read_before_a_failure_is_passed_on_first() {
 #[test]
 fn a_symbol_whose_modifier_is_let_go_first_adds_one_character() {
     let alt_gr = KeyModifiers::CONTROL | KeyModifiers::ALT;
-    for (symbol, modifiers, released) in
-        [('!', KeyModifiers::SHIFT, '1'), ('@', alt_gr, 'q')]
-    {
+    for (symbol, modifiers, released) in [('!', KeyModifiers::SHIFT, '1'), ('@', alt_gr, 'q')] {
         let mut keys = paste_as_keys("Wow");
         keys.push(press_with(KeyCode::Char(symbol), modifiers));
         keys.push(release(KeyCode::Char(released)));

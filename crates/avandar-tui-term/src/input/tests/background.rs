@@ -121,7 +121,7 @@ fn a_second_query_works_when_the_first_never_gets_an_answer() {
     script.add(220, create_answer("1212/2727/3838"));
     assert_eq!(request(&mut reader), Some(DARK_BLUE));
     assert_eq!(reader.take_late_background(), None);
-    assert!(read_all(&mut reader).is_empty());
+    assert_eq!(read_all(&mut reader), Vec::new());
 }
 
 #[test]

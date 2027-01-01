@@ -32,7 +32,7 @@ impl PressedKeys {
     }
 
     fn remove_one_character(&mut self) {
-        let down = self.codes.iter().copied().find(is_character);
+        let down = self.codes.iter().copied().find(|&code| is_character(code));
         if let Some(code) = down {
             self.codes.remove(&code);
         }
@@ -42,7 +42,7 @@ impl PressedKeys {
     /// modifier is let go first is released as the key's other character, so
     /// any character that is down will do.
     fn is_ended_by(&self, code: KeyCode) -> bool {
-        self.contains(code) || (is_character(&code) && self.codes.iter().any(is_character))
+        self.contains(code) || (is_character(code) && self.codes.iter().copied().any(is_character))
     }
 
     fn contains(&self, code: KeyCode) -> bool {
@@ -50,7 +50,7 @@ impl PressedKeys {
     }
 }
 
-const fn is_character(code: &KeyCode) -> bool {
+const fn is_character(code: KeyCode) -> bool {
     matches!(code, KeyCode::Char(_))
 }
 
