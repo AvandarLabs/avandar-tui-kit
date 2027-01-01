@@ -25,9 +25,9 @@ inline prompt with no frame, and a pipe, and a test can read it line by line.
 The width is a `WidthLimit` of the shared styles:
 
 - `Cells(width)` is a screen. The text is made portable, so every terminal
-  agrees on its width. On a bar row the note is cut before the bars shorten.
-  Below four available cells the bars disappear, then the row itself is cut.
-  A strip shortens before losing a column. A narrow
+  agrees on its width. Bars do not make room for a note: a note that runs past
+  the width is cut. Below four available cells the bars disappear, then the row
+  itself is cut. A strip shortens before losing a column. A narrow
   sparkline drops the oldest values and rescales to the ones left, so a value
   can draw a different block at another width.
 - `Natural` is a file or a pipe. Nothing is cut, wrapped or rewritten, and the
@@ -88,8 +88,9 @@ The gap before a column depends on the column before it in the table and not on
 screen, so a column looks the same at every place of the window.
 
 Column widths come from headings and minimums on a screen, since a width that
-follows the cells would jump while scrolling. In print they follow the cells
-too, because nothing is cut there.
+follows the cells would jump while scrolling. The label column always fits its
+longest label. In print the columns follow the cells too, because nothing is
+cut there.
 
 Notes scroll with the rows and are drawn at the left, whatever their alignment.
 The printed table leaves them out.
