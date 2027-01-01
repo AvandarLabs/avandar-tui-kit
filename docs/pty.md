@@ -31,7 +31,8 @@ names per platform, because an app's environment often holds secrets. This stops
 a secret from being handed on by accident. It is not a sandbox: a child runs as
 the same user and can often read the app's own environment from the system. An
 app can allow more names and prefixes, and set variables of its own.
-`inherited` takes everything and is asked for by name. The rules are data in
+`inherited` takes everything and is asked for by name, though it too drops empty
+names and names with `=`, such as `=C:`. The rules are data in
 `env/defaults.rs`, so both platforms' lists are tested on every platform.
 
 On macOS and Linux only the standard locale variables pass by default, named one
@@ -70,7 +71,8 @@ bytes -> scanner -> emulator (vt100) -> ScreenView -> PaneScreen
   always between two sequences. That is why the app's own text and a new size
   may come at any time.
 - **App text has rows of its own.** It goes below everything on the live screen,
-  and does not destroy rows under a child's scroll region.
+  and does not destroy rows under a child's scroll region. On the alternate
+  screen, which has no history, rows that scroll off the top are not kept.
 - **The scanner drops what is not for the pane.** Titles, clipboard requests,
   hyperlinks and images belong to the outer terminal. A child cannot reach that
   one through the pane.
@@ -99,7 +101,8 @@ child. Its rows and columns are those of the view, which may be scrolled back.
 
 ## Characters over several cells
 
-`vt100` gives every code point its own cells. A family of three is three cells
+`vt100` gives every code point that has a width its own cells, while
+zero-width joiners and combining marks join the previous cell. A family of three is three cells
 with text there, two columns each, and may even lie on two rows. What a reader
 sees as one character must be drawn and copied as one, so `screen/clusters.rs`
 finds them: it joins the rows that belong together, cuts the text into grapheme
