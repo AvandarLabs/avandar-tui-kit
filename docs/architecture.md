@@ -198,11 +198,16 @@ without features the crate stays at three dependencies. Both are checked: the
 first by `rig/style-alone`, which compiles the module alone, and the second by
 `./scripts/ci/check-features.sh`.
 
-`style/portable.rs` holds the rules for text that terminals measure
-differently, and turns a line into the clusters it draws, each with its source.
-`cell_width` is a raw measure: it counts the text it is given and rewrites
-nothing. Wrapping and cutting measure the final rewritten clusters, the ones
-that are drawn, so they cannot disagree with the screen. The rules and the glyph list rest on the answers in
+The rules for text that terminals measure differently are in
+`style/portable/rules.rs`. `rewrite.rs` there applies them to a whole line,
+`settle.rs` leaves out clusters wider than a row, and `stand_in.rs` keeps that
+work linear. The stand-in relies on the boundary and width rules of
+`unicode-segmentation`, `unicode-width` and ratatui, so run the style tests
+again when one of them moves. `style/portable.rs` turns a line into the
+clusters it draws, each with its source. `cell_width` is a raw measure: it
+counts the text it is given and rewrites nothing. Wrapping and cutting measure
+the final rewritten clusters, the ones that are drawn, so they agree with each
+other on what is drawn. The rules and the glyph list rest on the answers in
 `rig/expected/`, and `tests/measured_glyphs.rs` compares them.
 
 The umbrella has the crate as `widgets`.

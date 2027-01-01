@@ -147,7 +147,9 @@ the drawn cluster in a cell, and `column_of(offset)` is the reverse.
   although the original pairs the last two.
 - What draws nothing is part of the cluster before it, or of the first one. So
   joined emoji and characters that are left out come back as they were given.
-- A cluster wider than the row is not drawn, and is left out the same way.
+- A cluster wider than the row is not drawn. It joins the range of the cluster
+  before it, or of the first one. Before whitespace dropped at a break, it is
+  dropped with that whitespace instead.
 
 A copy is one slice of the original, from the start of the first cell's source
 to the end of the last one's, on whatever rows the two are, so dropped
