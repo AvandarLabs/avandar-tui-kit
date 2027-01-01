@@ -69,6 +69,11 @@ fn a_text_of_any_length_is_counted_without_overflow() {
     let (offset, moved_rows) = scroll_offset_by(0, i32::MAX, 1, usize::MAX);
     assert_eq!(offset, i32::MAX as usize);
     assert_eq!(moved_rows, i32::MAX);
+    // One row more than `i32` holds, which only a move up can ask for.
+    assert_eq!(
+        scroll_offset_by(1 << 31, i32::MIN, 1, usize::MAX),
+        (0, i32::MIN)
+    );
     assert_eq!(
         first_row_to_show(0, usize::MAX, 1, usize::MAX),
         usize::MAX - 1

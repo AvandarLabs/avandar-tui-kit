@@ -61,6 +61,10 @@ pub fn scroll_offset_by(
     } else {
         start.saturating_add(wanted_rows).min(last_page)
     };
+    // `i32::MIN` rows are one more than `i32` counts upward.
+    if end.abs_diff(start) == wanted_rows {
+        return (end, rows);
+    }
     let moved_rows = i32::try_from(end.abs_diff(start)).unwrap_or(i32::MAX);
     (end, moved_rows * rows.signum())
 }
