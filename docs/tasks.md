@@ -197,6 +197,10 @@ run keeps a thread and its ended child until the app exits:
   drop ended it. So where `/bin/ps` may not start, each of those runs keeps its
   thread and child.
 
+A run whose list fails on every try for a reason that is no known restriction,
+such as a `ps` that starts and always exits with an error, keeps its thread and
+child too, even when nothing spoke against an empty group.
+
 On Windows a job counts its processes itself, and a keeper never ends without
 proof.
 

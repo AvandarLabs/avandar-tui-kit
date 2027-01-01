@@ -94,6 +94,11 @@
 //!   That includes every run whose child was still alive when a timeout, a
 //!   [`Process::kill`] or a drop ended it.
 //!
+//! A run whose list fails on every try for a reason that is no known
+//! restriction, such as a `ps` that starts and always exits with an error,
+//! keeps its thread and child too, even when nothing spoke against an empty
+//! group.
+//!
 //! An app must not collect children it did not start and must not ignore
 //! `SIGCHLD`. Either loses the child.
 //!

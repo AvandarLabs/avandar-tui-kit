@@ -138,16 +138,23 @@ fn ending_the_group_ends_the_child_and_the_grandchild() {
 #[cfg(unix)]
 #[test]
 fn a_signal_counts_once_after_a_look_that_found_the_child() {
-    let (mut started, mut family) = start_family("quiet");
-    let group = &mut *started.group;
-
-    assert!(matches!(group.look(), Look::Alive));
-    assert_eq!(group.end(), SignalOutcome::Sent);
-    assert_eq!(group.has_reached_somebody(), cfg!(target_os = "macos"));
+    let (mut parent, mut family) = start_family("quiet");
+    let mut command = create_fixture_command(&["echo"]);
+    command.stdin(Stdio::piped());
+    let mut loner = start(command).unwrap();
+    for started in [&mut parent, &mut loner] {
+        let group = &mut *started.group;
+        assert!(matches!(group.look(), Look::Alive));
+        assert_eq!(group.end(), SignalOutcome::Sent);
+        assert_eq!(group.has_reached_somebody(), cfg!(target_os = "macos"));
+    }
     family.wait_until_gone();
-    wait_for_end(group);
 
-    // Only the ended child is left.
+    // Only the ended child is left. Nobody can say that of the one with a
+    // grandchild yet: a connection closes before its process has ended, and
+    // until then macOS takes a signal.
+    let group = &mut *loner.group;
+    wait_for_end(group);
     let expected = if cfg!(target_os = "macos") {
         SignalOutcome::MacPermissionDenied
     } else {
@@ -160,6 +167,7 @@ fn a_signal_counts_once_after_a_look_that_found_the_child() {
     wait_for_end(group);
     assert_eq!(group.end(), expected);
     end_and_collect(group);
+    end_and_collect(&mut *parent.group);
 }
 
 #[cfg(windows)]
