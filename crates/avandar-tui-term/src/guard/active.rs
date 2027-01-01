@@ -4,7 +4,8 @@
 //! first, so the hook only tries it. Nothing slow and no app code runs under
 //! the second, so a thread that panics can always tell whose terminal it is.
 //!
-//! Of the sessions under the first, at most one holds steps.
+//! Of the sessions under the first, at most one is held: entered or resumed,
+//! and not restored since.
 
 use std::panic::resume_unwind;
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
@@ -20,7 +21,7 @@ pub(super) struct SessionId(u64);
 
 struct Sessions {
     last_id: u64,
-    /// One for each guard that was not dropped. At most one holds steps.
+    /// One for each guard that was not dropped. At most one is held.
     entries: Vec<(SessionId, Session)>,
 }
 

@@ -152,3 +152,27 @@ fn a_guard_entered_with_no_steps_still_lets_pastes_be_turned_on() {
         ["-paste reporting", "-the hidden cursor"]
     );
 }
+
+#[test]
+fn a_failed_disable_leaves_the_step_in_force_for_a_later_call_restore_or_drop() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let mut guard = enter_without_paste(&recording, UNIX_RULES);
+    guard.set_paste_enabled(true).unwrap();
+    recording.fail_undos(&[TerminalStep::Paste]);
+    for _ in 0..2 {
+        recording.take_events();
+        assert!(matches!(
+            guard.set_paste_enabled(false),
+            Err(TermError::Write { .. })
+        ));
+        assert_eq!(recording.take_events(), ["-paste reporting"]);
+        assert!(guard.report().active_steps.contains(&TerminalStep::Paste));
+    }
+    assert!(matches!(guard.restore(), Err(TermError::Restore { .. })));
+    assert_eq!(recording.take_events()[0], "-paste reporting");
+
+    recording.fail_undos(&[]);
+    drop(guard);
+    assert_eq!(recording.take_events(), ["-paste reporting"]);
+}

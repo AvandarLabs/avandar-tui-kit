@@ -85,8 +85,9 @@ pub struct GuardReport {
 /// Holds the terminal, and gives it back on [`restore`](Self::restore), on
 /// drop, and from the panic hook. `Send`, so an app may hold it on any thread.
 ///
-/// One guard holds steps in a process at a time. One that was restored does not
-/// count, so a prompt may enter its own while a session is restored.
+/// One guard is held in a process at a time: entered or resumed, and not
+/// restored since. A restored one does not count, so a prompt may enter its own
+/// while a session is restored.
 #[must_use = "dropping the guard gives the terminal back"]
 #[derive(Debug)]
 pub struct TerminalGuard {
@@ -101,7 +102,8 @@ impl TerminalGuard {
     /// # Errors
     ///
     /// - [`TermError::NoTerminal`] when `choice` is not a terminal.
-    /// - [`TermError::AlreadyActive`] while another guard holds steps.
+    /// - [`TermError::AlreadyActive`] while another guard is held (entered or
+    ///   resumed, and not restored since).
     /// - [`TermError::Enter`] when a step fails. The steps before it were
     ///   undone.
     pub fn enter(choice: ScreenChoice, settings: &TerminalSettings) -> Result<Self, TermError> {
@@ -121,7 +123,8 @@ impl TerminalGuard {
     ///
     /// # Errors
     ///
-    /// - [`TermError::AlreadyActive`] while another guard holds steps.
+    /// - [`TermError::AlreadyActive`] while another guard is held (entered or
+    ///   resumed, and not restored since).
     /// - [`TermError::Enter`] when a step fails. The steps before it were
     ///   undone.
     pub fn enter_with(
@@ -174,7 +177,8 @@ impl TerminalGuard {
     ///
     /// # Errors
     ///
-    /// - [`TermError::AlreadyActive`] while another guard holds steps.
+    /// - [`TermError::AlreadyActive`] while another guard is held (entered or
+    ///   resumed, and not restored since).
     /// - [`TermError::Enter`] when a step fails. The steps before it were
     ///   undone.
     pub fn resume(&mut self) -> Result<(), TermError> {
@@ -188,7 +192,8 @@ impl TerminalGuard {
     /// # Errors
     ///
     /// [`TermError::Write`]. Turning it on counts as in force even then, so
-    /// that `restore` still turns it off.
+    /// that `restore` still turns it off. A failed disable leaves the step in
+    /// force for a later call, `restore` or the drop.
     pub fn set_paste_enabled(&mut self, is_enabled: bool) -> Result<(), TermError> {
         self.session_id
             .and_then(|session_id| {
