@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: []
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ATK-30: Find why the capability probe sometimes gets no color answer under tmux
@@ -37,3 +37,4 @@ Found while building slice `m3-lab-files`. In live Orca under tmux, a background
 - 2026-12-31 created.
 - 2026-12-31 must be fixed before slice `m3-term-input` starts.
 - 2026-12-31 fixed in slice `m3-term-guard`, before input work.
+- 2027-01-01 stays open after `m3-term-guard`: neither failure cause is shown well enough. It must close before `m3-term-input` starts, with both failures reproduced by tests and repaired, then 20 of 20 Orca and 20 of 20 iTerm2 full tmux probes with replies.
