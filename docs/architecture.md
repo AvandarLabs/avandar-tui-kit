@@ -138,7 +138,7 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `ratatui` | The rendering library every part builds on. Declared without default features so each crate turns on only what it uses. |
 | `ratatui-core` | Buffers, layout and styles for `ratatui-mouse`, which draws no widget. Its types are the ones ratatui re-exports. |
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
-| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text; shared with ratatui's dependency tree. |
+| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, and the widgets crate's measuring and wrapping; shared with ratatui's dependency tree. |
 | `vt100` | Optional emulator-backed mouse surfaces, enabled only by the mouse crate's `vt100` feature. |
 | `unicode-normalization` | Tests only: the Unicode data the widgets crate's table of accents is compared with. |
 

@@ -1,8 +1,9 @@
 //! How many cells text takes, and text every terminal gives the same cells.
 //!
-//! [`cell_width`] is the only way this workspace measures text. It counts what
-//! ratatui does when it places text in a buffer, cluster by cluster, so a
-//! width that was measured and a width that is drawn never differ.
+//! [`cell_width`] counts what ratatui does when it places text in a buffer,
+//! cluster by cluster, so a width that was measured and a width that is drawn
+//! never differ. A crate of this workspace that does not depend on this one
+//! sums the same itself.
 //!
 //! Terminals disagree on some clusters: a joined family takes 2 cells in one
 //! and 8 in another. [`text_to_portable`] rewrites those for drawing. Text that

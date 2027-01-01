@@ -86,9 +86,10 @@ part as `Paint::Style`.
 
 ### Width
 
-`cell_width` is the only way this workspace measures text. It sums what ratatui
-gives each grapheme cluster when it places text in a buffer. `clippy.toml`
-disallows the measures that count a whole string at once.
+Text is measured by summing what ratatui gives each grapheme cluster when it
+places text in a buffer. `cell_width` does that, and a crate that does not
+depend on this one, such as `ratatui-mouse`, sums the same itself.
+`clippy.toml` disallows the measures that count a whole string at once.
 
 Terminals disagree on some clusters, so text is rewritten before it is drawn.
 What each terminal answered is in
@@ -138,8 +139,9 @@ Offsets count bytes in the spans of the line, joined. ratatui's `Line::raw`
 drops line breaks, so they are not offsets into the text such a line was made
 from.
 
-`wrap_line`, `wrap_line_with_indent`, `wrap_ranges` and `wrapped_height` have the
-same breaks.
+`wrap_line`, `wrap_ranges` and `wrapped_height` have the same breaks.
+`wrap_line_with_indent` has the same first row, and wraps its later rows
+narrower by the indent, so `wrapped_height` does not size it.
 
 ### Glyphs
 
