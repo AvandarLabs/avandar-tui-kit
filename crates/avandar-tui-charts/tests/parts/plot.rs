@@ -334,3 +334,26 @@ fn the_plot_keeps_every_promise() {
         assert!(lines[8].contains(&*shown), "{lines:?}");
     }
 }
+
+#[test]
+fn a_marker_above_the_line_raises_the_axis() {
+    let series = |at: PlotMarker| {
+        line(&[(0.0, 1.0), (10.0, 1.0)], PlotPattern::Solid)
+            .with_cutoff(10.0)
+            .with_markers(vec![at])
+    };
+    let plot = |at| LinePlot::new(vec![series(at)], 10.0);
+    let drawn = draw(&plot(marker(5.0, 8.0, 'x')), 17, 7);
+    assert!(drawn[0].starts_with("   10|"), "{drawn:?}");
+    let marked = drawn.iter().position(|row| row.contains('x'));
+    let lined = drawn.iter().position(|row| row.contains("|---"));
+    assert!(marked < lined, "{drawn:?}");
+
+    // One past the cutoff is not drawn, so it does not count.
+    let drawn = draw(&plot(marker(11.0, 8.0, 'x')), 17, 7);
+    assert!(drawn[0].starts_with("    1|"), "{drawn:?}");
+
+    // The value column widens for it.
+    assert_eq!(plot(marker(5.0, 1.0, 'x')).plot_width(30), 24);
+    assert_eq!(plot(marker(5.0, 5_000.0, 'x')).plot_width(30), 23);
+}

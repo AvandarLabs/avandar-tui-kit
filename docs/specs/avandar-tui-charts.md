@@ -579,7 +579,7 @@ the end label's column. Rows, top to bottom: the grid, `+` and a run of `-`,
 then the tick rows. Axes and ticks are `Muted`.
 
 - The vertical maximum is `axis_maximum_for` the largest drawn `y` in any
-  series, where points past a cutoff do not count.
+  series, markers included, where points and markers past a cutoff do not count.
 - The first, middle (`rows / 2`) and last grid rows have a value,
   `maximum * (rows - row - 1) / (rows - 1)`, written with `quantity_to_text`.
 - The value column's width follows from the maximum alone: the width of the
