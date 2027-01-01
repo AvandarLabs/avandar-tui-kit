@@ -3,8 +3,11 @@
 mod common;
 
 use avandar_tui_document::Document;
-use common::{FAMILY, position};
-use ratatui::text::Line;
+use avandar_tui_widgets::style::WidthLimit;
+use common::{FAMILY, dark_theme, lines_to_text, position};
+use ratatui::layout::Alignment;
+use ratatui::style::{Style, Stylize};
+use ratatui::text::{Line, Span};
 
 /// Text with every kind of character that a screen draws differently.
 fn awkward_text() -> String {
@@ -38,6 +41,31 @@ fn the_source_is_kept_and_styled_lines_have_none() {
         Some(text.as_str())
     );
     assert_eq!(Document::from_lines([Line::from("a")]).source(), None);
+}
+
+#[test]
+fn natural_rows_are_the_lines_byte_for_byte() {
+    let text = awkward_text();
+    let rows = Document::from_text(text.clone()).to_lines(WidthLimit::Natural, &dark_theme());
+    let endings = ["\r\n", "\r", "\n", "\n", "\r\n", ""];
+    assert_eq!(rows.len(), endings.len());
+    let mut joined = String::new();
+    for (row, ending) in lines_to_text(&rows).iter().zip(endings) {
+        joined.push_str(row);
+        joined.push_str(ending);
+    }
+    assert_eq!(joined, text);
+}
+
+#[test]
+fn natural_rows_of_styled_lines_are_those_lines() {
+    let lines = vec![
+        Line::from(vec![Span::raw("a\tb"), "c".red(), Span::raw("")]),
+        Line::styled(FAMILY, Style::new().bold()).alignment(Alignment::Center),
+        Line::default(),
+    ];
+    let document = Document::from_lines(lines.clone());
+    assert_eq!(document.to_lines(WidthLimit::Natural, &dark_theme()), lines);
 }
 
 #[test]

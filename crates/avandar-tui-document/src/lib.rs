@@ -6,4 +6,6 @@
 
 mod document;
 
-pub use document::{Document, DocumentPosition};
+pub use document::{
+    Document, DocumentCell, DocumentPosition, DocumentRow, DocumentSettings, LineOverflow,
+};

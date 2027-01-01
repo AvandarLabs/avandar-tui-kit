@@ -1,0 +1,264 @@
+//! Logical lines to rows.
+
+use std::ops::Range;
+
+use avandar_tui_widgets::style::{Palette, Role, Theme, WrappedRow, cell_width, wrap_line_to_rows};
+use ratatui::layout::Alignment;
+use ratatui::text::{Line, Span};
+use unicode_segmentation::UnicodeSegmentation;
+
+use super::line_map::{PreparedLine, PreparedSource};
+use super::logical_line::LogicalLine;
+use super::row::{DocumentRow, RowBuilder, RowPlace, to_columns};
+use super::settings::{DocumentSettings, LineOverflow};
+
+/// What decides how lines become rows, besides the lines.
+#[derive(Clone, Copy)]
+pub struct LayoutRules<'a> {
+    /// The width of the view.
+    pub width: u16,
+    /// The styles.
+    pub theme: &'a Theme,
+    /// Which lines wrap.
+    pub settings: &'a DocumentSettings,
+}
+
+/// The rows of `line`, which is number `document_line`. None without a width.
+pub fn lay_out_line(
+    line: &LogicalLine,
+    document_line: usize,
+    rules: LayoutRules<'_>,
+) -> Vec<DocumentRow> {
+    if rules.width == 0 {
+        return Vec::new();
+    }
+    let prepared = PreparedLine::from_logical_line(line, rules.theme);
+    let row_width = match rules.settings.text_overflow {
+        LineOverflow::Wrap => rules.width,
+        LineOverflow::Scroll => u16::MAX,
+    };
+    let end = line.text.len();
+    let part = LinePart {
+        range: 0..end,
+        next_start: end,
+        is_last: true,
+        is_border: false,
+    };
+    WrappedLine {
+        line,
+        document_line,
+        row_width,
+        view_width: rules.width,
+        theme: rules.theme,
+    }
+    .to_rows(prepared, &part)
+}
+
+/// `line` as it is, for output that is not a screen.
+pub fn to_natural_lines(line: &LogicalLine, theme: &Theme) -> Vec<Line<'static>> {
+    let mut spans: Vec<Span<'static>> = line
+        .prefix
+        .iter()
+        .map(|part| Span::styled(part.text.clone(), theme.style(Role::Muted)))
+        .collect();
+    for piece in &line.pieces {
+        let text = &line.text[piece.range.clone()];
+        let is_marked = piece.style.is_code && theme.palette() == Palette::NoColor;
+        let text = if is_marked {
+            format!("`{text}`")
+        } else {
+            text.to_owned()
+        };
+        spans.push(Span::styled(text, piece.style.to_style(theme)));
+    }
+    let mut natural_line = Line::from(spans);
+    natural_line.style = line.style;
+    natural_line.alignment = line.alignment;
+    vec![natural_line]
+}
+
+/// Draws the prefix of `line`, cut so that one cell is left for its text.
+pub fn push_prefix(
+    builder: &mut RowBuilder,
+    line: &LogicalLine,
+    is_first_row: bool,
+    row_width: u16,
+    theme: &Theme,
+) {
+    let style = theme.style(Role::Muted);
+    let limit = u32::from(row_width.saturating_sub(1));
+    let mut offset = 0;
+    for part in &line.prefix {
+        for (start, cluster) in part.text.grapheme_indices(true) {
+            let num_cells = cell_width(cluster);
+            if builder.num_cells() + to_columns(num_cells) > limit {
+                break;
+            }
+            let source = offset + start..offset + start + cluster.len();
+            match (is_first_row, part) {
+                (true, part) if part.is_text => builder.push_whole(cluster, source, style),
+                (false, part) if !part.is_repeated => {
+                    builder.push_added(" ".repeat(num_cells), style);
+                }
+                _ => builder.push_added(cluster, style),
+            }
+        }
+        if part.is_text {
+            offset += part.text.len();
+        }
+    }
+    builder.end_prefix();
+}
+
+/// A line on its way through the wrapper.
+pub struct WrappedLine<'a> {
+    /// The line, for its prefix.
+    pub line: &'a LogicalLine,
+    /// Its number.
+    pub document_line: usize,
+    /// The most cells of a row.
+    pub row_width: u16,
+    /// The width of the view, which an aligned row is placed in.
+    pub view_width: u16,
+    /// The styles.
+    pub theme: &'a Theme,
+}
+
+/// The part of a line's text that is wrapped by itself, such as a table cell.
+pub struct LinePart {
+    /// Its bytes.
+    pub range: Range<usize>,
+    /// Where the line's text goes on after it.
+    pub next_start: usize,
+    /// Whether the line ends with it.
+    pub is_last: bool,
+    /// Whether its rows say nothing, as an empty cell's do.
+    pub is_border: bool,
+}
+
+impl WrappedLine<'_> {
+    /// The rows of `part`, which `prepared` holds, each after the line's
+    /// prefix.
+    pub fn to_rows(&self, mut prepared: PreparedLine, part: &LinePart) -> Vec<DocumentRow> {
+        let prepared_line = prepared.take_line();
+        let mut prefix = RowBuilder::default();
+        push_prefix(&mut prefix, self.line, true, self.row_width, self.theme);
+        let prefix_cells = u16::try_from(prefix.num_cells()).unwrap_or(u16::MAX);
+        let wrapped_rows = wrap_line_to_rows(&prepared_line, self.row_width - prefix_cells);
+        let num_rows = wrapped_rows.len();
+        let mut rows = Vec::with_capacity(num_rows);
+        let mut start = part.range.start;
+        for (index, wrapped) in wrapped_rows.into_iter().enumerate() {
+            let is_last = index + 1 == num_rows;
+            let next_start = if is_last {
+                None
+            } else {
+                prepared.source_start_from(wrapped.next_start())
+            };
+            let next_start = next_start.unwrap_or(part.next_start);
+            let end = prepared
+                .to_source(wrapped.source_range())
+                .map_or(start, |source| source.end);
+            let builder = self.build_row(&prepared, wrapped, index == 0 && start == 0);
+            rows.push(builder.build(RowPlace {
+                document_line: self.document_line,
+                is_wrapped: !(is_last && part.is_last),
+                is_border: part.is_border,
+                source: start..end,
+                next_start,
+                style: self.line.style,
+            }));
+            start = next_start;
+        }
+        rows
+    }
+
+    fn build_row(
+        &self,
+        prepared: &PreparedLine,
+        wrapped: WrappedRow,
+        is_first_row: bool,
+    ) -> RowBuilder {
+        let mut builder = RowBuilder::default();
+        let text_cells = line_cells(wrapped.line());
+        self.push_alignment(&mut builder, text_cells);
+        push_prefix(
+            &mut builder,
+            self.line,
+            is_first_row,
+            self.row_width,
+            self.theme,
+        );
+        push_wrapped_cells(&mut builder, prepared, &wrapped, text_cells);
+        builder.push_spans(wrapped.into_line().spans);
+        builder
+    }
+
+    /// The blanks before a centered or right-aligned row of `text_cells`.
+    fn push_alignment(&self, builder: &mut RowBuilder, text_cells: u32) {
+        let room = u32::from(self.view_width).saturating_sub(text_cells);
+        let num_blanks = match self.line.alignment {
+            Some(Alignment::Center) => room / 2,
+            Some(Alignment::Right) => room,
+            Some(Alignment::Left) | None => 0,
+        };
+        let num_blanks = usize::try_from(num_blanks).unwrap_or_default();
+        builder.push_added(" ".repeat(num_blanks), self.line.style);
+    }
+}
+
+/// The cells of a line's spans.
+fn line_cells(line: &Line<'_>) -> u32 {
+    let num_cells = line.spans.iter().map(|span| cell_width(&span.content));
+    to_columns(num_cells.sum())
+}
+
+/// Says what each cell of a wrapped row stands for.
+fn push_wrapped_cells(
+    builder: &mut RowBuilder,
+    prepared: &PreparedLine,
+    wrapped: &WrappedRow,
+    num_cells: u32,
+) {
+    let range = wrapped.source_range();
+    if is_one_cell_per_byte(wrapped, &range, num_cells) {
+        push_byte_cells(builder, prepared, range);
+        return;
+    }
+    let num_cells = u16::try_from(num_cells).unwrap_or(u16::MAX);
+    let mut column = 0;
+    while column < num_cells {
+        let character = wrapped.source_at(column);
+        let mut end = column + 1;
+        while end < num_cells && wrapped.source_at(end) == character {
+            end += 1;
+        }
+        match prepared.to_source(character) {
+            Some(source) => builder.push_whole_cells(source, u32::from(end - column)),
+            None => builder.push_added_cells(u32::from(end - column)),
+        }
+        column = end;
+    }
+}
+
+/// Whether a row is printable ASCII, which needs no look at single cells.
+fn is_one_cell_per_byte(wrapped: &WrappedRow, range: &Range<usize>, num_cells: u32) -> bool {
+    to_columns(range.len()) == num_cells
+        && wrapped
+            .line()
+            .spans
+            .iter()
+            .all(|span| span.content.bytes().all(|byte| matches!(byte, b' '..=b'~')))
+}
+
+fn push_byte_cells(builder: &mut RowBuilder, prepared: &PreparedLine, range: Range<usize>) {
+    for source in prepared.sources_in(range) {
+        match source {
+            PreparedSource::Copied(source) => builder.push_byte_cells(source),
+            PreparedSource::Whole { source, num_bytes } => {
+                builder.push_whole_cells(source, to_columns(num_bytes));
+            }
+            PreparedSource::Added(num_bytes) => builder.push_added_cells(to_columns(num_bytes)),
+        }
+    }
+}

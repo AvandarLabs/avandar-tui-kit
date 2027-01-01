@@ -2,13 +2,21 @@
 
 use std::fmt;
 
+use avandar_tui_widgets::style::{Theme, WidthLimit};
 use ratatui::text::Line;
 
+pub mod layout;
+pub mod line_map;
 pub mod logical_line;
+pub mod row;
+pub mod settings;
 pub mod source;
 
+pub use row::{DocumentCell, DocumentRow};
+pub use settings::{DocumentSettings, LineOverflow};
 pub use source::DocumentPosition;
 
+use layout::{LayoutRules, lay_out_line, to_natural_lines};
 use logical_line::LogicalLine;
 
 /// What a view shows. It has no cursor and no scroll position: those belong
@@ -73,6 +81,46 @@ impl Document {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.lines.is_empty()
+    }
+
+    /// Every row, for output that is not a view.
+    ///
+    /// With `Cells`, no row is wider than the limit, so preformatted lines
+    /// wrap here too, and `Cells(0)` gives no rows. `Natural` gives one row
+    /// per line and never rewrites, wraps or truncates.
+    #[must_use]
+    pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>> {
+        let width = match width {
+            WidthLimit::Natural => {
+                let lines = self.lines.iter();
+                return lines
+                    .flat_map(|line| to_natural_lines(line, theme))
+                    .collect();
+            }
+            WidthLimit::Cells(width) => width,
+        };
+        let settings = DocumentSettings {
+            preformatted_overflow: LineOverflow::Wrap,
+            ..DocumentSettings::default()
+        };
+        let rules = LayoutRules {
+            width,
+            theme,
+            settings: &settings,
+        };
+        self.lay_out(rules)
+            .into_iter()
+            .map(|row| row.line().clone())
+            .collect()
+    }
+
+    /// Every row by `rules`.
+    pub(crate) fn lay_out(&self, rules: LayoutRules<'_>) -> Vec<DocumentRow> {
+        self.lines
+            .iter()
+            .enumerate()
+            .flat_map(|(index, line)| lay_out_line(line, index, rules))
+            .collect()
     }
 }
 
