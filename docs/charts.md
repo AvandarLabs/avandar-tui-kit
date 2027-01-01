@@ -88,12 +88,19 @@ The gap before a column depends on the column before it in the table and not on
 screen, so a column looks the same at every place of the window.
 
 Column widths come from headings and minimums on a screen, since a width that
-follows the cells would jump while scrolling. The label column always fits its
-longest label. In print the columns follow the cells too, because nothing is
-cut there.
+follows the cells would jump while scrolling. The label column is as wide as
+its longest label, its heading or its minimum width. On a screen narrower than
+that the row is cut and no other column shows. In print the columns follow the
+cells too, because nothing is cut there.
 
 Notes scroll with the rows and are drawn at the left, whatever their alignment.
 The printed table leaves them out.
+
+A panel too short for every heading row and a row of data drops the subgroup
+headings first, then the group headings, then the column headings.
+`split_table_and_chart` shares a panel between a table and the chart below it:
+the chart keeps a share of the height, the table takes the rows it needs of the
+rest, and the chart gets what is left over.
 
 ## When a chart cannot draw
 

@@ -176,7 +176,9 @@ for height in 0..=12 {
 
 What a command prints to a file or a pipe. `WidthLimit::Natural` cuts nothing
 and passes the app's text through unchanged, so use it only there. For output to
-a terminal, pass `WidthLimit::Cells(width)` instead.
+a terminal, pass `WidthLimit::Cells(width)` instead. The sparkline follows the
+9 cells of `Trend:   `, so its limit is `WidthLimit::Cells(width - 9)`, with
+`saturating_sub` for a very narrow terminal.
 
 ```rust
 use avandar_tui_charts::{BarChart, BarRow, build_sparkline, number_to_text};
