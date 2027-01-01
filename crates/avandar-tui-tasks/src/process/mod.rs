@@ -10,6 +10,7 @@ mod fake;
 mod group;
 mod keeper;
 mod output;
+mod run;
 mod settings;
 mod streams;
 
@@ -26,6 +27,7 @@ use std::{
 
 pub use error::{ProcessError, ProcessesLeft};
 pub use output::{ProcessLine, ProcessOutput, ProcessReport, ProcessStatus, ProcessStream};
+pub use run::run_process;
 pub use settings::{OutputOverflow, ProcessInput, ProcessSettings, StreamMode};
 
 use board::Board;

@@ -12,8 +12,8 @@ use std::{
 };
 
 use avandar_tui_tasks::{
-    OutputOverflow, Process, ProcessError, ProcessInput, ProcessLine, ProcessOutput,
-    ProcessSettings, ProcessStatus, ProcessStream, StreamMode,
+    CancelToken, OutputOverflow, Process, ProcessError, ProcessInput, ProcessLine, ProcessOutput,
+    ProcessSettings, ProcessStatus, ProcessStream, StreamMode, run_process,
 };
 #[cfg(unix)]
 use common::can_start_as_another_user;
@@ -416,4 +416,54 @@ fn a_survivor_of_another_user_is_an_incomplete_cleanup() {
         assert!(started.elapsed() < LONG, "the end was not noticed");
         thread::yield_now();
     }
+}
+
+#[test]
+fn a_run_on_this_thread_returns_its_result() {
+    let command = fixture(&["write", "to output", "to error"]);
+
+    let output = run_process(command, patient(), &CancelToken::new()).unwrap();
+
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"to output");
+    assert_eq!(output.stderr, b"to error");
+}
+
+#[test]
+fn a_run_on_this_thread_can_be_cancelled_from_another() {
+    let listener = Listener::new();
+    let command = fixture(&["parent", &listener.address(), "loud"]);
+    let cancel = CancelToken::new();
+    let run_cancel = cancel.clone();
+    let run = thread::spawn(move || run_process(command, patient(), &run_cancel));
+    let mut family = Family::accept(&listener);
+
+    cancel.cancel();
+
+    let error = run.join().unwrap().unwrap_err();
+    assert!(matches!(error, ProcessError::Cancelled));
+    family.wait_until_gone();
+}
+
+#[test]
+fn a_run_cancelled_before_its_start_starts_nothing() {
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let command = Command::new("avandar-tui-tasks-no-such-program");
+
+    let error = run_process(command, patient(), &cancel).unwrap_err();
+
+    assert!(matches!(error, ProcessError::Cancelled));
+}
+
+#[test]
+fn a_run_on_this_thread_reads_the_clock_itself() {
+    let listener = Listener::new();
+    let command = fixture(&["hold", &listener.address(), "child"]);
+    let mut settings = patient();
+    settings.timeout = Some(Duration::from_millis(1));
+
+    let error = run_process(command, settings, &CancelToken::new()).unwrap_err();
+
+    assert!(matches!(error, ProcessError::TimedOut { .. }));
 }
