@@ -1,8 +1,9 @@
 //! Keyboard flags, and whether pastes and focus are reported.
 //!
-//! The guard uses these, and so does an app that owns its modes itself. Each
-//! writes one sequence and flushes. One that a platform does not have writes
-//! nothing.
+//! An app that owns its modes itself uses these, and the guard uses those for
+//! pastes and focus. Each writes one sequence, flushes, and reports a failure of
+//! either. One that a platform does not have writes nothing. The guard pushes and
+//! pops the keyboard flags itself, and ignores a failure of the flush alone.
 
 #![cfg_attr(
     windows,

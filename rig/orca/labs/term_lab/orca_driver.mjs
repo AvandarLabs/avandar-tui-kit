@@ -22,8 +22,8 @@ function createActions(session) {
 const NOT_THERE_YET = /no rendered screen|capture-pane/;
 
 /**
- * A run with no `ready` record is looked at right away. Until there is a screen,
- * nothing is seen, so the caller looks again.
+ * A run with no `ready` record is first looked at after `supervised`. While a
+ * read finds no screen, nothing is seen, so the caller looks again.
  */
 async function readRowsSeen(session) {
   try {

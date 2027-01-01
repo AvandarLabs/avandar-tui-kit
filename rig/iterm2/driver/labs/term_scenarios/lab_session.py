@@ -113,7 +113,7 @@ class LabSession:
             try:
                 rows = read_tmux_rows(self.context.vm, self.session)
             except DriverRuntimeError as read_error:
-                # A run with no 'ready' record is looked at while tmux still starts.
+                # No screen to capture: look again. A run with no 'ready' record is first looked at after 'supervised'.
                 last_error = read_error
                 return None
             self.looks[name] = {"rows": rows, "terminalState": None, "paneFlags": None}
