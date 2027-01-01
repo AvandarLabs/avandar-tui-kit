@@ -185,7 +185,9 @@ impl RecordTable {
 
     fn label_values(&self, row: &[String]) -> Vec<String> {
         match (self.stacked_labels, row) {
-            (StackedLabels::FirstColumn, [name, value]) => vec![format!("{name}: {value}")],
+            (StackedLabels::FirstColumn, [name, value]) if self.headers.len() >= 2 => {
+                vec![format!("{name}: {value}")]
+            }
             (StackedLabels::FirstColumn | StackedLabels::Headers, _) => {
                 let labelled = self.headers.iter().zip(row);
                 labelled
@@ -221,6 +223,10 @@ fn build_row(cells: &[String], widths: &[usize]) -> String {
         row.push(' ');
         row.push_str(&pad_to_width(cell, *width, HorizontalAlignment::Left));
         row.push(' ');
+        row.push(VERTICAL_LINE);
+    }
+    // A box without columns still has two ends, as its borders do.
+    if widths.is_empty() {
         row.push(VERTICAL_LINE);
     }
     row
