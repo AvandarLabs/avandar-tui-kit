@@ -108,7 +108,10 @@ fn a_tight_area_keeps_its_gap_with_the_primary_on_either_side() {
                 };
                 assert_eq!(start.left(), 7);
                 assert_eq!(end.right(), 7 + width);
-                assert_eq!(end.left() - start.right(), gutter.min(width.saturating_sub(2)));
+                assert_eq!(
+                    end.left() - start.right(),
+                    gutter.min(width.saturating_sub(2))
+                );
             }
         }
     }
