@@ -31,6 +31,7 @@ pub mod plot;
 mod row;
 pub mod sparkline;
 pub mod stripes;
+pub mod table;
 pub mod widget;
 
 pub use avandar_tui_widgets::style::theme::Paint;
@@ -47,6 +48,7 @@ pub use stripes::{
     StripeCell, StripeChart, StripeGlyph, StripeMark, StripeRow, StripeSettings, StripeSpan,
     StripeTick, rasterize_stripe,
 };
+pub use table::{RecordTable, StackedLabels};
 pub use widget::ChartWidget;
 
 /// Compiles the README's example.

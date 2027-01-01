@@ -14,6 +14,14 @@ pub const VERTICAL_EIGHTHS: [char; 8] = [
 /// A vertical line: the sides of a strip and the edge of a scale.
 pub const VERTICAL_LINE: char = '\u{2502}';
 
+/// A horizontal line: the top, the bottom and the header rule of a box.
+pub const HORIZONTAL_LINE: char = '\u{2500}';
+
+/// The left end, the crossings and the right end of a box's three rules.
+pub const BOX_TOP: [char; 3] = ['\u{250C}', '\u{252C}', '\u{2510}'];
+pub const BOX_MIDDLE: [char; 3] = ['\u{251C}', '\u{253C}', '\u{2524}'];
+pub const BOX_BOTTOM: [char; 3] = ['\u{2514}', '\u{2534}', '\u{2518}'];
+
 /// One cell of an average.
 pub const AVERAGE_DOT: char = '\u{B7}';
 

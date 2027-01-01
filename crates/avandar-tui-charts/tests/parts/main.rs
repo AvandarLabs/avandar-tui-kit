@@ -6,6 +6,7 @@ mod columns;
 mod format;
 mod plot;
 mod plot_width;
+mod record_table;
 mod smooth_curve;
 mod sparkline;
 mod stripe_chart;
