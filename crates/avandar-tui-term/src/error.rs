@@ -18,6 +18,21 @@ pub enum TermError {
         /// pipe.
         source: Option<io::Error>,
     },
+    /// Reading an event failed.
+    Read {
+        /// Why it failed.
+        source: io::Error,
+    },
+    /// Writing a query or a mode failed.
+    Write {
+        /// Why it failed.
+        source: io::Error,
+    },
+    /// This platform has no way to do it.
+    Unsupported {
+        /// What was asked for, as a phrase.
+        what: &'static str,
+    },
 }
 
 impl fmt::Display for TermError {
@@ -28,6 +43,9 @@ impl fmt::Display for TermError {
                 ScreenChoice::Stderr => "Standard error is not a terminal",
                 ScreenChoice::ControllingTerminal => "There is no controlling terminal",
             }),
+            Self::Read { .. } => formatter.write_str("Could not read from the terminal"),
+            Self::Write { .. } => formatter.write_str("Could not write to the terminal"),
+            Self::Unsupported { what } => write!(formatter, "This platform has no {what}"),
         }
     }
 }
@@ -38,6 +56,8 @@ impl Error for TermError {
             Self::NoTerminal { source, .. } => {
                 source.as_ref().map(|error| error as &(dyn Error + 'static))
             }
+            Self::Read { source } | Self::Write { source } => Some(source),
+            Self::Unsupported { .. } => None,
         }
     }
 }
@@ -64,6 +84,27 @@ mod tests {
                 },
                 "There is no controlling terminal",
                 Some("no device"),
+            ),
+            (
+                TermError::Read {
+                    source: io::Error::other("closed"),
+                },
+                "Could not read from the terminal",
+                Some("closed"),
+            ),
+            (
+                TermError::Write {
+                    source: io::Error::other("closed"),
+                },
+                "Could not write to the terminal",
+                Some("closed"),
+            ),
+            (
+                TermError::Unsupported {
+                    what: "keyboard flags",
+                },
+                "This platform has no keyboard flags",
+                None,
             ),
         ];
         for (error, message, cause) in cases {
