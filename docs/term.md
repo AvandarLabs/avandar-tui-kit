@@ -174,6 +174,10 @@ good. A process uses that or this guard, never both.
   with `exit` calls `restore` first. A build with `panic = "abort"` restores
   from the hook, so only for the thread that owns the terminal.
 - Two processes that share a terminal do not know of each other.
+- On Windows, use raw mode from the guard or have the app manage it around the
+  guard. crossterm saves the console input mode the first time mouse capture
+  starts in the process; if it saved a raw mode, a later mouse-only guard can
+  leave echo and line input off.
 - If undoing a step panics during a drop, the message prints before the alternate
   screen is left, so it may not be visible afterwards.
 - If another thread is inside `is_active`, `report` or `set_paste_enabled` at the

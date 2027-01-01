@@ -23,6 +23,11 @@ pub enum TerminalStep {
     /// Keys that share a byte become different keys.
     KeyboardFlags,
     /// Clicks, drags and the wheel are events, set by `ratatui-mouse`.
+    ///
+    /// On Windows, use raw mode from the guard or have the app manage it around
+    /// the guard. crossterm saves the console input mode the first time mouse
+    /// capture starts in the process; if it saved a raw mode, a later
+    /// mouse-only guard can leave echo and line input off.
     #[cfg(feature = "mouse")]
     Mouse,
     /// The app's own, from [`TerminalSettings::with_app_step`].
