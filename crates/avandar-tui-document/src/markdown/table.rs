@@ -34,8 +34,8 @@ pub const GLYPHS: [&[&str]; 4] = [&TOP, &MIDDLE, &BOTTOM, &[SIDE, CUT]];
 pub struct Table {
     /// Where the text of each column stands.
     pub alignments: Vec<Alignment>,
-    /// The cells of the header.
-    pub header: Vec<String>,
+    /// The header of each column, cut to the length of a label.
+    pub labels: Vec<String>,
     /// How many rows there are, the header included.
     pub num_rows: usize,
     /// The widest cell of each column as it is.
@@ -51,7 +51,7 @@ pub struct TableRow {
     pub table: Arc<Table>,
     /// Its number. The header is 0.
     pub index: usize,
-    /// Where each cell is in the line's text.
+    /// Where each cell the row has is in the line's text.
     pub cells: Vec<Range<usize>>,
 }
 
@@ -150,10 +150,12 @@ impl TableRowLayout<'_> {
             rows.push(self.lay_out_border(MIDDLE, widths, 0, true));
         }
         let is_last = self.row.is_last();
-        rows.push(self.lay_out_cells(widths, rows.is_empty()).build(RowPlace {
+        let cells = self.lay_out_cells(widths, rows.is_empty());
+        let is_border = !cells.has_text();
+        rows.push(cells.build(RowPlace {
             document_line: self.document_line,
             is_wrapped: is_last,
-            is_border: self.row.cells.iter().all(Range::is_empty),
+            is_border,
             source: 0..end,
             next_start: end,
             ..RowPlace::default()
@@ -195,16 +197,20 @@ impl TableRowLayout<'_> {
         let border = self.theme.style(Role::Muted);
         let mut builder = self.start_row(is_first_row);
         builder.push_added(SIDE, border);
-        let cells = self.row.cells.iter().zip(widths);
-        for ((cell, width), alignment) in cells.zip(&self.row.table.alignments) {
-            let num_blanks = width.saturating_sub(self.cell_cells(cell, *width));
+        let columns = widths.iter().zip(&self.row.table.alignments);
+        for (column, (width, alignment)) in columns.enumerate() {
+            let cell = self.row.cells.get(column);
+            let num_cells = cell.map_or(0, |cell| self.cell_cells(cell, *width));
+            let num_blanks = width.saturating_sub(num_cells);
             let num_left = match alignment {
                 Alignment::Right => num_blanks,
                 Alignment::Center => num_blanks / 2,
                 Alignment::Left => 0,
             };
             builder.push_added(" ".repeat(usize::from(num_left) + 1), Style::new());
-            self.push_cell(&mut builder, cell, *width);
+            if let Some(cell) = cell {
+                self.push_cell(&mut builder, cell, *width);
+            }
             let num_right = usize::from(num_blanks - num_left) + 1;
             builder.push_added(" ".repeat(num_right), Style::new());
             builder.push_added(SIDE, border);
@@ -281,8 +287,8 @@ impl TableRowLayout<'_> {
             if self.row.is_header() {
                 prepared.push_copied(text, cell.start, heading);
             } else {
-                let header = &self.row.table.header[column];
-                prepared.push_added(&format!("{header}: "), heading);
+                let label = &self.row.table.labels[column];
+                prepared.push_added(&format!("{label}: "), heading);
                 prepared.push_copied(text, cell.start, Style::new());
             }
             let following = self.row.cells.get(column + 1);

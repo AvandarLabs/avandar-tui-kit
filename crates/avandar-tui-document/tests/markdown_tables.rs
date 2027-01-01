@@ -331,3 +331,60 @@ fn a_tab_or_a_break_in_a_cell_keeps_the_grid() {
     let widths: Vec<_> = rows.iter().map(|row| cell_width(row)).collect();
     assert!(widths.iter().all(|width| *width == widths[0]), "{rows:?}");
 }
+
+#[test]
+fn cells_a_row_does_not_have_take_no_lines() {
+    let header = "|h".repeat(64);
+    let rule = "|-".repeat(64);
+    let markdown = format!("{header}|\n{rule}|\n{}", "|b\n".repeat(50));
+    let state = create_table(&markdown, 20);
+    assert!(state.rows().len() <= 200, "{}", state.rows().len());
+    assert_eq!(state.document().line_text(1), Some("b"));
+    // A written empty cell keeps its line.
+    let written = "| a | b | c |\n|-|-|-|\n|y||\r\n| z |   |";
+    assert_eq!(
+        rows(written, 6),
+        ["a: y", "b: ", "", "a: z", "b: "]
+    );
+    assert_eq!(rows(written, 20)[3], "│ y │   │   │");
+}
+
+#[test]
+fn a_long_header_is_cut_in_each_label() {
+    let name = "x".repeat(5000);
+    let markdown = format!("| {name} | b |\n|-|-|\n| 1 | 2 |\n| 3 | 4 |");
+    let state = create_table(&markdown, 6);
+    assert!(state.rows().len() <= 20, "{}", state.rows().len());
+    let shown = drawn_rows(&state).concat();
+    let expected = format!("{}:", truncate_to_width(&name, 32));
+    assert!(shown.replace(' ', "").contains(&expected), "{shown}");
+}
+
+#[test]
+fn a_cursor_passes_over_a_row_that_draws_no_character() {
+    for (markdown, width) in [
+        ("| a |\n|-|\n| &#8203; |\n| b |", 20),
+        ("| a | b |\n|-|-|\n| &#8203; | c |", 6),
+    ] {
+        let mut state = create_table(markdown, width);
+        for _ in 0..state.rows().len() {
+            let _ = state.apply(DocumentMotion::Down(1));
+            let place = state.cursor_cell().unwrap();
+            let row = &state.rows()[place.row];
+            assert!(row.source_at(place.column).is_some(), "{markdown:?} {place:?}");
+        }
+    }
+}
+
+#[test]
+fn stacked_cells_point_at_their_own_text() {
+    let state = create_table("| Id | Name |\n|-|-|\n| 1 | alpha beta |", 6);
+    assert_eq!(drawn_rows(&state), ["Id: 1", "Name:", "alpha", "beta"]);
+    assert_eq!(state.document().line_text(1), Some("1\talpha beta"));
+    let rows = state.rows();
+    assert_eq!(rows[0].source_at(0), None);
+    assert_eq!(rows[0].source_at(4), Some(0..1));
+    assert!((0..5).all(|column| rows[1].source_at(column).is_none()));
+    assert_eq!(rows[2].source_at(0), Some(2..3));
+    assert_eq!(rows[3].source_at(0), Some(8..9));
+}

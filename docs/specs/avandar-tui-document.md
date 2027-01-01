@@ -786,16 +786,20 @@ CommonMark plus tables, strikethrough and task lists.
 | Strong, emphasis, strikethrough | Its text | bold, italic, crossed out, added to what surrounds it |
 | Inline code | Its text, with its backticks when the palette is `NoColor` | `Info` |
 | Code block | Each line indented by two cells, blank lines kept. Preformatted. | `Info` |
-| Unordered item | `• ` and its text, two more cells per level, up to 32 levels | the marker is `Muted` |
+| Unordered item | `• ` and its text, two more cells per level | the marker is `Muted` |
 | Ordered item | `3. ` counting from the list's own start | the marker is `Muted` |
 | Task item | `[x] ` or `[ ] ` after the marker | the marker is `Muted` |
-| Block quote | `│ ` before every row, once per level, up to 32 levels | the bar is `Muted` |
+| Block quote | `│ ` before every row, once per level | the bar is `Muted` |
 | Link | Its text, and its address when the setting asks | `Accent`, underlined |
 | Image | Its alternative text | `Muted` |
 | Rule | `─` across the width, or three with `Natural` | `Muted` |
 | Table | See below | the border is `Muted`, the header is `Heading` |
 | Soft break, hard break | A space, a new row | |
 | Raw HTML | Not drawn. The rustdoc says so. | |
+
+At most 32 levels of quotes and lists are drawn. Deeper ones are drawn at
+level 32, with their text and markers. A heading that starts a quote or a list
+item adds no blank row before it.
 
 No meaning rests on color alone: headings differ by modifier, links are
 underlined, and code is indented or keeps its backticks.
@@ -811,7 +815,10 @@ Tables:
   on the right.
 - A width too small for one cell per column turns each body row into
   `Header: value` lines, wrapped, with a blank row between them. No row is
-  ever wider than the limit.
+  ever wider than the limit. The header in a label is cut to 32 cells with
+  `truncate_to_width`.
+- A cell that a row does not have is blank in the grid, has no line when the
+  table is stacked and adds no tab to the line's text.
 
 **Glyphs.** This crate draws `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼ • …`. All thirteen
 measured one cell in every configuration by `m4-style`. Check each with

@@ -215,11 +215,10 @@ impl WrappedLine<'_> {
             };
             // A break inside a tab finds the tab again on the next row.
             let next_start = next_start.unwrap_or(part.next_start).max(end);
-            // A row of a text that draws added signs alone, such as a
-            // wrapped label or a lone backtick, says nothing: a cursor there
-            // would be shown on the next row.
-            let says_nothing = start == end && !part.range.is_empty();
             let builder = self.build_row(&prepared, wrapped, start, is_first_row);
+            // A row of a text that draws added signs alone, such as a wrapped
+            // label or a lone backtick, says nothing: a cursor passes over it.
+            let says_nothing = !part.range.is_empty() && builder.is_signs_only();
             rows.push(builder.build(RowPlace {
                 document_line: self.document_line,
                 is_wrapped: !(is_last && part.is_last),

@@ -1,5 +1,7 @@
 //! The parser's events to logical lines.
 
+use std::ops::Range;
+
 use avandar_tui_widgets::style::Role;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use ratatui::style::Modifier;
@@ -18,8 +20,8 @@ pub fn markdown_to_logical_lines(markdown: &str, settings: MarkdownSettings) -> 
         settings,
         ..Renderer::default()
     };
-    for event in Parser::new_ext(markdown, options) {
-        renderer.read(event);
+    for (event, source) in Parser::new_ext(markdown, options).into_offset_iter() {
+        renderer.read(event, &source);
     }
     renderer.finish_line();
     renderer.lines
@@ -46,10 +48,10 @@ struct Renderer {
 }
 
 impl Renderer {
-    fn read(&mut self, event: Event<'_>) {
+    fn read(&mut self, event: Event<'_>, source: &Range<usize>) {
         match event {
-            Event::Start(tag) => self.open(tag),
-            Event::End(tag) => self.close(tag),
+            Event::Start(tag) => self.open(tag, source),
+            Event::End(tag) => self.close(tag, source),
             Event::Text(text) => match &mut self.code {
                 Some(code) => code.push_str(&text),
                 None => self.push_text(&text, self.styles.current()),
@@ -66,7 +68,7 @@ impl Renderer {
         }
     }
 
-    fn open(&mut self, tag: Tag<'_>) {
+    fn open(&mut self, tag: Tag<'_>, source: &Range<usize>) {
         match tag {
             Tag::Emphasis => self.styles.push(None, Modifier::ITALIC),
             Tag::Strong => self.styles.push(None, Modifier::BOLD),
@@ -78,7 +80,7 @@ impl Renderer {
             }
             Tag::TableHead | Tag::TableRow => {
                 if let Some(table) = &mut self.table {
-                    table.start_row();
+                    table.start_row(source.end);
                 }
             }
             block => self.open_block(block),
@@ -123,7 +125,7 @@ impl Renderer {
         }
     }
 
-    fn close(&mut self, tag: TagEnd) {
+    fn close(&mut self, tag: TagEnd, source: &Range<usize>) {
         match tag {
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Image => {
                 self.styles.pop();
@@ -131,7 +133,7 @@ impl Renderer {
             TagEnd::Link => self.close_link(),
             TagEnd::TableCell => {
                 if let Some(table) = &mut self.table {
-                    table.finish_cell();
+                    table.finish_cell(source);
                 }
             }
             block => self.close_block(block),

@@ -311,6 +311,16 @@ impl RowBuilder {
         self.text_column = self.num_cells;
     }
 
+    /// Whether a cell stands for text.
+    pub fn has_text(&self) -> bool {
+        self.runs.iter().any(|run| !matches!(run, CellRun::Added(_)))
+    }
+
+    /// Whether cells were added after the prefix and none stands for text.
+    pub fn is_signs_only(&self) -> bool {
+        !self.has_text() && self.num_cells > self.text_column
+    }
+
     /// The cells pushed so far.
     pub const fn num_cells(&self) -> u32 {
         self.num_cells

@@ -30,7 +30,9 @@ impl Document {
     /// Markdown, read once here and laid out when a width is known.
     ///
     /// CommonMark with tables, strikethrough and task lists. Raw HTML is not
-    /// shown. Quotes and lists nest at most 32 levels deep on screen: levels
+    /// shown. A table cell is one row of plain text, and a cell too wide for
+    /// its column is cut. A table too narrow for its columns becomes
+    /// `Header: value` lines, with each header cut to 32 cells. Quotes and lists nest at most 32 levels deep on screen: levels
     /// past 32 are drawn at level 32, with their text and markers.
     pub fn from_markdown(markdown: impl Into<String>, settings: MarkdownSettings) -> Self {
         let source = markdown.into();

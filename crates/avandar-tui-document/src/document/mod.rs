@@ -103,7 +103,8 @@ impl Document {
     ///
     /// With `Cells`, no row is wider than the limit, so preformatted lines
     /// wrap here too, and `Cells(0)` gives no rows. `Natural` gives one row
-    /// per line and never rewrites, wraps or truncates.
+    /// per line, and a table's borders, and never rewrites, wraps or
+    /// truncates. A table's rows are all padded to its widest cells.
     #[must_use]
     pub fn to_lines(&self, width: WidthLimit, theme: &Theme) -> Vec<Line<'static>> {
         let width = match width {
