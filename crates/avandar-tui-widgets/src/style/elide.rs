@@ -62,21 +62,28 @@ fn elide_middle(path: &str, width: usize) -> Option<String> {
         .skip(1)
         .find(|(_, character)| *character == '/')?;
     let head = &path[..first_end];
-    let starts: Vec<usize> = path
-        .trim_end_matches('/')
-        .match_indices('/')
-        .map(|(position, _)| position + 1)
-        .filter(|&start| start > first_end + 1)
-        .collect();
     let room = width.checked_sub(cell_width(head) + cell_width("/…/"))?;
-    let tail = starts
-        .iter()
-        .map(|&start| &path[start..])
-        .find(|tail| cell_width(tail) <= room)
-        .map(str::to_owned);
-    let tail = match tail {
-        Some(tail) => tail,
-        None => truncate_last_part(&path[*starts.last()?..], room)?,
+    // Where a part after the first starts, from the last one back.
+    let starts = path
+        .trim_end_matches('/')
+        .rmatch_indices('/')
+        .map(|(position, _)| position + 1)
+        .take_while(|&start| start > first_end + 1);
+    // Each part is measured once, with the slashes after it.
+    let (mut tail_start, mut last_start) = (path.len(), None);
+    let mut used = 0;
+    for start in starts {
+        last_start.get_or_insert(start);
+        used += cell_width(&path[start..tail_start]);
+        if used > room {
+            break;
+        }
+        tail_start = start;
+    }
+    let tail = if tail_start < path.len() {
+        path[tail_start..].to_owned()
+    } else {
+        truncate_last_part(&path[last_start?..], room)?
     };
     Some(format!("{head}/{ELLIPSIS}/{tail}"))
 }

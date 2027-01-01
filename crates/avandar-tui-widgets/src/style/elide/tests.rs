@@ -74,3 +74,25 @@ fn nothing_is_ever_wider_than_asked() {
         }
     }
 }
+
+#[test]
+fn the_end_of_a_path_is_kept_whatever_its_slashes_and_widths() {
+    let cases = [
+        ("/usr/local/share/doc", 19, "/usr/…/share/doc"),
+        ("/usr/local/share/doc", 13, "/usr/…/doc"),
+        ("usr/local/share/doc/", 17, "usr/…/share/doc/"),
+        ("usr/local/share/doc///", 12, "usr/…/doc///"),
+        ("usr//local//share//doc", 17, "usr/…//share//doc"),
+        ("usr//local//share//doc", 11, "usr/…//doc"),
+        ("usr//local//share//doc", 9, "usr/…/doc"),
+        ("usr//local//share//doc", 8, "usr/…/d…"),
+        ("a/\u{6F22}\u{5B57}/\u{6F22}/\u{5B57}", 9, "a/…/漢/字"),
+        ("a/\u{6F22}\u{5B57}/\u{6F22}/\u{5B57}", 8, "a/…/字"),
+        ("ab/cdefgh/\u{6F22}\u{5B57}", 8, "ab/…/漢…"),
+        ("ab/cdefgh/\u{6F22}\u{5B57}", 7, "ab/cde…"),
+        ("a/\u{301}b/\u{301}c/d", 6, "a/…/d"),
+    ];
+    for (path, width, expected) in cases {
+        assert_eq!(elide_directory(path, width), expected, "{path:?} {width}");
+    }
+}
