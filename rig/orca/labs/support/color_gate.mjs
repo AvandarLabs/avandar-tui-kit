@@ -17,7 +17,7 @@ import { appendIntervalMark } from './run_record.mjs';
 // The device attributes query behind it is always answered, and in order.
 const COLOR_QUERY = '\x1b]11;?\x07\x1b[c';
 // All three channels, ended by BEL or ST (ESC backslash).
-const COLOR_REPLY_PATTERN = /\x1b\]11;rgb:[0-9a-f]{1,4}(?:\/[0-9a-f]{1,4}){2}(?:\x07|\x1b\\)/i;
+const COLOR_REPLY_PATTERN = /\x1b\]11;rgb:[0-9a-fA-F]{1,4}(?:\/[0-9a-fA-F]{1,4}){2}(?:\x07|\x1b\\)/;
 const DEVICE_REPLY_PATTERN = /\x1b\[\?[0-9;]*c/;
 
 /**

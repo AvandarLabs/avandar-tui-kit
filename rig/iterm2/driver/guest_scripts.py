@@ -82,7 +82,7 @@ def has_outer_round_trip(tty_fd, deadline, phase):
             reply_buffer += received
             first_unasked += [next_palette_index] * len(received)
             judged_length = 0
-            for reply in re.finditer(rb"\\x1b\\]4;(\\d+);rgb:[0-9a-fA-F/]+(?:\\x07|\\x1b\\\\)", reply_buffer):
+            for reply in re.finditer(rb"\\x1b\\]4;(\\d+);rgb:[0-9a-fA-F]{1,4}(?:/[0-9a-fA-F]{1,4}){2}(?:\\x07|\\x1b\\\\)", reply_buffer):
                 reply_index, judged_length = int(reply.group(1)), reply.end()
                 if reply_index in asked_at and reply_index < first_unasked[reply.start()]:
                     fence_round_trips.append({"phase": phase, "replyIndex": reply_index, "askedIndices": list(asked_at), "askedAt": asked_at[reply_index][0], "repliedAt": replied_at, "askedMonotonic": asked_at[reply_index][1], "repliedMonotonic": replied_monotonic, "reply": reply.group(0).decode("latin1")})

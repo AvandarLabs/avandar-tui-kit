@@ -21,7 +21,7 @@ DECRQM_REPORT_PATTERN = re.compile(r"\x1b\[\?(\d+);(\d+)\$y")
 
 # A complete `OSC 4 ; <index> ; rgb:r/g/b` palette reply, terminator included.
 PALETTE_REPLY_PATTERN = re.compile(
-    r"\x1b\]4;(\d+);rgb:[0-9a-fA-F]+/[0-9a-fA-F]+/[0-9a-fA-F]+(?:\x07|\x1b\\)"
+    r"\x1b\]4;(\d+);rgb:[0-9a-fA-F]{1,4}(?:/[0-9a-fA-F]{1,4}){2}(?:\x07|\x1b\\)"
 )
 
 # Order of the round trips that fence one OSC 52 probe.

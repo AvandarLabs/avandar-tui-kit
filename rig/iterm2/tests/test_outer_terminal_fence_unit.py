@@ -25,7 +25,11 @@ from driver.cli_args import DriverRuntimeError  # noqa: E402
 from driver.guest_scripts import PTY_RUNNER_SCRIPT  # noqa: E402
 from driver.iterm_window import GuestItermSession, SessionLaunchSpec, launch_iterm_session  # noqa: E402
 from driver.interactive_steps import wait_for_session_exit_and_teardown  # noqa: E402
-from driver.wait_helpers import check_fence_round_trips, wait_for_probe_ready  # noqa: E402
+from driver.wait_helpers import (  # noqa: E402
+    PALETTE_REPLY_PATTERN,
+    check_fence_round_trips,
+    wait_for_probe_ready,
+)
 
 # Palette query the runner sends through tmux to the outer terminal.
 PALETTE_QUERY = re.compile(rb"\x1b\]4;(\d+);\?\x1b\\")
@@ -193,6 +197,25 @@ class OuterTerminalFenceTests(unittest.TestCase):
                 self.assertEqual(exit_record["fences"], [])
                 received = "".join(event["bytes"] for event in list_events(exit_record, "reply"))
                 self.assertEqual(received, reply)
+
+    def test_only_three_channels_of_one_to_four_digits_count(self) -> None:
+        values = {"rgb:A/b/FFFF": True, "rgb:abcd/AB/2": True, "rgb:00000/2/3": False,
+                  "rgb:1/2/3/4": False, "rgb:1/2/": False}
+        for terminator in ("\x07", "\x1b\\"):
+            for value, is_counted in values.items():
+                with self.subTest(value=value, terminator=terminator):
+                    terminal = ScriptedTerminal(self.base_dir, 1.0)
+                    terminal.read_through_palette_query()
+                    reply = f"\x1b]4;16;{value}{terminator}"
+                    self.assertEqual(bool(PALETTE_REPLY_PATTERN.fullmatch(reply)), is_counted)
+                    os.write(terminal.terminal_fd, reply.encode())
+                    if is_counted:
+                        for _round_trip in range(2):
+                            terminal.answer(terminal.read_through_palette_query()[1])
+                    _output, exit_record = terminal.read_to_exit()
+                    self.assertEqual(exit_record["exitCode"], 0 if is_counted else 1)
+                    self.assertEqual([trip["replyIndex"] for trip in exit_record["fences"]],
+                                     [16, 17, 18] if is_counted else [])
 
     def test_a_reply_split_across_two_writes_counts_once(self) -> None:
         # Reads of nine bytes split every reply, however the terminal delivers it.

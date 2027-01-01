@@ -246,6 +246,31 @@ for (const [name, colorReply] of INCOMPLETE_COLOR_REPLIES) {
   });
 }
 
+const TERMINATORS = [['BEL', '\x07'], ['ST', '\x1b\\']];
+
+for (const [terminatorName, terminator] of TERMINATORS) {
+  for (const value of ['rgb:A/b/FFFF', 'rgb:abcd/AB/2']) {
+    test(`the gate passes on ${value} ended by ${terminatorName}`, async () => {
+      const wait = startColorWait();
+      wait.receive(`\x1b]11;${value}${terminator}${DEVICE_REPLY}`);
+      await settle();
+      assert.equal(wait.isResolved, true, 'the gate did not pass');
+      assert.equal(wait.numQueries, 1);
+    });
+  }
+  for (const value of ['RGB:1234/ABCD/efe0', 'RgB:f/0/0', 'rgb:00000/2/3', 'rgb:1/2/3/4', 'rgb:1/2/']) {
+    test(`the gate asks again after ${value} ended by ${terminatorName}`, async () => {
+      const wait = startColorWait();
+      wait.receive(`\x1b]11;${value}${terminator}${DEVICE_REPLY}`);
+      await settle();
+      assert.equal(wait.isResolved, false, 'the gate passed');
+      assert.equal(wait.numQueries, 2);
+      wait.receive(`${ST_COLOR_REPLY}${DEVICE_REPLY}`);
+      await wait.done;
+    });
+  }
+}
+
 test('a bad color value is queried again until a complete one arrives', async () => {
   const replies = ['\x1b]11;rgb:zzzz/2727/2e2e\x07', BEL_COLOR_REPLY];
   let listener = null;
