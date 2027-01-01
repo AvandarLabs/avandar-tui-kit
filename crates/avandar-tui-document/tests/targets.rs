@@ -327,3 +327,30 @@ fn an_empty_first_field_names_the_token_shown_under_the_cursor() {
         assert_eq!(token.as_deref(), Some("src/main.rs"), "{width}");
     }
 }
+
+#[test]
+fn a_token_with_whitespace_is_not_a_path() {
+    for token in [
+        "src/my file.rs",
+        r"C:\my docs\a.rs",
+        "foo.rs\tbar.rs",
+        "foo.rs\nbar.rs",
+        "foo.rs\u{2003}bar.rs",
+        "word",
+        "file:///tmp/a.rs",
+    ] {
+        for style in [PathStyle::Posix, PathStyle::Windows] {
+            assert_eq!(Target::from_token(token, style), None, "{token:?}");
+        }
+    }
+    for style in [PathStyle::Posix, PathStyle::Windows] {
+        assert_eq!(
+            Target::from_token("src/main.rs:12:5", style),
+            Some(path_target("src/main.rs", Some(12)))
+        );
+        assert_eq!(
+            Target::from_token("https://example.com", style),
+            Some(url_target("https://example.com"))
+        );
+    }
+}

@@ -56,8 +56,8 @@ impl Target {
     /// path.
     ///
     /// An address is one that [`find_urls`] finds in the token. A path holds a
-    /// `.` or a `/`, or a `\` in the Windows style. A path with spaces is not
-    /// recognized, because a token has none.
+    /// `.` or a `/`, or a `\` in the Windows style. A path with spaces or other
+    /// whitespace is not recognized, because a token has none.
     ///
     /// ```
     /// use avandar_tui_document::{PathStyle, Target};
@@ -80,6 +80,10 @@ impl Target {
             return None;
         }
         let (path, line) = split_line_reference(token, path_style);
+        // The caller may pass a phrase, which is no one path.
+        if path.contains(char::is_whitespace) {
+            return None;
+        }
         let is_like_a_path =
             path.contains(['.', '/']) || (path_style == PathStyle::Windows && path.contains('\\'));
         is_like_a_path.then(|| {

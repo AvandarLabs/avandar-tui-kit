@@ -136,7 +136,7 @@ A token runs between whitespace, without the punctuation around it.
 | Holds an `http` or `https` address | The address |
 | Has any other `scheme://` | Nothing, so an address in a text cannot start the handler of another scheme |
 | Holds a `.` or a `/`, or a `\` in the Windows style | A path, with the line of `:12`, `:L12`, `:L1-L6`, `:12:5`, `:12-20`, `:12:5-9` or `:12:5-13:1` |
-| Anything else | Nothing |
+| Anything else, a path with whitespace included | Nothing |
 
 That rule covers addresses only. A path can name a program, and `SystemOpener`
 runs one: a macOS `.app` or a Windows `.exe`, for example.
