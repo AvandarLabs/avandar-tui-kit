@@ -5048,7 +5048,7 @@ target check to pass. Keep the crate out of the umbrella until then.
   `crates/avandar-tui-kit/Cargo.toml`, `crates/avandar-tui-kit/src/lib.rs`, the
   root `README.md`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `crates/avandar-tui-kit/tests/document.rs`:
 
@@ -5096,14 +5096,14 @@ fn umbrella_markdown_reexport_is_usable() {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-kit --no-default-features --features document`
 
 Expected: FAIL: "the package 'avandar-tui-kit' does not contain this feature:
 document".
 
-- [ ] **Step 3: Add the features, the README and the crate docs**
+- [x] **Step 3: Add the features, the README and the crate docs**
 
 The crate is publishable from here on. Its README says first which parts are thin
 layers over other crates, and its examples are compiled and run as doc tests when
@@ -5389,7 +5389,7 @@ add:
 | [`avandar-tui-document`](crates/avandar-tui-document/README.md) | `document`, `markdown` | Documents with a cursor, markdown, logs that follow their end, and opening the file or address a text names |
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run:
 
@@ -5405,14 +5405,14 @@ umbrella runs both tests in `document.rs` with `document` alone, including
 again and the parser test in `markdown.rs`. No other feature or direct
 dependency may supply the theme in the test.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add Cargo.toml Cargo.lock README.md crates/avandar-tui-document crates/avandar-tui-kit
 git commit -m "feat(document): publish the crate and add it to the umbrella"
 ```
 
-- [ ] **Step 6: Package every publishable crate together**
+- [x] **Step 6: Package every publishable crate together**
 
 Run: `cargo +stable publish --workspace --dry-run`
 

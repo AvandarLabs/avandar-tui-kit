@@ -25,6 +25,11 @@ pub use avandar_tui_tasks as tasks;
 #[cfg(feature = "charts")]
 pub use avandar_tui_charts as charts;
 
+/// Documents, logs and opening what they name. The `markdown` feature adds the
+/// markdown renderer.
+#[cfg(feature = "document")]
+pub use avandar_tui_document as document;
+
 /// Mouse reporting, selection, and pane routing.
 #[cfg(feature = "mouse")]
 pub use ratatui_mouse as mouse;
