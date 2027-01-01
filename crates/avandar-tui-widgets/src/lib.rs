@@ -14,6 +14,7 @@
 struct ReadmeExamples;
 
 mod error;
+pub mod layout;
 pub mod style;
 
 pub use error::WidgetsError;
