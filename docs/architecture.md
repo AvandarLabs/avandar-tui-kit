@@ -17,6 +17,7 @@ CHANGELOG.md            one changelog for the whole workspace
 justfile                one-command entry points for every check and test layer
 crates/
 ├── avandar-tui-charts/ text charts and tables, as rows to draw or to print
+├── avandar-tui-document/  documents with a cursor and scrolling, markdown
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
 ├── avandar-tui-pty/    a child program in a pane: its keys, its screen, its end
 ├── avandar-tui-tasks/  background work: tasks, watchers, debouncers, jobs, child processes
@@ -29,6 +30,7 @@ docs/
 ├── charts.md           charts and tables: rows, scales, plots, browsing a table
 ├── code-walkthroughs/  dated code walkthroughs copied from review-prep
 ├── decisions.md        one section per decision worth remembering
+├── document.md         documents: rows, the way back to the text, cursor, markdown
 ├── inventory/          every extractable UI element in the source apps
 ├── milestones.md       the order the crates are built in, and what ends each
 ├── mouse.md            mouse integration, surfaces, routing, and laboratory contract
@@ -147,7 +149,8 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `ratatui-core` | Buffers, layout and styles for `ratatui-mouse`, which draws no widget. Its types are the ones ratatui re-exports. |
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
 | `crossterm_winapi` | Writes text outside ASCII to the Windows console output, without unsafe code. Windows only, and already in crossterm's own tree. |
-| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, the widgets crate's measuring and wrapping, and the characters a terminal pane finds over several cells; shared with ratatui's dependency tree. |
+| `pulldown-cmark` | The markdown parser, behind the document crate's `markdown` feature, without its command-line and HTML features. |
+| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, the widgets crate's measuring and wrapping, the document crate's cursor, words and copied ranges, and the characters a terminal pane finds over several cells; shared with ratatui's dependency tree. |
 | `vt100` | The emulator behind a terminal pane, and optional mouse surfaces over one, enabled by the mouse crate's `vt100` feature. |
 | `rustix` | Safe Unix system calls: process groups for `avandar-tui-tasks` behind `process`, and terminal reads in the mouse laboratory. |
 | `process-wrap` | Job objects for child processes on Windows, behind `process` in `avandar-tui-tasks`. |
@@ -323,6 +326,26 @@ program to start, the output scanner and the emulator behind `PaneScreen`, and
 
 It is not published and not in the umbrella until a pane can be started, drawn
 and ended.
+
+## avandar-tui-document
+
+The [document building block](document.md) shows plain text, styled lines and
+markdown in one view that scrolls. A `Document` holds text, a `DocumentState`
+the cursor, the scroll position and the rows of the last layout. The app owns
+its loop, its files and its clipboard. Everything drawn keeps a map to the
+text it stands for, and copying goes through that map.
+
+Modules are private and the crate root re-exports the public items. It is not
+published and not in the umbrella until opening files is in it.
+
+| Dependency | Document crate use |
+| --- | --- |
+| `avandar-tui-widgets` | Its `style` module: roles, cell widths, wrapping with its map to the source, truncation and column widths. No feature of it is turned on. |
+| `ratatui` | Styled lines, areas and buffers, with default features disabled. |
+| `crossterm` | The key events a view takes. |
+| `unicode-segmentation` | Whole characters: where the cursor stands, words, and the ends of a copied range. |
+| `pulldown-cmark` | The markdown parser behind feature `markdown`, without its default features. |
+| `ratatui-mouse` | The surface trait that `DocumentSurface` implements, behind feature `mouse`. |
 
 ## Public READMEs and crate docs
 

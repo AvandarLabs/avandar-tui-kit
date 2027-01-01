@@ -42,6 +42,21 @@ grep -c 'pub struct RowWindow' crates/avandar-tui-document/src/row_window.rs   #
 grep -c '`m9a-document-open` removes this line' crates/avandar-tui-document/Cargo.toml   # 1
 ```
 
+Run `cargo test --locked -p avandar-tui-document --all-features` on
+the untouched base. Record the passing tests by suite, including doc tests.
+Keep those tests passing as each task adds the checks listed below.
+Check `rustup target list --installed` for the Windows
+target and `gh workflow view ci.yml` for the hosted workflow. Cross-checking
+on the Mac cannot prove which file Explorer selects on Windows.
+
+Task 4 owns ATK-77 and ATK-82 (MS-9). A whole record keeps the
+leading tab for an empty first cell. A triple click copies one logical
+record through all its wraps. Selecting a generated label or a border
+alone copies nothing. Check these cases against
+[the selection rules](../specs/avandar-tui-document.md#selecting-text)
+before Task 8 removes `publish = false`. PX99 applies PX21 to the same
+source range. A drag across a stack with records starts with the body.
+
 Keep the ATK-37 range contract in the log. Combine raw endpoints first,
 then call `snap_range` once on the source. The mouse surface calls
 `snap_offset` at the two outer ends of the last layout before trimming.
@@ -296,7 +311,8 @@ pub fn find_urls(text: &str) -> Vec<&str>;
 impl DocumentState {
     /// The whitespace-delimited token under the cursor, trimmed as
     /// [`token_at`] trims it. A token broken over two rows is whole, and so
-    /// is one in a table cell that was cut.
+    /// is one in a table cell that was cut. Use the logical position before
+    /// layout and the displayed character when a header is hidden.
     pub fn token_under_cursor(&self) -> Option<&str>;
     /// What the token under the cursor names.
     pub fn target_under_cursor(&self, path_style: PathStyle) -> Option<Target>;
@@ -485,7 +501,8 @@ Paths without a directory of their own start at `crates/avandar-tui-document/`.
 | `src/open/platform.rs` | Create | `Platform`: the only question about the system in this crate |
 | `src/open/text_file.rs` | Create | Whether a file is text |
 | `src/row_window.rs`, `src/document/row.rs` | Change | Rows that come at the end and go at the start |
-| `src/document/state.rs` | Change | `token_under_cursor`, `target_under_cursor` |
+| `src/document/state.rs` | Change | Register selection helpers and recognize a full record when mapping a range |
+| `src/document/state/selection.rs` | Create | Logical and displayed targets, whole-record extents |
 | `src/surface.rs` | Change | A log as something text can be selected in |
 | `src/lib.rs`, `Cargo.toml`, the root `Cargo.toml` | Change | Exports, crate docs, the dependency on `open`, and no more `publish = false` |
 | `README.md` | Create | The crate's page |
@@ -662,7 +679,7 @@ nothing else:
 
 - Create: `src/target/mod.rs`, `src/target/token.rs`,
   `src/target/line_reference.rs`, `src/target/urls.rs`, `src/open/mod.rs`,
-  `src/open/platform.rs`
+  `src/open/platform.rs`, `src/document/state/selection.rs`
 - Change: `src/lib.rs`, `src/document/state.rs`
 - Test: `tests/targets.rs`, `tests/redaction.rs`
 
@@ -842,9 +859,41 @@ fn the_cursor_finds_a_token_that_two_rows_share() {
 }
 
 #[test]
+fn the_logical_cursor_names_a_target_before_layout() {
+    let document = Document::from_text("src/main.rs:12");
+    let state = avandar_tui_document::DocumentState::new(document, avandar_tui_document::DocumentSettings::default());
+    assert_eq!(state.cursor(), Some(common::position(0, 0)));
+    assert_eq!(state.cursor_cell(), None);
+    assert_eq!(state.token_under_cursor(), Some("src/main.rs:12"));
+    assert_eq!(
+        state.target_under_cursor(PathStyle::Posix),
+        Some(path_target("src/main.rs", Some(12)))
+    );
+}
+
+#[test]
 fn a_view_without_a_cursor_has_no_token() {
     let state = common::create_view_without_cursor(Document::from_text("a/b"), 12, 9);
     assert_eq!(state.token_under_cursor(), None);
+    assert_eq!(state.target_under_cursor(PathStyle::Posix), None);
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn a_hidden_header_does_not_open_its_file() {
+    let table = "| src/hidden.rs | B |\n|-|-|\n| src/shown.rs | x |";
+    let document = Document::from_markdown(table, avandar_tui_document::MarkdownSettings::default());
+    let mut state = create_view(document, 40, 10);
+    let saved = state.cursor();
+    for (width, path) in [(40, "src/hidden.rs"), (8, "src/shown.rs"), (40, "src/hidden.rs")] {
+        state.lay_out(ratatui::layout::Size::new(width, 10), &common::dark_theme());
+        assert_eq!(state.cursor(), saved);
+        assert_eq!(state.token_under_cursor(), Some(path));
+        assert_eq!(state.target_under_cursor(PathStyle::Posix), Some(path_target(path, None)));
+    }
+    let empty = "| src/hidden.rs | B |\n|-|-|\n| | |";
+    let document = Document::from_markdown(empty, avandar_tui_document::MarkdownSettings::default());
+    let state = create_view(document, 8, 10);
     assert_eq!(state.target_under_cursor(PathStyle::Posix), None);
 }
 
@@ -1305,38 +1354,60 @@ Create `crates/avandar-tui-document/src/open/mod.rs`:
 pub mod platform;
 ```
 
-In `crates/avandar-tui-document/src/document/state.rs`, replace:
+Before layout the logical cursor is sufficient. Once rows exist, a
+hidden header may borrow a different line's cell. Look up the original
+token at that cell's source offset and leave the saved position intact.
+A layout with no text under the replacement cursor has no target.
+
+In `crates/avandar-tui-document/src/document/state.rs`, after:
 
 ```rust
-use crate::row_window::RowWindow;
+use crate::row_window::{RowWindow, rows_moved};
 ```
 
-with:
+add:
 
 ```rust
-use crate::row_window::RowWindow;
+
+mod selection;
+```
+
+Create `crates/avandar-tui-document/src/document/state/selection.rs`:
+
+```rust
+//! The text under a cursor or a selection in the last layout.
+
+use super::DocumentState;
+use crate::document::DocumentPosition;
 use crate::target::token::token_around;
 use crate::target::{PathStyle, Target};
-```
 
-In `crates/avandar-tui-document/src/document/state.rs`, replace:
-
-```rust
-
-    fn cursor_space(&self) -> CursorSpace<'_> {
-```
-
-with:
-
-```rust
-
+impl DocumentState {
     /// The whitespace-delimited token under the cursor, trimmed as
     /// [`token_at`](crate::token_at) trims it. A token broken over two rows is
-    /// whole, and so is one in a table cell that was cut.
+    /// whole, and so is one in a table cell that was cut. Before layout
+    /// the logical position determines the token. A hidden table header
+    /// gives way to the character shown in its place.
     #[must_use]
     pub fn token_under_cursor(&self) -> Option<&str> {
-        let position = self.cursor()?;
+        let position = self.token_position()?;
         token_around(self.document.line_text(position.line)?, position.offset)
+    }
+
+    /// The saved place, unless the last layout substituted another line.
+    fn token_position(&self) -> Option<DocumentPosition> {
+        let saved = self.cursor()?;
+        if self.layout_key.is_none() {
+            return Some(saved);
+        }
+        let cell = self.cursor_cell()?;
+        let row = self.rows().get(cell.row)?;
+        let line = row.document_line();
+        if line == saved.line {
+            return Some(saved);
+        }
+        let offset = row.source_at(cell.column)?.start;
+        Some(DocumentPosition { line, offset })
     }
 
     /// What the token under the cursor names.
@@ -1344,8 +1415,7 @@ with:
     pub fn target_under_cursor(&self, path_style: PathStyle) -> Option<Target> {
         Target::from_token(self.token_under_cursor()?, path_style)
     }
-
-    fn cursor_space(&self) -> CursorSpace<'_> {
+}
 ```
 
 In `crates/avandar-tui-document/src/lib.rs`, replace:
@@ -1396,7 +1466,7 @@ pub use target::{PathStyle, PathTarget, Target};
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, at least 140 tests, doc tests included. New are 12 in `targets`, 1 in
+Expected: PASS. New are 14 in `targets`, 1 in
 `redaction` and 3 doc tests.
 
 - [ ] **Step 5: Commit**
@@ -2416,7 +2486,7 @@ pub use log::{LogOutcome, LogSettings, LogState};
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, at least 162 tests. New are 17 in `log`, 1 in the crate, 1 in
+Expected: PASS. New are 17 in `log`, 1 in the crate, 1 in
 `rows_as_lines`, 1 in `settings`, 1 in `redaction` and 1 doc test.
 
 - [ ] **Step 5: Commit**
@@ -2426,14 +2496,89 @@ git add crates/avandar-tui-document
 git commit -m "feat(document): show a log that follows its end"
 ```
 
-### Task 4: Selecting in a log
+### Task 4: Select log lines and copy table records (ATK-77 and ATK-82)
 
 **Files:**
 
-- Change: `src/surface.rs`, `src/log/mod.rs`, `src/row_window.rs`
-- Test: `tests/surface.rs`, `tests/redaction.rs`
+- Change: `src/surface.rs`, `src/log/mod.rs`, `src/row_window.rs`,
+  `src/document/state.rs`, `src/document/state/selection.rs`
+- Test: `tests/surface.rs`, `tests/redaction.rs`, `tests/copying.rs`
 
 - [ ] **Step 1: Write the failing tests**
+
+First isolate the copy cases while the document still builds without log
+selection. Use the existing helpers. `assert_copies` also checks both
+directions through `positions_between` without a mouse.
+
+Append to `crates/avandar-tui-document/tests/copying.rs`:
+
+```rust
+
+fn assert_drag(state: &mut DocumentState, start: Cell, end: Cell, expected: &str) {
+    let end = last_cell(state, end);
+    assert_copies(state, start, end, expected);
+    assert_eq!(copy(state, end, start), expected);
+}
+
+#[test]
+fn whole_records_keep_an_empty_first_column() {
+    let table = "| File | Why |\n|-|-|\n| | one |\n| | two |\n| | end |";
+    for width in [8, 14, 60] {
+        let mut state = markdown(table, width);
+        for (index, expected) in ["\tone", "\ttwo", "\tend"].into_iter().enumerate() {
+            let row = state.rows().iter()
+                .position(|row| row.document_line() == index + 1).unwrap();
+            let mut surface = state.to_surface_mut();
+            let range = surface.line_at(i64::try_from(row).unwrap());
+            assert_eq!(surface.text(range), expected, "at {width}, record {index}");
+            let backward = ContentRange::new(range.end, range.start);
+            assert_eq!(surface.text(backward), expected);
+            let cell_of = |point: ContentPoint| (usize::try_from(point.line).unwrap(), point.column);
+            assert_drag(&mut state, cell_of(range.start), cell_of(range.end), expected);
+        }
+    }
+    let mut grid = markdown(table, 60);
+    assert_drag(&mut grid, (4, 1), (4, 10), "tw");
+    let mut stack = markdown(table, 8);
+    assert_drag(&mut stack, (0, 0), END, "\tone\n\ttwo\n\tend");
+}
+
+#[test]
+fn only_a_selected_source_header_is_copied() {
+    let header = "| File | Status |\n|-|-|";
+    let one = format!("{header}\n| a.rs | done |");
+    let many = format!("{one}\n| b.rs | next |");
+    for (table, records) in [(&one, "a.rs\tdone"), (&many, "a.rs\tdone\nb.rs\tnext")] {
+        let mut grid = markdown(table, 30);
+        assert_drag(&mut grid, (0, 0), END, &format!("File\tStatus\n{records}"));
+        assert_drag(&mut grid, (2, 0), END, records);
+        assert_drag(&mut grid, (0, 0), (0, 16), "");
+        let mut stack = markdown(table, 8);
+        assert_drag(&mut stack, (0, 0), END, records);
+        assert_drag(&mut stack, (0, 0), (0, 4), "");
+        assert_drag(&mut stack, (1, 0), (1, 1), "a.");
+        let mut surface = stack.to_surface_mut();
+        let first = surface.line_at(1);
+        assert_eq!(surface.text(first), "a.rs\tdone");
+        for width in [8, 30] {
+            let mut crossed = markdown(&format!("intro\n\n{table}"), width);
+            assert_drag(&mut crossed, (0, 0), END, &format!("intro\n\nFile\tStatus\n{records}"));
+        }
+    }
+    for width in [8, 30] {
+        assert_drag(&mut markdown(header, width), (0, 0), END, "File\tStatus");
+    }
+    assert_drag(&mut markdown(SHORT_ROW, 8), (0, 0), END, "a.rs\nb.rs\tdone");
+    let mut trailing = markdown("| A | B |\n|-|-|\n| x | |", 8);
+    assert_eq!(copy(&mut trailing, (0, 0), END), "x");
+}
+```
+
+Run `cargo test -p avandar-tui-document --all-features --test copying`.
+Expect ATK-77 to fail on a missing tab. ATK-82 pins the existing stacked
+layout, including the one-record case. The two gestures can select
+identical cells. Do not add a second header, infer a gesture from the
+number of records, or give repeated labels source bytes.
 
 In `crates/avandar-tui-document/tests/surface.rs`, replace:
 
@@ -2474,6 +2619,20 @@ fn create_log(max_lines: usize, lines: &str) -> LogState {
 }
 
 #[test]
+fn log_copies_use_the_last_layout_and_snap_once() {
+    let source = "\u{1F1FA}\u{200B}\u{1F1F8}\u{1F1E8}x";
+    let mut log = create_log(2, &format!("a\n{source}"));
+    let size = Size::new(2, 4);
+    log.lay_out(size, &dark_theme());
+    let range = ContentRange::new(create_point(1, 1), create_point(2, 0));
+    assert_eq!(log.to_surface_mut().text(range), &source[..15]);
+    log.push_line("b");
+    assert_eq!(log.to_surface_mut().text(range), &source[..15]);
+    log.lay_out(size, &dark_theme());
+    assert_eq!(log.to_surface_mut().text(range), &source[..15]);
+}
+
+#[test]
 fn a_log_follows_the_shared_contract() {
     let mut log = create_log(100, &fixture_text());
     log.scroll_to_start();
@@ -2506,6 +2665,7 @@ fn a_selection_in_a_log_stays_on_its_text_while_old_lines_go() {
     log.lay_out(size, &dark_theme());
     let mut surface = log.to_surface_mut();
     assert_eq!(surface.line_bounds(), 4..=7);
+    assert_eq!(surface.text(range), "");
     assert_eq!(
         surface.line_at(3),
         ContentRange::new(create_point(3, 0), create_point(3, 0))
@@ -2539,6 +2699,66 @@ struct `LogState`".
 
 - [ ] **Step 3: Give the surface a log**
 
+Keep the common `RowWindow` cell rules for ordinary selections. Only
+the document knows whether a logical line is a table record. Restore
+its leading separators if the first record is covered in full, using
+the same extents as `line_at`. This keeps the public source range and
+the mouse copy in agreement without changing logs or plain text.
+
+In `crates/avandar-tui-document/src/document/state.rs`, replace:
+
+```rust
+        self.window.positions_between(first, last)
+```
+
+with:
+
+```rust
+        let positions = self.window.positions_between(first, last);
+        #[cfg(feature = "markdown")]
+        if positions.start.offset > 0
+            && self.covers_record(first.min(last), first.max(last), positions.start.line)
+        {
+            let start = DocumentPosition { line: positions.start.line, offset: 0 };
+            return start..positions.end;
+        }
+        positions
+```
+
+Append to `crates/avandar-tui-document/src/document/state/selection.rs`:
+
+```rust
+
+#[cfg(feature = "markdown")]
+use crate::document::DocumentCell;
+
+#[cfg(feature = "markdown")]
+impl DocumentState {
+    /// Whether the selected cells include this record from its first
+    /// column through the last cell of its last row.
+    pub(super) fn covers_record(&self, start: DocumentCell, end: DocumentCell, line: usize) -> bool {
+        use crate::document::logical_line::LineKind;
+        use crate::row_window::rows_of_line;
+
+        let Some(record) = self.document.lines.get(line) else {
+            return false;
+        };
+        if start.column != 0 || !matches!(record.kind, LineKind::TableRow(_))
+            || !record.text.starts_with('\t')
+        {
+            return false;
+        }
+        let rows = rows_of_line(self.rows(), line);
+        if rows.is_empty() || start.row != rows.start {
+            return false;
+        }
+        let last = rows.end - 1;
+        let column = self.rows()[last].num_cells().saturating_sub(1);
+        end >= DocumentCell { row: last, column }
+    }
+}
+```
+
 The log counts the rows that went since every line was laid out. The surface adds
 that number to its rows, so a selection made before keeps its text. Both the rows
 and the text it reads are those of the last layout, because that is what the
@@ -2566,15 +2786,21 @@ with:
 In `crates/avandar-tui-document/src/row_window.rs`, replace:
 
 ```rust
+            anchor.position.line = line;
+            anchor
         });
 ```
 
 with:
 
 ```rust
+            anchor.position.line = line;
+            anchor
         });
         num_rows
 ```
+
+Only `drop_lines` gains `num_rows`. Leave `row_of` unchanged.
 
 In `crates/avandar-tui-document/src/log/mod.rs`, replace:
 
@@ -2688,8 +2914,13 @@ use crate::log::LogState;
 In `crates/avandar-tui-document/src/surface.rs`, replace:
 
 ```rust
-/// A document or a log as something text can be selected in. Made by
+/// A document as something text can be selected in. Made by
 /// [`DocumentState::to_surface_mut`]. `Debug` shows counts and no text.
+///
+/// A content line is a row of the last layout, not a logical line of the
+/// document. There is nothing to select before [`DocumentState::lay_out`].
+/// The points of a selection go stale when the width, the theme or the
+/// document changes, which can make other rows.
 ```
 
 with:
@@ -2730,18 +2961,33 @@ impl SurfaceSource for LogState {
 /// A document or a log as something text can be selected in. Made by
 /// [`DocumentState::to_surface_mut`] and [`LogState::to_surface_mut`].
 /// `Debug` shows counts and no text.
+///
+/// A content line is a row of the last layout. Drop document selections
+/// on width, theme or content changes. Log points survive eviction of
+/// older lines until a new layout renumbers the rows, as described on
+/// [`LogState::to_surface_mut`].
 ```
 
 In `crates/avandar-tui-document/src/surface.rs`, replace:
 
 ```rust
     /// The document as something text can be selected in.
+    ///
+    /// A content line is a row of the last layout, so there is nothing to
+    /// select before [`DocumentState::lay_out`]. The points of a selection go
+    /// stale when the width, the theme or the document changes: drop the
+    /// selection then.
 ```
 
 with:
 
 ```rust
     /// The document as something text can be selected in.
+    ///
+    /// A content line is a row of the last layout, so there is nothing to
+    /// select before [`DocumentState::lay_out`]. The points of a selection go
+    /// stale when the width, the theme or the document changes: drop the
+    /// selection then.
     pub fn to_surface_mut(&mut self) -> DocumentSurface<'_> {
         DocumentSurface { source: self }
     }
@@ -2750,21 +2996,43 @@ with:
 impl LogState {
     /// The log as something text can be selected in. Its rows are numbered
     /// from the first line the log held, so a selection stays on its text when
-    /// old lines go. A new width or [`LogState::replace_lines`] numbers them
-    /// again.
+    /// old lines go. Drop the selection after [`LogState::replace_lines`]
+    /// or a fresh layout that renumbers rows, including a change of width
+    /// or theme. A selection with no remaining rows copies nothing.
+```
+
+When both endpoints have gone, clamping them to the first surviving
+cell would copy an unrelated character. Check the ordered end first.
+
+In `crates/avandar-tui-document/src/surface.rs`, replace:
+
+```rust
+    fn text(&mut self, range: ContentRange) -> String {
+```
+
+with:
+
+```rust
+    fn text(&mut self, range: ContentRange) -> String {
+        if range.end.line < self.source.first_row() {
+            return String::new();
+        }
 ```
 
 - [ ] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, at least 164 tests. New are 2 in `surface`.
+Expected: PASS, including both new `copying` cases and three new
+`surface` cases. Also run `cargo test -p avandar-tui-document --features mouse --test surface`
+and `cargo test -p avandar-tui-document --features markdown`. Check the
+original cut-cell, absent-cell, wrapping and trailing-blank tests too.
 
 - [ ] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-document
-git commit -m "feat(document): select text in a log while lines come and go"
+git commit -m "feat(document): select log lines and keep table columns in whole records"
 ```
 
 ### Task 5: The end of a log file
@@ -3337,7 +3605,7 @@ pub use log::tail::{LogTail, TailSettings};
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, at least 174 tests. New are 7 in `log_tail`, 1 in `errors`, 1 in
+Expected: PASS. New are 7 in `log_tail`, 1 in `errors`, 1 in
 `settings` and 1 doc test.
 
 - [ ] **Step 5: Commit**
@@ -4135,7 +4403,7 @@ pub use open::text_file::{is_probably_text, is_text_file};
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, at least 191 tests on macOS and Linux. New are 9 in `openers`, 3 in
+Expected: PASS on macOS and Linux. New are 9 in `openers`, 3 in
 `command_runs`, 1 in `tmux_window`, 2 in `text_files` and 2 doc tests. tmux has to
 be installed here: `tmux -V` prints a version. Without it that test proves nothing.
 
@@ -4753,7 +5021,7 @@ pub use open::{CommandOpener, Opener, SystemOpener};
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
-Expected: PASS, at least 198 tests on macOS and Linux. New are 3 in the crate, 1 in
+Expected: PASS on macOS and Linux. New are 3 in the crate, 1 in
 `openers`, 1 in `command_runs`, 1 in `redaction` and 1 doc test. Nothing opened on
 the desktop. `Cargo.lock` has gained `open`, `is-docker`, `is-wsl` and `once_cell`:
 read its diff.
@@ -4766,6 +5034,11 @@ git commit -m "feat(document): open targets with the system, tmux or a command"
 ```
 
 ### Task 8: The README and the umbrella
+
+Before changing publication settings, run
+`cargo test -p avandar-tui-document --all-features --test copying --test surface --test targets`.
+Require the Task 4 checks for ATK-77 and ATK-82 and the hidden-header
+target check to pass. Keep the crate out of the umbrella until then.
 
 **Files:**
 
@@ -5126,7 +5399,7 @@ cargo test -p avandar-tui-kit --no-default-features --features document
 cargo test -p avandar-tui-kit --no-default-features --features markdown
 ```
 
-Expected: PASS. This crate has at least 201 tests, 3 README examples among its doc tests. The
+Expected: PASS. The crate runs all three README examples as doc tests. The
 umbrella runs both tests in `document.rs` with `document` alone, including
 `a_document_draws_with_the_umbrella_theme`. With `markdown` it runs both
 again and the parser test in `markdown.rs`. No other feature or direct
@@ -5168,6 +5441,23 @@ with:
 styled itself, markdown, and logs. It also says what a text names, a file or an
 address, and opens it. Its types and their contracts are in its rustdoc. This
 page says how the parts fit together and which rules hold them.
+```
+
+In `docs/document.md`, after:
+
+```markdown
+its own. The header in a stacked label is cut to 32 cells and to 256 bytes.
+```
+
+add:
+
+```markdown
+
+A whole record keeps the tab for an empty first field. Selecting every
+displayed row of a stack with records copies the body. A selection from
+earlier text through the header includes it once, as does selecting the
+header in a grid or a table without records. Repeated labels and borders
+add nothing. A triple click takes one logical record through all its wraps.
 ```
 
 In `docs/document.md`, replace:
@@ -5220,6 +5510,8 @@ A token runs between whitespace, without the punctuation around it.
 Nothing checks that the path exists. The app joins a relative path to its own
 directory with `resolved_against`, and no opener guesses one. The cursor's token
 is read from the line's text, so it is whole where the view wraps or cuts it.
+When a resize hides the header, the displayed character determines the
+target. Without one there is no target. Widening restores the saved place.
 
 ## Opening
 
@@ -5347,8 +5639,8 @@ just lint-targets
 ./scripts/ci/check-features.sh
 ```
 
-Expected: all succeed. `avandar-tui-document` has at least 188 tests and 13 doc tests on
-macOS and Linux. `just lint-targets` is what checks the Windows test and
+Expected: all succeed. Check the document crate against the starting suite
+and the tests added in Tasks 2 through 8 on macOS and Linux. `just lint-targets` is what checks the Windows test and
 `open/platform.rs` from here. If one fails, fix what it reports, then run all of
 them again.
 

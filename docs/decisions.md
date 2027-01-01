@@ -567,6 +567,9 @@ editing share `command::motion` where it fits.
 **Revisit when.** M9.a's ecosystem survey finds an upstream crate whose buffer
 model changes the split between the read-only and editable paths.
 
+**Since then.** The survey ran and took no crate: see
+[the document crate's own buffer](#the-document-crate-shows-and-edits-text-with-its-own-buffer).
+
 ## Published READMEs and crate docs are upfront about wrappers and never leak personal workflows
 
 **Decision.** Every published README and rustdoc crate header states plainly
@@ -908,3 +911,32 @@ guards the same case: `release-plz` would skip the umbrella and publish the
 rest.
 
 **Revisit when.** Never for this repository: the first release is one event.
+
+## The document crate shows and edits text with its own buffer
+
+**Decision.** `avandar-tui-document` has its own document, view and, later,
+editing buffer. No viewer or editor crate is taken. Markdown is parsed by
+`pulldown-cmark` and laid out here.
+
+**Why.** Sixteen crates were tried against eight questions. Five editors were
+run through a program at the Rust floor, and `modalkit-ratatui` was judged from
+its source. Five of those six do not move the cursor by whole characters
+measured as ratatui draws them: a skin tone or an accent takes two steps, or a
+letter pair counts as one cell where ratatui draws two. An editor that disagrees
+with the terminal about a cell puts the cursor beside the text. The sixth,
+`ratatui-code-editor`, does, but it has no public action for words, row ends,
+pages, document ends or forward delete, has no nano or vim style, copies through
+the system clipboard and does not soft-wrap. No viewer that fits the Rust floor
+and the license rule says which text a drawn cell stands for, which copying
+needs because wrapping and portable drawing change what is on screen. The other
+viewers were ruled out by their Rust version or license.
+
+**Consequences.** The buffer, the undo history and the key styles of the
+editor are the toolkit's to write and to test. A document keeps the bytes it
+was given, line endings included. The answers of every crate are in the
+[document spec](specs/avandar-tui-document.md#survey-result).
+
+**Revisit when.** `ratatui-textarea`, `edtui` or `rat-text` moves by grapheme
+cluster with ratatui's widths and leaves the text as it was, or
+`ratatui-code-editor` gains the missing actions, soft wrap and a clipboard the
+app can replace.

@@ -13,8 +13,8 @@ The crate is built in two parts:
 
 | Part | Milestone | Status of this text |
 | --- | --- | --- |
-| [Viewing and opening](#viewing-and-opening) | M9.a | The contract to build, after the [survey](#the-survey) confirms it |
-| [Editing](#editing-provisional) | M9.b | Provisional. The survey may replace how it is built. |
+| [Viewing and opening](#viewing-and-opening) | M9.a | The contract to build. The [survey](#survey-result) changed nothing in it. |
+| [Editing](#editing-provisional) | M9.b | Provisional. The [survey](#survey-result) took no crate, so the buffer is this crate's own. |
 
 ## Goals
 
@@ -80,15 +80,14 @@ The README also names `tui-markdown` for someone who wants only a markdown to
   key also carries the glue of other crates, so the roadmap spec says which
   slice adds the entry.
 - No type of `pulldown-cmark` or `open` appears in a public signature.
-- If the survey picks an upstream editor crate, it arrives in M9.b behind a
-  feature of its own, and an app that only reads never compiles it.
+- The [survey](#survey-result) took no upstream editor crate, so editing
+  brings none.
 
 ## The survey
 
-**This is the first task of `m9a-document-view`, and it has not been done.**
-Until it is, the contracts below are planning assumptions. The survey reads
-documentation and source and builds small throwaway programs. It adds no
-dependency.
+**This was the first task of `m9a-document-view`, and it is done**: see the
+[survey result](#survey-result). It read documentation and source, built small
+throwaway programs, and added no dependency.
 
 ### Questions
 
@@ -156,6 +155,43 @@ viewer crate is taken for M9.a only when it meets
 | Everything under [Editing](#editing-provisional) | Source text left as it was given |
 | `markdown`, if `tui-markdown` meets the rules for tables, roles and wrapping | Saving belongs to the caller |
 
+### Survey result
+
+The numbers are the [questions](#questions) above. A dash means that the
+question does not apply, or that an earlier answer had already settled it.
+The licenses of a crate and of what it brings are answered under question 7,
+not question 8.
+
+| Crate | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ratatui-textarea` 0.9.5 | yes | no: a skin tone, a family and an accent take several steps | yes | yes | no: no read-only setting, and lines without styles | yes | yes | yes |
+| `tui-textarea` 0.7.0 | - | - | - | - | - | - | no: ratatui 0.29 and crossterm 0.28 | no: last release in October 2024 |
+| `edtui` 0.11.11 | no: the carriage returns of mixed line endings are lost | no: the same as above | yes | yes | no: highlights only | yes, without its default features | yes | yes |
+| `rat-text` 4.0.3 | yes | no: it measures with its own table, a conjunct of two letters as one cell, and draws a family as it is | yes | yes | yes: a read-only handler, and styles by range | yes, once its shared clipboard is replaced | yes, with 34 more crates, dates and locales among them | yes |
+| `modalkit-ratatui` 0.0.32 | - | no: it counts characters, not clusters | its own vim and emacs styles | - | read-only yes, styled lines no | - | no: one of its 70 more crates is under the MPL | yes |
+| `ratatui-code-editor` 0.0.6 | yes | yes | no: no public action for words, row ends, pages, document ends or forward delete, and no nano or vim style | no: no soft wrap | no: no read-only setting, and only highlighting and background marks | no: copy, cut and paste use the system clipboard | yes, with 61 more crates, syntax parsers among them | no: issues opened since August 2026 have no answer |
+| `tui-markdown` 0.3.15 | - | no: text without a width, and tables that do not say which text a cell stands for | - | - | - | yes | yes | yes |
+| `ratatui-markdown` 0.3.7 | - | - | - | - | - | - | no: Rust 1.90, and a license of its own | yes |
+| `tui-scrollview` 0.6.8 | - | no: it scrolls drawn cells and knows no text | - | - | - | yes | yes | yes |
+| `tui-logger` 0.18.3 | - | - | - | - | - | no: it collects the log of the whole process | yes | yes |
+| `tui-textarea-2` 0.14.1 | yes | no: a skin tone, a family and an accent take several steps | yes | yes | no: no read-only setting, and lines without styles | yes | yes | yes |
+| `karet-editor` 0.8.0, found by the survey | - | - | - | - | - | - | no: Rust 1.92 | yes |
+| `limner` 0.10.0, found by the survey | - | no: its rows do not say which text a cell stands for | - | - | - | yes | yes | yes |
+| `codewandler-markdown-ratatui` 0.2.1, found by the survey | - | no: its rows do not say which text a cell stands for | - | - | - | yes | yes | yes |
+| `daat-locus-md` 0.3.6, found by the survey | - | no: its rows do not say which text a cell stands for | - | - | - | yes | yes | no: the repository it names is gone |
+| `the-other-tui-markdown` 0.2.1, found by the survey | - | - | - | - | - | - | no: GPL-3.0-or-later | no: its repository is archived |
+
+**Choice: our own.** Of the editors examined, `ratatui-textarea`,
+`tui-textarea-2`, `edtui`, `rat-text` and `modalkit-ratatui` fail question 2.
+`ratatui-code-editor` passes it and fails questions 3 and 6: its public actions
+leave out much of the key tables, and its copy, cut and paste go to the system
+clipboard. It has no soft wrap either. `ratatui-textarea`, `edtui` and
+`rat-text` come close enough to be worth another look when they move by
+grapheme cluster and draw with ratatui's own widths, and `ratatui-code-editor`
+when it gains the missing actions, soft wrap and a clipboard the app can
+replace. No viewer that passes question 7 returns rows and says which text they
+stand for. Nothing below changes.
+
 ## Viewing and opening
 
 ### Modules
@@ -174,7 +210,10 @@ Modules are private. The crate root re-exports every public item, as
 | `document/row.rs` | `DocumentRow`, and the map from its cells to the line's text |
 | `document/source.rs` | `DocumentPosition`, `line_text`, `source_text` |
 | `document/state.rs` | `DocumentState`: content, cursor, scroll |
-| `document/motion.rs` | `DocumentMotion`, the default keys, where a motion lands |
+| `document/state/selection.rs` | Looking up the displayed target and recognizing whole table records in M9.a |
+| `document/motion/mod.rs` | Re-exports of the two below |
+| `document/motion/keys.rs` | `DocumentMotion`, `DocumentOutcome`, the default keys |
+| `document/motion/cursor.rs` | Where a motion lands, and the cell the cursor is drawn on |
 | `document/settings.rs` | `DocumentSettings`, `LineOverflow` |
 | `document/view.rs` | `DocumentView` |
 | `markdown/mod.rs` | `MarkdownSettings`, `markdown_to_lines` |
@@ -202,7 +241,7 @@ Modules are private. The crate root re-exports every public item, as
 
 No file passes 400 lines of production code and no function 45. `document/`,
 `markdown/`, `row_window.rs` and `surface.rs` land in `m9a-document-view`, and
-`log/`, `target/`, `open/` and `error.rs` in `m9a-document-open`.
+`document/state/selection.rs`, `log/`, `target/`, `open/` and `error.rs` in `m9a-document-open`.
 
 ### Documents, logical lines and rows
 
@@ -361,6 +400,9 @@ between them:
   start of the row's text.
 - The answer is one range. `source_text` returns it exactly, so everything a
   wrap dropped or a cell rewrote comes back.
+- For a complete table record, count from byte zero, even when an
+  empty first cell leaves a tab before the first drawn value. A partial
+  selection keeps the cell rules above. Only present cells have separators.
 
 ### Settings
 
@@ -539,6 +581,12 @@ A size with no cells gives no rows and forgets nothing: the cursor and the
 first line in view are positions in the text, and the next real size shows
 them again.
 
+If a resize hides a table header, look up a target in the logical text
+of the character now under the cursor. If that cell has no text there is
+no target. Keep the saved position for when the header returns. A cut
+value still names the whole file. Before layout the saved logical
+position determines the token.
+
 `target_under_cursor` and `token_under_cursor` arrive with `target` in
 `m9a-document-open`. Everything else here is `m9a-document-view`.
 
@@ -579,7 +627,7 @@ pub enum DocumentMotion {
     RowEnd,
 }
 
-/// What a document did with a key, a motion or a paste.
+/// What a document did with a key or a motion.
 #[non_exhaustive]
 #[must_use]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -595,10 +643,13 @@ With a cursor:
 
 - The cursor stands on a character of the text, or after the last one of a row
   that does not wrap when the view has a cell for it. It never stands on a cell the layout added, or inside a
-  wide character. It steps over the tab between two table cells.
+  wide character, except on a `---` rule: a line with no text that it stops on,
+  though the layout added all it draws. It steps over the tab between two table
+  cells.
 - A cursor on a space the wrap dropped is shown on the first character of the
   next row and keeps its place in the text.
-- Rows without text of their own, the borders of a table, are passed over. When
+- Rows without text of their own (the borders of a table, and a row that holds
+  only a wrapped `Header:` label or a lone backtick) are passed over. When
   the cursor's row is brought into view, the borders next to it come along if
   there is room.
 - `Left` and `Right` stop at the ends of the row. `Up` and `Down` keep the
@@ -659,12 +710,22 @@ impl ratatui_mouse::SelectableSurface for DocumentSurface<'_> { /* below */ }
 | `scroll_by` | `scroll_by` of the state |
 | `pane_request` | `None` |
 
+PX99 narrows PX21 to the same logical source range. Order the endpoints
+before deciding which lines it covers. In a stack with records the header
+has no row of its own. Even a drag across the whole stack therefore starts
+with the first record. A range from preceding text into the body passes
+through the header once. A grid header and the header of a table without
+records have their own rows. A triple click takes just the logical record
+at that row, through every wrap. These rules apply in either direction.
+
 An app without a mouse copies the same way: `positions_between` for its two
 cells, then `source_text`, which drops nothing.
 
 A log's surface numbers its rows from the first line the log held, so a
-selection stays on its text when old lines go. A new width or `replace_lines`
-numbers them again.
+selection stays on its text when old lines go. If each selected row is
+now above the first retained row, the range copies nothing. If part
+remains, copy only that part. Drop points when a fresh layout renumbers
+the rows after a width or theme change, or after `replace_lines`.
 
 These are test cases, with the exact result. Rows and columns count from 0,
 and `[family]` is the man, woman and girl joined by U+200D, 18 bytes.
@@ -703,7 +764,12 @@ The same for markdown:
 | `` use `x y` now ``, drawn with `NoColor` | 20 | all | `use x y now` |
 | A table: `File`, `Status`, then `a.rs`, `done` | 30 | all | `File` tab `Status` LF `a.rs` tab `done` |
 | The same, from the line under the header | 30 | 2:0, 4:16 | `a.rs` tab `done` |
-| The same, one border row | 30 | 0:0, 0:16 | nothing |
+| The same, stacked | 8 | all displayed rows, or the single record | `a.rs` tab `done` |
+| The same, stacked | 8 | just `File:` | nothing |
+| The same after a paragraph `intro` and one blank line | 8 | from the start through the last value | `intro` LF LF `File` tab `Status` LF `a.rs` tab `done` |
+| Only the header of this table, no records | 8 | all | `File` tab `Status` |
+| A record with an empty first cell followed by `done` | 8, 14, 60 | the whole record | tab `done` |
+| The File and Status grid, one border row | 30 | 0:0, 0:16 | nothing |
 | A table of one column: `File`, then `src/version.rs`, drawn as `src/ver…` | 12 | 3:0, 3:11 | `src/version.rs` |
 | The same, the `…` alone | 12 | 3:9, 3:9 | `sion.rs` |
 
@@ -760,6 +826,10 @@ CommonMark plus tables, strikethrough and task lists.
 | Soft break, hard break | A space, a new row | |
 | Raw HTML | Not drawn. The rustdoc says so. | |
 
+At most 32 levels of quotes and lists are drawn. Deeper ones are drawn at
+level 32, with their text and markers. A heading that starts a quote or a list
+item adds no blank row before it.
+
 No meaning rests on color alone: headings differ by modifier, links are
 underlined, and code is indented or keeps its backticks.
 
@@ -774,7 +844,11 @@ Tables:
   on the right.
 - A width too small for one cell per column turns each body row into
   `Header: value` lines, wrapped, with a blank row between them. No row is
-  ever wider than the limit.
+  ever wider than the limit. The header in a label is cut to 32 cells with
+  `truncate_to_width`, and then to 256 bytes after the last whole grapheme
+  cluster that fits, ending with `…`.
+- A cell that a row does not have is blank in the grid, has no line when the
+  table is stacked and adds no tab to the line's text.
 
 **Glyphs.** This crate draws `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼ • …`. All thirteen
 measured one cell in every configuration by `m4-style`. Check each with
@@ -1231,10 +1305,9 @@ the target.
 
 ## Editing (provisional)
 
-Everything in this section waits for the [survey](#the-survey). It is
-detailed so that M9.a leaves room for it and so that its plan can be written.
-If the survey picks an upstream crate, this section is rewritten before
-`m9b-document-editing` starts.
+The [survey](#survey-result) took no upstream crate, so the buffer is this
+crate's own. This section is detailed so that M9.a leaves room for it and so
+that its plan can be written.
 
 ### What is added
 
@@ -1270,6 +1343,7 @@ pub struct DocumentSettings {
     pub max_undo_steps: usize,
 }
 
+/// What a document did with a key, a motion or a paste.
 pub enum DocumentOutcome {
     // The variants of M9.a, and:
     /// The text changed.
@@ -1404,7 +1478,7 @@ decided that it is not the start of a longer key.
 | `document/edit/nano.rs` | The nano table |
 | `document/edit/vim.rs` | Pending counts and operators, and the vim table |
 | `document/edit/hints.rs` | `editor_hints` |
-| `document/motion/editing.rs` | Where a motion ends while typing. Private. |
+| `document/motion/cursor/editing.rs` | Where a motion ends while typing. Private. |
 | `document/state/editing.rs`, `document/state/editing/commands.rs` | What an edit does to the text, the cursor and the rows. Private. |
 | `examples/document_lab.rs` | The lab. Its guard is `avandar-tui-term`, a development dependency. |
 
@@ -1516,6 +1590,10 @@ What a dif user sees change, each with a test in dif:
   where the view cuts a cell. Code copies with its own indentation and blank
   lines and without the indent the view adds. dif copies the drawn borders and
   indent today.
+- Drag in both directions across a table with one record and one with
+  several. In the stack the drag starts on the body. A triple click takes
+  a single record, including a leading tab for an empty first cell. A
+  selected header contributes once and a generated label contributes nothing.
 - `file.rs:12:5` opens line 12 in an editor that takes a line.
 - A word or an address wider than the pane goes on in the next row, and opens
   whole from any of its rows. Code still scrolls sideways.
@@ -1559,7 +1637,7 @@ move to it keeps an app's own route order.
 | Slice | Needs | From this spec | Proved in |
 | --- | --- | --- | --- |
 | `m9a-document-view` | `m4-style`, `m4-style-corrections` | The survey. The crate with `document`, `markdown`, `row_window`, `surface`, both features, and every dependency but `open`: this is where its direct use of `unicode-segmentation` starts. `docs/document.md`. | Layers 1 and 2 |
-| `m9a-document-open` | `m9a-document-view` | `log`, `target`, `open` and `error`, the two methods that read the cursor's token, the README, the umbrella's `document` and `markdown` | Layers 1 and 2, natively on three platforms |
+| `m9a-document-open` | `m9a-document-view` | `log`, `target`, `open` and `error`, the two methods that read the cursor's token, ATK-77 and ATK-82 checks before publication, the README, the umbrella's `document` and `markdown` | Layers 1 and 2, natively on three platforms |
 | `m9b-document-editing` | `m12-form`, `m9a-document-open` | [Editing](#editing-provisional), `document_lab` and its key fixtures. | Layers 1 to 7 |
 
 The crate is `publish = false` and out of the umbrella until
@@ -1574,14 +1652,15 @@ Editing extends what is then released and changes none of it.
 | --- | --- |
 | [PX5](roadmap.md#made-for-the-user-not-by-them) | `Document`, `DocumentState` and `LogState` return their rows as lines at a width or a size, `Natural` serves output that is not a screen, and a test compares each view with its lines cell by cell. |
 | [PX6](roadmap.md#made-for-the-user-not-by-them) | A host whose frames are lines uses this crate without a widget: `lay_out` and `to_lines` are the whole interface, and no ANSI code is made here. |
-| [PX11](roadmap.md#made-for-the-user-not-by-them) | A buffer of our own is only the planning assumption for editing: the survey decides, and source text is never altered whatever it picks. |
-| [PX14](roadmap.md#made-for-the-user-not-by-them) | The dependency on `avandar-tui-widgets` and the Rust floor of 1.88 stand as the basis for drafting, with the survey still to be done. |
+| [PX11](roadmap.md#made-for-the-user-not-by-them) | Editing uses this crate's own buffer, since the [survey](#survey-result) found no crate that fits. Source text is never altered. |
+| [PX14](roadmap.md#made-for-the-user-not-by-them) | The dependency on `avandar-tui-widgets` and the Rust floor of 1.88 stand. The [survey](#survey-result) took no upstream crate. |
 | [PX16](roadmap.md#made-for-the-user-not-by-them) | A joined emoji family is drawn as its first person, while the source, a copy and an edit keep the whole cluster, across soft wraps and span boundaries. |
 | [PX17](roadmap.md#made-for-the-user-not-by-them) | In dif, blank code lines stay, a wrapped paragraph copies as one line, quotes get a bar, wide tables share the width, the cursor keeps its column, `file.rs:12:5` opens line 12 in a line-aware editor, and openers for three platforms widen no app's supported systems. |
 | [PX19](roadmap.md#made-for-the-user-not-by-them) | The crate stays `publish = false` and out of the umbrella until `m9a-document-open` completes reading and opening, and editing later leaves those APIs usable as they are. |
 | [PX20](roadmap.md#made-for-the-user-not-by-them) | The first version of this spec was sent back for changes, which this version has. |
-| [PX21](roadmap.md#made-for-the-user-not-by-them) | In dif a copied table is its cells with tabs between them and one line per row, whole where the view cuts them. Copied code has its own indentation and blank lines without the added indent. A border alone copies nothing, and the cursor passes over borders. |
-| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. The editor survey stays the first task of `m9a-document-view` and may change this spec openly. |
+| [PX21](roadmap.md#made-for-the-user-not-by-them) | In dif the same source range copies identically at any width (see PX99). A copied table is its cells with tabs between them and one line per row, whole where the view cuts them. Copied code has its own indentation and blank lines without the added indent. A border alone copies nothing, and the cursor passes over borders. |
+| [PX24](roadmap.md#made-for-the-user-not-by-them) | This version was approved for the user as the basis for the plans. The [editor survey](#survey-result) found no crate that fits, so the buffer is this crate's own. |
+| [PX99](roadmap.md#made-for-the-user-not-by-them) | A drag across a stack with records selects the body. Only a range that reaches the actual header copies it. This keeps a drag and a triple click on the same cells identical without adding a second header or a new mouse API. |
 
 ### Made in this spec
 
@@ -1611,7 +1690,7 @@ Editing extends what is then released and changes none of it.
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| 1 | Wrap an upstream editor, or own the buffer? | The survey decides. Plan on our own: a small buffer is what keeps source bytes, cells and shared motions together. |
+| 1 | Wrap an upstream editor, or own the buffer? | Settled by the [survey](#survey-result): own the buffer. |
 | 2 | Should raw HTML in markdown be shown? | No for now, and the docs say so. Show it in `Faint` if an app's documents lose text that matters. |
 | 3 | Can the hosted Windows runner show that Explorer selected the revealed file? | Try it first in `m9a-document-open`. If it cannot, revealing on Windows is held until this spec is changed, and does not count as done. |
 | 4 | Should a long log lay out only what is in view? | Not until 10,000 lines are measured to be slow. |

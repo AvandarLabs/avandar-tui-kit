@@ -38,6 +38,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "avandar-tui-document"
+version = "0.1.0"
+dependencies = [
+ "avandar-tui-widgets",
+ "crossterm",
+ "pulldown-cmark",
+ "ratatui",
+ "ratatui-mouse",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "avandar-tui-kit"
 version = "0.1.0"
 dependencies = [
@@ -560,6 +572,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -915,6 +938,12 @@ checksum = "a24fcb985fb3225094813ef0a31bf46ac93c9cae3c875f0930cf111b55c347ec"
 dependencies = [
  "pin-project-lite",
 ]
+
+[[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
 
 [[package]]
 name = "unicode-ident"

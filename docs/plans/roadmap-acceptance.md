@@ -173,6 +173,12 @@ every near_black_bands_meet_contrast
 every drawn_flag_owns_one_range
 every portable_rows_match_the_seeded_reference
 every the_document_widens_only_the_final_copy
+every whole_records_keep_an_empty_first_column
+every only_a_selected_source_header_is_copied
+every a_hidden_header_does_not_open_its_file
+every the_logical_cursor_names_a_target_before_layout
+every a_selection_in_a_log_stays_on_its_text_while_old_lines_go
+every log_copies_use_the_last_layout_and_snap_once
 every chart_cells_follow_graphemes
 every layout_cells_follow_graphemes
 every document_cells_follow_graphemes
@@ -618,6 +624,11 @@ One or more lines per bug that brain's [inventory](../inventory/brain.md) lists
 Check the original failure for each repair. For preserved behavior,
 including the table's left edge, require the same result before and
 after the switch. Use the pin comparisons above for later chart repairs.
+For ATK-77 and ATK-82, check that dif's table-copy test below includes
+`check_stacked_copies` with real mouse events. Require both drag directions,
+a triple click on one record and the leading tab on a later record. Under
+PX99 the full stack selects the body, while the full grid and a range
+crossing the header from earlier text include that header once.
 
 ```sh
 while read -r app test; do
