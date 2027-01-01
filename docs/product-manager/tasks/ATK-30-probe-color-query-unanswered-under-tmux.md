@@ -11,7 +11,7 @@ milestone: MS-3
 cycle:
 parent:
 github:
-blocked_by: [ATK-68, ATK-72]
+blocked_by: []
 created: 2026-12-31
 updated: 2027-01-01
 ---
@@ -26,7 +26,7 @@ Found while building slice `m3-lab-files`. In live Orca under tmux, a background
 
 - [ ] The Orca OSC 11 and the iTerm2 OSC 4 failure mechanisms are each demonstrated, with a deterministic regression test that failed before its repair.
 - [ ] On one clean repaired revision, 20 probe runs under tmux in Orca with parallel load and 20 in iTerm2 full tmux all get answers.
-- [ ] The repairs are in the base of `m3-term-input`, which this task blocks.
+- [ ] The repairs land before the earlier of roadmap acceptance or the first release.
 
 The full [completion bar and procedure](../../tmux-color-answers.md) are in the docs.
 
@@ -55,3 +55,4 @@ The full [completion bar and procedure](../../tmux-color-answers.md) are in the 
 - 2027-01-01 stays open after `m3-term-guard`: neither failure cause is shown well enough. It must close before `m3-term-input` starts, with both failures reproduced by tests and repaired, then 20 of 20 Orca and 20 of 20 iTerm2 full tmux probes with replies.
 - 2027-01-01 later rig runs and diagnostics added to the findings and to [what is known](../../tmux-color-answers.md).
 - 2027-01-01 findings recorded above. The procedure moved to [`docs/tmux-color-answers.md`](../../tmux-color-answers.md).
+- 2027-01-01 no longer blocks the start of `m3-term-input`, and ATK-72 no longer blocks the proof series. Stays open with the terminal input owner, due before the earlier of roadmap acceptance or the first release. This replaces the earlier entries that required it before input starts. Any recurrence blocks the affected work at once.

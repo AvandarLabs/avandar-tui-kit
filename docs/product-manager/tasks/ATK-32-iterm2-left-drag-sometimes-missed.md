@@ -25,6 +25,7 @@ Found while building slice `m3-lab-files`. In one of four plain (no tmux) iTerm2
 ## Acceptance criteria
 
 - [ ] The cause is found, and at least 20 consecutive plain iTerm2 probe runs pass.
+- [ ] At least 20 consecutive complete full tmux VM probes pass, each with the press, the motion with the left button down and the release at the expected cells in one step.
 
 ## Notes
 
@@ -37,3 +38,4 @@ Found while building slice `m3-lab-files`. In one of four plain (no tmux) iTerm2
 - 2026-12-31 created.
 - 2026-12-31 must be fixed before slice `m3-term-labs` starts.
 - 2026-12-31 assigned to slice `m3-term-input`, to be fixed before the terminal labs.
+- 2027-01-01 one of 44 full tmux VM runs at `100661e` recorded the drag from (7,7) to (12,7) instead of (12,6) to (18,6). A common cause with the plain case is not established.

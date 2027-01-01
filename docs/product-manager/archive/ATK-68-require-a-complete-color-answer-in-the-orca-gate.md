@@ -1,7 +1,7 @@
 ---
 id: ATK-68
 title: "rig: the Orca color gate accepts an incomplete color answer"
-status: in-review
+status: done
 priority: medium
 assignee: jpsyx
 labels: [bug]
@@ -36,3 +36,4 @@ Found while reviewing slice `m3-term-guard`. `rig/orca/labs/support/color_gate.m
 
 - 2027-01-01 created.
 - 2027-01-01 Fixed in `19c3371`. The gate requires a complete three-channel OSC 11 value ended by BEL or ST, plus the device reply. In `rig/orca/test/terminal_session.test.mjs`, seven tests failed before the fix and pass after it: "a bad color value is queried again until a complete one arrives" and six of the seven "the gate asks again after <case>" tests. "a valid color reply split at any byte passes the gate" and "the gate asks again after a device reply alone" already passed and are guards on existing behavior.
+- 2027-01-01 done: landed at `5f0eda3`.
