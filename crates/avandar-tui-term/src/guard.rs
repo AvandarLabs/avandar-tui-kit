@@ -32,7 +32,7 @@ use crate::screen::{ScreenChoice, TerminalOutput};
 
 pub(crate) mod active;
 mod operations;
-mod plan;
+pub(crate) mod plan;
 #[cfg(test)]
 pub(crate) mod recording;
 mod session;

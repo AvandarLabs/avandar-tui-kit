@@ -384,7 +384,7 @@ impl TerminalGuard {
     /// # Errors
     ///
     /// - [`TermError::NoTerminal`] when `choice` is not a terminal.
-    /// - [`TermError::AlreadyActive`] while another guard holds steps.
+    /// - [`TermError::AlreadyActive`] while another guard is held (entered or resumed, and not restored since).
     /// - [`TermError::Enter`] when a step fails.
     pub fn enter(choice: ScreenChoice, settings: &TerminalSettings) -> Result<Self, TermError>;
 

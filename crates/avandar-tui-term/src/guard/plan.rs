@@ -35,7 +35,7 @@ pub struct PlatformRules {
 }
 
 /// macOS, Linux and every other Unix.
-pub(super) const UNIX_RULES: PlatformRules = PlatformRules {
+pub(crate) const UNIX_RULES: PlatformRules = PlatformRules {
     skipped_steps: &[],
     // One pop too many takes an entry that belongs to someone else.
     late_steps: &[TerminalStep::KeyboardFlags],
@@ -43,7 +43,7 @@ pub(super) const UNIX_RULES: PlatformRules = PlatformRules {
 };
 
 /// Windows, where the console reports input and not the terminal.
-pub(super) const WINDOWS_RULES: PlatformRules = PlatformRules {
+pub(crate) const WINDOWS_RULES: PlatformRules = PlatformRules {
     skipped_steps: &[
         (TerminalStep::Paste, SkipReason::Unsupported),
         (TerminalStep::Focus, SkipReason::AlwaysOn),

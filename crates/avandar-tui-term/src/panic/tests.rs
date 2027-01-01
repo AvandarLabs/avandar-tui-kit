@@ -7,6 +7,7 @@ use std::thread;
 
 use super::response::{PanicResponse, choose_response, respond_to_panic};
 use super::*;
+use crate::guard::plan::{PlatformRules, UNIX_RULES, WINDOWS_RULES};
 use crate::guard::recording::{Recording, lock_terminal};
 use crate::guard::{TerminalGuard, TerminalSettings, TerminalStep};
 
@@ -217,26 +218,45 @@ fn a_panic_while_the_guard_is_working_does_not_wait_and_the_drop_restores() {
     });
 }
 
+const APP_LEFT: [&str; 2] = ["-the app's own step", "leave"];
+
+/// Panics with an app step whose `leave` fails in the hook, and returns what
+/// the drop that follows does.
+fn drop_after_a_leave_that_failed_in_the_hook(
+    recording: &Recording,
+    rules: PlatformRules,
+) -> Vec<String> {
+    let settings = TerminalSettings::full_screen()
+        .without_step(TerminalStep::Paste)
+        .with_app_step(
+            |writer| writer.write_all(b"enter"),
+            |writer| writer.write_all(b"leave"),
+        );
+    let guard = recording.enter_on(&settings, rules).unwrap();
+    recording.take_events();
+    recording.fail_undos(&[TerminalStep::App]);
+    panic_here("with an app step");
+    let expected = [&APP_LEFT[..], &UNDONE[..], &[PREVIOUS_HOOK]].concat();
+    assert_eq!(recording.take_events(), expected);
+
+    recording.fail_undos(&[]);
+    drop(guard);
+    recording.take_events()
+}
+
 #[test]
 fn the_app_step_is_left_first_and_again_when_it_failed_in_the_hook() {
     with_hook(|recording| {
-        let settings = TerminalSettings::full_screen()
-            .without_step(TerminalStep::Paste)
-            .with_app_step(
-                |writer| writer.write_all(b"enter"),
-                |writer| writer.write_all(b"leave"),
-            );
-        let left = ["-the app's own step", "leave"];
-        let guard = recording.enter(&settings).unwrap();
-        recording.take_events();
-        recording.fail_undos(&[TerminalStep::App]);
-        panic_here("with an app step");
-        let expected = [&left[..], &UNDONE[..], &[PREVIOUS_HOOK]].concat();
-        assert_eq!(recording.take_events(), expected);
+        let dropped = drop_after_a_leave_that_failed_in_the_hook(recording, UNIX_RULES);
+        assert_eq!(dropped, APP_LEFT);
+    });
+}
 
-        recording.fail_undos(&[]);
-        drop(guard);
-        assert_eq!(recording.take_events(), left);
+#[test]
+fn on_windows_a_leave_that_failed_in_the_hook_is_followed_by_raw_mode() {
+    with_hook(|recording| {
+        let dropped = drop_after_a_leave_that_failed_in_the_hook(recording, WINDOWS_RULES);
+        assert_eq!(dropped, [&APP_LEFT[..], &["-raw mode"]].concat());
     });
 }
 
