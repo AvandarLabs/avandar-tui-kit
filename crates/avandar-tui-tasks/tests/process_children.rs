@@ -290,9 +290,10 @@ fn a_stream_held_by_a_grandchild_is_read_until_the_grace_is_over() {
 /// left.
 #[cfg(unix)]
 fn wait_for_collection(process: &mut Process, now: Instant) {
+    let started = Instant::now();
     while process.child_pid().is_some() {
         assert!(matches!(process.poll(now).status, ProcessStatus::Running));
-        assert!(now.elapsed() < LONG, "the child was not collected");
+        assert!(started.elapsed() < LONG, "the child was not collected");
         thread::yield_now();
     }
 }
@@ -338,6 +339,33 @@ fn a_grandchild_that_left_the_group_is_not_ended() {
         status,
         ProcessStatus::Failed(ProcessError::Cancelled)
     ));
+    assert!(family.grandchild.is_alive());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stream_held_outside_the_group_is_reported_as_left_open() {
+    let mut settings = patient();
+    settings.stderr = StreamMode::Discard;
+    let (mut process, mut family) = start_family("apart", settings);
+    family.child.end_normally();
+    let grace_end = wait_for_grace(&mut process, Instant::now());
+    let _ = process.poll(grace_end);
+
+    wait_for_collection(&mut process, grace_end);
+    assert!(matches!(
+        process.poll(grace_end).status,
+        ProcessStatus::Running
+    ));
+    let deadline = process.next_deadline().unwrap();
+    assert_eq!(deadline, grace_end + Duration::from_secs(1));
+    let status = process.poll(deadline).status;
+
+    let ProcessStatus::Finished(output) = status else {
+        panic!("the run is over, not {status:?}");
+    };
+    assert!(output.status.success());
+    assert!(output.has_stream_left_open && output.is_stdout_truncated);
     assert!(family.grandchild.is_alive());
 }
 
