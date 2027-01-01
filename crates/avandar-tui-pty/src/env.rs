@@ -46,8 +46,16 @@ impl Default for PaneEnvironment {
 }
 
 impl PaneEnvironment {
-    /// Nothing but the platform's default names: see
-    /// [`DEFAULT_ENVIRONMENT_NAMES`].
+    /// The app's variables with one of the platform's default names, see
+    /// [`DEFAULT_ENVIRONMENT_NAMES`], and no others.
+    ///
+    /// On macOS and Linux the child also gets `TERM=xterm-256color`, which
+    /// describes the pane. Excluding `TERM` leaves it out. On Windows `TERM` is
+    /// not set.
+    ///
+    /// The app's own `TERM` never passes, even when it is allowed. Neither does
+    /// a name that is empty or has `=`, such as the `=C:` in which Windows keeps
+    /// the directory of a drive.
     #[must_use]
     pub const fn cleared() -> Self {
         Self {
@@ -59,9 +67,12 @@ impl PaneEnvironment {
         }
     }
 
-    /// Everything the app has. Secrets included, so an app asks for it by
-    /// name, and leaves variables out with
-    /// [`PaneEnvironment::with_excluded_names`].
+    /// Everything the app has, except its own `TERM` and names such as `=C:`.
+    /// Both are treated as in [`PaneEnvironment::cleared`], and so is the `TERM`
+    /// the child gets.
+    ///
+    /// Secrets are included, so an app asks for it by name, and leaves
+    /// variables out with [`PaneEnvironment::with_excluded_names`].
     #[must_use]
     pub const fn inherited() -> Self {
         let mut environment = Self::cleared();
@@ -93,7 +104,12 @@ impl PaneEnvironment {
         self
     }
 
-    /// Keeps these names out, even when they are allowed.
+    /// Keeps these names out, even when they are allowed. A variable set with
+    /// [`with_variable`](Self::with_variable) still passes, whichever was called
+    /// first.
+    ///
+    /// Names compare exactly on macOS and Linux. On Windows case is ignored for
+    /// ASCII letters only: there `É` and `é` are still two letters.
     #[must_use]
     pub fn with_excluded_names<I>(mut self, names: I) -> Self
     where

@@ -65,7 +65,10 @@ pub(super) const WINDOWS: PlatformVariables = PlatformVariables {
 pub(super) const CURRENT: PlatformVariables = if cfg!(windows) { WINDOWS } else { UNIX };
 
 /// What a cleared environment lets through on this platform. A name that is
-/// empty or has `=` never passes, and neither does the app's own `TERM`.
+/// empty or has `=` never passes, and neither does the app's own `TERM`:
+/// [`PaneEnvironment::cleared`] says what the child gets in its place.
+///
+/// [`PaneEnvironment::cleared`]: super::PaneEnvironment::cleared
 pub const DEFAULT_ENVIRONMENT_NAMES: &[&str] = CURRENT.names;
 /// The prefixes it lets through: none, on every platform. An app adds its own
 /// with [`PaneEnvironment::with_allowed_prefixes`].
