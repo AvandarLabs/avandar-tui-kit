@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Room for the brackets around a selected cell.
-const BRACKETS_WIDTH: usize = 2;
+pub const BRACKETS_WIDTH: usize = 2;
 
 /// What lies between a column and the one before it in the table. The column
 /// before counts even when it is off screen, so a column looks the same at

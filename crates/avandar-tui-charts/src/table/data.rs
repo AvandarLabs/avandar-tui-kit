@@ -70,7 +70,8 @@ impl TableRow {
     /// The cells go to the columns in order. `None` is a missing value, and
     /// so is a column past the last cell: both are drawn as
     /// [`MISSING`](crate::MISSING). `Some` of an empty text is drawn blank.
-    /// Cells past the last column are not drawn.
+    /// Cells past the last column are not drawn. The table aligns cells itself,
+    /// so pass unpadded text.
     pub fn new(label: impl Into<String>, cells: Vec<Option<String>>) -> Self {
         Self {
             label: label.into(),
