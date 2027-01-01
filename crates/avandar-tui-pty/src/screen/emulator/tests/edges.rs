@@ -117,3 +117,65 @@ fn a_resize_keeps_the_users_place_in_the_history() {
     emulator.feed(b"\x1b[2;4H\x1b[Xx");
     assert_eq!(emulator.live_text(), "3\nabcx");
 }
+
+/// The live screen, then the screen at the start of the history.
+fn live_and_oldest(pane: &mut Emulator) -> (String, String) {
+    let live = pane.live_text();
+    pane.scroll_to_start();
+    (live, pane.view().text())
+}
+
+#[test]
+fn app_text_overwrites_nothing_below_the_childs_scroll_region() {
+    let mut pane = fed(10, 5, "a\r\nb\r\nc\r\nd\r\nstatus\x1b[1;4r");
+
+    pane.write_app_text(&Text::from("app"));
+
+    let (live, oldest) = live_and_oldest(&mut pane);
+    assert_eq!(live, "c\nd\nstatus\napp");
+    assert_eq!(oldest, "a\nb\nc\nd\nstatus");
+}
+
+#[test]
+fn app_texts_follow_each_other_under_a_scroll_region() {
+    let mut pane = fed(10, 5, "a\r\nb\r\nc\r\nd\r\nstatus\x1b[1;4r");
+
+    pane.write_app_text(&Text::from("app1"));
+    pane.write_app_text(&Text::from("app2"));
+
+    assert_eq!(pane.live_text(), "d\nstatus\napp1\napp2");
+}
+
+#[test]
+fn app_text_loses_no_row_of_a_scroll_region_below_the_top() {
+    let mut pane = fed(10, 5, "a\r\nb\r\nc\r\nd\x1b[2;4r");
+
+    pane.write_app_text(&Text::from("app"));
+
+    let (live, oldest) = live_and_oldest(&mut pane);
+    assert_eq!(live, "b\nc\nd\napp");
+    assert_eq!(oldest, "a\nb\nc\nd\napp");
+}
+
+#[test]
+fn app_text_leaves_the_childs_region_origin_and_saved_cursor() {
+    let mut pane = fed(10, 5, "top\x1b[4;5r\x1b[?6h\x1b7");
+
+    pane.write_app_text(&Text::from("app"));
+    assert_eq!(pane.view().cursor(), Some(Position::new(0, 4)));
+    pane.feed(b"\x1b[1;1Hx\r\ny\r\nz");
+    assert_eq!(pane.live_text(), "top\n\n\ny\nz");
+
+    pane.feed(b"\x1b8S");
+    assert_eq!(pane.live_text(), "top\n\n\nS\nz");
+}
+
+#[test]
+fn a_new_child_finds_nothing_of_the_old_ones_alternate_screen() {
+    let mut pane = fed(10, 5, "\x1b[?47h\x1b[2;3r\x1b[?6hsecret");
+
+    pane.start_child();
+    pane.feed(b"\x1b[?47h\x1b[1;1HX");
+
+    assert_eq!(pane.live_text(), "X");
+}

@@ -24,6 +24,10 @@ const SMALLEST_SIZE: Size = Size::new(2, 2);
 const ENTER_ALTERNATE: &[u8] = b"\x1b[?47h";
 const LEAVE_ALTERNATE: &[u8] = b"\x1b[?47l";
 
+/// Empties the alternate screen with its origin mode, scroll region and saved
+/// cursor, which the emulator keeps for each screen, and comes back.
+const CLEAR_ALTERNATE: &[u8] = b"\x1b[?1049h\x1b[?1049l";
+
 /// Turns off what a child may have asked for, without touching what it drew:
 /// cursor keys, origin mode, a hidden cursor, the mouse, marked pastes, the
 /// keypad, styles and the scroll region.
@@ -59,11 +63,17 @@ impl Emulator {
     }
 
     /// Writes `text` below everything on the live screen, on rows of its own.
+    ///
+    /// The child's scroll region is lifted meanwhile: inside it, text would
+    /// overwrite the rows below the region or drop the ones it scrolls.
     pub fn write_app_text(&mut self, text: &Text<'_>) {
         let child_style = self.parser.screen().attributes_formatted();
+        let (top, bottom) = self.scroll_region();
+        self.set_scroll_region(0, self.size().height - 1);
         self.start_fresh_row();
         let pieces = OutputScanner::default().scan(text_to_output(text).as_bytes());
         self.apply(pieces);
+        self.set_scroll_region(top, bottom);
         self.parser.process(&child_style);
     }
 
@@ -72,6 +82,7 @@ impl Emulator {
     pub fn start_child(&mut self) {
         self.scanner = OutputScanner::default();
         self.parser.process(LEAVE_ALTERNATE);
+        self.parser.process(CLEAR_ALTERNATE);
         // Resetting the scroll region moves the cursor.
         let cursor = self.cursor();
         self.parser.process(RESET_MODES);
@@ -216,6 +227,27 @@ impl Emulator {
                 })
             })
         })
+    }
+
+    /// The first and last row of the scroll region. The emulator does not tell,
+    /// so a copy of the screen is asked: in origin mode, positions stop at
+    /// the region's edges.
+    fn scroll_region(&self) -> (u16, u16) {
+        let mut copy = Self::new(SMALLEST_SIZE, 0);
+        *copy.parser.screen_mut() = self.parser.screen().clone();
+        copy.parser.process(b"\x1b[?6h");
+        let top = copy.cursor().y;
+        copy.parser.process(b"\x1b[65535;1H");
+        (top, copy.cursor().y)
+    }
+
+    /// Leaves the cursor, the origin mode and the saved cursor as they were.
+    fn set_scroll_region(&mut self, top: u16, bottom: u16) {
+        let cursor = self.cursor();
+        let (first, last) = (u32::from(top) + 1, u32::from(bottom) + 1);
+        self.parser
+            .process(format!("\x1b[{first};{last}r").as_bytes());
+        self.move_cursor(cursor);
     }
 
     /// Row and column by themselves, because the usual sequence for both
