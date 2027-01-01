@@ -393,3 +393,26 @@ fn a_point_after_the_cutoff_changes_nothing() {
         assert_eq!(drawn(&longer), drawn(until_cutoff), "{longer:?}");
     }
 }
+
+#[test]
+fn a_skipped_tick_never_displaces_the_last_label() {
+    let series = line(&[(0.0, 1.0)], PlotPattern::Solid);
+    let drawn = |labels: &[(f64, &str)]| {
+        let plot = LinePlot::new(vec![series.clone()], 10.0).with_ticks(ticks(labels));
+        draw(&plot, 17, 6)
+    };
+    let kept = [(0.0, "a"), (8.0, "mid"), (10.0, "end")];
+    let skipped = [
+        (10.0, ""),
+        (10.0, "much too long"),
+        (10.0, "\u{200B}"),
+        (10.01, ""),
+        (f64::NAN, "no"),
+    ];
+    for tick in skipped {
+        let longer = [&kept[..], &[tick]].concat();
+        assert_eq!(drawn(&longer), drawn(&kept), "{tick:?}");
+        let earlier = [&[tick], &kept[..]].concat();
+        assert_eq!(drawn(&earlier), drawn(&kept), "{tick:?} first");
+    }
+}

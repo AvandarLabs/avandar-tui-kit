@@ -14,15 +14,16 @@ struct PlacedLabel {
 /// The tick rows, each as wide as the plot. The first and the last label come
 /// first, so both ends of the axis are on the first row.
 pub fn build_tick_rows(ticks: &[PlotTick], scale: &Scale) -> Vec<String> {
-    let mut order: Vec<_> = ticks.iter().filter(|tick| tick.x.is_finite()).collect();
-    if let Some(after_first) = order.get_mut(1..) {
-        after_first.rotate_right(usize::from(!after_first.is_empty()));
-    }
+    // Only labels that can be placed take a turn, so a skipped one never
+    // takes the place of the last.
+    let mut labels = ticks
+        .iter()
+        .filter(|tick| tick.x.is_finite())
+        .filter_map(|tick| place_label(tick, scale));
+    let first = labels.next();
+    let last = labels.next_back();
     let mut rows: Vec<Vec<PlacedLabel>> = Vec::new();
-    for tick in order {
-        let Some(label) = place_label(tick, scale) else {
-            continue;
-        };
+    for label in first.into_iter().chain(last).chain(labels) {
         match rows.iter_mut().find(|row| has_room(row, &label)) {
             Some(row) => row.push(label),
             None => rows.push(vec![label]),
