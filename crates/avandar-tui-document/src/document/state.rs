@@ -145,6 +145,14 @@ impl DocumentState {
     }
 
     fn move_cursor(&mut self, motion: DocumentMotion) {
+        use DocumentMotion::{Down, Left, Right, Up, WordBack, WordForward};
+        // A count of 0 must not bring a scrolled view back to the cursor.
+        if matches!(
+            motion,
+            Up(0) | Down(0) | Left(0) | Right(0) | WordForward(0) | WordBack(0)
+        ) {
+            return;
+        }
         self.cursor = self.cursor_space().land(self.cursor, motion);
         self.is_reveal_due = true;
         self.is_border_reveal_due = true;

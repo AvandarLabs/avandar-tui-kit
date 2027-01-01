@@ -357,3 +357,29 @@ fn going_back_past_the_first_word_keeps_to_text() {
     let on_c = (position(1, 3), c, Some(3..4));
     assert_eq!(places, [on_c.clone(), on_b.clone(), on_b, on_c]);
 }
+
+#[cfg(feature = "markdown")]
+#[test]
+fn a_count_of_zero_keeps_a_scrolled_view() {
+    use DocumentMotion::{Down, Left, Right, Up, WordBack, WordForward};
+    let table = "| a | b |\n|-|-|\n|x|y|\n|c|d|";
+    for motion in [
+        Down(0),
+        Up(0),
+        Left(0),
+        Right(0),
+        WordForward(0),
+        WordBack(0),
+    ] {
+        let document = Document::from_markdown(table, MarkdownSettings::default());
+        let mut state = create_view(document, 10, 2);
+        assert_eq!(state.scroll_by(1), 1);
+        assert_eq!(state.apply(motion), DocumentOutcome::Consumed);
+        state.lay_out(Size::new(10, 2), &dark_theme());
+        assert_eq!(state.scroll_offset(), cell(1, 0), "{motion:?}");
+        // A motion that stops at an edge still shows the border there.
+        let _ = state.apply(Up(1));
+        state.lay_out(Size::new(10, 2), &dark_theme());
+        assert_eq!(state.scroll_offset(), cell(0, 0), "{motion:?}");
+    }
+}
