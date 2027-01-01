@@ -36,6 +36,13 @@ and [the adoption](../specs/avandar-tui-widgets.md#huckleberry-cli).
 | The app passes at its base | `git switch -c feat/toolkit-menus origin/feat/toolkit && cargo test --locked` | 1,499 tests pass |
 | The build from before the change | `cargo build && mkdir -p "$BEFORE" && cp target/debug/huckleberry-cli "$BEFORE/"`, after `export BEFORE="$(mktemp -d)"` | The copy is there, outside this repository |
 
+If this is the first update to include ATK-56 or ATK-63, review each
+changed curve before any app edits.
+After saving `BEFORE` and before Task 1, run the
+[chart pin check](README.md#checking-a-new-chart-pin). Keep `TOOLKIT_REV`
+and the new `BEFORE` for the rest of this plan. Finish must still report
+`0 different` against the build with only the pin changed.
+
 ### Assumptions about earlier slices
 
 | Assumption | How to check | If it differs |
@@ -179,8 +186,7 @@ Run:
 
 ```sh
 perl -pi -e 's/features = \["charts", "document"/features = ["charts", "clap", "document"/ if /^avandar-tui-kit = /' Cargo.toml
-TOOLKIT_REV="$(git ls-remote https://github.com/AvandarLabs/avandar-tui-kit refs/heads/main | cut -f1)"
-TOOLKIT_REV="$TOOLKIT_REV" perl -pi -e 's/(avandar-tui-kit", rev = ")[0-9a-f]{40}/$1$ENV{TOOLKIT_REV}/' Cargo.toml
+grep '^avandar-tui-kit = ' Cargo.toml | grep -F "${TOOLKIT_REV:?check the pin before Task 1}" || exit 1
 cargo check
 git diff --stat
 ```

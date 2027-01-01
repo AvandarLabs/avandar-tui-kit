@@ -36,7 +36,9 @@ and [the adoption](../specs/avandar-tui-charts.md#m5-huckleberry-data-table).
 | The build from before the change | `cargo build && mkdir -p "$BEFORE" && cp target/debug/huckleberry-cli "$BEFORE/"`, after `export BEFORE="$(mktemp -d)"` | The copy is there, outside this repository |
 
 The toolkit's commit does not move here: the one that `Cargo.toml` names has the
-table.
+table. Keep the plots pin even if ATK-56 or ATK-63 has just landed.
+The day column uses fixed labels with a minimum of 11 cells. ATK-57
+precedes the first browsed free-text row labels, outside this work.
 
 ### Assumptions about earlier slices
 
@@ -149,9 +151,10 @@ What this slice covers of [the inventory](../inventory/huckleberry-cli.md):
   figures and units.
 - **`h summary` in a pipe keeps its bytes.** Task 1 records them in a test before
   anything changes, and Finish compares both builds.
-- Three things look different on a terminal, each with a test: notes break
-  between words, the lines between columns take the color of their day, and the
-  heading of a group or subgroup that does not fit ends in an ellipsis.
+- Notes break between words, separators take the color of their day,
+  and a group or subgroup heading that does not fit ends in an ellipsis.
+- After `LastColumn` on a narrow panel, widening keeps the left edge.
+  The space to the right stays empty until the reader moves left.
 - Every key does what it did. The words of the hints, notes and titles stay.
 
 ---
@@ -1098,7 +1101,36 @@ git commit -m "refactor: print the summary with the toolkit's table"
 
 - [ ] **Step 1: Write the failing tests**
 
-The test of the separators in every window goes: the crate has its cases.
+The crate covers separators in every window. Before replacing that test,
+extend `visible_edge_shortcuts_keep_the_rendered_window_and_vertical_scroll`
+in `src/render/summary/view_tests.rs`. Call `assert_last_column_resize(&view);`
+before `let mut state = at_column(&view, 12, (100, 24));`, for both
+hosted and standalone panels. Put this helper beside `assert_visible_edge`.
+
+```rust
+/// A jump to the end on a narrow panel keeps the last heading alone
+/// when the panel grows. Moving left reveals the neighboring heading.
+fn assert_last_column_resize(view: &View<'_>) {
+    let mut last = at_column(view, 0, (20, 24));
+    assert!(!press(&mut last, KeyCode::Char('G')));
+    for width in [20, 200] {
+        let lines = draw(view, &mut last, (width, 24));
+        assert_eq!(shown_column(&lines), COLUMNS.len() - 1);
+        let headings = lines[3].trim_start_matches("day").trim_matches([' ', '│']);
+        assert!(headings.starts_with('[') && headings.ends_with(']'), "{headings}");
+    }
+    assert!(!press(&mut last, KeyCode::Char('H')));
+    assert_eq!(shown_column(&draw(view, &mut last, (200, 24))), COLUMNS.len() - 1);
+    assert!(!press(&mut last, KeyCode::Left));
+    let moved = draw(view, &mut last, (200, 24));
+    assert_eq!(shown_column(&moved), COLUMNS.len() - 2);
+    let headings = moved[3].trim_start_matches("day").trim_matches([' ', '│']);
+    assert!(headings.starts_with('[') && !headings.ends_with(']'), "{headings}");
+}
+```
+
+Keep this check when switching to `DataTableState`. The selected column
+alone cannot distinguish a fixed left edge from a recentered window.
 
 In `src/render/summary/view_tests.rs`, replace:
 

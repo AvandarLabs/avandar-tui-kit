@@ -1120,7 +1120,7 @@ check excludes lab and test directories so tests can name real examples.
 
 | Slice | Evidence required before the next slice starts |
 | --- | --- |
-| `m3-term-guard` | Start with the early-exit regression (ATK-25) and registry descriptions (ATK-33). Usage errors exiting 2 (ATK-38) is delivered and proven by `m6-tasks-process`. ATK-30 is still open and blocks `m3-term-input`: before input work, explain and repair both color paths, and verify 20 loaded Orca tmux probes and 20 full tmux iTerm2 VM probes with answers ([completion bar](../tmux-color-answers.md#completion-bar)). |
+| `m3-term-guard` | Start with the early-exit regression (ATK-25) and registry descriptions (ATK-33). Usage errors exiting 2 (ATK-38) is delivered and proven by `m6-tasks-process`. ATK-30 is still open and blocks `m3-term-input`: before input work, land ATK-68 and ATK-72 before or with it, explain and repair both color paths, and verify 20 loaded Orca tmux probes and 20 full tmux iTerm2 VM probes with answers ([completion bar](../tmux-color-answers.md#completion-bar)). |
 | `m3-term-input` | Before the move, explain and repair the plain iTerm2 drag (ATK-32). Require 20 consecutive complete VM probes with press, drag and release. |
 
 Carry the regression tests and fixes through the move. Keep the measured

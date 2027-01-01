@@ -50,11 +50,16 @@ test -n "$pin" &&
   git -C "$TOOLKIT" checkout --detach "$pin" &&
   git -C "$TOOLKIT" grep -n 'fn average_dots_follow_exact_boundaries' -- crates/avandar-tui-charts/tests &&
   (cd "$TOOLKIT" && unset RUSTUP_TOOLCHAIN CARGO_TARGET_DIR &&
-    cargo test --locked -p avandar-tui-charts --test parts average_dots_follow_exact_boundaries)
+    cargo test --locked -p avandar-tui-charts --test parts average_dots_follow_exact_boundaries &&
+    cargo test --locked -p avandar-tui-charts --test parts a_marker_above_the_line_raises_the_axis &&
+    cargo test --locked -p avandar-tui-charts --test parts a_dashed_point_that_stands_alone_is_drawn_at_every_size)
 ```
 
-Require one passing boundary test. A missing test, zero matches or a failure
+Require one pass per filter. A missing test, zero matches or a failure
 blocks this slice until the earlier slices deliver and pin the fix.
+Keep the existing 5,000 axis case separate. ATK-56 and ATK-63 follow
+this adoption. They do not authorize any additional output differences
+here or a pin change in `m5-huckleberry-data-table`.
 
 ### Assumptions about earlier slices
 

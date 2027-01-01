@@ -59,8 +59,8 @@ cargo test --locked -p avandar-tui-pty --lib line_drawing_and_repeat_survive_eve
 ```
 
 Require the named test to pass, including the largest count and the reset
-between children. Only the next check for `roadmap-acceptance` may be
-replaced for an early release.
+between children. Task 0 below is also mandatory on either path. Only
+the next check for `roadmap-acceptance` may be replaced for an early release.
 
 ```sh
 test ! -e docs/plans/roadmap-acceptance.md && ls docs/archive/avandar-tui-term.md
@@ -109,6 +109,7 @@ with every feature their manifests require.
 
 | File | Create, change or delete | What it holds |
 | --- | --- | --- |
+| `crates/avandar-tui-term/src/guard` and its Windows support, `examples/term_lab` in that crate, the Windows lab checks, `docs/term.md` | Change if outstanding | Console restoration and its proof (ATK-69) |
 | `crates/*/LICENSE` | Create in each publishable crate | The workspace MIT text |
 | `scripts/ci/test/package_licenses.test.mjs` | Create | Coverage of every publishable package through the existing CI test glob |
 | `.github/workflows/release.yml` | Change | Commit references for every action and explicit stable Rust |
@@ -125,7 +126,8 @@ with every feature their manifests require.
 
 ## Rules for this slice
 
-- Land three reviewed changes in order. First land ATK-18, ATK-19 and ATK-21
+- Verify or land the independent Windows prerequisite in Task 0 first.
+  Then land three reviewed release changes in order. Land ATK-18, ATK-19 and ATK-21
   together in Task 1. Then land the version commit of Task 2. After the
   workflow publishes, land the docs from Tasks 6 and 7.
 - Nothing here runs `cargo publish` without `--dry-run`, `cargo login` or
@@ -136,6 +138,41 @@ with every feature their manifests require.
 - While this slice runs, no other slice lands.
 
 ## Tasks
+
+### Task 0: Verify Windows console restoration before any first release
+
+- [ ] **Check the landed fix and Windows evidence for ATK-69.**
+
+This gate includes any early publication of `avandar-tui-term`. If a
+reviewed fix already landed, verify its revision with
+`git merge-base --is-ancestor "$ATK69_FIX" HEAD` and check the Windows
+results below. Otherwise complete the repair as a separate change
+while publishing remains disabled. ATK-64 is worth finishing before
+the chart recipes reach docs.rs, but does not hold the release.
+
+- [ ] **Reproduce the mode change on a real Windows console.**
+
+Add a Windows `term_lab` scenario and harness assertion. Read the full
+input mode on the console before entry and after each restore. Run two
+guards in one process, first raw mode with mouse capture, then mouse
+capture alone. Start with echo and line input enabled, then repeat from
+a caller already in raw mode. Include an injected restore failure and
+late retry. Assert exact equality with each guard's own starting bits.
+Run the scenario through the Windows CI lab job before changing the
+guard. Verify the mode mismatch, keeping the transcript with ATK-69.
+
+- [ ] **Restore each saved mode and verify the same scenarios.**
+
+In the Windows mouse step of the guard save the mode at entry for that
+guard. Retain it for a retry until restore succeeds. Preserve the order
+of the other steps and the caller's raw settings. Reuse the crate's safe
+console operations. Run `cargo test --locked -p avandar-tui-term --all-features`
+and `just lint-targets`, then require the paired-guard and retry checks
+in the Windows job. Update the documented limit in the step's rustdoc,
+`docs/term.md` and the term spec in `docs/specs` or `docs/archive`,
+wherever it lives at release time. Commit the proof, repair and docs
+together. Require that revision on the release base, with passing
+Windows evidence, before Task 1.
 
 ### Task 1: Land the release checks before changing the version
 

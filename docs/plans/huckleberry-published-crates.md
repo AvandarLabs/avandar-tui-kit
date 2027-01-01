@@ -132,6 +132,21 @@ the pin: stop, and wait for one that has it. The last command lists what else th
 release brings. Read those changes: the app gets them with this slice, and the
 message of the commit names the ones a person sees.
 
+If the release is the first update to include ATK-56 or ATK-63, use
+the [chart pin check](README.md#checking-a-new-chart-pin) with the
+release tag as the new revision. Save the old binary before moving to the registry.
+
+```sh
+BEFORE="$(mktemp -d)" || exit 1
+cargo build --locked && cp target/debug/huckleberry-cli "$BEFORE/" || exit 1
+```
+
+Use the registry change in Step 3 in place of the Git update. Then run
+`cargo build --locked` and compare the two builds using
+`python3 tests/support/piped_output.py "$BEFORE/huckleberry-cli" target/debug/huckleberry-cli`
+before any other edits. Require a complete
+comparison, with every changed cell approved and recorded separately.
+
 - [ ] **Step 3: Name the version**
 
 ```sh

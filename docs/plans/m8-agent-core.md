@@ -50,7 +50,7 @@ grep -c 'PaneView' crates/avandar-tui-pty/src/lib.rs    # 1 or more
 | --- | --- | --- |
 | Every crate has `[package.metadata.docs.rs]` with `all-features` and `--cfg docsrs`, and its `lib.rs` has `#![cfg_attr(docsrs, feature(doc_cfg))]` | `grep -A2 docs.rs crates/ratatui-mouse/Cargo.toml; grep docsrs crates/ratatui-mouse/src/lib.rs` | Copy what `ratatui-mouse` has now into the manifest and `lib.rs` of Task 2 |
 | `./scripts/ci/check-features.sh` also checks a crate with `publish = false` | `./scripts/ci/check-features.sh` prints `avandar-tui-agent` after Task 2 | Run `cargo check -p avandar-tui-agent --all-targets` with `--no-default-features`, then with each feature, in Finish as well |
-| The root `Cargo.toml` still has the comment "Example-only structured logs and settings; never normal library dependencies." and no `uuid` row | `grep -n 'Example-only structured\|^uuid' Cargo.toml` prints one line | Keep the `uuid` row that is there. Leave a comment that already allows a library to use `serde_json` as it is. |
+| The root `Cargo.toml` groups examples and tests above `serde` and has no `uuid` row | `grep -n '^# Example and test only\|^uuid' Cargo.toml` prints one line | Keep the `uuid` row that is there. Leave a comment that already allows a library to use `serde_json` as it is. |
 | `docs/architecture.md` lists the crates and the docs pages in one tree, has a table under "Dependencies", and has the heading "Public READMEs and crate docs" | `grep -n 'the umbrella crate: re-exports\|── architecture.md\|^Adding to this table\|^## Public READMEs' docs/architecture.md` prints four lines | Put the rows and the section of Finish in the same places by hand |
 
 ## Interfaces
@@ -732,13 +732,15 @@ uuid = { version = "1", features = ["v4"] }
 In `Cargo.toml`, replace:
 
 ```toml
-# Example-only structured logs and settings; never normal library dependencies.
+# Example and test only: structured logs, settings and recorded answers; never
+# normal library dependencies.
 ```
 
 with:
 
 ```toml
-# Structured logs and settings of examples. A library takes serde_json only
+# Examples and tests use structured logs, settings and recorded answers.
+# A library takes serde_json only
 # behind a feature: the agent crate reads session files with it.
 ```
 

@@ -1019,7 +1019,7 @@ terminal text and the machine payload.
 
 ### What a reader will notice
 
-Six things change on purpose, each with a test in the slice that makes the
+Seven things change on purpose, each with a test in the slice that makes the
 change. Everything else looks as it did. Piped output keeps the bytes it has
 after `m4-huckleberry-width` too, but for one case of the last change, under
 [`m5-huckleberry-plots`](#m5-huckleberry-plots).
@@ -1027,6 +1027,7 @@ after `m4-huckleberry-width` too, but for one case of the last change, under
 | Change | Slice | Test |
 | --- | --- | --- |
 | The hours beside the dashboard's stripes are aligned right | `m5-huckleberry-text-charts` | Figures of 1 to 5 characters end in one column |
+| A wider panel adds columns only to the right. At the last column the added space can stay empty until a move to the left. | `m5-huckleberry-data-table` | Jump to the last column at 20 cells, widen to 200, then move left. Check selection and visible headings at each draw. |
 | Notes under the summary table wrap at spaces | `m5-huckleberry-data-table` | At 32, 60 and 80 columns no word that fits a row is split |
 | Separators in the summary table take their row's color | `m5-huckleberry-data-table` | Today's row and a past row, in all four palettes |
 | A group or subgroup heading that the window cuts ends in an ellipsis | `m5-huckleberry-data-table` | Both levels at 32, 60 and 80 columns, headings that fit exactly stay whole, and the piped summary has the same bytes |
@@ -1090,6 +1091,13 @@ plot is then one column narrower, which is what keeps its axis straight.
 byte for byte: label column 11 with the heading `day`, minimum widths of 8 for
 durations and 5 for the rest. In the shell the app draws lines and has no
 frame, so it calls `record_size` before each draw.
+
+Keep the plots revision through this adoption. After the plots slice
+ATK-56 and ATK-63 can change which dashes or slope strokes are printed.
+Check the first pin that takes either fix against the [roadmap's approved
+changes](roadmap.md#behavior-that-changes-on-purpose). The label column
+here holds fixed day labels. Require ATK-57 before browsing free-text
+row labels.
 
 Tests for helpers the crate now owns move here with their cases. Tests of
 wording, catalog, tones and panel composition stay in the app.

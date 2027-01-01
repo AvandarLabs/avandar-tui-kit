@@ -57,7 +57,7 @@ descriptor of its laboratory.
 | The crate's `lib.rs` has the lines `mod draw;`, `mod error;` and `pub mod layout;` in one group | `grep -n 'mod ' crates/avandar-tui-widgets/src/lib.rs` | Put `pub mod command;` and `pub mod input;` where the alphabet puts them |
 | `layout::scroll::first_row_to_show(first_row, row, visible_rows, num_rows) -> usize` is the crate's one rule for keeping a row on screen | `grep -n -A6 'fn first_row_to_show' crates/avandar-tui-widgets/src/layout/scroll.rs` | Change the one call in `examples/widget_lab/draw.rs` |
 | `tests/redacted_debug.rs` has `MARKER`, `debug_texts()` with a `vec!` of cases, and `format_both`, and `tests/settings.rs` has one test per settings type | `grep -n 'MARKER\|vec!\|fn ' crates/avandar-tui-widgets/tests/redacted_debug.rs crates/avandar-tui-widgets/tests/settings.rs` | Add the cases of Tasks 3, 5 and 6 the way those files have theirs |
-| The terminal crate has `guard::{TerminalGuard, TerminalSettings}`, `input::InputReader`, `panic::install_panic_hook` and `screen::{ScreenChoice, TerminalOutput}`, and a `[workspace.dependencies]` row | `grep -rn 'pub fn enter\|pub fn next_event\|pub fn install_panic_hook\|pub fn open\|pub const fn full_screen' crates/avandar-tui-term/src` | Follow what `examples/term_lab.rs` of that crate does. If only the row is missing, add `avandar-tui-term = { path = "crates/avandar-tui-term", version = "0.1.0" }` above the one of the widgets crate |
+| The terminal crate has `guard::{TerminalGuard, TerminalSettings}`, `input::InputReader`, `panic::install_panic_hook` and `screen::{ScreenChoice, TerminalOutput}`, and a `[workspace.dependencies]` row | `grep -rn 'pub fn enter\|pub fn next_event\|pub fn install_panic_hook\|pub fn open\|pub const fn full_screen' crates/avandar-tui-term/src` | Follow what `examples/term_lab/main.rs` of that crate does. If only the row is missing, add `avandar-tui-term = { path = "crates/avandar-tui-term", version = "0.1.0" }` above the one of the widgets crate |
 | A lab is one descriptor per driver, and its scenarios are beside it. The helpers are `withManagedSession`, `waitForLogRecords`, `waitForProbeReady` and `readCompleteJsonLines` for xterm.js, `withOrcaSession` for Orca, and `launch_iterm_session`, `read_measured` and `PersistentLabVnc` for iTerm2 | `grep -n 'run_labs\|withOrcaSession\|read_measured' docs/testing.md` | Use the names `docs/testing.md` has |
 
 ## Interfaces
@@ -5871,13 +5871,13 @@ with:
 In `docs/architecture.md`, replace:
 
 ```markdown
-`rig/expected/`, and `tests/measured_glyphs.rs` compares them.
+`tests/measured_glyphs.rs` compares them.
 ```
 
 with:
 
 ```markdown
-`rig/expected/`, and `tests/measured_glyphs.rs` compares them.
+`tests/measured_glyphs.rs` compares them.
 
 `command` and `input` are the crate's keyboard. `command/motion/chord.rs` brings
 a key to one form, when a chord is made and when a key is pressed, so what
