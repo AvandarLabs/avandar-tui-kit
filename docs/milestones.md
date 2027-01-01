@@ -22,8 +22,8 @@ person.
 | 0 | Test rig | The test layers, the capability probe, CI | none: it measures terminals | Large | none |
 | 1 | `ratatui-mouse` | `ratatui-mouse` | dif | Large | M0 |
 | 2 | Ready to publish, then publishing | release-plz, inactive; the `ratatui-core` switch; the first release once a person authorizes it | every app, in its last change | Small | M1 |
-| 3 | `avandar-tui-term` | `avandar-tui-term`, the probe's permanent home | dif, huckleberry-cli | Large | M2 |
-| 4 | Widgets: style | `avandar-tui-widgets` with `style` | huckleberry-cli, dif | Medium | M3 |
+| 3 | `avandar-tui-term` | `avandar-tui-term`, the probe's permanent home | dif, huckleberry-cli | Large | M2 for labs, M4 style for the guard |
+| 4 | Widgets: style | `avandar-tui-widgets` with `style` | huckleberry-cli, dif | Medium | M3 lab files for style, M3 terminal support for adoptions |
 | 5 | `avandar-tui-charts` | `avandar-tui-charts` | huckleberry-cli | Medium | M4 |
 | 6 | `avandar-tui-tasks` | `avandar-tui-tasks` | huckleberry-cli, dif | Medium | M2 |
 | 7 | `avandar-tui-pty` | `avandar-tui-pty` | dif | Large | M3, M4 |
@@ -530,10 +530,18 @@ would drop pastes.
 
 ### Depends on
 
-M2. M1 for the `mouse` feature.
+M2 and M1 for the `mouse` feature. The lab descriptors and `rig/checks`
+land first. Then `m4-style` measures widths before the guard, input and
+probe migration change the rig in that order.
 
 ### Exit criteria
 
+- `m3-term-guard` begins with ATK-25 and ATK-33. Before input starts,
+  resolve ATK-30 with a diagnosed fix and 20 successful runs each under
+  parallel Orca tmux load and in iTerm2 full tmux.
+- `m3-term-input` resolves ATK-32 before the probe moves. Require a
+  diagnosed fix and 20 consecutive plain iTerm2 VM probes with the full
+  drag. Keep both sets of regression tests through the migration.
 - Layers 1 to 7, with what the architecture spec's testing table asserts: the
   probe's answers match `rig/expected` in all thirteen configurations; every
   mode the guard set is reset after a clean exit, an error and a panic; each
@@ -606,12 +614,15 @@ Adoptions:
 
 ### Depends on
 
-M3, for background detection in the adopting apps.
+`m4-style` needs the file-based labs from `m3-lab-files`. The adopting
+apps also need their M3 terminal changes for background detection.
 
 ### Exit criteria
 
-- Layers 1 and 2. Every portable-text rule has a probe sample, and each
-  sample's measured width matches the rule.
+- Layers 1 and 2 cover style and width. Layers 3 to 7 must confirm the
+  same width samples in all thirteen probe baselines, including every
+  toolkit glyph and the first person of a family. A failed or incomplete
+  terminal run supplies no width proof.
 - Feature checks: no features, every feature.
 - Whether each palette reads well is on the release checklist. A person judges
   it in a fresh iTerm2 (light), in Orca (dark), and with the unknown palette on

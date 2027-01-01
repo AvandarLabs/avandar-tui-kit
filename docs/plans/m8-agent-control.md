@@ -36,6 +36,8 @@ and the agent spec:
 
 ## Before you start
 
+Follow the [toolkit checks](README.md#toolkit-checks), including the lab setup and Python check.
+
 This slice needs `m8-agent-core` and `m10-keys`. The second only comes first
 because both edit `docs/terminals.md` and `docs/testing.md`. Through the core it
 also needs `m7-pty-render`. All three have landed when these hold:

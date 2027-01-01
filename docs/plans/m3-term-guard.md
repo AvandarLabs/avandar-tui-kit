@@ -16,6 +16,10 @@
 
 ## Before you start
 
+This slice starts with ATK-25 and ATK-33 in Task 0, before registering
+`term_lab`. It owns ATK-30 in Task 11a. The color proof must pass before
+`m3-term-input` starts.
+
 Follow the [toolkit checks](README.md#toolkit-checks) first, including the lab setup and the Python check for iTerm2.
 
 `m3-lab-files` has landed. Its registry lists the labs:
@@ -322,6 +326,9 @@ What the next slices build on in the laboratory:
 | `examples/term_lab/*.rs`, `examples/term_lab/terminal_state/*.rs` | Create | The laboratory |
 | `rig/xterm/src/labs/term_lab.mjs`, `rig/xterm/src/labs/term_lab/*.mjs` | Create | The scenarios, the checks and the browser's driver |
 | `rig/xterm/test/fixtures/term_lab_evidence.mjs`, `rig/xterm/test/unit/term_lab/*.test.mjs` | Create | Tests of the checks |
+| `rig/orca/test/{signals,early_exit}.test.mjs` | Change and create | Fail promptly on early exit (ATK-25) |
+| `rig/xterm/src/{lab_registry,describe_lab}.mjs` | Change comments | Describe validation and build arguments (ATK-33) |
+| Color query path and regression tests in `rig/{orca,probe,iterm2}` | Change where demonstrated | Reliable replies under tmux (ATK-30) |
 | `rig/orca/labs/term_lab.mjs`, `rig/orca/labs/term_lab/orca_driver.mjs`, `rig/orca/test/term_lab.test.mjs` | Create | The same scenarios in Orca |
 | `rig/iterm2/driver/labs/term_lab.py`, `rig/iterm2/driver/labs/term_scenarios/*.py`, `rig/iterm2/tests/term_scenarios/*.py` | Create | The same scenarios in iTerm2 |
 | `docs/term.md` | Create | The guide to the crate |
@@ -334,11 +341,118 @@ What the next slices build on in the laboratory:
 [`CLAUDE.md`](../../CLAUDE.md), [`docs/rules/rust.md`](../rules/rust.md) and [`docs/rules/tui.md`](../rules/tui.md) hold. Beyond them:
 
 - **The two pending proofs need the guard, the laboratory and a driver.** They are Task 9, the first task where all three exist. Do not start Task 10 before both have passed on CI.
-- **Nothing here asks the terminal a question.** An answer arrives as keys, and reading it is the next slice's work. The laboratory's supervisor does ask, but only while the app does not run.
+- **The guard sends no queries.** An answer arrives as keys, and reading it is the next slice's work. The laboratory's supervisor does ask, but only while the app does not run.
 - **A test of the guard or of the hook holds `lock_terminal()`.** Both belong to the whole process.
 - **`Cargo.lock` is never edited by hand.** The next `cargo` command changes it. Each task says which lines its diff may have.
 
 ## Tasks
+
+### Task 0: Make an early runner exit observable (ATK-25 and ATK-33)
+
+**Files:** `rig/orca/test/signals.test.mjs`, new
+`rig/orca/test/early_exit.test.mjs`, and comments only in
+`rig/xterm/src/{lab_registry,describe_lab}.mjs`.
+
+- [ ] **Step 1. Exercise both early exits in disposable copies.**
+
+Create `rig/orca/test/early_exit.test.mjs`. Start the test file directly
+in each child so the deadline also bounds a blocked test. The four intact
+cases still exercise the real signal paths with the mock CLI.
+
+```js
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const skip = process.platform === 'win32';
+
+for (const problem of ['missing manifest', 'invalid descriptor']) {
+  test(`signal checks stop on ${problem}`, { skip }, (context) => {
+    const copy = mkdtempSync(path.join(tmpdir(), 'runner-exit-'));
+    context.after(() => rmSync(copy, { force: true, recursive: true }));
+    for (const part of ['rig/orca', 'rig/xterm/src']) {
+      cpSync(path.join(root, part), path.join(copy, part), { recursive: true });
+    }
+    if (problem === 'invalid descriptor') {
+      cpSync(path.join(root, 'Cargo.toml'), path.join(copy, 'Cargo.toml'));
+      writeFileSync(path.join(copy, 'rig/xterm/src/labs/unfinished.mjs'), 'export default {};');
+    }
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const result = spawnSync(process.execPath, ['rig/orca/test/signals.test.mjs'], {
+      cwd: copy, env, encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL',
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout + result.stderr,
+      problem === 'missing manifest' ? /Workspace Cargo.toml not found/ : /unfinished\.mjs/);
+  });
+}
+```
+
+Run `node --test rig/orca/test/early_exit.test.mjs`. Expect `ETIMEDOUT`
+before the fix. A missing import or a setup error proves nothing.
+
+- [ ] **Step 2. Wait for a marker or the actual exit.**
+
+In `signals.test.mjs` create only the `release` FIFO, keeping its two-ended
+handle and cleanup. The existing mock's redirection creates a regular
+`started` file in its fresh directory. Replace the `node:fs/promises`
+import with `import { existsSync, watch } from 'node:fs';` (combine it
+with the other filesystem import). Replace the blocking `await readFile`
+with `await waitForHeldCall(run, context)`. Add this helper above the tests.
+
+```js
+function waitForHeldCall(run, context) {
+  return new Promise((resolve, reject) => {
+    const marker = path.join(run.directory, 'started');
+    const check = () => {
+      if (existsSync(marker)) {
+        watcher.close();
+        resolve();
+      }
+    };
+    const watcher = watch(run.directory, check);
+    context.after(() => watcher.close());
+    watcher.once('error', reject);
+    run.child.once('error', reject);
+    run.closed.then(() => {
+      watcher.close();
+      reject(new Error(`Runner stopped before the held call: ${run.stderrText}`));
+    });
+    check();
+  });
+}
+```
+
+- [ ] **Step 3. Correct the two descriptions (ATK-33).**
+
+Above `checkCiConfigurations` explain that a skipped configuration is
+logged but a configuration that runs in no CI job must fail validation.
+On `createLabDescription` describe its JSON output. Orca and iTerm2
+request `--cargo-args`, which calls `buildCargoExampleArgs`.
+
+- [ ] **Step 4. Check both failures and the four ordinary cases.**
+
+```sh
+node --test rig/orca/test/early_exit.test.mjs rig/orca/test/signals.test.mjs
+node --test rig/xterm/test/unit/{describe_lab,lab_registry,run_labs}.test.mjs
+cargo test --locked -p rig-checks --test orca_runner_cli
+```
+
+Require six passing Node signal tests, the original diagnostics and zero
+failures in both remaining commands. Check that a timeout still fails the
+new tests. Commit before adding a descriptor.
+
+```sh
+git add rig/orca/test/{early_exit,signals}.test.mjs rig/xterm/src/{lab_registry,describe_lab}.mjs
+git commit -m "test(rig): report early exits during signal checks"
+```
 
 ### Task 1: The crate, and what the environment says
 
@@ -7893,7 +8007,7 @@ export function createOrcaTermDriver(runtime) {
 
 Run: `node --test "rig/orca/test/*.test.mjs"`
 
-Expected: PASS, 14 tests.
+Expected: PASS, including both new Orca scenario tests and all six signal checks.
 
 - [ ] **Step 5: Commit**
 
@@ -8365,7 +8479,7 @@ SCENARIOS = {name: partial(run_term_scenario, scenario=name) for name in IN_ALL}
 
 Run: `python3 -m unittest discover -s rig/iterm2/tests -p 'test_*.py'`
 
-Expected: PASS, 122 tests.
+Expected: PASS, including all eight new terminal scenario tests.
 
 - [ ] **Step 5: Commit**
 
@@ -8373,6 +8487,109 @@ Expected: PASS, 122 tests.
 git add rig/iterm2
 git commit -m "test(term): run the terminal laboratory in iTerm2"
 ```
+
+### Task 11a: Restore reliable color answers before input work (ATK-30)
+
+**Files:** Follow the two paths below. Change only the components that
+cause the loss and their regression tests. Keep the existing baselines.
+
+- [ ] **Step 1. Locate each missing answer.**
+
+Use the first failed reports from the width run if available. Compare a
+single run with the loaded run below, recording the revision, versions,
+private tmux socket, terminal readiness, query write, response bytes and
+read deadline for each session. Keep traces outside the source tree.
+
+| Path | Where to trace | What must be explained |
+| --- | --- | --- |
+| Orca, tmux, batch | `rig/orca/labs/support/terminal_session.mjs`, `rig/probe/src/probe_sections/mod.rs` and `rig/probe/src/armed_color.rs` | Which boundary loses the OSC 11 background answer when terminals start together |
+| iTerm2 VM, full tmux | `rig/iterm2/driver/guest_scripts.py`, `driver/scenarios/__init__.py` and `driver/wait_helpers.py` under `rig/iterm2` | Where the OSC 4 palette round trip before or after the clipboard operation stalls |
+
+Establish each cause separately. If either is unknown, keep ATK-30 open
+and stop the handoff. Twenty lucky passes cannot explain a missed answer.
+
+- [ ] **Step 2. Reproduce the observed order, then repair it.**
+
+Capture that order as a deterministic test at the responsible boundary.
+For example, drive the session with a fake terminal that records when the
+reader is armed and when the answer arrives. For the guest, script the
+two palette replies on opposite sides of the clipboard write. Require
+the correct reply for each request and an error if the reply never comes.
+Use the affected suites below, adding the test to the suite that owns the
+failure. See the test fail for the recorded reason before changing the
+implementation. Fix the first demonstrated loss, then run the tests again.
+
+```sh
+node --test rig/orca/test/terminal_session.test.mjs
+cargo test --locked -p rig-probe
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_outer_terminal_fence_unit.py'
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
+```
+
+All must pass. Keep deadlines bounded. Do not add fixed waits, rerun a failed probe automatically or make
+answers optional. Commit the tested changes, including new test files,
+and run the proof on that clean revision.
+
+```sh
+git add -u rig/orca rig/probe rig/iterm2
+git diff --cached --stat
+git commit -m "fix(rig): preserve color replies under tmux"
+```
+
+- [ ] **Step 3. Verify 20 loaded Orca runs and 20 full tmux VM runs.**
+
+Reserve four background Orca terminals and the iTerm2 VM. Each concurrent
+build has its own target (ATK-31). Warm each target before starting the
+four runners together. Run the complete VM scenarios one at a time so
+the palette queries actually run. Keep the reports and diagnostics.
+
+```sh
+python3 -B - <<'PY'
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import os
+import subprocess
+import tempfile
+import threading
+
+proof = Path(tempfile.mkdtemp(prefix="atk-30-", dir="target")).resolve()
+print(proof, flush=True)
+(proof / "revision").write_bytes(subprocess.check_output(["git", "rev-parse", "HEAD"]))
+lanes = [dict(os.environ, CARGO_TARGET_DIR=str(proof / f"build-{i}")) for i in range(4)]
+for env in lanes:
+    subprocess.run(["cargo", "build", "--locked", "-p", "rig-probe",
+                    "--example", "capability_probe"], env=env, check=True)
+
+def measure(name, command, baseline, env):
+    report = proof / name
+    with report.open("wb") as output, (proof / (name + ".log")).open("wb") as errors:
+        subprocess.run(command, env=env, stdout=output, stderr=errors, check=True)
+        subprocess.run(["node", "rig/xterm/src/expected_compare.mjs", report,
+                        "rig/expected/" + baseline], stderr=errors, check=True)
+
+def loaded_probe(index, barrier):
+    barrier.wait(timeout=60)
+    measure(f"orca-{index}.jsonl", ["./rig/orca/run.sh", "--tmux", "full",
+            "capability_probe"], "orca-tmux.json", lanes[index % 4])
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    for start in range(0, 20, 4):
+        group = threading.Barrier(4)
+        jobs = [pool.submit(loaded_probe, start + lane, group) for lane in range(4)]
+        for job in jobs:
+            job.result()
+for index in range(20):
+    measure(f"iterm2-{index}.json", ["./rig/iterm2/run.sh", "capability_probe",
+            "--tmux", "full"], "iterm2-tmux-full.json", os.environ)
+PY
+```
+
+Require 40 successful comparisons and positive evidence of each color
+answer, including both guest fences around the clipboard operation. Verify the Orca sessions overlapped.
+Preserve any first failure and return to Step 1. Record the causes, fix
+revision, regression tests, counts and report locations with ATK-30.
+Only a complete clean series on the repaired revision opens the gate
+for `m3-term-input`.
 
 ### Task 12: Finish
 

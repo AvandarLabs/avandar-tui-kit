@@ -14,7 +14,7 @@ machine with Orca and the iTerm2 virtual machine can run, and builds the three
 apps from fresh clones moved to that commit. Then a script moves the specs and
 rewrites every link to them.
 
-**Tech Stack:** cargo, git, `gh`, `jq`, Node 22, Python 3, Orca, Tart, and two
+**Tech Stack:** cargo, git, `gh`, `jq`, Node 22+, Python 3.10+, Orca, Tart, and two
 scripts that are not committed.
 
 **Repository:** `AvandarLabs/avandar-tui-kit`, from `main`.
@@ -51,7 +51,7 @@ Nothing here publishes, and nothing is pushed to an app.
 | --- | --- | --- |
 | Every lab has a file for each driver | `ls rig/xterm/src/labs/*.mjs rig/orca/labs/*.mjs rig/iterm2/driver/labs/*.py` lists `capability_probe`, `document_lab`, `mouse_lab`, `pane_lab`, `term_lab` and `widget_lab` three times | A lab that is missing for a driver was not proved there. Stop and name it. |
 | CI runs every lab file, in every tmux configuration it names | `grep -c run_labs.mjs .github/workflows/ci.yml` prints 7 | Read which jobs run it, and run by hand what no job runs |
-| The Summary table of `docs/milestones.md` has seven columns and one row per milestone | `grep -c '^. [0-9]' docs/milestones.md` | Add the column of Task 5 to the rows it has |
+| The Summary table of `docs/milestones.md` has six columns and one row per milestone | `grep -c '^. [0-9]' docs/milestones.md` | Add the column of Task 5 to the rows it has |
 | Each app names the toolkit once, with a `rev` | `grep -rn 'avandar-tui-kit = ' --include=Cargo.toml` in its clone | Change every place in Task 4, Step 2 |
 | huckleberry-cli's slices are on `feat/toolkit` | `gh api repos/jpsyx/huckleberry-cli/branches/feat%2Ftoolkit --jq .name` | It was merged: use `main` in Task 4 |
 
@@ -236,45 +236,69 @@ that step proved nothing.
 
 **Files:** none.
 
+Check the MS-3 evidence first. ATK-30 must have the cause and 20 passes
+per tmux path. ATK-32 must have the cause and 20 consecutive direct VM
+passes. A recurrence reopens the affected check. Save fresh evidence for
+`KIT` below. Use a subshell for each block so a failing pipe stops the
+block without losing the evidence directory variable. Stop at any failure.
+
 - [ ] **Step 1: Orca, alone and in tmux**
 
 ```sh
-node --test "rig/orca/test/*.test.mjs"
-for lab in mouse_lab term_lab pane_lab widget_lab document_lab; do
-  ./rig/orca/run.sh "$lab" all > "$EVIDENCE/orca-$lab.jsonl" || echo "FAILED orca $lab"
-  for configuration in stock full; do
-    ./rig/orca/run.sh --tmux "$configuration" "$lab" all \
-      > "$EVIDENCE/orca-$configuration-$lab.jsonl" || echo "FAILED orca $configuration $lab"
+(
+  set -eo pipefail
+  node --test "rig/orca/test/*.test.mjs"
+  ./rig/orca/run.sh mouse_lab keyboard -- --query-modes > "$EVIDENCE/orca-mouse_lab.json"
+  ./rig/orca/run.sh pane_lab all > "$EVIDENCE/orca-pane_lab.json"
+  for lab in term_lab widget_lab document_lab; do
+    ./rig/orca/run.sh "$lab" all > "$EVIDENCE/orca-$lab.json"
+    for configuration in stock full; do
+      ./rig/orca/run.sh --tmux "$configuration" "$lab" all \
+        > "$EVIDENCE/orca-$configuration-$lab.json"
+    done
   done
-done
-./rig/orca/run.sh capability_probe | node rig/xterm/src/expected_compare.mjs - rig/expected/orca.json
-./rig/orca/run.sh --tmux full capability_probe | node rig/xterm/src/expected_compare.mjs - rig/expected/orca-tmux.json
+  ./rig/orca/run.sh capability_probe | tee "$EVIDENCE/orca.jsonl" \
+    | node rig/xterm/src/expected_compare.mjs - rig/expected/orca.json
+  for configuration in stock full; do
+    ./rig/orca/run.sh --tmux "$configuration" capability_probe \
+      | tee "$EVIDENCE/orca-tmux-$configuration.jsonl" \
+      | node rig/xterm/src/expected_compare.mjs - rig/expected/orca-tmux.json
+  done
+)
 ```
 
-Expected: no `FAILED` line, and both comparisons succeed. The runner opens
-terminals without the focus, so nothing on the desktop changes.
+Require three matches against the two Orca baselines. The mouse keyboard
+scenario and pane scenarios run directly in Orca. Their tmux coverage
+comes from xterm.js and iTerm2. Confirm every background terminal closes.
 
 - [ ] **Step 2: iTerm2, alone and in tmux**
 
 ```sh
-python3 -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
-for lab in mouse_lab term_lab pane_lab widget_lab document_lab; do
-  ./rig/iterm2/run.sh "$lab" all > "$EVIDENCE/iterm2-$lab.json" || echo "FAILED iterm2 $lab"
-  for configuration in stock full; do
-    ./rig/iterm2/run.sh "$lab" all --tmux "$configuration" \
-      > "$EVIDENCE/iterm2-$configuration-$lab.json" || echo "FAILED iterm2 $configuration $lab"
+(
+  set -eo pipefail
+  python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
+  for lab in mouse_lab term_lab pane_lab widget_lab document_lab; do
+    ./rig/iterm2/run.sh "$lab" > "$EVIDENCE/iterm2-$lab.json"
+    for configuration in stock full; do
+      ./rig/iterm2/run.sh "$lab" --tmux "$configuration" \
+        > "$EVIDENCE/iterm2-$configuration-$lab.json"
+    done
   done
-done
-./rig/iterm2/run.sh capability_probe | node rig/xterm/src/expected_compare.mjs - rig/expected/iterm2.json
-for configuration in stock full; do
-  ./rig/iterm2/run.sh capability_probe --tmux "$configuration" \
-    | node rig/xterm/src/expected_compare.mjs - "rig/expected/iterm2-tmux-$configuration.json"
-done
+  ./rig/iterm2/run.sh capability_probe | tee "$EVIDENCE/iterm2.json" \
+    | node rig/xterm/src/expected_compare.mjs - rig/expected/iterm2.json
+  for configuration in stock full cc-full; do
+    baseline="$configuration"
+    if [ "$configuration" = cc-full ]; then baseline=cc; fi
+    ./rig/iterm2/run.sh capability_probe --tmux "$configuration" \
+      | tee "$EVIDENCE/iterm2-tmux-$configuration.json" \
+      | node rig/xterm/src/expected_compare.mjs - "rig/expected/iterm2-tmux-$baseline.json"
+  done
+)
 ```
 
-Expected: no `FAILED` line, and three comparisons that succeed. Everything
-happens in the virtual machine, never on the desktop of the machine you are on.
-`all` runs what applies to a configuration, and the lab files say what that is.
+Require all 15 lab runs and four comparisons to pass inside the VM.
+The iTerm2 driver defaults to `mouse` for `mouse_lab`. The other labs
+use `all`, which requires every included scenario to support that mode.
 
 - [ ] **Step 3: Each way to end a lab was among them**
 
@@ -820,7 +844,7 @@ check. The criteria are in [`specs/roadmap.md`](specs/roadmap.md#integrated-acce
 | 1 | All eight crates and the umbrella can be published, together, with nothing published | `cargo publish --workspace --dry-run`: 9 packages. CI run `<run>`. | Holds |
 | 2 | `charts` alone compiles no emulator, pseudo-terminal library, markdown parser, async runtime or command-line parser, and `mouse` alone no emulator | `cargo tree`: `<count>` and `<count>` packages, none of them named above | Holds |
 | 3 | Every feature compiles alone and all compile together, on three platforms, at Rust 1.88 | CI run `<run>` | Holds |
-| 4 | `mouse_lab`, `term_lab`, `pane_lab`, `widget_lab` and `document_lab` pass in every configuration | xterm.js on three platforms and in stock and full tmux: CI run `<run>`. Orca `<version>` and iTerm2 `<version>`, each alone and in both tmux configurations: run by hand. | Holds |
+| 4 | `mouse_lab`, `term_lab`, `pane_lab`, `widget_lab` and `document_lab` pass in their supported configurations | xterm.js CI run `<run>`. Orca `<version>` direct for all five, plus stock and full tmux for term, widget and document. iTerm2 `<version>` direct, stock and full for all five. All 13 probe baselines matched. | Holds |
 | 5 | No lab leaves a terminal mode set, and a cleanup that reports success leaves no process | The labs' own records, and `<count>` named tests on three platforms in CI run `<run>` | Holds |
 | 6 | The three apps build from one toolkit commit, with no copy of a replaced module | Their suites, and `<count>` deleted files that are gone | Holds |
 | 7 | The bugs brain's inventory lists are fixed | One or more tests for each of six, `<count>` in all, and brain's `docs/decisions.md`, which named what its code does not do. The mouse wheel waits for the maintainer's answer about drags. | Holds |

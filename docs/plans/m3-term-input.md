@@ -16,6 +16,14 @@
 
 ## Before you start
 
+**Hard gate (MS-3).** Stop before any edits unless `m3-term-guard` has
+landed the ATK-30 repair. Read the task's evidence for each cause, the
+regressions, 20 successful loaded Orca tmux probes and 20 successful
+iTerm2 full tmux probes. Check the recorded repair is in this base with
+`git merge-base --is-ancestor "$ATK30_FIX" HEAD` after setting `ATK30_FIX`
+to the landed revision. Missing evidence or a fresh failure keeps the
+gate closed. This slice owns ATK-32 in Task 13a, before `m3-term-labs`.
+
 Follow the [toolkit checks](README.md#toolkit-checks) first, including the lab setup and the Python check for iTerm2.
 
 `m3-term-guard` has landed. Its crate has the errors and the environment this slice uses, and its laboratory passes:
@@ -308,6 +316,7 @@ What other slices build on in the laboratory:
 | `rig/xterm/src/labs/term_lab.mjs`, `rig/xterm/src/labs/term_lab/{runs,checks,evidence,cli,run_scenario,xterm_driver}.mjs` | Change | Where each scenario runs, clipboards as evidence, typed keys |
 | `rig/xterm/test/unit/term_lab/input_checks.test.mjs` | Create | Tests that spoil the evidence of each new scenario |
 | `rig/xterm/test/unit/term_lab/{cli,evidence}.test.mjs`, `rig/xterm/test/fixtures/term_lab_evidence.mjs` | Change | The same for what drives them |
+| `rig/iterm2/driver/{vnc_input,interactive_steps}.py` and related tests | Trace and repair the affected path | A complete direct drag in the probe (ATK-32) |
 | `rig/orca/labs/term_lab.mjs`, `rig/orca/labs/term_lab/orca_driver.mjs`, `rig/orca/test/term_lab.test.mjs` | Change | The scenarios Orca can take part in |
 | `rig/iterm2/driver/labs/term_lab.py`, `rig/iterm2/driver/labs/support/__init__.py`, `rig/iterm2/driver/labs/term_scenarios/*.py`, `rig/iterm2/tests/term_scenarios/*.py` | Change | The same in iTerm2 |
 | `docs/term.md`, `docs/architecture.md`, `docs/terminals.md` | Change | The guide, the dependency, what was measured on Windows |
@@ -7888,7 +7897,7 @@ test('a run whose evidence does not hold fails, and its terminal is closed', asy
 
 Run: `node --test "rig/orca/test/*.test.mjs"`
 
-Expected: FAIL, 1 of 15: `Orca gets no scenario that it cannot take part in`.
+Expected: FAIL only for `Orca gets no scenario that it cannot take part in`.
 
 - [ ] **Step 3: The scenarios it can take part in, and typed keys**
 
@@ -7996,7 +8005,7 @@ with:
 
 Run: `node --test "rig/orca/test/*.test.mjs"`
 
-Expected: PASS, 15 tests.
+Expected: PASS, including all three Orca terminal lab tests.
 
 - [ ] **Step 5: Commit**
 
@@ -8397,7 +8406,7 @@ with:
 
 Run: `python3 -m unittest discover -s rig/iterm2/tests -p 'test_*.py'`
 
-Expected: PASS, 124 tests.
+Expected: PASS, including the two new clipboard tests and the ATK-30 regressions.
 
 - [ ] **Step 5: Commit**
 
@@ -8405,6 +8414,68 @@ Expected: PASS, 124 tests.
 git add rig/iterm2
 git commit -m "test(term): paste, ask and copy in iTerm2"
 ```
+
+### Task 13a: Prove a complete direct drag before moving the probe (ATK-32)
+
+**Files:** `rig/iterm2/driver/{vnc_input,interactive_steps}.py` and
+`rig/iterm2/tests/{test_pointer_gesture_unit,test_vm_and_interactive_unit}.py`.
+Follow the evidence if the loss is in the probe's event collection.
+
+- [ ] **Step 1. Find the first missing event.**
+
+Use the plain iTerm2 VM and the complete probe command in Step 3. Trace
+`build_drag_tokens`, the coordinates from `_build_pointer_step_specs`,
+the VNC button transitions and the records between the F2 fences in
+`run_fenced_vnc_step`. Compare the ordered `left_drag` records with the
+probe's raw events and the neighboring click and wheel steps. Identify
+where the press or release disappears. A successful click proves only
+that click. Preserve the first failure and its geometry and versions.
+
+- [ ] **Step 2. Make that loss deterministic.**
+
+Replay the captured ordering through the responsible driver or reader in
+a unit test. Require the press at (12,6), motion with the left button down
+and release at (18,6) in the same drag step. Include a negative case
+where motion alone must fail `assert_iterm2_pointer_results`. See the
+positive case fail before repairing the proven cause. Keep the original
+checks and baselines. Wait on observed state, with no delay or retry.
+
+```sh
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_pointer_gesture_unit.py'
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_vm_and_interactive_unit.py'
+python3 -B -m unittest discover -s rig/iterm2/tests -p 'test_*.py'
+cargo test --locked -p rig-probe
+```
+
+Require all tests to pass after the repair. Commit the repair and its
+regressions together, explicitly staging any new test files.
+
+```sh
+git add -u rig/iterm2 rig/probe
+git diff --cached --stat
+git commit -m "fix(rig): keep the complete drag in its iTerm2 step"
+```
+
+- [ ] **Step 3. Run 20 consecutive direct probes.**
+
+Reserve the VM exclusively. Run in a fresh shell without tmux. The
+default scenario includes the interactive checks.
+
+```sh
+set -eo pipefail
+proof=$(mktemp -d target/atk-32.XXXXXXXX)
+echo "$proof"
+git rev-parse HEAD > "$proof/revision"
+for run in {1..20}; do
+  ./rig/iterm2/run.sh capability_probe > "$proof/$run.json" 2> "$proof/$run.log"
+  node rig/xterm/src/expected_compare.mjs "$proof/$run.json" rig/expected/iterm2.json
+done
+```
+
+Require all 20 complete runs and all 20 matches on the same revision.
+Any failure ends the series. Investigate before repeating the proof.
+Record the cause, regression test, repair revision, counts and evidence
+locations with ATK-32. Keep `m3-term-labs` blocked until all are present.
 
 ### Task 14: Finish
 

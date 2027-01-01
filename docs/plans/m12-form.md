@@ -19,7 +19,7 @@ with a state machine of five phases. No part runs the work: the app takes it,
 once.
 
 **Tech Stack:** Rust 1.88, `ratatui` 0.30, `crossterm` 0.29, and `jiff` 1
-behind the feature `jiff`. The laboratory's harnesses are Node 20 and Python 3.
+behind the feature `jiff`. The laboratory's harnesses are Node 22 or later and Python 3.10 or later.
 
 **Repository:** `AvandarLabs/avandar-tui-kit`, from `main`.
 
@@ -35,6 +35,8 @@ behind the feature `jiff`. The laboratory's harnesses are Node 20 and Python 3.
 ---
 
 ## Before you start
+
+Follow the [toolkit checks](README.md#toolkit-checks), including the lab setup and Python check.
 
 This slice needs `m12-fields`, `m5-charts-tables`, `m6-tasks-process` and
 `m9a-document-open`. These show that they have landed:

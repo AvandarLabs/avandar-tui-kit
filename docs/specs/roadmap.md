@@ -781,9 +781,9 @@ table says which crate needs which. In addition:
 - **An assertion follows what was measured.** A lab expects the answer
   [`../terminals.md`](../terminals.md) records for that configuration (no color
   reply through the Windows console, for one), not one answer everywhere.
-- **Labs are found, not listed.** `m3-lab-files` makes the harnesses and CI read
-  one descriptor file per lab. A later slice adds a descriptor and its own
-  scenario files, and edits no shared list.
+- **Each driver discovers its labs.** Since `m3-lab-files`, the xterm.js
+  descriptor provides the build arguments for all drivers. Orca and iTerm2
+  use their own scenario files. CI runs the xterm.js registry seven times.
 - **An adoption runs the app's whole suite**, with the commands that app's own
   docs give, and its own terminal checks where it has them.
 - **No flaky test.** A failure is explained and fixed. Nothing is retried
@@ -826,7 +826,8 @@ recorded run:
    at Rust 1.88.
 4. `mouse_lab`, `term_lab`, `pane_lab`, `widget_lab` and `document_lab` pass in
    xterm.js on three platforms, in stock and full tmux, in Orca, and in iTerm2
-   alone and in tmux.
+   alone and in tmux. Check each driver's supported scenarios. Orca runs
+   mouse and pane directly, with their tmux checks in xterm.js and iTerm2.
 5. No lab leaves a terminal mode set after a clean exit, an error or a panic.
    Every cleanup of a pane, a task or an agent that reports success has left
    neither the child nor an attached descendant alive, each checked by itself,
@@ -975,9 +976,9 @@ outcome and interfaces stay the same.
   | Shared content | Edited by, in this order |
   | --- | --- |
   | `.github/workflows/ci.yml` and `docs/testing.md` | `m2-publish-ready`, `m3-lab-files`, `m3-term-labs`, `m8-agent-control`. The release checklist also changes in `m2-first-release`. |
-  | The harness scripts under `rig/` | `m3-lab-files` updates the report normalizer's hints and moves the checks, `m4-style` changes the normalizer's width table, then `m3-term-labs` moves the probe. |
+  | The harness scripts under `rig/` | `m3-lab-files` moved tests to `rig/checks`. `m4-style` extends width normalization. Guard and input verify reliable probe responses before `m3-term-labs` moves the probe. |
   | `docs/terminals.md` | `m3-lab-files` (shim citation), `m4-style`, `m3-term-guard`, `m3-term-input`, `m3-term-labs`, `m7-pty-pane`, `m7-pty-render`, `m10-keys`, `m8-agent-control`, `m10-widget-lab`, `m12-form`, `m9b-document-editing` |
-  | The probe and its expected answers | `m4-style`, then `m3-term-labs`, which moves it |
+  | The probe and its expected answers | `m4-style` records the measurements. Guard and input preserve those answers, as does `m3-term-labs` when it moves the probe. |
   | The widgets crate's manifest and root module | `m4-style`, `m10-layout`, `m10-keys`, `m10-command`, `m10-widget-lab`, `m11-pick`, `m11-fuzzy-tree`, `m12-fields`, `m12-form` |
   | `widget_lab` | `m10-keys`, `m10-widget-lab`, `m12-form`. M9.b has its own lab, `document_lab`. |
   | `pane_lab` | `m7-pty-pane`, `m7-pty-render`, `m8-agent-control` |
@@ -1017,14 +1018,18 @@ The release itself is under [Releases](#releases), after the engineering.
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
 | `m3-lab-files` | The xterm harness, the tmux runs, the iTerm2 driver and CI find labs from descriptor files. `mouse_lab` and `capability_probe` are the first two, and every scenario they had still runs. | No new lab, no new scenario | `m2-publish-ready` |
-| `m3-term-guard` | The crate exists with `error`, `environment`, `screen`, `keyboard`, `guard` and `panic`, steps the app brings, and the guard's mouse step. A minimal `term_lab` proves setup and restore in layers 3 to 7. | No input reading, no color query. Not in the umbrella yet. | `m3-lab-files`, `m4-style` |
+| `m3-term-guard` | The crate exists with `error`, `environment`, `screen`, `keyboard`, `guard` and `panic`, steps the app brings, and the guard's mouse step. A minimal `term_lab` proves setup and restore in layers 3 to 7. | The guard reads no input and sends no color query. The existing probe checks color. The crate stays outside the umbrella. | `m3-lab-files`, `m4-style` |
 | `m3-term-input` | `input`, `colors` and `clipboard`, with their `term_lab` scenarios in layers 3 to 7 | Not in the umbrella yet | `m3-term-guard` |
 | `m3-term-labs` | `capability_probe` lives in the crate and `rig/probe` is gone. The full matrix passes in all thirteen configurations. The umbrella has `term` and its `mouse` glue, and its test compares the two crates' idea of a dark background. | Completes the crate | `m3-term-input` |
 | `m3-dif-term` | dif's setup, teardown, panic hook and clipboard are the toolkit's | Bracketed paste stays off until M7 | `m3-term-labs` |
 | `m3-huckleberry-term` | The session owner, the inline prompts' raw mode, key-or-paste waits and the panic hook are the toolkit's. The declared Rust version is 1.88. | No drawing change | `m3-term-labs` |
 
 `m3-term-guard` needs `m4-style` because both record measurements in
-`docs/terminals.md`.
+`docs/terminals.md`. Start the guard slice with ATK-25 and ATK-33.
+It must resolve ATK-30 before `m3-term-input` starts. Input must resolve
+ATK-32 before `m3-term-labs` starts. The [terminal spec](avandar-tui-term.md#preconditions-for-the-probe-move)
+defines the required evidence. A recurrence during width measurement
+must be recorded and investigated before accepting that run.
 
 ### M4: widgets, style
 

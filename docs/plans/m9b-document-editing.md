@@ -32,6 +32,8 @@ its [keys](../specs/avandar-tui-document.md#keys) and
 
 ## Before you start
 
+Follow the [toolkit checks](README.md#toolkit-checks), including the lab setup and Python check.
+
 This slice needs `m9a-document-open` and `m12-form`. One command for each shows
 that it has landed:
 

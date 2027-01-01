@@ -1019,12 +1019,10 @@ is one small `#[cfg]` module per concern: `screen/{unix,windows}.rs`,
 
 ## Labs described by files
 
-This is `m3-lab-files`, which lands before the crate exists. Today a new lab is
-added to a scenario list, a build special case, a test list and three CI jobs.
-After it, a lab is **one file per driver**, plus its own scenario files. It is
-the only slice that edits the shared harness scripts and CI's lab steps: the
-slices of `term_lab`, `pane_lab` and `widget_lab` add files and edit no shared
-list.
+`m3-lab-files` established **one file per driver** for each lab, plus its
+scenario files. New labs supply these files without changing CI's list
+of commands. The drivers share the build description. Each driver decides
+which scenarios it supports.
 
 `rig/xterm/src/labs/<program>.mjs` has one default export:
 
@@ -1033,7 +1031,7 @@ export default Object.freeze({
   package: 'avandar-tui-term',            // cargo package with the example
   features: ['mouse'],                    // cargo features it needs
   summary: 'Setup, teardown, input, color and clipboard',
-  defaultScenario: 'all',                 // a key of `scenarios`
+  defaultScenario: 'all',                 // built-in group or a key of `scenarios`
   timeoutMs: 20000,                       // per condition
   scenarios: {
     'exit-clean': {
@@ -1057,21 +1055,23 @@ order, every scenario with `isInAll` that applies. Shared helpers go in
 
 | Reader | What it does with the files |
 | --- | --- |
-| `rig/xterm/src/lab_registry.mjs`, new | Reads the directory, imports each file, checks every field, returns the labs sorted by name. A bad file is an error that names the file and the field. |
+| `rig/xterm/src/lab_registry.mjs` | Reads the directory, imports each file, checks every field, returns the labs sorted by name. A bad file is an error that names the file and the field. |
 | `args.mjs` | `parseHarnessArgs(argv, labs)` takes scenario names and defaults from the registry. `passthrough` still runs a program that has no file. |
 | `harness.mjs` | `buildCargoExampleArgs` uses `package` and `features`. The help text lists every lab and scenario. |
-| `rig/xterm/src/describe_lab.mjs`, new | Prints one lab's `package`, `features` and `defaultScenario` as JSON. `rig/orca/run.sh` and `rig/iterm2/run.sh` build from it. |
-| `rig/xterm/src/run_labs.mjs`, new | `run_labs.mjs [--tmux stock\|full] --log-dir <dir>` runs the `ci` entry of every lab for this platform, one after another, keeps each log and compares each baseline. It runs all of them and then fails if any failed. |
-| `package.json` | `test` becomes `node --test --test-concurrency=1 "test/**/*.test.mjs"`, so a lab's unit tests are found too. |
-| `ci.yml` | Each job calls `run_labs.mjs` once, and once per tmux configuration on Linux and macOS. No lab is named in it. |
+| `rig/xterm/src/describe_lab.mjs` | Prints `package`, `features` and `defaultScenario` as JSON. Orca and iTerm2 use `--cargo-args` to obtain the arguments from `buildCargoExampleArgs`, one per line. |
+| `rig/xterm/src/run_labs.mjs` | `run_labs.mjs [--tmux stock\|full] --log-dir <dir>` runs the `ci` entry of every lab for this platform, one after another, keeps each log and compares each baseline. It logs skipped labs and fails if no lab applies or any run fails. The registry rejects a requested tmux configuration that no CI job can run. |
+| `package.json` | `test` runs `node --test --test-concurrency=1 "test/**/*.test.mjs"`, so a lab's unit tests are found too. |
+| `ci.yml` | Seven calls run the suite directly on all three platforms and in stock and full tmux on Linux and macOS. No lab is named in it. |
 
 The iTerm2 driver finds `rig/iterm2/driver/labs/<program>.py` in the same way,
 each with `DEFAULT_SCENARIO` and `SCENARIOS`, a dictionary from name to
-function. The Orca runner finds `rig/orca/labs/<program>.mjs`. A lab with no
-file for a driver is refused there with a clear message.
+function. Its `all` exists only with `IN_ALL` and requires a mode allowed
+by every named scenario in `TMUX_MODES`. The default for `mouse_lab` is
+`mouse`. Orca loads `rig/orca/labs/<program>.mjs` and filters `all` by
+`isInAll` and the selected tmux mode. Its `mouse_lab` uses `keyboard`
+directly. Programs without a lab can use `passthrough`.
 
-The slice also gives the shared harness what the term scenarios need, so that
-no later slice has to change it:
+The shared harness provides these facilities for the term scenarios.
 
 - `bridge.getScreenRows()`, the text of each visible row. The other drivers get
   the same from tmux's `capture-pane` and from Orca's command line. In iTerm2
@@ -1080,14 +1080,23 @@ no later slice has to change it:
   the color query.
 - `readMeasured(configuration)`, the entry of `rig/expected/` for the
   configuration a scenario runs in.
-- `rig/checks`, a small workspace member with `publish = false` and only tests.
-  The runner, baseline and docs tests and the `.cmd` measurement move there
-  from `rig/probe`, and CI's `-p rig-probe cmd_shim` becomes
-  `-p rig-checks cmd_shim`, until M8 asserts the same thing with toolkit code.
+- `rig/checks`, an unpublished workspace member with shared test support,
+  runner tests, baseline checks, documentation checks and the Windows
+  `.cmd` measurement. CI runs `-p rig-checks cmd_shim`.
 
-`mouse_lab` and `capability_probe` become the first two labs with no change in
-what they check. A test asserts that no file outside the `labs/` directories
-names a lab.
+The first two labs are `mouse_lab` and `capability_probe`. The lab name
+check excludes lab and test directories so tests can name real examples.
+
+### Preconditions for the probe move
+
+| Slice | Evidence required before the next slice starts |
+| --- | --- |
+| `m3-term-guard` | Start with the early-exit regression (ATK-25) and registry descriptions (ATK-33). Before input work, explain and repair both color paths (ATK-30). Verify 20 loaded Orca tmux probes and 20 full tmux iTerm2 VM probes with answers. |
+| `m3-term-input` | Before the move, explain and repair the plain iTerm2 drag (ATK-32). Require 20 consecutive complete VM probes with press, drag and release. |
+
+Carry the regression tests and fixes through the move. Keep the measured
+width catalog, the `rig/checks/src` scan and the package and feature checks
+in both xterm.js and Orca.
 
 ### What becomes of `rig/probe`
 

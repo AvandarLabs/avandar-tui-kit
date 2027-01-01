@@ -16,7 +16,7 @@ and changes two answers, so that a character over several cells is one. Both
 read the screen under its lock, and copies never come from what was drawn.
 
 **Tech Stack:** Rust 1.88, edition 2024, ratatui 0.30, vt100 0.16, ratatui-mouse.
-The labs: Node 22 and Python 3.
+The labs: Node 22 and Python 3.10 or later.
 
 **Repository:** `AvandarLabs/avandar-tui-kit`, from `main`.
 
@@ -31,6 +31,8 @@ spec: [drawing](../specs/avandar-tui-pty.md#drawing),
 ---
 
 ## Before you start
+
+Follow the [toolkit checks](README.md#toolkit-checks), including the lab setup and Python check.
 
 This slice needs `m7-pty-pane` and `m4-style`. These commands show that both have
 landed:
