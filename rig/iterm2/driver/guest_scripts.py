@@ -139,9 +139,9 @@ if launch_spec.get("tmux_sock"):
 with open(launch_spec["meta_path"], "w", encoding="utf-8") as metadata_file:
     json.dump({"rows": row_count or 30, "cols": column_count or 100, "tmuxVersion": tmux_version}, metadata_file)
 
-# The shared folder loses what one process appended once another appends to the same
-# file. A program with several processes therefore logs to the guest's own disk, and
-# this process alone writes the shared copy.
+# The shared folder lost appends when a supervised lab and its child wrote one log. That
+# was measured, and the exact trigger is unknown. Such a lab therefore logs to the guest's
+# own disk, and this process alone writes the shared copy.
 def copy_log(source, target_file, offset, is_final):
     if not os.path.exists(source):
         return offset

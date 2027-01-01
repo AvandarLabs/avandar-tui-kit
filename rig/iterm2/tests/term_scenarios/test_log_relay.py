@@ -1,7 +1,7 @@
 """The log of a lab with two processes stays on the guest's disk, and one process copies it out.
 
-The guest's shared folder loses what one process appended once another appends
-to the same file.
+The guest's shared folder lost appends when a supervised lab and its child wrote
+one log. That was measured with term_lab, and the exact trigger is unknown.
 """
 
 from __future__ import annotations
