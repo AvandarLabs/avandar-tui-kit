@@ -461,9 +461,9 @@ impl Drop for TerminalGuard { /* restores, and ignores failures */ }
   drop, tries them again. `resume` does not take a step twice. The exception is
   the keyboard flags: once the alternate screen was left, a failed pop is
   reported and not tried again, because it would take an entry from the main
-  screen's stack. On Windows, when the app's `leave` succeeds only after raw
-  mode was undone, raw mode is undone again, because `leave` may have written
-  back a console mode saved while raw.
+  screen's stack. On Windows, raw mode is undone again whenever the app's
+  `leave` runs after raw mode was undone, because `leave` may write back a
+  console mode saved while raw.
 
 ### Rules
 

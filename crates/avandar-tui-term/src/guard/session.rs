@@ -137,6 +137,7 @@ impl Session {
     }
 
     fn undo_step(&mut self, step: TerminalStep) -> io::Result<()> {
+        self.rearm_raw_mode_before(step);
         let result = self.operations.undo(step, &self.settings);
         if result.is_ok() {
             self.active_steps.retain(|&active_step| active_step != step);
@@ -149,16 +150,16 @@ impl Session {
                 self.active_steps
                     .retain(|&active_step| active_step != TerminalStep::KeyboardFlags);
             }
-            self.rearm_raw_mode_after(step);
         } else if !self.is_active(step) {
             self.active_steps.push(step);
         }
         result
     }
 
-    /// When raw mode was already undone, `step` may just have put it back.
-    /// Raw mode comes last in the reverse order, so the same pass undoes it.
-    fn rearm_raw_mode_after(&mut self, step: TerminalStep) {
+    /// When raw mode was already undone, undoing `step` may put it back,
+    /// whether it succeeds, fails or panics, so this is marked beforehand. Raw
+    /// mode comes last in the reverse order, so the same pass undoes it.
+    fn rearm_raw_mode_before(&mut self, step: TerminalStep) {
         if self.rules.is_mode_restoring(step)
             && self.settings.has_step(TerminalStep::RawMode)
             && !self.is_active(TerminalStep::RawMode)

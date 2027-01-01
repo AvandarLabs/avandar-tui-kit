@@ -25,7 +25,7 @@ pub struct PlatformRules {
     /// one does from before, so that a write that failed halfway is undone.
     late_steps: &'static [TerminalStep],
     /// Steps whose undo writes back a console mode saved while raw mode was
-    /// on, so that raw mode is undone again after a late one.
+    /// on, so that raw mode is undone again after any late try.
     mode_restoring_steps: &'static [TerminalStep],
 }
 

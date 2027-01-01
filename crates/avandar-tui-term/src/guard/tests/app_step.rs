@@ -97,7 +97,7 @@ fn a_leave_that_fails_stops_nothing_and_runs_again() {
 }
 
 /// On Windows a `leave` may write back the console mode it saved while the
-/// terminal was raw, so one that succeeds late is followed by raw mode again.
+/// terminal was raw, so one that runs late is followed by raw mode again.
 #[test]
 fn on_windows_a_leave_that_runs_again_is_followed_by_raw_mode() {
     let _terminal = lock_terminal();
@@ -121,5 +121,41 @@ fn on_windows_a_leave_that_runs_again_is_followed_by_raw_mode() {
     assert_eq!(
         recording.take_events(),
         ["-the app's own step", "leave", "-raw mode"]
+    );
+}
+
+/// A guard whose `leave` already failed once, with raw mode undone after it.
+fn create_windows_guard_with_a_failed_leave(recording: &Recording) -> TerminalGuard {
+    let settings = TerminalSettings::full_screen().with_app_step(enter_app, leave_app);
+    let mut guard = recording.enter_on(&settings, WINDOWS_RULES).unwrap();
+    recording.fail_undos(&[TerminalStep::App]);
+    guard.restore().unwrap_err();
+    recording.take_events();
+    guard
+}
+
+#[test]
+fn on_windows_a_leave_that_fails_again_is_still_followed_by_raw_mode() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    drop(create_windows_guard_with_a_failed_leave(&recording));
+    assert_eq!(
+        recording.take_events(),
+        ["-the app's own step", "leave", "-raw mode"]
+    );
+}
+
+#[test]
+fn on_windows_a_leave_that_then_panics_is_still_followed_by_raw_mode() {
+    let _terminal = lock_terminal();
+    let recording = Recording::default();
+    let guard = create_windows_guard_with_a_failed_leave(&recording);
+    recording.panic_in_undos(&[TerminalStep::App]);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(guard)));
+    assert!(result.is_err());
+    // The recording panics where `leave` would have run.
+    assert_eq!(
+        recording.take_events(),
+        ["-the app's own step", "-raw mode"]
     );
 }
