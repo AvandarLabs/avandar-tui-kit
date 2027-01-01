@@ -1,7 +1,7 @@
 ---
 id: ATK-29
 title: Make the drop-waits test catch a forgotten cancelled task every time
-status: backlog
+status: done
 priority: low
 assignee: jpsyx
 labels: [testing]
@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: []
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ATK-29: Make the drop-waits test catch a forgotten cancelled task every time
@@ -24,7 +24,7 @@ updated: 2026-12-31
 
 ## Acceptance criteria
 
-- [ ] With that fault planted the test fails on every run, without a sleep and without a production change.
+- [x] With that fault planted the test fails on every run, without a sleep and without a production change.
 
 ## Notes
 
@@ -36,3 +36,4 @@ updated: 2026-12-31
 
 - 2026-12-31 created.
 - 2026-12-31 taken into slice `m6-tasks-process` as a test-only change.
+- 2027-01-01 done: delivered by slice `m6-tasks-process` (770d26e, ceb63df); 300 negative and 300 positive control runs.
