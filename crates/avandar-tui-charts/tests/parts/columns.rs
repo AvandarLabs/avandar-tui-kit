@@ -9,7 +9,7 @@ use ratatui::{
     text::Line,
 };
 
-use crate::support::{TRICKY_TEXTS, check_part, create_themes, to_texts};
+use crate::support::{assert_edge_untouched, TRICKY_TEXTS, check_part, create_themes, to_texts};
 
 const fn theme() -> Theme {
     Theme::from_palette(Palette::Dark)
@@ -294,4 +294,11 @@ fn a_dot_over_a_bar_shows_in_every_palette() {
             assert!(style.fg.is_none() || style.fg != style.bg, "{style:?}");
         }
     }
+}
+
+#[test]
+fn a_wide_label_cut_at_the_edge_moves_no_space_into_its_place() {
+    // The label starts in the last column the buffer keeps.
+    let chart = ColumnChart::new([Some(1.0)]).with_labels([label("\u{6F22}", "\u{6F22}")]);
+    assert_edge_untouched(chart.to_widget(&theme()), Size::new(12, 2), 10, (9, 1));
 }

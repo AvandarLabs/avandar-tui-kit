@@ -5,9 +5,12 @@ use avandar_tui_widgets::style::{
     theme::{Palette, Role, Theme},
     width::{WidthLimit, text_to_portable},
 };
-use ratatui::style::{Color, Style};
+use ratatui::{
+    layout::Size,
+    style::{Color, Style},
+};
 
-use crate::support::{TRICKY_TEXTS, check_part, to_text, to_texts};
+use crate::support::{assert_edge_untouched, TRICKY_TEXTS, check_part, to_text, to_texts};
 
 const fn theme() -> Theme {
     Theme::from_palette(Palette::Dark)
@@ -244,4 +247,11 @@ fn the_widget_draws_the_lines() {
             |theme| chart.to_widget(theme),
         );
     }
+}
+
+#[test]
+fn a_wide_label_cut_at_the_edge_moves_no_border_into_its_place() {
+    let chart =
+        StripeChart::new([StripeRow::new("\u{6F22}", Vec::new())]).with_settings(settings(4, 4));
+    assert_edge_untouched(chart.to_widget(&theme()), Size::new(12, 1), 1, (0, 0));
 }

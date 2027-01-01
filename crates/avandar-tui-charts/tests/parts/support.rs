@@ -86,6 +86,20 @@ pub fn check_part<Part: Widget>(
     to_widget(&themes[0]).render(Rect::new(3, 2, 40, 12), &mut screen);
 }
 
+/// Draws `widget` over an `area` that a buffer of `width` columns cuts inside
+/// a wide character, and checks that the cell left over in `edge`'s place is
+/// as it was: nothing after the character moves into it.
+pub fn assert_edge_untouched(widget: impl Widget, area: Size, width: u16, edge: (u16, u16)) {
+    let filler = {
+        let mut cell = Cell::new("#");
+        cell.set_style(Style::new().fg(Color::Red).bg(Color::Green));
+        cell
+    };
+    let mut drawn = Buffer::filled(Rect::new(0, 0, width, area.height), filler.clone());
+    widget.render(Rect::new(0, 0, area.width, area.height), &mut drawn);
+    assert_eq!(drawn[edge], filler);
+}
+
 fn check_line(line: &Line<'_>, width: u16) {
     let text = to_text(line);
     assert!(cell_width(&text) <= usize::from(width), "{width}: {text:?}");

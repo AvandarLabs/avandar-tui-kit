@@ -1,6 +1,6 @@
 //! The one widget every part draws itself with.
 
-use avandar_tui_widgets::style::theme::Theme;
+use avandar_tui_widgets::style::{theme::Theme, width::cell_width};
 use ratatui::{buffer::Buffer, layout::Rect, text::Line};
 
 #[cfg(test)]
@@ -30,7 +30,23 @@ pub(crate) fn draw_lines(lines: &[Line<'_>], area: Rect, buffer: &mut Buffer) {
     for (line, row) in lines.iter().zip(area.rows()) {
         if row.width > 0 && !line.spans.is_empty() {
             buffer.set_style(row, line.style);
-            buffer.set_line(row.x, row.y, line, row.width);
+            draw_spans(line, row, buffer);
         }
+    }
+}
+
+/// `Buffer::set_line`, except that the row ends at the first span that does
+/// not fit whole. ratatui would move the spans after a wide character it left
+/// out into that character's cells.
+fn draw_spans(line: &Line<'_>, row: Rect, buffer: &mut Buffer) {
+    let mut column = row.x;
+    for span in line {
+        let num_free = usize::from(row.right() - column);
+        let style = line.style.patch(span.style);
+        let (end, _) = buffer.set_stringn(column, row.y, &span.content, num_free, style);
+        if usize::from(end - column) < cell_width(&span.content) {
+            return;
+        }
+        column = end;
     }
 }
