@@ -130,7 +130,7 @@ impl Theme {
         } else {
             (Palette::Light, -BAND_LIGHTNESS_STEP)
         };
-        let color = if palette == Palette::Dark {
+        let band_color = if palette == Palette::Dark {
             Oklab::from_color(color).map_or(color, |lab| {
                 let lightness = (lab.lightness + step).clamp(DARK_BAND_LIGHTNESS_FLOOR, 1.0);
                 Oklab { lightness, ..lab }.to_color()
@@ -138,7 +138,7 @@ impl Theme {
         } else {
             shift_lightness(color, step)
         };
-        let band = Style::new().bg(color);
+        let band = Style::new().bg(band_color);
         Self::from_palette(palette).with_role(Role::Selected, band)
     }
 

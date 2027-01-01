@@ -10,7 +10,7 @@ thread_local! {
 /// Counts one more span end as compared.
 #[cfg(test)]
 pub fn count_span_end_read() {
-    NUM_SPAN_ENDS_READ.with(|count| count.set(count.get() + 1));
+    NUM_SPAN_ENDS_READ.set(NUM_SPAN_ENDS_READ.get() + 1);
 }
 
 /// Counts nothing outside tests.

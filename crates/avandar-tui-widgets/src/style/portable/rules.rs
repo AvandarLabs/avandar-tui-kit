@@ -45,14 +45,18 @@ pub fn cluster_to_portable(cluster: &str) -> Cow<'_, str> {
 /// `text` with its first letter and the marks after it as one character, as
 /// far as there is one. `None` when there is none.
 fn join_marks(text: &str) -> Option<String> {
-    let mut rest = text.chars();
-    let first = rest.next()?;
+    let mut remaining_characters = text.chars();
+    let first = remaining_characters.next()?;
     let mut letter = first;
-    while let Some(joined) = rest.clone().next().and_then(|mark| compose(letter, mark)) {
+    while let Some(joined) = remaining_characters
+        .clone()
+        .next()
+        .and_then(|mark| compose(letter, mark))
+    {
         letter = joined;
-        rest.next();
+        remaining_characters.next();
     }
-    (letter != first).then(|| format!("{letter}{}", rest.as_str()))
+    (letter != first).then(|| format!("{letter}{}", remaining_characters.as_str()))
 }
 
 /// Whether a cluster that starts with this character is an emoji. Letters are
@@ -71,6 +75,7 @@ const fn is_emoji(first: char) -> bool {
     )
 }
 
+/// Whether `character` asks for the text or emoji form of what is before it.
 pub const fn is_variation_selector(character: char) -> bool {
     matches!(character, '\u{FE0E}' | '\u{FE0F}')
 }

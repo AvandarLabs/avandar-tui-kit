@@ -40,6 +40,7 @@ pub fn rewrite(text: &str) -> Option<Draft> {
     (!is_stable(text)).then(|| Draft::from_text(text).into_stable())
 }
 
+/// Whether no rule changes any cluster of `text`.
 fn is_stable(text: &str) -> bool {
     text.graphemes(true)
         .all(|cluster| cluster_to_portable(cluster) == cluster)
@@ -89,11 +90,11 @@ impl Draft {
             .text
             .graphemes(true)
             .map(|cluster| {
-                let (own, rest) = origins.split_at(cluster.chars().count());
-                origins = rest;
+                let (own_origins, remaining_origins) = origins.split_at(cluster.chars().count());
+                origins = remaining_origins;
                 Self {
                     text: cluster.to_owned(),
-                    origins: own.to_vec(),
+                    origins: own_origins.to_vec(),
                 }
             })
             .collect();
@@ -113,17 +114,17 @@ impl Draft {
 
     /// One pass: every cluster rewritten.
     fn rewritten(&self) -> Self {
-        let mut result = Self {
+        let mut rewritten_draft = Self {
             text: String::with_capacity(self.text.len()),
             origins: Vec::with_capacity(self.origins.len()),
         };
         let mut origins = self.origins.as_slice();
         for cluster in self.text.graphemes(true) {
-            let (own, rest) = origins.split_at(cluster.chars().count());
-            origins = rest;
-            result.push_rewritten(cluster, own);
+            let (own_origins, remaining_origins) = origins.split_at(cluster.chars().count());
+            origins = remaining_origins;
+            rewritten_draft.push_rewritten(cluster, own_origins);
         }
-        result
+        rewritten_draft
     }
 
     /// The portable form of `cluster`. A character that stays keeps its origin.

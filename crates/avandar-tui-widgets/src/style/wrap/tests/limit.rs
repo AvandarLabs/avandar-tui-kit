@@ -7,6 +7,8 @@ const JAMO: &str = "\u{1112}";
 const MARK: &str = "\u{FF9E}";
 const WIDE: &str = "\u{6F22}";
 const ACCENT: &str = "\u{301}";
+/// The one `x` that ends every case.
+const ONE_X: (&str, usize) = ("x", 1);
 
 /// A line, the width it is wrapped to, and what its one row must be: for each
 /// drawn cluster, its cells and the source they own.
@@ -20,52 +22,59 @@ fn case(pieces: &[(&str, usize)], width: u16, clusters: &[(u16, Range<usize>)]) 
     Case {
         text: pieces
             .iter()
-            .map(|(piece, num)| piece.repeat(*num))
+            .map(|(piece, num_repeats)| piece.repeat(*num_repeats))
             .collect(),
         width,
         clusters: clusters.to_vec(),
     }
 }
 
-fn cases() -> Vec<Case> {
-    let (h, m, w, x) = (JAMO, MARK, WIDE, ("x", 1));
-    let flags = [
+/// Two flag halves with more than can be counted between them.
+fn flag_pieces() -> [(&'static str, usize); 7] {
+    [
         ("\u{1F1FA}", 1),
-        (h, 2),
-        (w, 1),
-        (m, 4),
-        (h, 32766),
+        (JAMO, 2),
+        (WIDE, 1),
+        (MARK, 4),
+        (JAMO, 32766),
         ("\u{1F1F8}", 1),
-        x,
-    ];
+        ONE_X,
+    ]
+}
+
+fn cases() -> Vec<Case> {
     vec![
         case(
-            &[(h, 32769), (w, 1), (m, 1), (h, 32756), x],
+            &[(JAMO, 32769), (WIDE, 1), (MARK, 1), (JAMO, 32756), ONE_X],
             2,
             &[(1, 0..196_582)],
         ),
-        case(&flags, 4, &[(2, 0..98_327), (1, 98_327..98_328)]),
-        case(&[(h, 32769), x], 2, &[(1, 0..98_308)]),
+        case(&flag_pieces(), 4, &[(2, 0..98_327), (1, 98_327..98_328)]),
+        case(&[(JAMO, 32769), ONE_X], 2, &[(1, 0..98_308)]),
         case(
-            &[(h, 32), (w, 1), (m, 64), (h, 32737), x],
+            &[(JAMO, 32), (WIDE, 1), (MARK, 64), (JAMO, 32737), ONE_X],
             64,
             &[(1, 0..98_503)],
         ),
-        case(&[(h, 32768), x], 2, &[(1, 0..98_305)]),
+        case(&[(JAMO, 32768), ONE_X], 2, &[(1, 0..98_305)]),
         case(
-            &[(h, 32767), x],
+            &[(JAMO, 32767), ONE_X],
             65535,
             &[(65534, 0..98_301), (1, 98_301..98_302)],
         ),
         case(
-            &[("a", 1), (ACCENT, 40_000), x],
+            &[("a", 1), (ACCENT, 40_000), ONE_X],
             2,
             &[(1, 0..80_001), (1, 80_001..80_002)],
         ),
-        case(&[(ACCENT, 40_000), x], 2, &[(1, 0..80_001)]),
-        case(&[(h, 1), (w, 1), (m, 1), (h, 1), x], 2, &[(1, 0..13)]),
+        case(&[(ACCENT, 40_000), ONE_X], 2, &[(1, 0..80_001)]),
         case(
-            &[(h, 8), (w, 1), (m, 64), (h, 8), x],
+            &[(JAMO, 1), (WIDE, 1), (MARK, 1), (JAMO, 1), ONE_X],
+            2,
+            &[(1, 0..13)],
+        ),
+        case(
+            &[(JAMO, 8), (WIDE, 1), (MARK, 64), (JAMO, 8), ONE_X],
             64,
             &[(32, 0..243), (1, 243..244)],
         ),
@@ -90,7 +99,7 @@ fn is_expected(rows: &[WrappedRow], case: &Case) -> bool {
 }
 
 #[test]
-fn a_cluster_past_what_can_be_counted_is_too_wide_for_any_row() {
+fn rows_at_and_past_the_count_limit_draw_only_what_fits() {
     let mut failures = Vec::new();
     for (number, case) in cases().iter().enumerate() {
         for (layout, line) in layouts(&case.text).iter().enumerate() {
@@ -131,6 +140,10 @@ fn a_cluster_ratatui_counts_as_empty_is_kept() {
 fn what_takes_no_cells_is_left_out_however_long() {
     let accents = format!("{}x", ACCENT.repeat(40_000));
     assert_eq!(text_to_portable(&accents), "x");
+}
+
+#[test]
+fn a_modifier_between_the_halves_of_a_flag_is_left_out() {
     assert_eq!(
         text_to_portable("\u{1F1FA}\u{200B}\u{1F3FD}\u{1F1F8}"),
         "\u{1F1FA}\u{1F1F8}"

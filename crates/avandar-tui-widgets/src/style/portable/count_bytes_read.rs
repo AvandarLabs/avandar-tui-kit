@@ -10,7 +10,7 @@ thread_local! {
 /// Counts `num_bytes` more as read.
 #[cfg(test)]
 pub fn count_bytes_read(num_bytes: usize) {
-    NUM_BYTES_READ.with(|count| count.set(count.get() + num_bytes));
+    NUM_BYTES_READ.set(NUM_BYTES_READ.get() + num_bytes);
 }
 
 /// Counts nothing outside tests.

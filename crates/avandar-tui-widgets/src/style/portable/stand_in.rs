@@ -13,9 +13,9 @@
 //! what is before it. Why that is enough:
 //!
 //! - The conjunct rule looks back over linkers and other marks to the first
-//!   character that is neither, which may itself be a mark. The two of each mark
-//!   nearest the end are kept, so what is met first, and whether a linker comes
-//!   before it, stay the same.
+//!   character that is neither, which may itself be a mark. The two of each
+//!   mark nearest the end are kept, so what is met first, and whether a linker
+//!   comes before it, stay the same.
 //! - The pictograph rule does the same, and there one joiner differs from two.
 //! - The rules for flags, prepended characters, Hangul and Kirat Rai look at
 //!   the last characters. Within the end, only marks and Kirat Rai vowels are
@@ -24,16 +24,16 @@
 //!   a flag, three tag digits, four tag letters, the end tag and a joiner. The
 //!   nine after the flag are the exact end, and the flag is no mark, so it is
 //!   never left out. The first mark before the exact end is always kept, so
-//!   nothing missing can bring the flag next to it. Other sequences with a width
-//!   of their own are shorter, or pass over marks for which one occurrence does
-//!   as well as many.
+//!   nothing missing can bring the flag next to it. Other sequences with a
+//!   width of their own are shorter, or pass over marks for which one
+//!   occurrence does as well as many.
 //! - The Khmer width depends on which marks follow the last coeng, not on how
 //!   often.
-//! - A run of the Kirat Rai vowels U+16D67 and U+16D68 acts on what is before it
-//!   as one sign E when it holds an odd number of them, and as one sign AI
+//! - A run of the Kirat Rai vowels U+16D67 and U+16D68 acts on what is before
+//!   it as one sign E when it holds an odd number of them, and as one sign AI
 //!   otherwise. So does any part of the run.
-//! - Rewriting looks at the first two characters, which are kept, and at whether
-//!   what is added joins, which is a boundary.
+//! - Rewriting looks at the first two characters, which are kept, and at
+//!   whether what is added joins, which is a boundary.
 //! - A stand-in with text added answers as the cluster with that text does, so
 //!   later joins get the same answers.
 
@@ -56,9 +56,12 @@ const NUM_EXACT: usize = 9;
 /// first such character, or the two of a flag.
 const NUM_LETTERS_KEPT: usize = 8;
 
+#[cfg(test)]
+mod tests;
+
 /// `cluster` with its middle left out: its first two characters and its end,
 /// as the module describes. The result is one cluster.
-pub fn stand_in(cluster: &str) -> String {
+pub fn build_stand_in(cluster: &str) -> String {
     if cluster.len() <= SHORT_BYTES {
         return cluster.to_owned();
     }
@@ -91,7 +94,8 @@ struct Tail {
 }
 
 impl Tail {
-    /// Takes the character before what is kept. Whether the end grew.
+    /// Takes the character before what is kept. True when it was added before
+    /// the last [`NUM_EXACT`], so that joining the head is worth trying.
     fn push(&mut self, character: char) -> bool {
         if self.reversed.len() < NUM_EXACT {
             if !is_mark(character) {
@@ -127,13 +131,17 @@ impl Tail {
         }
     }
 
+    /// Counts a character that is no mark, after which each mark may be kept
+    /// twice again.
     fn keep_letter(&mut self) {
         self.marks.clear();
         self.num_letters += 1;
     }
 }
 
+/// The Kirat Rai vowel sign E.
 const VOWEL_E: char = '\u{16D67}';
+/// The Kirat Rai vowel sign AI.
 const VOWEL_AI: char = '\u{16D68}';
 
 /// Whether `character` takes no cell, or extends the cluster before it.

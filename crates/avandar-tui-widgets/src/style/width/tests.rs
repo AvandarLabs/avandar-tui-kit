@@ -7,6 +7,7 @@ use ratatui::text::Span;
 
 use super::*;
 use crate::style::corpus::{CLUSTERS, LINES};
+use crate::style::testing::{Choices, PIECES};
 
 const FAMILY: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
 
@@ -170,4 +171,29 @@ fn a_line_keeps_its_own_style_and_alignment() {
     let line = Line::from("a\tb").centered().yellow();
     let portable = line_to_portable(&line);
     assert_eq!(portable, Line::from("a b").centered().yellow());
+}
+
+/// Wrapping tells that a cluster is too wide to be counted by the cells of its
+/// characters, and looks no further when it has too few bytes to be. The bound
+/// holds for the clusters made here, not for every cluster: a quotation mark
+/// and a variation selector, U+2018 U+FE01, take one cell more than their
+/// characters.
+#[test]
+fn the_pieces_take_no_more_cells_than_their_characters_and_bytes() {
+    for character in '\0'..=char::MAX {
+        let cells = cluster_width(character.encode_utf8(&mut [0; 4]));
+        assert!(cells <= character.len_utf8(), "{character:?}");
+    }
+    let mut choices = Choices(0x37);
+    for _ in 0..20_000 {
+        let joined = choices.join_some(PIECES, 8);
+        let text = text_to_portable(&joined);
+        for cluster in text.graphemes(true) {
+            let num_apart: usize = cluster
+                .chars()
+                .map(|character| cluster_width(character.encode_utf8(&mut [0; 4])))
+                .sum();
+            assert!(cluster_width(cluster) <= num_apart, "{cluster:?}");
+        }
+    }
 }

@@ -5,13 +5,17 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Kept, Settler};
 use crate::style::portable::count_bytes_read::NUM_BYTES_READ;
-use crate::style::portable::portable_clusters;
 use crate::style::portable::rewrite::Draft;
-use crate::style::portable::stand_in::stand_in;
-use crate::style::testing::{Choices, reference_drawn, tag_text};
-use crate::style::width::{cell_width, cluster_width, text_to_portable};
+use crate::style::portable::{PortableCluster, portable_clusters};
+use crate::style::testing::{Choices, PIECES, reference_drawn, tag_text};
+use crate::style::width::cell_width;
 
 const NUM_REPEATS: usize = 2000;
+
+/// What the clusters draw, as one text.
+fn drawn_text(clusters: &[PortableCluster<'_>]) -> String {
+    clusters.iter().map(|cluster| &*cluster.text).collect()
+}
 
 /// Khmer takes no cell for a consonant under a coeng, which joins it to the
 /// cluster before, so a kept cluster grows without getting wider.
@@ -61,9 +65,10 @@ fn many_marks_head() -> String {
 #[test]
 fn joining_costs_no_more_as_the_kept_cluster_grows() {
     for (index, (text, width)) in growing_texts().iter().enumerate() {
-        NUM_BYTES_READ.with(|count| count.set(0));
+        NUM_BYTES_READ.set(0);
         drop(portable_clusters(text, *width));
-        let num_read = NUM_BYTES_READ.with(std::cell::Cell::get);
+        let num_read = NUM_BYTES_READ.get();
+        assert!(num_read > 0, "family {index}: nothing counted");
         assert!(
             num_read <= 64 * text.len(),
             "family {index}: {num_read} bytes read for {}",
@@ -71,60 +76,6 @@ fn joining_costs_no_more_as_the_kept_cluster_grows() {
         );
     }
 }
-
-/// What has boundary or width rules that look back.
-const PIECES: &[&str] = &[
-    "a",
-    "x",
-    " ",
-    "\u{301}",
-    "\u{302}",
-    "\u{200B}",
-    "\u{200C}",
-    "\u{200D}",
-    "\u{FE0F}",
-    "\u{FF9E}",
-    "\u{6F22}",
-    "\u{600}",
-    "\u{93F}",
-    "\u{915}",
-    "\u{94D}",
-    "\u{93C}",
-    "\u{1780}",
-    "\u{17D2}",
-    "\u{17B6}",
-    "\u{1100}",
-    "\u{1161}",
-    "\u{644}",
-    "\u{627}",
-    "\u{1A15}",
-    "\u{1A17}",
-    "\u{1A10}",
-    "\u{2D4F}",
-    "\u{2D7F}",
-    "\u{A4F8}",
-    "\u{A4FC}",
-    "\u{16D63}",
-    "\u{16D67}",
-    "\u{16D68}",
-    "\u{10C32}",
-    "\u{10C03}",
-    "\u{1F1FA}",
-    "\u{1F600}",
-    "\u{2122}",
-    "\u{1F3FD}",
-    "\u{E33}",
-    "\u{D4E}",
-    "\u{1B44}",
-    "\u{1B13}",
-    "\u{1F3F4}",
-    "\u{E0061}",
-    "\u{E0031}",
-    "\u{E007F}",
-    "\u{2028}",
-    "\u{FFF9}",
-    "\u{13430}",
-];
 
 /// Some characters break like a control but take a cell. A prepended character
 /// before one of them stays on its own.
@@ -141,7 +92,7 @@ fn a_prepended_character_does_not_join_what_breaks_like_a_control() {
     ];
     for (text, width) in &cases {
         let clusters = portable_clusters(text, *width);
-        let drawn: String = clusters.iter().map(|cluster| &*cluster.text).collect();
+        let drawn = drawn_text(&clusters);
         assert_eq!(drawn, reference_drawn(text, *width), "{text:?}");
         let num_graphemes = drawn.graphemes(true).count();
         assert_eq!(clusters.len(), num_graphemes, "{text:?}");
@@ -189,7 +140,7 @@ fn a_long_cluster_is_joined_as_all_of_it_would_be() {
             format!("{apart}{added}").repeat(6)
         );
         let clusters = portable_clusters(&text, width);
-        let drawn: String = clusters.iter().map(|cluster| &*cluster.text).collect();
+        let drawn = drawn_text(&clusters);
         assert_eq!(drawn, reference_drawn(&text, width), "{text:?} {width}");
         for cluster in &clusters {
             assert!(cluster.width <= width, "{text:?} {width}");
@@ -204,7 +155,7 @@ fn a_long_cluster_is_joined_as_all_of_it_would_be() {
 #[test]
 fn what_decides_a_join_is_in_the_stand_in() {
     let accents = "\u{301}".repeat(30);
-    let some = "\u{FF9E}".repeat(25);
+    let some_wide_marks = "\u{FF9E}".repeat(25);
     let apart = format!("x{}", "\u{FF9E}".repeat(80));
     let cases = [
         (
@@ -220,25 +171,27 @@ fn what_decides_a_join_is_in_the_stand_in() {
             80,
         ),
         (
-            format!("\u{1780}\u{FF9E}\u{17D2}{some}{apart}\u{1780}b"),
+            format!("\u{1780}\u{FF9E}\u{17D2}{some_wide_marks}{apart}\u{1780}b"),
             80,
         ),
         (
-            format!("\u{600}\u{600}\u{2122}{some}\u{200D}{apart}\u{2122}b"),
+            format!("\u{600}\u{600}\u{2122}{some_wide_marks}\u{200D}{apart}\u{2122}b"),
             80,
         ),
         (
-            format!("\u{600}\u{600}\u{915}{some}\u{94D}{apart}\u{915}b"),
+            format!("\u{600}\u{600}\u{915}{some_wide_marks}\u{94D}{apart}\u{915}b"),
             80,
         ),
         (
-            format!("\u{600}\u{600}\u{2122}\u{200D}\u{2122}{some}\u{200D}{apart}\u{2122}b"),
+            format!(
+                "\u{600}\u{600}\u{2122}\u{200D}\u{2122}{some_wide_marks}\u{200D}{apart}\u{2122}b"
+            ),
             80,
         ),
     ];
     for (number, (text, width)) in cases.iter().enumerate() {
         let clusters = portable_clusters(text, *width);
-        let drawn: String = clusters.iter().map(|cluster| &*cluster.text).collect();
+        let drawn = drawn_text(&clusters);
         assert_eq!(drawn, reference_drawn(text, *width), "input {}", number + 1);
     }
 }
@@ -263,7 +216,7 @@ fn a_long_cluster_keeps_the_tags_that_decide_its_width() {
     for (tags, width) in cases {
         let text = tag_text(tags);
         let clusters = portable_clusters(&text, width);
-        let drawn: String = clusters.iter().map(|cluster| &*cluster.text).collect();
+        let drawn = drawn_text(&clusters);
         assert_eq!(drawn, reference_drawn(&text, width), "{tags:?} {width}");
         for cluster in &clusters {
             assert!(cluster.width <= width, "{tags:?} {width}");
@@ -273,110 +226,14 @@ fn a_long_cluster_keeps_the_tags_that_decide_its_width() {
 
 /// An odd run of Kirat Rai vowels carries its oddness to whatever follows.
 #[test]
-fn a_long_odd_run_of_vowels_is_read_once() {
+fn a_long_odd_run_of_vowels_costs_work_in_proportion_to_the_text() {
     let run = "\u{16D68}".repeat(NUM_REPEATS);
     // Something too wide, so that what is kept is compared.
     let too_wide = "\u{600}".repeat(NUM_REPEATS + 30);
     let text = format!("\u{600}\u{600}\u{16D67}{run}x{too_wide}a");
-    NUM_BYTES_READ.with(|count| count.set(0));
+    NUM_BYTES_READ.set(0);
     drop(portable_clusters(&text, NUM_REPEATS + 20));
-    let num_read = NUM_BYTES_READ.with(std::cell::Cell::get);
+    let num_read = NUM_BYTES_READ.get();
+    assert!(num_read > 0, "nothing counted");
     assert!(num_read <= 64 * text.len(), "{num_read} for {}", text.len());
-}
-
-/// That `added` meets the same boundary after `cluster` and after its stand-in,
-/// and changes the width by as much.
-fn assert_answers_alike(cluster: &str, added: &str) {
-    let short = stand_in(cluster);
-    let (whole, cut) = (format!("{cluster}{added}"), format!("{short}{added}"));
-    let first_len = |text: &str| text.graphemes(true).next().map_or(0, str::len);
-    let context = format!("{cluster:?} + {added:?} as {short:?}");
-    assert_eq!(
-        first_len(&whole).saturating_sub(cluster.len()),
-        first_len(&cut).saturating_sub(short.len()),
-        "{context}"
-    );
-    let first = |text: &str| cell_width(&text[..first_len(text)]);
-    assert_eq!(
-        first(&whole).wrapping_sub(cell_width(cluster)),
-        first(&cut).wrapping_sub(cell_width(&short)),
-        "{context}"
-    );
-}
-
-/// Whatever is added to a cluster, its stand-in gets the same boundary and the
-/// same change of width.
-#[test]
-fn a_stand_in_answers_as_the_whole_cluster_does() {
-    let mut choices = Choices(0x37);
-    let mut num_compared = 0;
-    while num_compared < 4000 {
-        let mut some = || choices.join_some(PIECES, 4);
-        let (start, unit, end, added) = (some(), some(), some(), some());
-        let text = format!("{start}{}{end}", unit.repeat(40));
-        let Some(cluster) = text.graphemes(true).max_by_key(|cluster| cluster.len()) else {
-            continue;
-        };
-        if cluster.len() <= 64 {
-            continue;
-        }
-        num_compared += 1;
-        assert_answers_alike(cluster, &added);
-    }
-}
-
-/// Wrapping tells that a cluster is too wide to be counted by the cells of its
-/// characters, and looks no further when it has too few bytes to be. The bound
-/// holds for the clusters made here, not for every cluster: a quotation mark
-/// and a variation selector, U+2018 U+FE01, take one cell more than their
-/// characters.
-#[test]
-fn the_pieces_take_no_more_cells_than_their_characters_and_bytes() {
-    for character in '\0'..=char::MAX {
-        let cells = cluster_width(character.encode_utf8(&mut [0; 4]));
-        assert!(cells <= character.len_utf8(), "{character:?}");
-    }
-    let mut choices = Choices(0x37);
-    for _ in 0..20_000 {
-        let joined = choices.join_some(PIECES, 8);
-        let text = text_to_portable(&joined);
-        for cluster in text.graphemes(true) {
-            let num_apart: usize = cluster
-                .chars()
-                .map(|character| cluster_width(character.encode_utf8(&mut [0; 4])))
-                .sum();
-            assert!(cluster_width(cluster) <= num_apart, "{cluster:?}");
-        }
-    }
-}
-
-/// Runs of the two Kirat Rai vowels whose oddness decides what one more does.
-#[test]
-fn a_stand_in_keeps_the_oddness_of_a_run_of_vowels() {
-    let (vowel_e, vowel_ai) = ("\u{16D67}", "\u{16D68}");
-    let half = vowel_ai.repeat(20);
-    let clusters = [
-        vowel_e.repeat(40),
-        vowel_e.repeat(41),
-        vowel_ai.repeat(40),
-        format!("{vowel_e}{vowel_ai}").repeat(40),
-        format!("{half}{vowel_e}{half}"),
-    ];
-    for cluster in &clusters {
-        for added in [vowel_e, vowel_ai] {
-            assert_answers_alike(cluster, added);
-        }
-    }
-}
-
-/// Four tag digits are one more than a sequence takes, so none may be lost.
-#[test]
-fn a_stand_in_keeps_one_tag_digit_too_many() {
-    let cluster = format!(
-        "{}\u{1F3F4}{}{}\u{E007F}\u{200D}",
-        "\u{2122}\u{200D}".repeat(8),
-        "\u{E0031}".repeat(4),
-        "\u{E0061}".repeat(4)
-    );
-    assert_answers_alike(&cluster, "\u{1F468}");
 }

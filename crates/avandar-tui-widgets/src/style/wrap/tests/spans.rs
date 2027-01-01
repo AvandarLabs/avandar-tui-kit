@@ -14,7 +14,8 @@ fn color_at(offset: usize) -> Color {
     }
 }
 
-/// `text`, which is ASCII, as one span for each byte with an empty one after it.
+/// `text`, which is ASCII, as one span for each byte with an empty one after
+/// it.
 fn alternating_line(text: &str) -> Line<'_> {
     let spans = (0..text.len()).flat_map(|offset| {
         [
@@ -47,6 +48,7 @@ fn span_ends_are_compared_once_across_all_rows() {
         let num_read = NUM_SPAN_ENDS_READ.get();
         let num_drawn: usize = rows.iter().map(|row| row.cells.len()).sum();
         let limit = line.spans.len() + num_drawn;
+        assert!(num_read > 0, "{width}: nothing counted");
         assert!(num_read <= limit, "{width}: {num_read} over {limit}");
 
         let whole = wrap_text(&text, width);

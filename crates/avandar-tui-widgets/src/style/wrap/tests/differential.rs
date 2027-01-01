@@ -30,6 +30,8 @@ fn pieces() -> Vec<&'static str> {
     pieces
 }
 
+/// `text` as one span, and as one span for each character in alternating
+/// colors.
 pub(super) fn layouts(text: &str) -> [Line<'static>; 2] {
     let alternating = text
         .chars()
@@ -144,10 +146,7 @@ fn portable_rows_match_the_seeded_reference() {
     let seed = 0x37_u64;
     let mut choices = Choices(seed);
     for case in 0..NUM_LINES {
-        let num_pieces = 1 + choices.pick(16);
-        let text: String = (0..num_pieces)
-            .map(|_| pieces[choices.pick(pieces.len())])
-            .collect();
+        let text = choices.join_some(&pieces, 16);
         check_contract(&text, &format!("seed {seed:#x} case {case} {text:?}"));
     }
 }
@@ -170,6 +169,10 @@ fn clusters_made_by_leaving_something_out_keep_one_source_each() {
     for text in texts {
         check_contract(text, &format!("{text:?}"));
     }
+}
+
+#[test]
+fn every_drawn_grapheme_of_the_corpus_has_one_source() {
     for text in all_texts() {
         for width in 1..=7 {
             for row in wrap_text(&text, width) {
