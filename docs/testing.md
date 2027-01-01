@@ -367,6 +367,12 @@ focus), runs one scenario of the lab alone or inside a private `tmux` server
 `rig/checks/tests/expected_baselines.rs` asserts that `rig/expected/orca.json`'s
 `xtversion` matches `@xterm/xterm` in `rig/xterm/package.json`.
 
+Under `tmux`, the program starts only once `tmux` answers a background color
+query (`rig/orca/labs/support/color_gate.mjs`). `tmux` answers a pane from what
+Orca told the attached client, and drops a query that arrives before then: it
+sends no reply, not even a late one. `tmux 3.3` never asks for the colors, so
+there is nothing to wait for.
+
 Proved: `capability_probe` ran in live Orca `1.4.258`, alone and inside `tmux
 3.8`, reported `xterm.js(6.0.0)`, and matched both baselines.
 

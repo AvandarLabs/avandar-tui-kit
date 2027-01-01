@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { isColorWaitNeeded, waitForColorAnswer } from '../labs/support/color_gate.mjs';
 import { createOrcaDriver, runToExit, withOrcaSession } from '../labs/support/terminal_session.mjs';
 
 function createRuntime(close, overrides = {}) {
@@ -135,4 +136,55 @@ test('a malformed last record fails the run and keeps the log', async (context) 
     await assert.rejects(run, { name: 'SyntaxError' });
     assert.ok(existsSync(files.log), 'the log is gone');
   }
+});
+
+const COLOR_REPLY = '\x1b]11;rgb:2323/2727/2e2e\x07';
+const DEVICE_REPLY = '\x1b[?1;2;4c';
+
+/**
+ * A tmux pane's terminal: a color query gets no color until the outer terminal
+ * has told tmux its own, which here happens after `unansweredCount` queries.
+ */
+function createPaneTerminal(unansweredCount) {
+  const events = [];
+  let listener = null;
+  return {
+    events,
+    onData: (dataListener) => { listener = dataListener; },
+    write() {
+      const isColorKnown = events.filter((event) => event === 'asked').length >= unansweredCount;
+      events.push('asked');
+      setImmediate(() => {
+        if (isColorKnown) events.push('color');
+        listener(isColorKnown ? `${COLOR_REPLY}${DEVICE_REPLY}` : DEVICE_REPLY);
+      });
+    },
+  };
+}
+
+test('the pane waits past unanswered color queries until tmux answers one', async () => {
+  const terminal = createPaneTerminal(3);
+  await waitForColorAnswer(terminal, 10_000);
+  assert.deepEqual(terminal.events, ['asked', 'asked', 'asked', 'asked', 'color']);
+});
+
+test('a color answer that never comes fails the pane wait', async () => {
+  const terminal = createPaneTerminal(Number.POSITIVE_INFINITY);
+  await assert.rejects(waitForColorAnswer(terminal, 50), /no background color answer within 50ms/);
+});
+
+test('only a terminal under a tmux that asks for the colors is waited for', () => {
+  assert.equal(isColorWaitNeeded({ isTerminal: true, tmuxVersion: '3.8a' }), true);
+  assert.equal(isColorWaitNeeded({ isTerminal: true, tmuxVersion: '3.3a' }), false);
+  assert.equal(isColorWaitNeeded({ isTerminal: false, tmuxVersion: '3.8a' }), false);
+});
+
+test('under tmux the program starts only behind the color wait', {
+  skip: process.platform === 'win32' && 'there is no tmux on Windows',
+}, async () => {
+  let command = '';
+  const driver = { create: async (text) => { command = text; return 'term_test'; }, close: async () => {} };
+  const runtime = createRuntime(null, { driver, tmuxMode: 'full', tmuxBinary: 'true' });
+  await withOrcaSession(runtime, [], async () => {});
+  assert.match(command, /color_gate\.mjs.* && .*custom_example/);
 });
