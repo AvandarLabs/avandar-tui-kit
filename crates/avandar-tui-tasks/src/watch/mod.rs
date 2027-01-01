@@ -186,18 +186,13 @@ impl<T> Watch<T> {
         // Read before the panic: the thread stores a panic before it ends, so
         // a panic is never shown as stopped.
         let has_ended = self.worker.has_ended();
-        self.panic.get().map_or_else(
-            || {
-                if self.is_stopped || has_ended {
-                    WatchStatus::Stopped
-                } else {
-                    WatchStatus::Running
-                }
-            },
-            |message| WatchStatus::Panicked {
+        match self.panic.get() {
+            Some(message) => WatchStatus::Panicked {
                 message: message.clone(),
             },
-        )
+            None if self.is_stopped || has_ended => WatchStatus::Stopped,
+            None => WatchStatus::Running,
+        }
     }
 
     fn stop_and_wait(&mut self) -> bool {
