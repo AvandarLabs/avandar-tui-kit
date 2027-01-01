@@ -39,6 +39,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "avandar-tui-pty"
+version = "0.1.0"
+dependencies = [
+ "avandar-tui-widgets",
+ "crossterm",
+ "ratatui",
+ "unicode-segmentation",
+ "vt100",
+]
+
+[[package]]
 name = "avandar-tui-tasks"
 version = "0.1.0"
 

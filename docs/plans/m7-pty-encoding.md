@@ -358,7 +358,7 @@ are longer than their module are in a file of their own, `<module>/tests.rs`.
 
 - Create: `crates/avandar-tui-pty/Cargo.toml`, `crates/avandar-tui-pty/src/lib.rs`, `crates/avandar-tui-pty/src/error.rs`, `crates/avandar-tui-pty/src/status.rs`
 
-- [ ] **Step 1: Write the manifest, the root module and the failing tests**
+- [x] **Step 1: Write the manifest, the root module and the failing tests**
 
 Create `crates/avandar-tui-pty/Cargo.toml`:
 
@@ -498,13 +498,13 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-pty`
 
 Expected: FAIL to compile, with ``unresolved import `error::PtyError` ``.
 
-- [ ] **Step 3: Write both modules**
+- [x] **Step 3: Write both modules**
 
 `Display` gives one sentence per variant and `source` the system's error.
 Neither ever holds text that came from the app or the child.
@@ -692,13 +692,13 @@ impl PaneExit {
 #[cfg(test)]
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-pty`
 
 Expected: PASS, 4 tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add Cargo.lock crates/avandar-tui-pty
