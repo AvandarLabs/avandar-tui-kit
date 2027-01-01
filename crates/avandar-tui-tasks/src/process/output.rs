@@ -46,9 +46,10 @@ pub struct ProcessOutput {
     pub is_stdout_truncated: bool,
     /// Whether it wrote more to its standard error than was kept.
     pub is_stderr_truncated: bool,
-    /// Something that left the child's group still held a stream when the run
-    /// stopped waiting for it. That stream is marked truncated too. What comes
-    /// after that is read and dropped.
+    /// Something that left the child's group still held an output stream when
+    /// the run stopped waiting for it. That stream is marked truncated too.
+    /// What comes after that is read and dropped. Input alone does not set
+    /// this.
     ///
     /// In the run of an incomplete cleanup it may also be something that is
     /// still attached.

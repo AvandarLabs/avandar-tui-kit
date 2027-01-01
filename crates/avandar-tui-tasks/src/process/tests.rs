@@ -105,7 +105,9 @@ fn a_run_without_a_clear_answer_ends_as_one_and_keeps_its_child() {
 fn no_line_comes_after_the_report_that_says_settled() {
     let now = Instant::now();
     let fake = FakeGroup::new(&[ended()], &[Left::Somebody]);
-    let mut process = start_fake(&fake, now);
+    let mut settings = silent();
+    settings.num_lines_kept = 1;
+    let mut process = Process::start(settings, now, || Ok(fake.to_started())).unwrap();
     process.kill(now);
     wait_for_left(&process, ProcessesLeft::Descendants);
     let _ = process.poll(now + BUDGET);
@@ -117,13 +119,19 @@ fn no_line_comes_after_the_report_that_says_settled() {
 
     fake.answer(ended(), Left::Nobody);
     wait_until_board_is_gone(&process.board);
-    write(&process, "before");
+    write(&process, "dropped");
+    write(&process, "queued");
     let report = process.poll(now + BUDGET);
     assert!(matches!(report.status, ProcessStatus::Settled));
     assert_eq!(report.lines.len(), 1);
+    assert_eq!(report.lines[0].text, "queued");
+    assert_eq!(report.num_dropped_lines, 1);
 
     write(&process, "after");
-    assert!(process.poll(now + BUDGET).lines.is_empty());
+    write(&process, "later");
+    let report = process.poll(now + BUDGET);
+    assert!(report.lines.is_empty());
+    assert_eq!(report.num_dropped_lines, 0);
 }
 
 /// Cancels a run whose child is gone while a stream stays open, and counts the

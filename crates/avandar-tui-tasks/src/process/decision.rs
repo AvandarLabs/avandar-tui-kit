@@ -620,6 +620,20 @@ mod tests {
     }
 
     #[test]
+    fn of_a_timeout_and_a_kill_the_first_counts() {
+        let (mut decision, now) = start();
+        let _ = decision.advance(ALIVE, now + TIMEOUT);
+        decision.kill(now + TIMEOUT);
+        let step = decision.advance(gone(), now + TIMEOUT);
+        assert_eq!(step, Step::Finished(Outcome::TimedOut(TIMEOUT)));
+
+        let (mut decision, now) = start();
+        decision.kill(now);
+        let step = decision.advance(gone(), now + TIMEOUT);
+        assert_eq!(step, Step::Finished(Outcome::Cancelled));
+    }
+
+    #[test]
     fn a_kill_starts_the_budget_once() {
         let (mut decision, now) = start();
         decision.kill(now);

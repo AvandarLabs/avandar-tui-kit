@@ -113,11 +113,14 @@ else. `poll` and `kill` only leave an order and read what the keeper found.
 4. The system is asked who is left. While somebody is, or the answer is not
    conclusive, step 3 is done again every 15 ms.
 5. On evidence that nobody is left the child is collected and the result is
-   there. A stream that is open even now is held by something that left the
-   group. It gets one more second. After that its thread goes on reading and
-   drops what comes, because a closed pipe would end that process at its next
-   write. The thread and the handle stay until it closes the stream, and so
-   does input nobody reads.
+   there. An output stream that is open even now is held by something that
+   left the group. The run waits for it one more second, and
+   `has_stream_left_open` says so. A dropped `AsyncProcess` gets no extra wait.
+   After that the stream's thread goes on reading and drops what comes, because
+   a closed pipe can end that process at its next write. The thread and the
+   handle stay until the stream closes. So do those of input nobody reads, with
+   its bytes, and input alone gets no extra wait or flag. Where a stream is not
+   needed, discard the output and give no input.
 
 **The evidence is a list, not the answer to a signal.** Linux reports success
 for a signal to a group that has only its ended child left, and also when the

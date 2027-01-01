@@ -918,7 +918,8 @@ impl Process {
     pub fn next_deadline(&self) -> Option<Instant>;
     /// Asks for the end of the child and of everything attached to it. `now`
     /// starts the cleanup budget. A run that had no result yet comes back as
-    /// [`ProcessError::Cancelled`].
+    /// [`ProcessError::Cancelled`], unless it was already being ended for
+    /// another error, which it keeps.
     ///
     /// After [`ProcessError::CleanupIncomplete`] this tries again, with the
     /// whole budget. Otherwise it does nothing once a result was returned.
@@ -1010,8 +1011,12 @@ it found, so they never wait for the system.
 5. On evidence that nobody is left it collects the child, and `poll` returns
    the result.
 
-A stream that is open after step 5 is held by something that left. Reading it
-is given up after one more second, and `has_stream_left_open` says so.
+An output stream that is open after step 5 is held by something that left. The
+run waits for it one more second, and `has_stream_left_open` says so. After that
+its thread goes on reading and drops what comes, because a closed pipe can end
+what left at its next write. The thread and the handle stay until the stream
+closes. So do those of input that nobody reads, with its bytes. Input alone gets
+no extra wait or flag.
 
 **The evidence:**
 
@@ -1046,7 +1051,7 @@ come back as `CleanupIncomplete` when `cleanup_budget` ends, never as
 and the app decides what it is worth. The processes stay owned. The keeper goes
 on with steps 3 to 5, less and less often, down to once a second, and `kill`
 starts over with a whole budget. Once there is evidence, `poll` returns
-`Settled`.
+`Settled`, and no line comes after that report.
 
 **Dropping** a `Process` asks for the end, waits at most the cleanup budget,
 and claims nothing. What is left keeps its keeper, which goes on as the reaper

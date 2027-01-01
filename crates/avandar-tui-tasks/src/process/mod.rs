@@ -171,11 +171,14 @@ impl Process {
     /// Starts one thread that owns the child, one for each output that is not
     /// discarded, and one while there is input to write.
     ///
-    /// The thread and the handle of a stream stay for as long as something that
-    /// left the group holds it, also after the run and after a drop. For the
-    /// input that includes the bytes nobody has read. An app that often starts
-    /// programs which leave such a process behind uses [`StreamMode::Discard`]
-    /// and no input.
+    /// A run waits one more second for an output stream that something that
+    /// left the group holds, except under a dropped `AsyncProcess`. After that
+    /// its thread goes on reading and drops what comes, because a closed pipe
+    /// can end that process at its next write. The thread and the handle stay
+    /// until it closes the stream, also after a drop. So do those of input
+    /// nobody reads, with its bytes, and input alone gets no extra wait or
+    /// flag. Where a stream is not needed, use [`StreamMode::Discard`] for the
+    /// output and [`ProcessInput::Empty`] for the input.
     ///
     /// # Errors
     ///
