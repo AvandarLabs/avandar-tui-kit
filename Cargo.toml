@@ -48,6 +48,9 @@ rustix = { version = "1", features = ["fs", "event"] }
 # How avandar-tui-tasks starts a child inside a job object, ends the job and
 # sees that it is empty. On Windows only, behind `process`.
 process-wrap = { version = "11.1", default-features = false, features = ["std", "job-object", "kill-on-drop", "creation-flags"] }
+# The runtime an async app already has. avandar-tui-tasks uses it behind
+# `tokio`, and names the parts it needs itself.
+tokio = { version = "1", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

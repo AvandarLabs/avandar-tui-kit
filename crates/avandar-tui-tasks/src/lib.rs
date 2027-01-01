@@ -50,6 +50,8 @@
 #[doc = include_str!("../README.md")]
 struct ReadmeExamples;
 
+#[cfg(feature = "tokio")]
+pub mod asynchronous;
 pub mod cancel;
 pub mod debounce;
 pub mod error;
@@ -63,6 +65,8 @@ pub mod task;
 pub mod watch;
 mod worker;
 
+#[cfg(feature = "tokio")]
+pub use asynchronous::{AsyncTask, AsyncWatch};
 pub use cancel::CancelToken;
 pub use debounce::{DebounceOutcome, Debouncer, ValueDebounceSettings, ValueDebouncer};
 pub use error::TaskError;

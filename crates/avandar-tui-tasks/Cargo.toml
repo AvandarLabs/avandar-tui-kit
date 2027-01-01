@@ -23,12 +23,20 @@ rustdoc-args = ["--cfg", "docsrs"]
 default = []
 # Child processes that are owned until they are proved gone.
 process = ["dep:rustix", "dep:process-wrap"]
+# The async forms, on the runtime the app already has.
+tokio = ["dep:tokio"]
+
+[dependencies]
+tokio = { workspace = true, features = ["rt", "sync", "time"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 process-wrap = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true

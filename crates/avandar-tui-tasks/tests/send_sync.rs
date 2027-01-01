@@ -40,3 +40,12 @@ fn lanes_can_move_to_another_thread() {
 fn a_process_can_move_to_another_thread() {
     assert_send::<avandar_tui_tasks::Process>();
 }
+
+#[cfg(feature = "tokio")]
+#[test]
+fn async_forms_can_be_held_by_a_future_that_moves() {
+    use avandar_tui_tasks::{AsyncTask, AsyncWatch};
+
+    assert_send::<AsyncTask<OneThreadAtATime>>();
+    assert_send::<AsyncWatch<u8>>();
+}

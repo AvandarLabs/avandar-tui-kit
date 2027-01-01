@@ -185,3 +185,30 @@ mod process {
         }
     }
 }
+
+#[cfg(feature = "tokio")]
+#[test]
+fn async_forms_do_not_show_values_or_panics() {
+    use avandar_tui_tasks::{AsyncTask, AsyncWatch, WatchSettings};
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let mut task = AsyncTask::new();
+        assert_eq!(task.start(async { MARKER }), TaskStart::Started);
+        assert_silent(&task);
+
+        let settings = WatchSettings::default();
+        let watch = AsyncWatch::start(settings, Some(MARKER), || async { panic!("{MARKER}") });
+        let watch = watch.unwrap();
+        assert_silent(&watch);
+        let started = Instant::now();
+        while watch.status() == WatchStatus::Running {
+            assert!(started.elapsed() < Duration::from_secs(600), "gave up");
+            tokio::task::yield_now().await;
+        }
+        assert_silent(&watch);
+    });
+}
