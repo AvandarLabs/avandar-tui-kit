@@ -48,7 +48,10 @@ version = "0.1.0"
 dependencies = [
  "crossterm",
  "crossterm_winapi",
+ "ratatui",
  "ratatui-mouse",
+ "rustix",
+ "serde_json",
 ]
 
 [[package]]

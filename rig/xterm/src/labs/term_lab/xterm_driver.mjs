@@ -1,0 +1,51 @@
+/** The terminal laboratory in xterm.js, alone or with tmux in between. */
+
+import { clickCell } from '../../cell_coords.mjs';
+import { readCompleteJsonLines, waitForLogRecords, waitForProbeReady } from '../../ready_waiter.mjs';
+import { withManagedSession } from '../support/managed_session.mjs';
+import { readMeasured } from '../support/measured.mjs';
+import { readScreenRows } from '../support/screen_rows.mjs';
+
+function createActions({ bridge, timeoutMs }) {
+  const { page } = bridge;
+  return {
+    press: ({ value }) => page.keyboard.press(value),
+    paste: ({ value }) => bridge.pasteText(value),
+    click: async ({ value }) => (
+      clickCell(page, await bridge.getTerminalState(timeoutMs), value.column, value.row)),
+    blur: () => bridge.blurTerminal(),
+    focus: () => bridge.focusTerminal(),
+  };
+}
+
+function createSession(context) {
+  const { bridge, session, logPath, timeoutMs, tmuxMode } = context;
+  const actions = createActions(context);
+  return {
+    timeoutMs,
+    act: (step) => actions[step.action](step),
+    readRecords: () => readCompleteJsonLines(logPath),
+    waitForReady: () => waitForProbeReady(logPath, timeoutMs, session.exitPromise),
+    waitForRecords: (selectValue, description) => waitForLogRecords(
+      logPath, selectValue, { timeoutMs, processExitPromise: session.exitPromise, description }),
+    async look() {
+      const rows = await readScreenRows(context);
+      // Inside tmux, xterm.js shows what tmux itself has turned on.
+      return tmuxMode === null
+        ? { rows, terminalState: await bridge.getTerminalState(timeoutMs), paneFlags: null }
+        : { rows, terminalState: null, paneFlags: session.readPaneFlags() };
+    },
+    waitForExit: async () => (await session.waitForExit(timeoutMs)).exitCode,
+  };
+}
+
+/** Creates the driver for the configuration of `runtime`. */
+export function createXtermDriver(runtime) {
+  const configuration = { terminal: 'xterm', ...runtime.configuration };
+  return {
+    configuration,
+    measured: readMeasured(configuration),
+    runLab: (run, useSession) => withManagedSession(
+      runtime, run.args, (context) => useSession(createSession(context)), run.name),
+  };
+}

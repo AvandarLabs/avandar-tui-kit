@@ -1,0 +1,28 @@
+//! The console's input mode, which stands in for both the line settings and the
+//! modes of a terminal.
+
+use std::io;
+
+use crossterm_winapi::{ConsoleMode, Handle};
+
+use super::{LineSettings, TerminalAnswers};
+
+const ENABLE_LINE_INPUT: u32 = 0x0002;
+const ENABLE_ECHO_INPUT: u32 = 0x0004;
+
+pub fn read_line_settings() -> io::Result<LineSettings> {
+    let mode = ConsoleMode::from(Handle::current_in_handle()?).mode()?;
+    Ok(LineSettings {
+        is_echo: mode & ENABLE_ECHO_INPUT != 0,
+        is_line_mode: mode & ENABLE_LINE_INPUT != 0,
+        every_setting: format!("{mode:#06x}"),
+    })
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the other platforms, where asking can fail"
+)]
+pub fn ask_terminal() -> io::Result<TerminalAnswers> {
+    Ok(TerminalAnswers::default())
+}

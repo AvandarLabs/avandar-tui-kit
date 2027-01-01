@@ -31,3 +31,14 @@ crossterm_winapi.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+ratatui = { workspace = true, features = ["crossterm"] }
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true, features = ["termios"] }
+
+[[example]]
+name = "term_lab"
+required-features = ["mouse"]
