@@ -40,6 +40,10 @@ PROGRAM_OUTPUT = b"PROGRAM-OUTPUT"
 # The fence's own read of the terminal, which tests shrink or break.
 FENCE_READ = "received = os.read(tty_fd, 1024)"
 
+# Makes the next query follow bytes the runner has read and rejected, not a timer, so the order
+# of replies and queries does not depend on how fast the test process is.
+RETRY_AFTER_READ = ("reply_buffer += received\n", "reply_buffer += received\n            retry_at = 0\n")
+
 # Bound that only a broken runner reaches.
 FAILURE_TIMEOUT_SECONDS = 20.0
 
@@ -204,7 +208,8 @@ class OuterTerminalFenceTests(unittest.TestCase):
         for terminator in ("\x07", "\x1b\\"):
             for value, is_counted in values.items():
                 with self.subTest(value=value, terminator=terminator):
-                    terminal = ScriptedTerminal(self.base_dir, 1.0)
+                    # Only a rejected value waits out its deadline.
+                    terminal = ScriptedTerminal(self.base_dir, FAILURE_TIMEOUT_SECONDS if is_counted else 1.0)
                     terminal.read_through_palette_query()
                     reply = f"\x1b]4;16;{value}{terminator}"
                     self.assertEqual(bool(PALETTE_REPLY_PATTERN.fullmatch(reply)), is_counted)
@@ -274,6 +279,18 @@ class OuterTerminalFenceTests(unittest.TestCase):
         self.assertEqual(exit_record["fences"], [])
         self.assertEqual([event["index"] for event in list_events(exit_record, "query")], [16])
 
+    def test_no_query_is_written_after_the_deadline(self) -> None:
+        # The first wait for input outlasts the deadline, which passes between the loop's check and the write.
+        start_line = "next_palette_index = 16\n"
+        slow_select = (
+            "real_select = select.select\n"
+            "select.select = lambda *wait: (time.sleep(launch_spec['outer_fence_seconds']), real_select(*wait))[1]\n"
+        )
+        terminal = ScriptedTerminal(self.base_dir, 1.0, runner_edit=(start_line, start_line + slow_select))
+        _output, exit_record = terminal.read_to_exit()
+        self.assertEqual(exit_record["exitCode"], 1)
+        self.assertEqual(list_events(exit_record, "query"), [])
+
     def test_unfenced_runner_sends_no_query(self) -> None:
         output, exit_record = ScriptedTerminal(self.base_dir, None).read_to_exit()
         self.assertEqual(output, PROGRAM_OUTPUT)
@@ -298,7 +315,7 @@ class FenceReplyOrderTests(unittest.TestCase):
         self.base_dir = Path(temporary_dir.name)
 
     def start(self, fence_seconds: float = FAILURE_TIMEOUT_SECONDS, **options: object) -> ScriptedTerminal:
-        return ScriptedTerminal(self.base_dir, fence_seconds, **{"retry_seconds": 0.5, **options})
+        return ScriptedTerminal(self.base_dir, fence_seconds, **{"runner_edit": RETRY_AFTER_READ, **options})
 
     def send_at_query(self, terminal: ScriptedTerminal, palette_index: int, text: str) -> None:
         self.assertEqual(terminal.read_through_palette_query()[1], palette_index)
@@ -332,19 +349,19 @@ class FenceReplyOrderTests(unittest.TestCase):
     def test_an_early_reply_alone_never_starts_the_program(self) -> None:
         for later_bytes in ("x", ""):
             with self.subTest(later_bytes=later_bytes):
-                terminal = self.start(2.0)
+                terminal = self.start(3.0)
                 self.send_at_query(terminal, 16, build_reply(17))
                 self.send_at_query(terminal, 17, later_bytes)
                 self.assert_fence_failed(terminal, [])
 
     def test_a_reply_begun_before_its_query_does_not_count(self) -> None:
-        terminal = self.start(2.0)
+        terminal = self.start(3.0)
         self.send_at_query(terminal, 16, build_reply(17)[:12])
         self.send_at_query(terminal, 17, build_reply(17)[12:])
         self.assert_fence_failed(terminal, [])
 
     def test_bytes_waiting_when_a_query_is_written_do_not_answer_it(self) -> None:
-        terminal = self.start(2.0, runner_edit=(FENCE_READ, "received = os.read(tty_fd, 1)"))
+        terminal = self.start(3.0, runner_edit=(FENCE_READ, "received = os.read(tty_fd, 1)"))
         self.send_at_query(terminal, 16, build_reply(16) + build_reply(17))
         self.assert_fence_failed(terminal, [16])
 
@@ -358,7 +375,7 @@ class FenceReplyOrderTests(unittest.TestCase):
 
     def test_a_late_reply_to_the_earlier_query_counts(self) -> None:
         terminal = self.start()
-        terminal.read_through_palette_query()
+        self.send_at_query(terminal, 16, "x")
         self.send_at_query(terminal, 17, build_reply(16))
         first_trip = self.answer_to_exit(terminal)["fences"][0]
         self.assertEqual((first_trip["replyIndex"], first_trip["askedIndices"]), (16, [16, 17]))

@@ -88,7 +88,7 @@ def has_outer_round_trip(tty_fd, deadline, phase):
                     fence_round_trips.append({"phase": phase, "replyIndex": reply_index, "askedIndices": list(asked_at), "askedAt": asked_at[reply_index][0], "repliedAt": replied_at, "askedMonotonic": asked_at[reply_index][1], "repliedMonotonic": replied_monotonic, "reply": reply.group(0).decode("latin1")})
                     return True
             reply_buffer, first_unasked = reply_buffer[judged_length:], first_unasked[judged_length:]
-        elif time.monotonic() >= retry_at:
+        elif retry_at <= time.monotonic() < deadline:
             asked_at[next_palette_index] = trace_fence(phase, "query", index=next_palette_index)
             os.write(tty_fd, b"\\x1b]4;%d;?\\x1b\\\\" % next_palette_index)
             next_palette_index += 1
