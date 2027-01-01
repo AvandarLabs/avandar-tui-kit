@@ -4,7 +4,7 @@ mod common;
 
 use std::fmt::Debug;
 
-use avandar_tui_document::{Document, DocumentMotion, DocumentOutcome};
+use avandar_tui_document::{Document, DocumentMotion, DocumentOutcome, PathStyle, Target};
 use common::{create_view, dark_theme};
 use ratatui::text::Line;
 
@@ -41,4 +41,18 @@ fn no_type_shows_the_text_it_holds() {
         format!("# {MARKER}\n\n| {MARKER} |\n| --- |\n| [{MARKER}](https://{MARKER}) |"),
         avandar_tui_document::MarkdownSettings::default(),
     ));
+}
+
+#[test]
+fn a_target_shows_no_path() {
+    for token in [
+        format!("/{MARKER}/a.rs:12"),
+        format!("https://{MARKER}.example"),
+    ] {
+        let target = Target::from_token(&token, PathStyle::Posix).unwrap();
+        assert_no_marker(&target);
+        if let Target::Path(target) = &target {
+            assert_no_marker(target);
+        }
+    }
 }

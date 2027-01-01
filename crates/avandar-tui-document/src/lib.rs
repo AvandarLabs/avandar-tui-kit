@@ -69,9 +69,11 @@
 mod document;
 #[cfg(feature = "markdown")]
 mod markdown;
+mod open;
 mod row_window;
 #[cfg(feature = "mouse")]
 mod surface;
+mod target;
 
 pub use document::{
     Document, DocumentCell, DocumentMotion, DocumentOutcome, DocumentPosition, DocumentRow,
@@ -79,5 +81,9 @@ pub use document::{
 };
 #[cfg(feature = "markdown")]
 pub use markdown::{MarkdownSettings, markdown_to_lines};
+pub use open::platform::Platform;
 #[cfg(feature = "mouse")]
 pub use surface::DocumentSurface;
+pub use target::token::token_at;
+pub use target::urls::find_urls;
+pub use target::{PathStyle, PathTarget, Target};

@@ -1,0 +1,58 @@
+//! Addresses in a text.
+
+use std::collections::HashSet;
+
+const SCHEMES: [&str; 2] = ["http://", "https://"];
+/// What ends an address, besides whitespace.
+const TERMINATORS: [char; 11] = ['<', '>', '(', ')', '[', ']', '{', '}', '|', '\\', '^'];
+/// What does not belong to an address at its end.
+const TRAILING: [char; 11] = ['.', ',', ';', ':', '!', '?', '"', '\'', '»', '…', '`'];
+
+/// The addresses in `text`, in order, each once.
+///
+/// An address starts with `http://` or `https://`. Any other scheme is left
+/// out, so that text on screen cannot start an arbitrary handler.
+///
+/// ```
+/// use avandar_tui_document::find_urls;
+///
+/// let text = "See <https://example.com/a>, or https://example.com/b.";
+/// assert_eq!(find_urls(text), ["https://example.com/a", "https://example.com/b"]);
+/// ```
+#[must_use]
+pub fn find_urls(text: &str) -> Vec<&str> {
+    let mut found = HashSet::new();
+    let mut urls = Vec::new();
+    let mut start = 0;
+    while let Some(offset) = text[start..].find("http") {
+        start += offset;
+        let rest = &text[start..];
+        let Some(url) = read_url(rest).filter(|_| !ends_with_scheme_character(&text[..start]))
+        else {
+            start += "http".len();
+            continue;
+        };
+        if found.insert(url) {
+            urls.push(url);
+        }
+        start += url.len();
+    }
+    urls
+}
+
+/// The address `text` starts with.
+fn read_url(text: &str) -> Option<&str> {
+    let scheme = SCHEMES.iter().find(|scheme| text.starts_with(**scheme))?;
+    let end = text
+        .find(|character: char| character.is_whitespace() || TERMINATORS.contains(&character))
+        .unwrap_or(text.len());
+    let url = text[..end].trim_end_matches(TRAILING);
+    (url.len() > scheme.len()).then_some(url)
+}
+
+/// Whether what follows is the rest of another scheme, as in `git+https://`.
+fn ends_with_scheme_character(text: &str) -> bool {
+    text.ends_with(|character: char| {
+        character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
+    })
+}

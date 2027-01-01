@@ -683,7 +683,7 @@ nothing else:
 - Change: `src/lib.rs`, `src/document/state.rs`
 - Test: `tests/targets.rs`, `tests/redaction.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `crates/avandar-tui-document/tests/targets.rs`:
 
@@ -987,7 +987,7 @@ fn a_target_shows_no_path() {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-document --all-features --test targets`
 
@@ -996,7 +996,7 @@ Expected: FAIL, does not compile: "unresolved imports
 `avandar_tui_document::Target`, `avandar_tui_document::find_urls`,
 `avandar_tui_document::token_at`" and "no method named `token_under_cursor`".
 
-- [ ] **Step 3: Write the parser**
+- [x] **Step 3: Write the parser**
 
 `token_under_cursor` reads the line's own text and not a row, so a token is whole
 where the view wraps or cuts it. An address is looked for first, and any other
@@ -1462,14 +1462,14 @@ pub use target::urls::find_urls;
 pub use target::{PathStyle, PathTarget, Target};
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
 Expected: PASS. New are 14 in `targets`, 1 in
 `redaction` and 3 doc tests.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-document

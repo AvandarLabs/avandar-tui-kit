@@ -18,6 +18,8 @@ use super::settings::DocumentSettings;
 use super::source::DocumentPosition;
 use crate::row_window::{RowWindow, rows_moved};
 
+mod selection;
+
 #[cfg(test)]
 mod tests;
 
