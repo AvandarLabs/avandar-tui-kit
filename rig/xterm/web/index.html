@@ -142,7 +142,7 @@
         window.__getScreenRows = () => {
           const activeBuffer = terminal.buffer.active;
           return Array.from({ length: terminal.rows }, (_, rowIndex) =>
-            activeBuffer.getLine(activeBuffer.baseY + rowIndex)?.translateToString(true) ?? '',
+            activeBuffer.getLine(activeBuffer.viewportY + rowIndex)?.translateToString(true) ?? '',
           );
         };
         window.__hasScreenText = (expectedText) =>

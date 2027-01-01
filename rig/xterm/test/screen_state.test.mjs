@@ -41,6 +41,15 @@ test('the bridge reports the rows, the active buffer and the cursor a program le
   try {
     await bridge.writeAndFlush('one\r\ntwo\r\nthree\r\nfour 界');
     assert.deepEqual(await bridge.getScreenRows(), ['two', 'three', 'four 界']);
+    await bridge.focusTerminal();
+    await bridge.page.keyboard.press('Shift+PageUp');
+    await bridge.page.waitForFunction(() => window.__getActiveBufferLine(0) === 'one'
+      && document.querySelector('.xterm-rows').textContent.includes('one'), null, { timeout: 5000 });
+    assert.deepEqual(await bridge.getScreenRows(), ['one', 'two', 'three'], 'the rows scrolled into view');
+    await bridge.page.keyboard.press('Shift+PageDown');
+    await bridge.page.waitForFunction(
+      () => !document.querySelector('.xterm-rows').textContent.includes('one'), null, { timeout: 5000 });
+    assert.deepEqual(await bridge.getScreenRows(), ['two', 'three', 'four 界']);
     await bridge.writeAndFlush('\x1b[2;1H\x1b[2Kab  ');
     assert.equal((await bridge.getScreenRows())[1], 'ab', 'as tmux captures a row with written blanks');
     const normalState = await bridge.getTerminalState();
