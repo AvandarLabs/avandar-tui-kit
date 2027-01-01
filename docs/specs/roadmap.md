@@ -1452,7 +1452,7 @@ behavior works.
 | --- | --- | --- |
 | Original probe, launches, replies and both drag paths | `m3-term-input` | [Full proof](../tmux-color-answers.md#completion-bar) before Task 14. Retain the proof and the open diagnoses through migration. |
 | Long, multi-line and non-ASCII pastes on Windows. One short line arrived as one burst in M0. | `m3-term-input` | Each arrives as one paste, whole |
-| `clip.exe` reads UTF-16 without a mark | `m3-term-input` | Text outside ASCII, down to one character, comes back whole |
+| `clip.exe` reads UTF-16 with a byte order mark | `m3-term-input` | Text outside ASCII, down to one character, comes back whole |
 | An abandoned Unix run with an unavailable process list releases its keeper and ended child under the narrow exception | `m6-tasks-reaping` | Repeated runs leave no retained keeper or child. An owner can still retry, contrary evidence prevents release, and no abandoned run reports success on this evidence. |
 | A Windows child is in its job before it runs anything | `m7-pty-pane` | 400 starts in a row, half of them on a busy runner, and with the assignment held back on purpose |
 | The Windows child and a grandchild, attached or detached, are gone after a normal exit, a kill, a drop, a retry and the end of the app | `m7-pty-pane` | Each connection ends by itself and the job counts no process |
