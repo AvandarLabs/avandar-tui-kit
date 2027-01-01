@@ -233,8 +233,12 @@ impl SelectableSurface for DocumentSurface<'_> {
             return String::new();
         }
         let mut copied = String::new();
+        let mut has_line = false;
         for line in positions.start.line..=positions.end.line {
-            let text = self.source.line_text(line).unwrap_or_default();
+            // A line that went since the last layout adds nothing.
+            let Some(text) = self.source.line_text(line) else {
+                continue;
+            };
             let start = if line == positions.start.line {
                 snap_offset(text, positions.start.offset, false)
             } else {
@@ -245,9 +249,10 @@ impl SelectableSurface for DocumentSurface<'_> {
             } else {
                 text.len()
             };
-            if line > positions.start.line {
+            if has_line {
                 copied.push('\n');
             }
+            has_line = true;
             copied.push_str(text.get(start..end).unwrap_or_default().trim_end());
         }
         copied.truncate(copied.trim_end_matches('\n').len());

@@ -400,3 +400,18 @@ fn only_a_selected_source_header_is_copied() {
     let mut trailing = markdown("| A | B |\n|-|-|\n| x | |", 8);
     assert_eq!(copy(&mut trailing, (0, 0), END), "x");
 }
+
+#[test]
+fn borders_and_spacers_are_no_part_of_a_whole_record() {
+    let table = "| File | Why |\n|-|-|\n| | one |\n| | two |\n| | end |";
+    let mut grid = markdown(table, 60);
+    for (row, expected) in [(3, "\tone"), (4, "\ttwo"), (5, "\tend")] {
+        assert_copies(&mut grid, (row, 0), (row, u32::MAX), expected);
+    }
+    assert_copies(&mut grid, (3, 0), END, "\tone\n\ttwo\n\tend");
+    let mut stack = markdown(table, 8);
+    assert_copies(&mut stack, (3, 0), (4, u32::MAX), "\ttwo");
+    assert_copies(&mut stack, (6, 0), (7, u32::MAX), "\tend");
+    let mut header = markdown("| | A | B |\n|-|-|-|\n| x | y | z |", 60);
+    assert_copies(&mut header, (1, 0), (1, u32::MAX), "\tA\tB");
+}

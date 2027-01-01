@@ -187,6 +187,7 @@ impl TableRowLayout<'_> {
             document_line: self.document_line,
             is_wrapped,
             is_border: true,
+            is_frame: true,
             source: offset..offset,
             next_start: offset,
             ..RowPlace::default()
@@ -277,6 +278,7 @@ impl TableRowLayout<'_> {
                 document_line: self.document_line,
                 is_wrapped: true,
                 is_border: true,
+                is_frame: true,
                 ..RowPlace::default()
             }));
         }

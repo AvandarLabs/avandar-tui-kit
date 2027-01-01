@@ -45,8 +45,9 @@ use crate::document::DocumentCell;
 
 #[cfg(feature = "markdown")]
 impl DocumentState {
-    /// Whether the selected cells include this record from its first
-    /// column through the last cell of its last row.
+    /// Whether the selected cells include this record from the first column
+    /// of its first row of cells through the last cell of its last one.
+    /// Borders and spacers around them do not count.
     pub(super) fn covers_record(&self, start: DocumentCell, end: DocumentCell, line: usize) -> bool {
         use crate::document::logical_line::LineKind;
         use crate::row_window::rows_of_line;
@@ -54,17 +55,20 @@ impl DocumentState {
         let Some(record) = self.document.lines.get(line) else {
             return false;
         };
-        if start.column != 0 || !matches!(record.kind, LineKind::TableRow(_))
-            || !record.text.starts_with('\t')
-        {
+        if !matches!(record.kind, LineKind::TableRow(_)) || !record.text.starts_with('\t') {
             return false;
         }
-        let rows = rows_of_line(self.rows(), line);
-        if rows.is_empty() || start.row != rows.start {
+        let is_cells = |row: &usize| !self.rows()[*row].is_frame();
+        let mut rows = rows_of_line(self.rows(), line).filter(is_cells);
+        let Some(first) = rows.next() else {
             return false;
-        }
-        let last = rows.end - 1;
+        };
+        let last = rows.next_back().unwrap_or(first);
         let column = self.rows()[last].num_cells().saturating_sub(1);
-        end >= DocumentCell { row: last, column }
+        let first = DocumentCell {
+            row: first,
+            column: 0,
+        };
+        start <= first && end >= DocumentCell { row: last, column }
     }
 }

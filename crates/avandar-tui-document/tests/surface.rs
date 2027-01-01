@@ -133,6 +133,8 @@ fn a_selection_in_a_log_stays_on_its_text_while_old_lines_go() {
     assert_eq!(log.to_surface_mut().origin(), create_point(3, 0));
     // A part of the selection goes, and then all of it.
     log.push_line("eight");
+    // A line that went since the last layout leaves no line break behind.
+    assert_eq!(log.to_surface_mut().text(range), "fi");
     log.lay_out(size, &dark_theme());
     assert_eq!(log.to_surface_mut().text(range), "fi");
     log.push_line("nine");
