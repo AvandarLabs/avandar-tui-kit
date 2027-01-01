@@ -185,6 +185,9 @@ impl Decision {
     }
 
     /// Nobody is left to take a line or the result.
+    ///
+    /// This only skips the wait for an open stream. `Board::abandon` is what
+    /// says that the owner is gone.
     pub const fn abandon(&mut self) {
         self.is_abandoned = true;
     }

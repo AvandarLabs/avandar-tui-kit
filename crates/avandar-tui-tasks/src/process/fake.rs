@@ -1,9 +1,11 @@
 //! Stand-ins for a child: one that plays answers, and a gate in front of a
 //! real one.
 
+pub mod census;
+
 use std::{
     collections::VecDeque,
-    io,
+    io, mem,
     process::ExitStatus,
     sync::{Arc, Mutex},
 };
@@ -11,7 +13,7 @@ use std::{
 use super::{
     common::LONG,
     decision::ChildState,
-    group::{Group, Left, Look, Started},
+    group::{Group, Left, ListEvidence, Look, SignalOutcome, Started},
 };
 use crate::cancel::Flag;
 
@@ -22,12 +24,28 @@ pub struct FakeGroup(Arc<Mutex<Script>>);
 
 struct Script {
     looks: VecDeque<ChildState>,
+    /// What looks say from the first signal on, when that is something else.
+    look_after_signal: Option<ChildState>,
+    system: System,
+    signals: VecDeque<SignalOutcome>,
+    has_reached_somebody: bool,
     left: VecDeque<Left>,
     calls: Vec<&'static str>,
     /// Nobody is told who is left before this is open.
     gate: Option<Arc<Flag>>,
     is_ours: bool,
+    /// Whether the last call was a look that found the child.
+    is_found: bool,
     num_looks_needed: u32,
+}
+
+/// Whose answers to a signal a child plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum System {
+    /// Takes every signal, also when only the ended child is there.
+    Linux,
+    /// Takes only a signal that reaches a living process.
+    MacOs,
 }
 
 /// Takes the next answer. The last one is given again and again.
@@ -44,12 +62,38 @@ impl FakeGroup {
     pub fn new(looks: &[ChildState], left: &[Left]) -> Self {
         Self(Arc::new(Mutex::new(Script {
             looks: looks.iter().copied().collect(),
+            look_after_signal: None,
+            system: System::Linux,
+            signals: [SignalOutcome::Sent].into(),
+            has_reached_somebody: false,
             left: left.iter().copied().collect(),
             calls: Vec::new(),
             gate: None,
             is_ours: true,
+            is_found: false,
             num_looks_needed: 2,
         })))
+    }
+
+    /// A child that ended, on a system that never shows its list.
+    pub fn hidden() -> Self {
+        let ended = ChildState::Ended(ExitStatus::default());
+        Self::new(&[ended], &[Left::Unclear(ListEvidence::Unavailable)])
+    }
+
+    /// Plays these answers to signals, as `system` means them. One that follows
+    /// no look that found the child counts for nothing all the same.
+    pub fn answer_signals(&self, system: System, signals: &[SignalOutcome]) {
+        let mut script = self.0.lock().unwrap();
+        script.system = system;
+        script.signals = signals.iter().copied().collect();
+    }
+
+    /// Lives until the first signal.
+    pub fn live_until_signaled(&self) {
+        let mut script = self.0.lock().unwrap();
+        script.look_after_signal = Some(script.looks[0]);
+        script.looks = [ChildState::Alive].into();
     }
 
     /// Answers like this from now on.
@@ -97,7 +141,10 @@ impl Group for FakeGroup {
         if script.calls.last() != Some(&"look") {
             script.calls.push("look");
         }
-        match play(&mut script.looks) {
+        let child = play(&mut script.looks);
+        script.is_found = matches!(child, ChildState::Alive | ChildState::Ended(_));
+        drop(script);
+        match child {
             ChildState::Alive => Look::Alive,
             ChildState::Ended(status) => Look::Ended(status),
             ChildState::Unknown => Look::Unknown(io::Error::other("no clear answer")),
@@ -105,8 +152,26 @@ impl Group for FakeGroup {
         }
     }
 
-    fn end(&mut self) {
-        self.0.lock().unwrap().calls.push("end");
+    fn end(&mut self) -> SignalOutcome {
+        let mut script = self.0.lock().unwrap();
+        script.calls.push("end");
+        let signal = play(&mut script.signals);
+        script.has_reached_somebody =
+            script.system == System::MacOs && signal == SignalOutcome::Sent;
+        if let Some(look) = script.look_after_signal.take() {
+            script.looks = [look].into();
+        }
+        let is_found = mem::take(&mut script.is_found);
+        drop(script);
+        if is_found {
+            signal
+        } else {
+            SignalOutcome::Ineligible
+        }
+    }
+
+    fn has_reached_somebody(&self) -> bool {
+        self.0.lock().unwrap().has_reached_somebody
     }
 
     fn who_is_left(&mut self) -> Left {
@@ -131,10 +196,12 @@ impl Group for FakeGroup {
     }
 }
 
-/// A real child whose cleanup cannot be proved until the gate is open.
+/// A real child whose cleanup cannot be proved until the gate is open, for
+/// this reason.
 pub struct GatedGroup {
     pub group: Box<dyn Group>,
     pub is_open: Arc<Flag>,
+    pub evidence: ListEvidence,
 }
 
 impl Group for GatedGroup {
@@ -142,15 +209,19 @@ impl Group for GatedGroup {
         self.group.look()
     }
 
-    fn end(&mut self) {
-        self.group.end();
+    fn end(&mut self) -> SignalOutcome {
+        self.group.end()
+    }
+
+    fn has_reached_somebody(&self) -> bool {
+        self.group.has_reached_somebody()
     }
 
     fn who_is_left(&mut self) -> Left {
         if self.is_open.is_set() {
             self.group.who_is_left()
         } else {
-            Left::Unclear
+            Left::Unclear(self.evidence)
         }
     }
 

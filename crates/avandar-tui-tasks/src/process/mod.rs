@@ -63,15 +63,42 @@
 //! job's count on Windows. A result other than [`ProcessError::Lost`] and
 //! [`ProcessError::CleanupIncomplete`] means that nothing attached is left.
 //! The second says that the budget ran out without evidence. It carries what
-//! the run came to, the processes stay owned, and [`Process::kill`] tries
-//! again.
+//! the run came to, a live [`Process`] keeps what is left, and
+//! [`Process::kill`] tries again.
 //!
 //! Some systems never show that list: Linux with `/proc` mounted so that it
 //! hides other users' processes (`hidepid=2`), and macOS inside a sandbox that
 //! may not start `/bin/ps`. There every run takes the whole budget and ends as
-//! [`ProcessError::CleanupIncomplete`] with [`ProcessesLeft::Unknown`], with
-//! its output inside. Each one keeps a thread and its ended child until the
-//! app exits.
+//! [`ProcessError::CleanupIncomplete`], with its output inside. What is left is
+//! [`ProcessesLeft::Unknown`], unless the last look still showed a survivor.
+//!
+//! # Once the app has let go
+//!
+//! A drop lets go of a run, and so does [`run_process`] when it returns. The
+//! thread that owns the child goes on until nothing is left or the child is
+//! lost. On Unix it also ends without proof when the `cleanup_budget` is spent,
+//! the group was signaled while the child was ours, the child has ended, and
+//! only a list that the system keeps from the app is missing. It then collects
+//! the child, and nothing else changes: the result stays as it was, and what
+//! the child started may still run. It is never signaled again.
+//!
+//! The thread still stays when something spoke against an empty group: a
+//! survivor seen once, a list that was wrong, or on macOS a signal that reached
+//! a living process. A list that is refused or was not read never takes that
+//! back. So on a system that never shows its list, such a run keeps a thread
+//! and its ended child until the app exits:
+//!
+//! - On Linux, when a list shows a descendant in the child's group that is
+//!   alive or still dying, even once. Also when the child itself is hidden from
+//!   the app, as a setuid or setgid program is under `hidepid=2`.
+//! - On macOS, when the group still had a living process as it was signaled.
+//!   That includes every run whose child was still alive when a timeout, a
+//!   [`Process::kill`] or a drop ended it.
+//!
+//! A run whose list fails on every try for a reason that is no known
+//! restriction, such as a `ps` that starts and always exits with an error,
+//! keeps its thread and child too, even when nothing spoke against an empty
+//! group.
 //!
 //! An app must not collect children it did not start and must not ignore
 //! `SIGCHLD`. Either loses the child.
@@ -119,8 +146,9 @@ pub(crate) mod board;
 mod capture;
 mod decision;
 mod error;
+mod evidence;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 mod group;
 mod keeper;
 mod output;
@@ -152,10 +180,11 @@ use streams::{IdleThread, Reader};
 /// A child process and everything attached to it, owned by this value.
 ///
 /// Dropping it asks for the end of all of it, waits at most the
-/// `cleanup_budget`, and claims nothing. What is left is followed by a reaper,
-/// under the same rules, until nothing is left or the app exits.
+/// `cleanup_budget`, and claims nothing. A reaper goes on with what is left. On
+/// Unix it may end without proof that nothing is, where the system does not
+/// show its processes.
 ///
-/// The [module](self) says what that covers.
+/// The [module](self) says what that covers, and when the reaper stays.
 pub struct Process {
     board: Arc<Board>,
     decision: Decision,
@@ -294,7 +323,11 @@ impl Process {
     /// Decides what comes next and tells the keeper.
     fn advance(&mut self, now: Instant) -> ProcessStatus {
         let step = self.decision.advance(self.board.known(), now);
-        self.board.give_order(self.decision.order());
+        if matches!(step, Step::Incomplete(..)) {
+            self.board.record_spent_budget();
+        } else {
+            self.board.give_order(self.decision.order());
+        }
         if matches!(step, Step::Finished(_) | Step::Lost | Step::Settled) {
             self.board.close();
         }
@@ -336,17 +369,17 @@ impl Process {
 }
 
 impl Drop for Process {
-    /// Asks for the end and waits at most the cleanup budget, unless an
+    /// Lets go, and waits at most the cleanup budget for the end, unless an
     /// earlier wait already took one. The keeper goes on with what is left.
     fn drop(&mut self) {
         self.board.close();
         // Nobody takes the output any more, so nothing more is kept of it.
         drop(self.board.take_output(std::process::ExitStatus::default()));
+        self.board.abandon();
         if self.decision.order() != Order::EndSlowly {
-            self.board.give_order(Order::End);
             self.board.wait_for_cleanup(self.cleanup_budget);
+            self.board.record_spent_budget();
         }
-        self.board.give_order(Order::EndSlowly);
     }
 }
 
@@ -368,4 +401,4 @@ fn to_stdio(mode: StreamMode) -> Stdio {
     }
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

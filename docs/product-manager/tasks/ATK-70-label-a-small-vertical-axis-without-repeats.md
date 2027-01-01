@@ -35,3 +35,4 @@ Found while reviewing slice `m5-charts-tables`. A line plot whose axis ends at 0
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 lands after `m5-huckleberry-plots` with the same piped-output notice as ATK-56 and ATK-63; the middle and bottom rows can both read zero.
