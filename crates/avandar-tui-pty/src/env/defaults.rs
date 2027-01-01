@@ -12,10 +12,32 @@ pub(super) struct PlatformVariables {
     pub(super) is_case_ignored: bool,
 }
 
-/// macOS and Linux.
+/// macOS and Linux. The standard locale variables are named one by one, because
+/// a child is told about the pane and not about the outer terminal, and some
+/// terminals describe themselves in other names that start with `LC_`.
 pub(super) const UNIX: PlatformVariables = PlatformVariables {
-    names: &["HOME", "PATH", "SHELL", "LANG", "USER", "TMPDIR"],
-    prefixes: &["LC_"],
+    names: &[
+        "HOME",
+        "PATH",
+        "SHELL",
+        "LANG",
+        "LC_ALL",
+        "LC_COLLATE",
+        "LC_CTYPE",
+        "LC_MESSAGES",
+        "LC_MONETARY",
+        "LC_NUMERIC",
+        "LC_TIME",
+        "LC_ADDRESS",
+        "LC_IDENTIFICATION",
+        "LC_MEASUREMENT",
+        "LC_NAME",
+        "LC_PAPER",
+        "LC_TELEPHONE",
+        "USER",
+        "TMPDIR",
+    ],
+    prefixes: &[],
     terminal_name: Some("xterm-256color"),
     is_case_ignored: false,
 };
@@ -45,5 +67,8 @@ pub(super) const CURRENT: PlatformVariables = if cfg!(windows) { WINDOWS } else 
 /// What a cleared environment lets through on this platform. A name that is
 /// empty or has `=` never passes, and neither does the app's own `TERM`.
 pub const DEFAULT_ENVIRONMENT_NAMES: &[&str] = CURRENT.names;
-/// The prefixes it lets through on this platform.
+/// The prefixes it lets through: none, on every platform. An app adds its own
+/// with [`PaneEnvironment::with_allowed_prefixes`].
+///
+/// [`PaneEnvironment::with_allowed_prefixes`]: super::PaneEnvironment::with_allowed_prefixes
 pub const DEFAULT_ENVIRONMENT_PREFIXES: &[&str] = CURRENT.prefixes;

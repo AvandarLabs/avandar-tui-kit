@@ -666,20 +666,24 @@ impl PaneEnvironment {
 /// What a cleared environment lets through on this platform. A name that is
 /// empty or has `=` never passes, and neither does the app's own `TERM`.
 pub const DEFAULT_ENVIRONMENT_NAMES: &[&str];
-/// The prefixes it lets through on this platform.
+/// The prefixes it lets through: none, on every platform. An app adds its own
+/// with [`PaneEnvironment::with_allowed_prefixes`].
 pub const DEFAULT_ENVIRONMENT_PREFIXES: &[&str];
 ```
 
 | | macOS and Linux | Windows |
 | --- | --- | --- |
-| Names | `HOME`, `PATH`, `SHELL`, `LANG`, `USER`, `TMPDIR` | `SystemRoot`, `PATH`, `PATHEXT`, `COMSPEC`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`, `USERNAME` |
-| Prefixes | `LC_` | none |
+| Names | `HOME`, `PATH`, `SHELL`, `LANG`, `LC_ALL`, `LC_COLLATE`, `LC_CTYPE`, `LC_MESSAGES`, `LC_MONETARY`, `LC_NUMERIC`, `LC_TIME`, `LC_ADDRESS`, `LC_IDENTIFICATION`, `LC_MEASUREMENT`, `LC_NAME`, `LC_PAPER`, `LC_TELEPHONE`, `USER`, `TMPDIR` | `SystemRoot`, `PATH`, `PATHEXT`, `COMSPEC`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`, `USERNAME` |
+| Prefixes | none | none |
 | Always set | `TERM=xterm-256color` | nothing |
 | Names compare | Exactly | Ignoring ASCII case |
 
 - `TERM` describes the pane, not the terminal the app runs in, so the app's
   own value never reaches the child in either mode. `with_variable` can still
   change it.
+- A child is told about the pane, not the outer terminal, and only the standard
+  locale variables pass by default. Another name that starts with `LC_`, such
+  as `LC_TERMINAL`, passes only when the app allows it.
 - `portable-pty` adds `SHELL` on Unix even when it was left out. The
   docs say so.
 - The child gets exactly the resolved list. On Windows the crate clears what
@@ -1735,6 +1739,7 @@ block is gone.
 | Shift+Enter is Enter | `ESC CR` | A terminal does that, and which line break an agent takes is the agent crate's knowledge |
 | Write times are kept for the last 64 writes | A log callback | Pacing is checked on the writer's own clock, and bytes stay out of it |
 | Query replies wait their turn in the queue | Overtaking a waiting sequence | An answer in the middle of a paste would corrupt it |
+| The standard locale variables are default names | The prefix `LC_` | Some terminals describe themselves in other names with that prefix, and a child is told about the pane |
 | The `.cmd` line travels in the child's environment | A temporary script file | Nothing to write, protect or delete |
 | The directory is not in the error | Naming it | The app knows what it asked for, and errors end up in logs |
 | Colors without a value go unanswered | White on black | A wrong answer makes a child unreadable, and brain can still pass those two |

@@ -2,6 +2,44 @@ use super::*;
 
 const MARKER: &str = "zebra-marker";
 
+/// The spec's table for macOS and Linux, sorted.
+const UNIX_NAMES: [&str; 20] = [
+    "HOME",
+    "LANG",
+    "LC_ADDRESS",
+    "LC_ALL",
+    "LC_COLLATE",
+    "LC_CTYPE",
+    "LC_IDENTIFICATION",
+    "LC_MEASUREMENT",
+    "LC_MESSAGES",
+    "LC_MONETARY",
+    "LC_NAME",
+    "LC_NUMERIC",
+    "LC_PAPER",
+    "LC_TELEPHONE",
+    "LC_TIME",
+    "PATH",
+    "SHELL",
+    "TERM",
+    "TMPDIR",
+    "USER",
+];
+
+/// The spec's table for Windows, sorted without case.
+const WINDOWS_NAMES: [&str; 10] = [
+    "APPDATA",
+    "COMSPEC",
+    "LOCALAPPDATA",
+    "PATH",
+    "PATHEXT",
+    "SystemRoot",
+    "TEMP",
+    "TMP",
+    "USERNAME",
+    "USERPROFILE",
+];
+
 fn pairs(variables: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
     variables
         .iter()
@@ -19,6 +57,56 @@ fn resolve(
         .into_iter()
         .map(|(name, value)| format!("{}={}", name.display(), value.display()))
         .collect()
+}
+
+/// The names a child gets by default when the app has `names` and secrets.
+fn resolve_names_beside_secrets(platform: &PlatformVariables, names: &[&str]) -> Vec<String> {
+    let secrets = [
+        "API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "GITHUB_TOKEN",
+        "NPM_TOKEN",
+        "SSH_AUTH_SOCK",
+    ];
+    let parent = names
+        .iter()
+        .chain(&secrets)
+        .map(|name| (OsString::from(name), OsString::from(MARKER)));
+
+    PaneEnvironment::cleared()
+        .resolve_on(platform, parent)
+        .into_iter()
+        .map(|(name, _)| name.display().to_string())
+        .collect()
+}
+
+#[test]
+fn unix_lets_through_exactly_the_names_in_the_spec() {
+    let names = resolve_names_beside_secrets(&defaults::UNIX, &UNIX_NAMES);
+
+    assert_eq!(names, UNIX_NAMES);
+}
+
+#[test]
+fn windows_lets_through_exactly_the_names_in_the_spec() {
+    let names = resolve_names_beside_secrets(&defaults::WINDOWS, &WINDOWS_NAMES);
+
+    assert_eq!(names, WINDOWS_NAMES);
+}
+
+#[test]
+fn only_the_standard_locale_names_pass_by_default() {
+    let parent = [
+        ("LC_ALL", "C"),
+        ("LC_TERMINAL", "no"),
+        ("LC_TERMINAL_VERSION", "no"),
+        ("LC_API_TOKEN", "no"),
+    ];
+
+    assert_eq!(
+        resolve(&PaneEnvironment::cleared(), &defaults::UNIX, &parent),
+        ["LC_ALL=C", "TERM=xterm-256color"]
+    );
 }
 
 #[test]
@@ -89,7 +177,8 @@ fn a_variable_wins_over_everything_and_the_last_value_wins() {
         .with_excluded_names(["COLOR"])
         .with_variable("COLOR", "first")
         .with_variable("COLOR", "last")
-        .with_variable("TERM", "xterm");
+        .with_variable("TERM", "xterm")
+        .with_excluded_names(["TERM"]);
 
     assert_eq!(
         resolve(&environment, &defaults::UNIX, &[("COLOR", "parent")]),
@@ -120,10 +209,11 @@ fn windows_compares_names_without_case_and_sets_no_terminal_name() {
 
 #[test]
 fn unix_compares_names_exactly() {
-    let parent = [("PATH", "/bin"), ("path", "no"), ("lc_token", "no")];
+    let environment = PaneEnvironment::cleared().with_allowed_prefixes(["XDG_"]);
+    let parent = [("PATH", "/bin"), ("path", "no"), ("xdg_token", "no")];
 
     assert_eq!(
-        resolve(&PaneEnvironment::cleared(), &defaults::UNIX, &parent),
+        resolve(&environment, &defaults::UNIX, &parent),
         ["PATH=/bin", "TERM=xterm-256color"]
     );
 }
@@ -161,10 +251,7 @@ fn the_public_lists_are_this_platforms() {
 
     assert!(DEFAULT_ENVIRONMENT_NAMES.contains(&"PATH"));
     assert_eq!(has_shell, cfg!(not(windows)));
-    assert_eq!(
-        DEFAULT_ENVIRONMENT_PREFIXES.contains(&"LC_"),
-        cfg!(not(windows))
-    );
+    assert_eq!(DEFAULT_ENVIRONMENT_PREFIXES, [""; 0]);
     assert_eq!(PaneEnvironment::default(), PaneEnvironment::cleared());
 }
 
