@@ -4070,7 +4070,7 @@ git commit -m "feat(pty): find the characters that lie in several cells"
 - Create: `crates/avandar-tui-pty/src/lookup.rs`, `crates/avandar-tui-pty/src/lookup/tests.rs`, `crates/avandar-tui-pty/src/lookup/cmd_shim.rs`, `crates/avandar-tui-pty/src/lookup/cmd_shim/tests.rs`, `crates/avandar-tui-pty/src/lookup/windows_programs.rs`, `crates/avandar-tui-pty/src/lookup/windows_programs/tests.rs`
 - Change: `crates/avandar-tui-pty/src/lib.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 The test of the `cmd.exe` line reads each line back through a small model of the
 three readers it goes through: `cmd.exe` twice, then the program's own argument
@@ -4464,13 +4464,13 @@ fn a_header_that_cannot_be_read_is_an_error() {
 }
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-pty lookup::`
 
 Expected: FAIL to compile, with ``unresolved import `FileKind` ``.
 
-- [ ] **Step 3: Write the search and the line**
+- [x] **Step 3: Write the search and the line**
 
 In `crates/avandar-tui-pty/src/lookup.rs`, replace:
 
@@ -4705,13 +4705,13 @@ fn read_bytes<const LENGTH: usize>(file: &mut impl Read) -> io::Result<[u8; LENG
 #[cfg(test)]
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-pty lookup::`
 
 Expected: PASS, 14 tests, 5 of them of `lookup::cmd_shim`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-pty/src

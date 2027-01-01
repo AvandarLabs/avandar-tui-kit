@@ -6,6 +6,8 @@
 mod env;
 mod error;
 mod keys;
+#[cfg_attr(not(test), expect(dead_code, reason = "a pane uses it"))]
+mod lookup;
 mod paste;
 #[cfg_attr(not(test), expect(dead_code, reason = "a pane uses it"))]
 mod queries;
