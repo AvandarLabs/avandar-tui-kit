@@ -128,7 +128,8 @@ impl TerminalSettings {
     /// `leave` must be safe to run twice, and after an `enter` that did not
     /// finish. It also runs in a panic, where it must not panic itself and must
     /// not wait for a lock. Neither half may call the guard. A second call
-    /// replaces the first.
+    /// replaces the first. An error of either half is kept as it was made and
+    /// can be shown, so keep private text out of it.
     #[must_use]
     pub const fn with_app_step(mut self, enter: AppStepFunction, leave: AppStepFunction) -> Self {
         self.app_step = Some(AppStep { enter, leave });

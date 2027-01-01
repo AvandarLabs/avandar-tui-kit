@@ -117,6 +117,15 @@ locked, borrowed or half changed when a panic calls them.
 An app that sets up the mouse itself does it here, and then does not use
 `TerminalStep::Mouse`: mouse reporting is one setting with one owner.
 
+### What an error shows
+
+The crate adds no typed or pasted text, panic message or environment value to
+errors. An app's writer or step can supply its own error text. `Debug` can show
+it, `source()` exposes the cause (the first failure for a restore), and
+`SkipReason::Refused` retains the writer's message for a refused keyboard push.
+`TermError`'s own `Display` omits the cause text. An app keeps private text out
+of the errors it supplies, also when its logger prints the source chain.
+
 ## Panics
 
 Rust runs the panic hook on the thread that panicked, before `catch_unwind` or a

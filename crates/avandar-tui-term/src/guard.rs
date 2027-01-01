@@ -57,7 +57,7 @@ pub enum SkipReason {
     AlwaysOn,
     /// The keyboard flags could not be pushed. Never fatal.
     Refused {
-        /// Why, in the system's words.
+        /// Why, in the words of the error the writer returned.
         message: String,
     },
 }
@@ -119,7 +119,8 @@ impl TerminalGuard {
 
     /// The same over a writer the app made. It is not checked for being a
     /// terminal. The panic hook writes to it too, so it must not panic or wait
-    /// for a lock the app may hold while drawing.
+    /// for a lock the app may hold while drawing. Its errors are kept as it
+    /// made them and can be shown, so it keeps private text out of them.
     ///
     /// # Errors
     ///
