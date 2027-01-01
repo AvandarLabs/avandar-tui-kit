@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { assertLabRecords, runKeyboardScenario } from '../labs/mouse_lab/keyboard.mjs';
+import { readCommandPaths } from './command_paths.mjs';
 
 const setup = '\x1b[?1000h\x1b[?1002h\x1b[?1006h';
 const teardown = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l';
@@ -15,13 +16,6 @@ function replies(phase) {
     state: phase === 'setup' && [1002, 1006].includes(mode) ? 1 : 2,
   }));
 }
-/** The paths the session put into the command it asked Orca to run. */
-function readCommandPaths(command) {
-  const [, logPath] = command.match(/'--log' '([^']+)'/);
-  const [, exitPath] = command.match(/> '([^']+)'; exit$/);
-  return { logPath, exitPath };
-}
-
 /**
  * A terminal that behaves like the laboratory, or fails in the way `failure`
  * names.

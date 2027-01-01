@@ -2,17 +2,12 @@
  * What a run writes into its own directory about itself: the command and the
  * terminal it asked for, proof that the pane ran it, what the terminal showed
  * when it did not end well, and the times a timed batch was live.
- *
- * As a script, in a pane: `node run_record.mjs <interval-file> <mark>`.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { toShellQuoted } from '../../../xterm/src/shell_quote.mjs';
-
-export const RUN_RECORD_PATH = fileURLToPath(import.meta.url);
 
 /** Both marks, whole, once each and in order. */
 const INTERVAL_PATTERN = /^ready ([0-9]+)\nend ([0-9]+)\n$/;
@@ -34,16 +29,21 @@ function writeSessionRecord(directory, record) {
   fs.writeFileSync(path.join(directory, 'session.json'), `${JSON.stringify(record)}\n`);
 }
 
-/** The shell words that go first in the pane: its process ID and the time. */
+/**
+ * The shell words that go first in the pane. They name the run directory once,
+ * as `$d`, to keep the typed command short, and write the start marker: the
+ * pane's process ID and the time.
+ */
 export function buildStartMarkerPrefix(directory) {
-  return `echo $$ $(date +%s) >${toShellQuoted(path.join(directory, 'started'))}; `;
+  return `d=${toShellQuoted(directory)};echo $$ $(date +%s) >"$d/started"; `;
 }
 
 /** Why a terminal that ended left no exit status. */
 export function describeMissingStatus(directory) {
   return fs.existsSync(path.join(directory, 'started'))
     ? 'the program exited without recording an exit status'
-    : 'the terminal never ran its command: it ended without writing the start marker';
+    : 'the pane command never started: the terminal ended without its start marker'
+      + ' (under tmux, tmux itself may have failed to start)';
 }
 
 /**
@@ -60,7 +60,13 @@ export async function saveTerminalText(driver, handle, directory) {
   }
 }
 
-/** Appends `<mark> <ns>` from the host's monotonic clock, which all share. */
+/**
+ * Appends `<mark> <ns>` from the host's monotonic clock, which all share.
+ *
+ * The end mark is taken by a process that starts only after the program has
+ * ended, a median of about 27 ms late, which lengthens the interval. An overlap
+ * with a margin that small is therefore inconclusive.
+ */
 export function appendIntervalMark(intervalPath, mark) {
   fs.appendFileSync(intervalPath, `${mark} ${process.hrtime.bigint()}\n`);
 }
@@ -80,7 +86,8 @@ export function reportInterval(intervalPath) {
 
 /**
  * Throws unless there are four `{ ready, end }` intervals that were all live at
- * one time, as the proof of docs/tmux-color-answers.md requires of a group.
+ * one time. This is a testable mirror of the inline check in the proof of
+ * docs/tmux-color-answers.md; that check stays the authoritative one.
  */
 export function assertFourWayOverlap(intervals) {
   if (intervals.length !== GROUP_SIZE) throw new Error('a group needs four intervals');
@@ -89,8 +96,4 @@ export function assertFourWayOverlap(intervals) {
     const listed = intervals.map(({ ready, end }) => `${ready}-${end}`).join(', ');
     throw new Error(`no four-way overlap: ${listed}`);
   }
-}
-
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(RUN_RECORD_PATH)) {
-  appendIntervalMark(process.argv[2], process.argv[3]);
 }

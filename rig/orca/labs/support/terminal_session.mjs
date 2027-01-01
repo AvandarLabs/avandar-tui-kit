@@ -18,7 +18,7 @@ import {
 import { toShellQuoted } from '../../../xterm/src/shell_quote.mjs';
 import {
   buildStartMarkerPrefix, describeMissingStatus, recordCreateReturn, recordCreateStart, reportInterval,
-  RUN_RECORD_PATH, saveTerminalText,
+  saveTerminalText,
 } from './run_record.mjs';
 
 const REPOSITORY_ROOT = path.resolve(
@@ -126,33 +126,38 @@ async function waitForRecords({ logPath, exitPath, timeoutMs }, selectValue, des
   return found.value;
 }
 
+/** A file of the run, as the pane names it: see `buildStartMarkerPrefix`. */
+const toPaneFile = (fileName) => `"$d/${fileName}"`;
+
 /**
  * The command that holds a tmux pane's program back until tmux can answer color
- * queries (`color_gate.mjs`). It is empty without tmux. With `intervalPath`, the
- * gate marks the ready time there.
+ * queries (`color_gate.mjs`). It is empty without tmux. A timed batch also
+ * marks its ready time, and names Node and the gate once, as `$n` and `$g`, to
+ * mark its end time with them.
  */
-function buildColorGatePrefix({ tmuxMode, timeoutMs }, logPath, intervalPath) {
-  if (tmuxMode === null) return '';
+function buildColorGate({ tmuxMode, timeoutMs, isTimedBatch }) {
+  if (tmuxMode === null) return { prefix: '', endMark: '' };
+  const [node, gate] = [process.execPath, COLOR_GATE_PATH].map(toShellQuoted);
   // Half of the run's own wait, so a gate that fails is still reported.
-  const gateArgs = [process.execPath, COLOR_GATE_PATH, String(Math.ceil(timeoutMs / 2)),
-    ...(intervalPath === null ? [] : [intervalPath])];
-  const gate = gateArgs.map(toShellQuoted).join(' ');
-  return `${gate} 2>${toShellQuoted(path.join(path.dirname(logPath), 'color_gate.log'))} && `;
-}
-
-/** The interval file of a timed batch, or null. */
-function buildIntervalPath({ isTimedBatch }, logPath) {
-  return isTimedBatch ? path.join(path.dirname(logPath), 'interval') : null;
+  const wait = `${Math.ceil(timeoutMs / 2)}`;
+  const log = `2>${toPaneFile('color_gate.log')} && `;
+  if (!isTimedBatch) return { prefix: `${node} ${gate} ${wait} ${log}`, endMark: '' };
+  const interval = toPaneFile('interval');
+  return {
+    prefix: `n=${node};g=${gate};"$n" "$g" ${wait} ${interval} ${log}`,
+    endMark: `; "$n" "$g" end ${interval}`,
+  };
 }
 
 /** What the pane runs: its start marker, the gate and then the program. */
-function buildProgramCommand(runtime, programArgs, { logPath, exitPath }) {
-  const program = [runtime.binaryPath, '--log', logPath, ...programArgs].map(toShellQuoted).join(' ');
-  const intervalPath = buildIntervalPath(runtime, logPath);
-  const endMark = intervalPath === null ? ''
-    : `; ${[process.execPath, RUN_RECORD_PATH, intervalPath, 'end'].map(toShellQuoted).join(' ')}`;
-  return `${buildStartMarkerPrefix(path.dirname(logPath))}${buildColorGatePrefix(runtime, logPath, intervalPath)}`
-    + `${program}; printf '%s\\n' "$?" > ${toShellQuoted(exitPath)}${endMark}`;
+function buildProgramCommand(runtime, programArgs, { logPath }) {
+  const program = [
+    toShellQuoted(runtime.binaryPath), toShellQuoted('--log'), toPaneFile('probe.jsonl'),
+    ...programArgs.map(toShellQuoted),
+  ].join(' ');
+  const { prefix, endMark } = buildColorGate(runtime);
+  return `${buildStartMarkerPrefix(path.dirname(logPath))}${prefix}${program}; `
+    + `echo $?>${toPaneFile('exit_code')}${endMark}`;
 }
 
 function wrapInTmux(programCommand, { tmuxBinary, tmuxMode }, socketName) {
@@ -197,10 +202,14 @@ function createSessionHandle(runtime, driver, terminalHandle, paths, socketName)
      * Waits for the end of the terminal and returns the program's exit status.
      */
     async waitForExit() {
-      await driver.waitExit(terminalHandle);
+      const directory = path.dirname(paths.exitPath);
+      const saveText = () => saveTerminalText(driver, terminalHandle, directory);
+      await driver.waitExit(terminalHandle).catch(async (error) => {
+        await saveText();
+        throw error;
+      });
       if (!fs.existsSync(paths.exitPath)) {
-        const directory = path.dirname(paths.exitPath);
-        await saveTerminalText(driver, terminalHandle, directory);
+        await saveText();
         assert.fail(describeMissingStatus(directory));
       }
       return Number.parseInt(fs.readFileSync(paths.exitPath, 'utf8'), 10);
@@ -311,8 +320,7 @@ export function runToExit(runtime, programArgs) {
     assert.ok(fs.existsSync(buildReadySentinelPath(session.logPath)), 'the program never wrote its ready sentinel');
     const records = session.readRecords();
     assert.ok(records.some((record) => record.kind === 'ready'), 'the log has no ready record');
-    const intervalPath = buildIntervalPath(runtime, session.logPath);
-    if (intervalPath !== null) reportInterval(intervalPath);
+    if (runtime.isTimedBatch) reportInterval(path.join(path.dirname(session.logPath), 'interval'));
     return records;
   });
 }

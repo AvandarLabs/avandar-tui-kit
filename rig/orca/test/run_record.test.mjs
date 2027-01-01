@@ -6,15 +6,14 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import capabilityProbe from '../labs/capability_probe.mjs';
 import { assertFourWayOverlap } from '../labs/support/run_record.mjs';
 import { createOrcaDriver, runToExit, withOrcaSession } from '../labs/support/terminal_session.mjs';
+import { findRunDirectory } from './command_paths.mjs';
 
 const isWindows = process.platform === 'win32';
-
-/** The run directory that the command names, whatever its quoting. */
-const findRunDirectory = (command) => path.dirname(command.match(/[^'>]*tuikit-orca\.[^'/\\]+[/\\]started/)[0]);
 
 /** Keeps every run directory of one test under a root that the test removes. */
 function useTemporaryRoot(context) {
@@ -71,11 +70,11 @@ test('the command and the handle are recorded around the create call', async (co
   assert.equal(before.session.handle, undefined);
 });
 
-test('a terminal that never ran its command is reported, and what it shows is saved', async (context) => {
+test('a terminal whose pane command never started is reported, and what it shows is saved', async (context) => {
   useTemporaryRoot(context);
   const run = createEndedDriver(() => {}, { readTranscripts: async () => ({ screen: 'damaged line' }) });
   const error = await withOrcaSession(createRuntime(run.driver), [], waitForExit).catch((caught) => caught);
-  assert.match(error.message, /the terminal never ran its command/);
+  assert.match(error.message, /the pane command never started/);
   assert.doesNotMatch(error.message, /exit status/);
   assert.equal(JSON.parse(readText(run.directory, 'screen.json')).screen, 'damaged line');
   assert.equal(run.hadScreenAtClose, true);
@@ -102,7 +101,7 @@ test('the typed command writes its start marker before the program runs', {
     assert.match(readText(run.directory, 'started'), /^[0-9]+ [0-9]+\n$/);
     assert.equal(await session.waitForExit(), 1);
   });
-  assert.match(run.command, /^echo \$\$ /);
+  assert.match(run.command, /^d=[^;]+;echo \$\$ /);
 });
 
 test('the Orca driver reads the screen and the scrollback', {
@@ -207,4 +206,53 @@ test('four intervals must be live at once, and overlap in pairs is not enough', 
     assert.throws(() => assertFourWayOverlap(toIntervals(pairs)), /no four-way overlap/);
   }
   assert.throws(() => assertFourWayOverlap(toIntervals([[1, 10], [2, 11]])), /four intervals/);
+});
+
+test('under tmux, a server that fails to start is not blamed on the terminal alone', skipTmux, async (context) => {
+  useTemporaryRoot(context);
+  const run = createEndedDriver(() => {});
+  const runtime = createRuntime(run.driver, { tmuxMode: 'full', tmuxBinary: 'false' });
+  await withOrcaSession(runtime, [], async (session) => {
+    assert.notEqual(spawnSync('sh', ['-c', run.command]).status, 0);
+    await assert.rejects(session.waitForExit(),
+      /the pane command never started.*tmux itself may have failed to start/);
+  });
+});
+
+test('a wait for the exit that fails still saves what the terminal shows', async (context) => {
+  useTemporaryRoot(context);
+  const run = createEndedDriver(() => {}, {
+    waitExit: async () => { throw new Error('wait timed out'); },
+    readTranscripts: async () => ({ screen: 'still running' }),
+  });
+  await assert.rejects(withOrcaSession(createRuntime(run.driver), [], waitForExit), { message: 'wait timed out' });
+  assert.equal(JSON.parse(readText(run.directory, 'screen.json')).screen, 'still running');
+  assert.equal(run.hadScreenAtClose, true);
+});
+
+/**
+ * The typed command of a timed batch, with every path of this machine replaced
+ * by a long but ordinary one, so its length is the same everywhere.
+ */
+async function buildRealisticCommand(context) {
+  useTemporaryRoot(context);
+  const repository = '/Users/someone/src/worktrees/avandar-tui-kit/feat/m3-term-input';
+  const run = createEndedDriver(() => {});
+  const runtime = createRuntime(run.driver, {
+    tmuxMode: 'full', tmuxBinary: '/opt/homebrew/bin/tmux', isTimedBatch: true, timeoutMs: 60_000,
+    binaryPath: `${repository}/target/atk-30-abcdefgh/build-0/debug/examples/capability_probe`,
+  });
+  await withOrcaSession(runtime, ['--batch'], async () => {});
+  return run.command
+    .replaceAll(run.directory, '/var/folders/ab/abcdefghijklmnopqrstuvwxyz0123/T/tuikit-orca.abcdef')
+    .replaceAll(fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, ''), repository)
+    .replaceAll(process.execPath, '/opt/homebrew/Cellar/node/24.19.0/bin/node');
+}
+
+test('the typed command of a timed batch with long paths stays short', skipTmux, async (context) => {
+  const command = await buildRealisticCommand(context);
+  assert.match(command, /capability_probe.*--batch/);
+  // The same run was 807 bytes before the marker and the interval were added,
+  // and input typed into a starting shell is lost above 1024.
+  assert.ok(Buffer.byteLength(command) <= 800, `${Buffer.byteLength(command)} bytes`);
 });

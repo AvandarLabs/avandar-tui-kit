@@ -377,9 +377,11 @@ another cause: [what is known](tmux-color-answers.md) about it is still open.
 Each run writes into its temporary directory, which only a failed run keeps:
 `command.txt`, `session.json` (the terminal's handle and times) and `started`,
 which the pane writes before anything else. A terminal that ended without an
-exit status and without `started` is reported as never having run its command.
-Either way `screen.json` holds what `orca terminal read` showed before the
-terminal was closed. A `capability_probe` batch in full tmux also writes one
+exit status and without `started` is reported with "the pane command never
+started", which under `tmux` also covers a `tmux` that failed to start. Then,
+and after a missing exit status or a failed wait for the exit, `screen.json`
+holds what `orca terminal read` returned before the terminal was closed, or the
+read's error. It may be empty. A `capability_probe` batch in full tmux also writes one
 `ATK30_INTERVAL <ready_ns> <end_ns>` line to stderr, and fails without both
 times (see the [procedure](tmux-color-answers.md)).
 

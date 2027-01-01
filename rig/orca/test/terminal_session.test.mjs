@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import { isColorWaitNeeded, waitForColorAnswer } from '../labs/support/color_gate.mjs';
 import { createOrcaDriver, runToExit, withOrcaSession } from '../labs/support/terminal_session.mjs';
+import { readCommandPaths } from './command_paths.mjs';
 
 function createRuntime(close, overrides = {}) {
   return {
@@ -101,7 +102,7 @@ test('a terminal whose pane is gone is closed without --tab', {
 function createLoggingRuntime(logText, { hasEnded = true } = {}) {
   const files = {};
   const create = async (command) => {
-    files.log = command.match(/'--log' '([^']+)'/)[1];
+    files.log = readCommandPaths(command).logPath;
     writeFileSync(files.log, logText);
     writeFileSync(`${files.log}.ready`, '');
     if (hasEnded) writeFileSync(path.join(path.dirname(files.log), 'exit_code'), '0\n');

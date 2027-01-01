@@ -57,8 +57,16 @@ export function isColorWaitNeeded({ isTerminal, tmuxVersion }) {
   return isTerminal && !isTmux33Version(`tmux ${tmuxVersion}`);
 }
 
-/** Runs the gate, and marks the ready time of a timed batch once it passed. */
+/**
+ * `<timeout-ms> [interval-file]` runs the gate, and marks the ready time of a
+ * timed batch once it passed. `end <interval-file>` marks its end time, which
+ * this script does so that the typed command names one script.
+ */
 async function main([timeoutText, intervalPath]) {
+  if (timeoutText === 'end') {
+    appendIntervalMark(intervalPath, 'end');
+    return 0;
+  }
   const status = await passGate(timeoutText);
   if (status === 0 && intervalPath !== undefined) appendIntervalMark(intervalPath, 'ready');
   return status;

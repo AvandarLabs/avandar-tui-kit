@@ -8,13 +8,7 @@ import {
 } from '../../xterm/test/fixtures/term_lab_evidence.mjs';
 import { TEXTS } from '../../xterm/src/labs/term_lab/runs.mjs';
 import termLab from '../labs/term_lab.mjs';
-
-/** The paths the session put into the command it asked Orca to run. */
-function readCommandPaths(command) {
-  const [, logPath] = command.match(/'--log' '([^']+)'/);
-  const [, exitPath] = command.match(/> '([^']+)'; exit$/);
-  return { logPath, exitPath };
-}
+import { readCommandPaths } from './command_paths.mjs';
 
 /** The records with the keyboard flags Orca was measured to answer. */
 const createRecordsWithFlags = (records, flags) => records.map(
