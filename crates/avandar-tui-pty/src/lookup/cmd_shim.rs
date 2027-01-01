@@ -33,7 +33,7 @@ pub fn build_command_line(script: &Path, arguments: &[OsString]) -> Result<Strin
 
 fn to_text(text: Option<&str>) -> Result<&str, PtyError> {
     text.ok_or(PtyError::Unsupported {
-        what: "a command script with an argument that is not Unicode",
+        what: "a command script with text that is not Unicode",
     })
 }
 
@@ -44,7 +44,7 @@ fn to_text(text: Option<&str>) -> Result<&str, PtyError> {
 fn quote_for_cmd(argument: &str) -> Result<String, PtyError> {
     if argument.contains(['\0', '\r', '\n']) {
         return Err(PtyError::Unsupported {
-            what: "a command script with a line break in an argument",
+            what: "a command script with a line break or a zero byte",
         });
     }
     let mut quoted = String::with_capacity(argument.len() + 2);

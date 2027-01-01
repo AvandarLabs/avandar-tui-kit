@@ -34,6 +34,7 @@ impl Disk {
             extensions: &extensions,
         }
         .find(OsStr::new(program), |path| {
+            assert!(path.is_absolute(), "{} was looked at", path.display());
             self.files.get(path).copied().unwrap_or(FileKind::Missing)
         })?;
         let relative = found.strip_prefix(&self.root).expect("an absolute path");

@@ -12,6 +12,13 @@ fn the_extension_list_falls_back_to_the_usual_four() {
         split_path_extensions(Some(".EXE; .PY ;;PS1;.")),
         [".EXE", ".PY"]
     );
+    for nothing_usable in ["", ";", "EXE"] {
+        assert_eq!(
+            split_path_extensions(Some(nothing_usable)),
+            split_path_extensions(None),
+            "{nothing_usable:?}"
+        );
+    }
 }
 
 #[test]

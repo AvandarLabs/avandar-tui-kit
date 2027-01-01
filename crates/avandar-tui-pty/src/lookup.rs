@@ -33,7 +33,8 @@ pub struct ProgramSearch<'a> {
 
 impl ProgramSearch<'_> {
     /// The absolute path of `program`. A name without a separator is looked up
-    /// in `PATH`, and any other path starts at the child's directory.
+    /// in `PATH`, and any other path starts at the child's directory. A path
+    /// relative to a drive, such as `C:tool`, is not found.
     pub fn find(&self, program: &OsStr, kind_of: impl Fn(&Path) -> FileKind) -> Option<PathBuf> {
         if program.is_empty() || is_drive_relative(program) {
             return None;

@@ -6,14 +6,21 @@ use std::{
     path::Path,
 };
 
-/// What Windows tries when `PATHEXT` is not set.
+/// What Windows tries when `PATHEXT` names nothing.
 const DEFAULT_PATH_EXTENSIONS: &str = ".COM;.EXE;.BAT;.CMD";
 
-/// The endings in `PATHEXT`, or those of a plain Windows without it.
+/// The endings in `PATHEXT`, or those of a plain Windows when it has none. An
+/// empty list would let a file without an ending count as a program.
 pub fn split_path_extensions(path_extensions: Option<&str>) -> Vec<OsString> {
-    path_extensions
-        .unwrap_or(DEFAULT_PATH_EXTENSIONS)
-        .split(';')
+    let extensions = split_extensions(path_extensions.unwrap_or_default());
+    if extensions.is_empty() {
+        return split_extensions(DEFAULT_PATH_EXTENSIONS);
+    }
+    extensions
+}
+
+fn split_extensions(list: &str) -> Vec<OsString> {
+    list.split(';')
         .map(str::trim)
         .filter(|extension| extension.len() > 1 && extension.starts_with('.'))
         .map(OsString::from)
