@@ -12,6 +12,9 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
+# This test includes the surface contract of ratatui-mouse, which the package
+# does not have.
+exclude = ["tests/surface.rs"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -21,12 +24,15 @@ rustdoc-args = ["--cfg", "docsrs"]
 default = []
 # Rendering markdown.
 markdown = ["dep:pulldown-cmark"]
+# Selecting text in a document with ratatui-mouse.
+mouse = ["dep:ratatui-mouse"]
 
 [dependencies]
 avandar-tui-widgets.workspace = true
 crossterm.workspace = true
 pulldown-cmark = { workspace = true, optional = true }
 ratatui.workspace = true
+ratatui-mouse = { workspace = true, optional = true }
 unicode-segmentation.workspace = true
 
 [lints]

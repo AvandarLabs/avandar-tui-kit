@@ -45,6 +45,7 @@ dependencies = [
  "crossterm",
  "pulldown-cmark",
  "ratatui",
+ "ratatui-mouse",
  "unicode-segmentation",
 ]
 

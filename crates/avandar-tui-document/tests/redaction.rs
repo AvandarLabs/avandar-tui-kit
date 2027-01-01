@@ -27,6 +27,8 @@ fn assert_document_is_redacted(document: Document) {
     assert_no_marker(&state);
     assert_no_marker(&state.rows()[0]);
     assert_no_marker(&state.to_widget_mut(&dark_theme()));
+    #[cfg(feature = "mouse")]
+    assert_no_marker(&state.to_surface_mut());
 }
 
 #[test]

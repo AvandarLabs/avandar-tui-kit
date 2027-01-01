@@ -8,6 +8,8 @@ mod document;
 #[cfg(feature = "markdown")]
 mod markdown;
 mod row_window;
+#[cfg(feature = "mouse")]
+mod surface;
 
 pub use document::{
     Document, DocumentCell, DocumentMotion, DocumentOutcome, DocumentPosition, DocumentRow,
@@ -15,3 +17,5 @@ pub use document::{
 };
 #[cfg(feature = "markdown")]
 pub use markdown::{MarkdownSettings, markdown_to_lines};
+#[cfg(feature = "mouse")]
+pub use surface::DocumentSurface;
