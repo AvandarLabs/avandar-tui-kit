@@ -249,7 +249,8 @@ fn cut_row(row: &DocumentRow, first_column: u32, width: u16) -> Line<'static> {
     // `Line::render` paints nothing for a line without cells, so a row that
     // was scrolled past its text keeps a blank to carry its style.
     let style = row.line().style;
-    if spans.is_empty() && style != Style::default() {
+    // A row without cells paints nothing at any column, so it gets none.
+    if spans.is_empty() && row.num_cells() > 0 && style != Style::default() {
         spans.push(Span::raw(" "));
     }
     Line::from(spans).style(style)

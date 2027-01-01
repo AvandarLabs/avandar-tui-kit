@@ -155,10 +155,17 @@ fn a_row_scrolled_past_its_text_keeps_its_style() {
     let document = Document::from_lines([
         Line::styled("ab", Style::new().on_blue()),
         Line::from("0123456789"),
+        Line::styled("", Style::new().on_blue()),
     ]);
     let mut state = DocumentState::new(document, settings);
-    let mut buffer = Buffer::empty(Rect::new(0, 0, 4, 2));
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 4, 3));
     state.lay_out(buffer.area.as_size(), &dark_theme());
+    // A line without cells paints nothing, scrolled or not.
+    let mut unscrolled = Buffer::empty(buffer.area);
+    state
+        .to_widget_mut(&dark_theme())
+        .render(unscrolled.area, &mut unscrolled);
+    assert_eq!(unscrolled[(0, 2)].bg, ratatui::style::Color::Reset);
     assert_eq!(
         state.apply(DocumentMotion::Right(5)),
         DocumentOutcome::Consumed
@@ -168,6 +175,7 @@ fn a_row_scrolled_past_its_text_keeps_its_style() {
         .render(buffer.area, &mut buffer);
     for column in 0..4 {
         assert_eq!(buffer[(column, 0)].bg, ratatui::style::Color::Blue);
+        assert_eq!(buffer[(column, 2)].bg, unscrolled[(column, 2)].bg);
     }
     let lines = state.to_lines(buffer.area.as_size(), &dark_theme());
     assert_eq!(buffer, draw_lines(&lines, buffer.area.as_size()));
