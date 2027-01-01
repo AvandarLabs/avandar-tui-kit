@@ -7,6 +7,7 @@ use ratatui::style::Modifier;
 use super::MarkdownSettings;
 use super::containers::{Containers, INDENT, repeated_part, with_prefix};
 use super::inline::InlineStyles;
+use super::table_builder::TableBuilder;
 use crate::document::logical_line::{LineKind, LogicalLine, PieceStyle};
 
 /// The lines of `markdown`.
@@ -39,6 +40,7 @@ struct Renderer {
     is_at_container_start: bool,
     /// The text of the open code block.
     code: Option<String>,
+    table: Option<TableBuilder>,
     /// The open links: their addresses and where their text starts.
     links: Vec<(String, usize)>,
 }
@@ -74,6 +76,11 @@ impl Renderer {
                 self.links.push((dest_url.into_string(), self.text().len()));
                 self.styles.push(Some(Role::Accent), Modifier::UNDERLINED);
             }
+            Tag::TableHead | Tag::TableRow => {
+                if let Some(table) = &mut self.table {
+                    table.start_row();
+                }
+            }
             block => self.open_block(block),
         }
     }
@@ -107,6 +114,11 @@ impl Renderer {
                 self.containers.open_item();
                 self.is_at_container_start = true;
             }
+            Tag::Table(alignments) => {
+                self.finish_marker();
+                self.finish_line();
+                self.table = Some(TableBuilder::new(alignments));
+            }
             _ => {}
         }
     }
@@ -117,6 +129,11 @@ impl Renderer {
                 self.styles.pop();
             }
             TagEnd::Link => self.close_link(),
+            TagEnd::TableCell => {
+                if let Some(table) = &mut self.table {
+                    table.finish_cell();
+                }
+            }
             block => self.close_block(block),
         }
     }
@@ -148,6 +165,12 @@ impl Renderer {
                 self.containers.close();
                 self.is_at_container_start = false;
             }
+            TagEnd::Table => {
+                for line in self.table.take().map_or_else(Vec::new, TableBuilder::build) {
+                    self.push_line(line, false);
+                }
+                self.is_blank_due = true;
+            }
             _ => {}
         }
     }
@@ -159,6 +182,8 @@ impl Renderer {
             role: Some(Role::Info),
             ..PieceStyle::default()
         };
+        // A lone carriage return ends a line too, as in plain text.
+        let code = code.replace("\r\n", "\n").replace('\r', "\n");
         for text in code.lines() {
             let mut line = LogicalLine {
                 kind: LineKind::Preformatted,
@@ -183,16 +208,20 @@ impl Renderer {
         self.styles.pop();
     }
 
-    /// What was read of the open line.
+    /// What was read of the open cell or line.
     fn text(&self) -> &str {
-        &self.line.text
+        self.table
+            .as_ref()
+            .map_or(self.line.text.as_str(), TableBuilder::cell_text)
     }
 
     fn push_text(&mut self, text: &str, style: PieceStyle) {
-        if !text.is_empty() {
-            // A line break that was written as a character reference.
-            let text = text.replace(['\n', '\r'], " ");
-            self.line.push_piece(&text, style);
+        // A line break that was written as a character reference.
+        let text = text.replace(['\n', '\r'], " ");
+        match &mut self.table {
+            Some(table) => table.push_text(&text),
+            None if text.is_empty() => {}
+            None => self.line.push_piece(&text, style),
         }
     }
 

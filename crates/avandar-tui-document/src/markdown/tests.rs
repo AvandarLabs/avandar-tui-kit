@@ -3,12 +3,15 @@
 use avandar_tui_widgets::style::{cell_width, find_unmeasured_glyph};
 
 use super::renderer::markdown_to_logical_lines;
-use super::{HORIZONTAL_LINE, MarkdownSettings, containers};
+use super::{HORIZONTAL_LINE, MarkdownSettings, containers, table};
 
 #[test]
 fn every_glyph_is_one_measured_cell() {
     let drawn = [containers::QUOTE_BAR, containers::BULLET, HORIZONTAL_LINE];
-    for glyph in drawn {
+    let glyphs = drawn
+        .into_iter()
+        .chain(table::GLYPHS.into_iter().flatten().copied());
+    for glyph in glyphs {
         assert_eq!(find_unmeasured_glyph(glyph), None, "{glyph}");
         assert_eq!(cell_width(glyph), glyph.chars().count(), "{glyph}");
     }

@@ -3,9 +3,12 @@
 
 mod common;
 
-use avandar_tui_document::{Document, MarkdownSettings, markdown_to_lines};
+use avandar_tui_document::{
+    Document, DocumentSettings, DocumentState, MarkdownSettings, markdown_to_lines,
+};
 use avandar_tui_widgets::style::{Palette, Role, Theme, WidthLimit};
 use common::{create_view, dark_theme, drawn_rows, line_to_text, lines_to_text};
+use ratatui::layout::Size;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 
@@ -114,6 +117,13 @@ fn code_blocks_keep_their_blank_lines_and_indentation() {
     let theme = dark_theme();
     let lines = render(markdown, 40, &theme);
     assert_eq!(style_of(&lines, "b();"), theme.style(Role::Info));
+}
+
+#[test]
+fn every_kind_of_line_ending_ends_a_code_line() {
+    for markdown in ["```\na\rb\n```", "```\r\na\r\nb\r\n```"] {
+        assert_eq!(rows(markdown, 20), ["  a", "  b"], "{markdown:?}");
+    }
 }
 
 #[test]
@@ -374,5 +384,20 @@ fn cells_point_at_their_text_past_nested_markers() {
             }
         }
         assert!(row.source_range().end <= text.len(), "{drawn:?}");
+    }
+}
+
+#[test]
+fn a_row_of_added_signs_alone_never_holds_a_scroll() {
+    let theme = Theme::from_palette(Palette::NoColor);
+    let settings = MarkdownSettings::default();
+    let document = Document::from_markdown("ab\\\n`c`\\\ngh", settings);
+    let mut state = DocumentState::new(document, DocumentSettings::default());
+    state.lay_out(Size::new(1, 1), &theme);
+    assert_eq!(drawn_rows(&state), ["a", "b", "`", "c", "`", "g", "h"]);
+    for (step, last_row) in [(1, 6), (-1, 0)] {
+        while state.scroll_offset().row != last_row {
+            assert_ne!(state.scroll_by(step), 0, "{:?}", state.scroll_offset());
+        }
     }
 }

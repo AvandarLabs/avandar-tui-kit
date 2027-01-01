@@ -6,13 +6,15 @@ use ratatui::text::Line;
 mod containers;
 mod inline;
 mod renderer;
+pub mod table;
+mod table_builder;
 #[cfg(test)]
 mod tests;
 
 use crate::document::Document;
 use renderer::markdown_to_logical_lines;
 
-/// What a rule is made of.
+/// What a rule and the horizontal edges of a table are made of.
 pub const HORIZONTAL_LINE: &str = "─";
 
 /// How markdown is rendered.

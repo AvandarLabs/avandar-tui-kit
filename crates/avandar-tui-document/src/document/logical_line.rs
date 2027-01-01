@@ -37,6 +37,9 @@ pub enum LineKind {
     /// A line across the whole width.
     #[cfg(feature = "markdown")]
     Rule,
+    /// One row of a table.
+    #[cfg(feature = "markdown")]
+    TableRow(crate::markdown::table::TableRow),
 }
 
 /// A part of a line's text drawn in one style.

@@ -2,6 +2,8 @@
 
 use std::ops::Range;
 
+#[cfg(feature = "markdown")]
+use avandar_tui_widgets::style::WidthLimit;
 use avandar_tui_widgets::style::{Palette, Role, Theme, WrappedRow, cell_width, wrap_line_to_rows};
 use ratatui::layout::Alignment;
 use ratatui::text::{Line, Span};
@@ -40,6 +42,11 @@ pub fn lay_out_line(
         LineKind::Preformatted => rules.settings.preformatted_overflow,
         #[cfg(feature = "markdown")]
         LineKind::Rule => return vec![lay_out_rule(line, document_line, rules)],
+        #[cfg(feature = "markdown")]
+        LineKind::TableRow(row) => {
+            let width = WidthLimit::Cells(rules.width);
+            return row.lay_out(line, document_line, width, rules.theme);
+        }
     };
     let prepared = PreparedLine::from_logical_line(line, rules.theme);
     let row_width = match overflow {
@@ -65,6 +72,11 @@ pub fn lay_out_line(
 
 /// `line` as it is, for output that is not a screen.
 pub fn to_natural_lines(line: &LogicalLine, theme: &Theme) -> Vec<Line<'static>> {
+    #[cfg(feature = "markdown")]
+    if let LineKind::TableRow(row) = &line.kind {
+        let rows = row.lay_out(line, 0, WidthLimit::Natural, theme);
+        return rows.iter().map(|row| row.line().clone()).collect();
+    }
     let mut spans: Vec<Span<'static>> = line
         .prefix
         .iter()
@@ -203,11 +215,15 @@ impl WrappedLine<'_> {
             };
             // A break inside a tab finds the tab again on the next row.
             let next_start = next_start.unwrap_or(part.next_start).max(end);
+            // A row of a text that draws added signs alone, such as a
+            // wrapped label or a lone backtick, says nothing: a cursor there
+            // would be shown on the next row.
+            let says_nothing = start == end && !part.range.is_empty();
             let builder = self.build_row(&prepared, wrapped, start, is_first_row);
             rows.push(builder.build(RowPlace {
                 document_line: self.document_line,
                 is_wrapped: !(is_last && part.is_last),
-                is_border: part.is_border,
+                is_border: part.is_border || says_nothing,
                 source: start..end,
                 next_start,
                 style: self.line.style,

@@ -34,4 +34,9 @@ fn no_type_shows_the_text_it_holds() {
     let text = format!("before {MARKER} after\nsecond {MARKER}");
     assert_document_is_redacted(Document::from_text(text.as_str()));
     assert_document_is_redacted(Document::from_lines([Line::from(text)]));
+    #[cfg(feature = "markdown")]
+    assert_document_is_redacted(Document::from_markdown(
+        format!("# {MARKER}\n\n| {MARKER} |\n| --- |\n| [{MARKER}](https://{MARKER}) |"),
+        avandar_tui_document::MarkdownSettings::default(),
+    ));
 }

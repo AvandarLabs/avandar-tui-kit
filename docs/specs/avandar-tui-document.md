@@ -634,7 +634,8 @@ With a cursor:
   wide character. It steps over the tab between two table cells.
 - A cursor on a space the wrap dropped is shown on the first character of the
   next row and keeps its place in the text.
-- Rows without text of their own, the borders of a table, are passed over. When
+- Rows without text of their own (the borders of a table, and a row that holds
+  only a wrapped `Header:` label or a lone backtick) are passed over. When
   the cursor's row is brought into view, the borders next to it come along if
   there is room.
 - `Left` and `Right` stop at the ends of the row. `Up` and `Down` keep the
@@ -785,10 +786,10 @@ CommonMark plus tables, strikethrough and task lists.
 | Strong, emphasis, strikethrough | Its text | bold, italic, crossed out, added to what surrounds it |
 | Inline code | Its text, with its backticks when the palette is `NoColor` | `Info` |
 | Code block | Each line indented by two cells, blank lines kept. Preformatted. | `Info` |
-| Unordered item | `• ` and its text, two more cells per level | the marker is `Muted` |
+| Unordered item | `• ` and its text, two more cells per level, up to 32 levels | the marker is `Muted` |
 | Ordered item | `3. ` counting from the list's own start | the marker is `Muted` |
 | Task item | `[x] ` or `[ ] ` after the marker | the marker is `Muted` |
-| Block quote | `│ ` before every row, once per level | the bar is `Muted` |
+| Block quote | `│ ` before every row, once per level, up to 32 levels | the bar is `Muted` |
 | Link | Its text, and its address when the setting asks | `Accent`, underlined |
 | Image | Its alternative text | `Muted` |
 | Rule | `─` across the width, or three with `Natural` | `Muted` |

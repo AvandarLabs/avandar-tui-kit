@@ -107,6 +107,18 @@ fn the_widget_draws_its_lines_at_every_size() {
     assert_widget_draws_its_lines(&document, &settings, DocumentMotion::Right(7));
 }
 
+#[cfg(feature = "markdown")]
+#[test]
+fn the_widget_draws_the_lines_of_markdown_at_every_size() {
+    let markdown =
+        "# One\n\n> - two three\n\n```\n\tcode 界\n```\n\n| a | b |\n| --- | --- |\n| c | d |";
+    let settings = avandar_tui_document::MarkdownSettings::default();
+    let document = Document::from_markdown(markdown, settings);
+    let settings = DocumentSettings::default();
+    assert_widget_draws_its_lines(&document, &settings, DocumentMotion::Down(4));
+    assert_widget_draws_its_lines(&document, &settings, DocumentMotion::End);
+}
+
 #[test]
 fn a_size_without_cells_gives_no_rows_and_forgets_nothing() {
     let theme = dark_theme();
