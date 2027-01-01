@@ -67,6 +67,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod document;
+mod log;
 #[cfg(feature = "markdown")]
 mod markdown;
 mod open;
@@ -79,6 +80,8 @@ pub use document::{
     Document, DocumentCell, DocumentMotion, DocumentOutcome, DocumentPosition, DocumentRow,
     DocumentSettings, DocumentState, DocumentView, LineOverflow,
 };
+pub use log::view::LogView;
+pub use log::{LogOutcome, LogSettings, LogState};
 #[cfg(feature = "markdown")]
 pub use markdown::{MarkdownSettings, markdown_to_lines};
 pub use open::platform::Platform;

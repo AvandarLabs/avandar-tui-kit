@@ -1486,7 +1486,7 @@ git commit -m "feat(document): read files, lines and addresses from a text"
 - Test: `tests/log.rs`, `tests/rows_as_lines.rs`, `tests/settings.rs`,
   `tests/redaction.rs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `crates/avandar-tui-document/tests/log.rs`:
 
@@ -1912,7 +1912,7 @@ fn a_log_shows_no_text() {
 fn a_target_shows_no_path() {
 ```
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cargo test -p avandar-tui-document --test log`
 
@@ -1920,7 +1920,7 @@ Expected: FAIL, does not compile: "unresolved imports
 `avandar_tui_document::LogOutcome`, `avandar_tui_document::LogSettings`,
 `avandar_tui_document::LogState`".
 
-- [ ] **Step 3: Write the log**
+- [x] **Step 3: Write the log**
 
 Pushing a line only stores it and counts how many went. The next layout takes the
 rows of those out, wraps what came, and goes to the last page when the log
@@ -2482,14 +2482,14 @@ pub use log::view::LogView;
 pub use log::{LogOutcome, LogSettings, LogState};
 ```
 
-- [ ] **Step 4: Run them again**
+- [x] **Step 4: Run them again**
 
 Run: `cargo test -p avandar-tui-document --all-features`
 
 Expected: PASS. New are 17 in `log`, 1 in the crate, 1 in
 `rows_as_lines`, 1 in `settings`, 1 in `redaction` and 1 doc test.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add crates/avandar-tui-document

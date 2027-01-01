@@ -1,6 +1,6 @@
 //! Settings are made from their defaults, from outside the crate.
 
-use avandar_tui_document::{DocumentSettings, LineOverflow};
+use avandar_tui_document::{DocumentSettings, LineOverflow, LogSettings};
 
 #[test]
 fn document_settings_have_defaults_and_take_every_value() {
@@ -21,4 +21,14 @@ fn markdown_settings_have_defaults_and_take_every_value() {
     assert!(!settings.has_link_addresses);
     settings.has_link_addresses = true;
     assert_ne!(settings, avandar_tui_document::MarkdownSettings::default());
+}
+
+#[test]
+fn log_settings_can_be_changed_field_by_field() {
+    let mut settings = LogSettings::default();
+    assert_eq!(settings.max_lines, 10_000);
+    assert_eq!(settings.overflow, LineOverflow::Wrap);
+    settings.max_lines = 5;
+    settings.overflow = LineOverflow::Scroll;
+    assert_ne!(settings, LogSettings::default());
 }

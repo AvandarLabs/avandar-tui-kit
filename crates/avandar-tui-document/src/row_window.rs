@@ -81,6 +81,36 @@ impl RowWindow {
         self.wanted_row = self.row_of(self.anchor);
     }
 
+    /// Adds the rows of lines that came at the end.
+    pub fn push_rows(&mut self, rows: Vec<DocumentRow>) {
+        let widest_row = rows.iter().map(DocumentRow::num_cells).max().unwrap_or(0);
+        self.widest_row = self.widest_row.max(widest_row);
+        self.rows.extend(rows);
+    }
+
+    /// Takes the first `num_lines` lines out and counts the others from 0.
+    /// The text in view stays in view, or the first row that is left.
+    pub fn drop_lines(&mut self, num_lines: usize) {
+        if num_lines == 0 {
+            return;
+        }
+        let num_rows = rows_of_line(&self.rows, num_lines).start;
+        self.rows.drain(..num_rows);
+        self.widest_row = 0;
+        for row in &mut self.rows {
+            row.move_to_line(row.document_line() - num_lines);
+            self.widest_row = self.widest_row.max(row.num_cells());
+        }
+        self.first.row = self.first.row.saturating_sub(num_rows);
+        self.wanted_row = self.wanted_row.saturating_sub(num_rows);
+        let line = self.anchor.position.line.checked_sub(num_lines);
+        self.anchor = line.map_or_else(RowAnchor::default, |line| {
+            let mut anchor = self.anchor;
+            anchor.position.line = line;
+            anchor
+        });
+    }
+
     /// Takes the size of the view and keeps its last page full.
     pub fn resize(&mut self, size: Size) {
         self.size = size;

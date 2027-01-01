@@ -1,0 +1,29 @@
+//! How many lines a log wraps.
+
+use avandar_tui_widgets::style::{Palette, Theme};
+use ratatui::layout::Size;
+
+use super::{LogSettings, LogState};
+
+const DARK: Theme = Theme::from_palette(Palette::Dark);
+
+#[test]
+fn a_new_line_wraps_that_line_only() {
+    let settings = LogSettings {
+        max_lines: 50,
+        ..LogSettings::default()
+    };
+    let mut log = LogState::new(settings);
+    log.replace_lines(["one two three"; 50]);
+    let size = Size::new(8, 4);
+    log.lay_out(size, &DARK);
+    assert_eq!(log.num_lines_wrapped, 50);
+    log.push_line("four five six");
+    log.lay_out(size, &DARK);
+    log.lay_out(Size::new(8, 9), &DARK);
+    log.scroll_by(-3);
+    assert_eq!(log.num_lines_wrapped, 51);
+    log.lay_out(Size::new(9, 4), &DARK);
+    log.lay_out(Size::new(9, 4), &Theme::from_palette(Palette::Light));
+    assert_eq!(log.num_lines_wrapped, 151);
+}

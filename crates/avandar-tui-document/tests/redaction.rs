@@ -4,8 +4,11 @@ mod common;
 
 use std::fmt::Debug;
 
-use avandar_tui_document::{Document, DocumentMotion, DocumentOutcome, PathStyle, Target};
+use avandar_tui_document::{
+    Document, DocumentMotion, DocumentOutcome, LogSettings, LogState, PathStyle, Target,
+};
 use common::{create_view, dark_theme};
+use ratatui::layout::Size;
 use ratatui::text::Line;
 
 const MARKER: &str = "s3cr3t";
@@ -41,6 +44,16 @@ fn no_type_shows_the_text_it_holds() {
         format!("# {MARKER}\n\n| {MARKER} |\n| --- |\n| [{MARKER}](https://{MARKER}) |"),
         avandar_tui_document::MarkdownSettings::default(),
     ));
+}
+
+#[test]
+fn a_log_shows_no_text() {
+    let mut log = LogState::new(LogSettings::default());
+    log.push_line(format!("a line with {MARKER}"));
+    log.lay_out(Size::new(20, 5), &dark_theme());
+    assert_no_marker(&log);
+    assert_no_marker(&log.rows()[0]);
+    assert_no_marker(&log.to_widget_mut(&dark_theme()));
 }
 
 #[test]

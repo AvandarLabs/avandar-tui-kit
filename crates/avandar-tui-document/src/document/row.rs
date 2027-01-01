@@ -122,6 +122,11 @@ impl DocumentRow {
             .map_or(self.num_cells, |drawn| drawn.column)
     }
 
+    /// Says which line the row belongs to after earlier lines went.
+    pub(crate) const fn move_to_line(&mut self, document_line: usize) {
+        self.document_line = document_line;
+    }
+
     /// The number of cells, prefix included.
     pub(crate) const fn num_cells(&self) -> u32 {
         self.num_cells
