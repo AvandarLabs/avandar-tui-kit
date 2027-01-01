@@ -63,15 +63,36 @@
 //! job's count on Windows. A result other than [`ProcessError::Lost`] and
 //! [`ProcessError::CleanupIncomplete`] means that nothing attached is left.
 //! The second says that the budget ran out without evidence. It carries what
-//! the run came to, the processes stay owned, and [`Process::kill`] tries
-//! again.
+//! the run came to, a live [`Process`] keeps what is left, and
+//! [`Process::kill`] tries again.
 //!
 //! Some systems never show that list: Linux with `/proc` mounted so that it
 //! hides other users' processes (`hidepid=2`), and macOS inside a sandbox that
 //! may not start `/bin/ps`. There every run takes the whole budget and ends as
-//! [`ProcessError::CleanupIncomplete`] with [`ProcessesLeft::Unknown`], with
-//! its output inside. Each one keeps a thread and its ended child until the
-//! app exits.
+//! [`ProcessError::CleanupIncomplete`], with its output inside. What is left is
+//! [`ProcessesLeft::Unknown`], unless the last look still showed a survivor.
+//!
+//! # Once the app has let go
+//!
+//! A drop lets go of a run, and so does [`run_process`] when it returns. The
+//! thread that owns the child goes on until nothing is left or the child is
+//! lost. On Unix it also ends without proof when the `cleanup_budget` is spent,
+//! the group was signaled while the child was ours, the child has ended, and
+//! only a list that the system keeps from the app is missing. It then collects
+//! the child, and nothing else changes: the result stays as it was, and what
+//! the child started may still run. It is never signaled again.
+//!
+//! The thread still stays when something spoke against an empty group: a
+//! survivor seen once, a list that was wrong, or on macOS a signal that reached
+//! a living process. A list that is refused or was not read never takes that
+//! back. So on a system that never shows its list, such a run keeps a thread
+//! and its ended child until the app exits:
+//!
+//! - On Linux, when a list shows a descendant in the child's group that is
+//!   alive or still dying, even once.
+//! - On macOS, when the group still had a living process as it was signaled.
+//!   That includes every run whose child was still alive when a timeout, a
+//!   [`Process::kill`] or a drop ended it.
 //!
 //! An app must not collect children it did not start and must not ignore
 //! `SIGCHLD`. Either loses the child.
@@ -153,10 +174,11 @@ use streams::{IdleThread, Reader};
 /// A child process and everything attached to it, owned by this value.
 ///
 /// Dropping it asks for the end of all of it, waits at most the
-/// `cleanup_budget`, and claims nothing. What is left is followed by a reaper,
-/// under the same rules, until nothing is left or the app exits.
+/// `cleanup_budget`, and claims nothing. A reaper goes on with what is left. On
+/// Unix it may end without proof that nothing is, where the system does not
+/// show its processes.
 ///
-/// The [module](self) says what that covers.
+/// The [module](self) says what that covers, and when the reaper stays.
 pub struct Process {
     board: Arc<Board>,
     decision: Decision,

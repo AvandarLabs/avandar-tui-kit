@@ -33,6 +33,9 @@ use crate::{
 /// something outside the group holds. None of this needs a free thread of
 /// tokio's blocking pool.
 ///
+/// A run that has a result is let go of, also while this value is still there.
+/// There is no second try after `CleanupIncomplete`.
+///
 /// Each run also submits one blocking task to its Tokio runtime. That task may
 /// queue. Once running, it occupies one thread of the blocking pool until the
 /// run ends. If the runtime discards the task, it cancels the run. Only the
@@ -137,8 +140,10 @@ impl AsyncProcess {
     ///
     /// # Errors
     ///
-    /// As [`run_process`](crate::run_process): after `CleanupIncomplete` a
-    /// reaper goes on. [`ProcessError::Cancelled`] when the runtime discarded
+    /// As [`run_process`](crate::run_process). After `CleanupIncomplete` the
+    /// run is let go of, whether or not this was called: a reaper goes on, and
+    /// on Unix it may collect the ended child without proof that what it
+    /// started is gone. [`ProcessError::Cancelled`] when the runtime discarded
     /// the run's blocking task.
     pub async fn finish(mut self) -> Result<ProcessOutput, ProcessError> {
         let result = (&mut self.result).await;

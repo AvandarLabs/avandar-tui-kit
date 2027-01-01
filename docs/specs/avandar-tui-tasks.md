@@ -1073,8 +1073,6 @@ All of the following must hold together.
   No observation of a survivor or inconsistent state remains unresolved.
   On macOS, reaching a live member requires an independent recheck.
   Neither a later refusal nor a missing list clears that observation.
-  A list that was not read this time, as when too many files are open, is no
-  such observation and no restriction either. The keeper tries again.
 
 Collect the direct child once and stop. Leave `CleanupIncomplete` with
 `Unknown` and the original run result intact. A hidden descendant may

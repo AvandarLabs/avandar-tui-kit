@@ -196,15 +196,31 @@ runtime](tasks.md#on-tokio). The umbrella passes both features on under the same
 names.
 
 A child belongs to one thread, the keeper. It alone looks at the child, signals
-it and collects it, and follows orders that are left on a board for it. Four
+it and collects it, and follows orders that are left on a board for it. Five
 pure files hold the judgment: `decision.rs` says when a run is over and what it
-came to, `group/table.rs` reads the system's list of processes,
-`group/mount.rs` says what the way `/proc` is mounted keeps from that list, and
-`group/signal.rs` says what the answer to a signal counts for. An unclear answer
-about who is left carries its reason inside the crate: the app has no access to
-the list, the list was not read this time, or what was read is not what it
-should be. All are `Unknown` to the app, and only the last one speaks against an
-empty group. The files under `group/` are the only ones with platform branches. On Unix they
+came to, `evidence.rs` says whether the keeper may collect an abandoned run's
+child without proof about its group, `group/table.rs` reads the system's list of
+processes, `group/mount.rs` says what the way `/proc` is mounted keeps from that
+list, and `group/signal.rs` says what the answer to a signal counts for. An
+unclear answer about who is left carries its reason inside the crate: the app
+has no access to the list, the list was not read this time, or what was read is
+not what it should be. All are `Unknown` to the app, and only the last one
+speaks against an empty group.
+
+The keeper has three ways out, and each leaves something else on the board:
+
+| The keeper ends because | The child | The board says |
+| --- | --- | --- |
+| Nobody is left of the group, on evidence | Collected | Gone, which settles the run |
+| Something else collected the child | Lost, and nothing is signaled any more | Lost |
+| On Unix, nobody waits for a proof that the system never gives | Collected once | What is left stays unknown, and the run's result stays as it was |
+
+The third is open only to a run that its owner let go of and whose budget is
+spent. Both are recorded apart from the order that sets the pace of the retries,
+so a slow retry under an owner that is still there never ends like that. The
+guide says [when a keeper stays](tasks.md#child-processes) all the same.
+
+The files under `group/` are the only ones with platform branches. On Unix they
 use `rustix`, and on Windows `process-wrap`, so neither is compiled where the
 other is, and no type of them is public.
 

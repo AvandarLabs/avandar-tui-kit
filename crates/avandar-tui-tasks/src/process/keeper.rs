@@ -1,9 +1,19 @@
-//! The thread that owns the child, from its start until nothing attached to it
-//! is left.
+//! The thread that owns the child, from its start until it is collected or
+//! lost.
 //!
 //! It alone looks at the child, signals it and collects it, so the three never
 //! overlap and no signal follows the collection. When the app has let go of
 //! the run, the same thread goes on as the reaper.
+//!
+//! It ends in one of three ways:
+//!
+//! - Nothing attached is left, on evidence. The child is collected, and the run
+//!   is settled.
+//! - The child is lost. Nothing is signaled or collected any more.
+//! - On Unix, the run is abandoned with its budget spent, and only a list that
+//!   the system does not show is missing. The child is collected, and who is
+//!   left of its group stays unknown. `evidence.rs` decides that. What once
+//!   spoke against an empty group rules it out for good.
 
 use std::{thread, time::Duration};
 
