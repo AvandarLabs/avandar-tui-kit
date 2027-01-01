@@ -11,7 +11,7 @@ use crate::{cells::to_whole_cells, row::to_drawn_text};
 /// strip is not drawn. A later label covers an earlier one, and what passes the
 /// end of the strip is dropped.
 pub fn build_ruler(ticks: &[StripeTick], num_cells: u16, limit: WidthLimit) -> String {
-    let mut ruler = Ruler::new(num_cells, limit == WidthLimit::Natural);
+    let mut ruler = Ruler::new(num_cells);
     for tick in ticks {
         if let Some(position) = clamp_position(tick.position) {
             let start = to_whole_cells((position * f64::from(num_cells)).round(), num_cells);
@@ -27,16 +27,13 @@ struct Ruler {
     /// Characters that take no cell and have no cell before them. They wait
     /// for the first cell.
     leading: String,
-    /// Printed text keeps `leading`; a screen leaves it out.
-    keeps_leading: bool,
 }
 
 impl Ruler {
-    fn new(num_cells: u16, keeps_leading: bool) -> Self {
+    fn new(num_cells: u16) -> Self {
         Self {
             cells: vec![Some(" ".to_owned()); usize::from(num_cells)],
             leading: String::new(),
-            keeps_leading,
         }
     }
 
@@ -67,7 +64,7 @@ impl Ruler {
         let before = self.cells[..column].iter_mut().rev().flatten().next();
         if let Some(text) = before {
             text.push_str(cluster);
-        } else if self.keeps_leading {
+        } else {
             self.leading.push_str(cluster);
         }
     }

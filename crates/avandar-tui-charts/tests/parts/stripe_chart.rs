@@ -104,7 +104,12 @@ fn a_ruler_label_ends_with_its_strip_and_covers_an_earlier_one() {
 
 #[test]
 fn a_printed_ruler_keeps_a_leading_character_that_takes_no_cell() {
-    for label in ["\tab", "\u{200B}ab", "\u{301}ab", "\t"] {
+    for (label, expected) in [
+        ("\tab", " \tab  "),
+        ("\u{200B}ab", " \u{200B}ab  "),
+        ("\u{301}ab", " \u{301}ab  "),
+        ("\t", " \t    "),
+    ] {
         let tick = StripeTick {
             position: 0.0,
             label: label.into(),
@@ -113,7 +118,7 @@ fn a_printed_ruler_keeps_a_leading_character_that_takes_no_cell() {
             .with_ruler([tick])
             .with_settings(settings(4, 4));
         let line = to_text(&chart.to_lines(WidthLimit::Natural, &theme())[0]);
-        assert!(line.contains(label), "{label:?}: {line:?}");
+        assert_eq!(line, expected, "{label:?}");
     }
 }
 
