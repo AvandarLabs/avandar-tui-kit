@@ -30,7 +30,9 @@ pub struct PaneModes {
 pub trait PaneScreen {
     /// The size, in cells.
     fn size(&self) -> Size;
-    /// One cell. `None` outside the screen.
+    /// One cell. `None` outside the screen. After the screen was widened, a row
+    /// of the history may give `None` inside it. After it was narrowed, a cell
+    /// may report 2 columns in the last column.
     fn cell(&self, column: u16, row: u16) -> Option<PaneCell<'_>>;
     /// Where the cursor is. `None` when the child hid it, or when it is
     /// scrolled out of view.

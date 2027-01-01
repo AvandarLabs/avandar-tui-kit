@@ -68,6 +68,9 @@ impl Emulator {
     /// overwrite the rows below the region or drop the ones it scrolls. The
     /// cursor ends no lower than the region, or the child's line feeds would
     /// neither move it nor scroll.
+    ///
+    /// On the alternate screen the rows that scroll off the top are not kept in
+    /// history, and [`start_child`](Self::start_child) later clears that screen.
     pub fn write_app_text(&mut self, text: &Text<'_>) {
         let child_style = self.parser.screen().attributes_formatted();
         let (top, bottom) = self.scroll_region();
@@ -76,6 +79,8 @@ impl Emulator {
         let pieces = OutputScanner::default().scan(text_to_output(text).as_bytes());
         self.apply(pieces);
         self.scroll_cursor_up_to(bottom);
+        // A region of one row, which only a shrinking resize can leave, comes
+        // back as the whole screen.
         self.set_scroll_region(top, bottom);
         self.parser.process(&child_style);
     }
@@ -96,6 +101,9 @@ impl Emulator {
     }
 
     /// `false` when the size was already this one.
+    ///
+    /// When the screen gets shorter, rows are cut from the bottom, the cursor's
+    /// row included, and are not kept in history.
     pub fn resize(&mut self, size: Size) -> bool {
         let size = limit_size(size);
         let current = self.size();
@@ -205,7 +213,8 @@ impl Emulator {
     }
 
     /// Moves the cursor to the first row below everything drawn. Scrolls when
-    /// there is none.
+    /// there is none. A cursor that is already lower stays on its own row. Only
+    /// cells with text count as drawn.
     fn start_fresh_row(&mut self) {
         let cursor = self.cursor();
         let last_row = self.last_row_with_text();
