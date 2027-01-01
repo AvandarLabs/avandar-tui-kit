@@ -2,26 +2,22 @@ import { isPlainObject } from './plain_object.mjs';
 
 /**
  * Pure report normalizer converting raw JSON and JSONL capability probe outputs
- * across terminal runners into a host-portable capability baseline object.
+ * across terminal runners into a host-portable capability baseline object. The
+ * width samples, their order and which of them are toolkit glyphs come from
+ * rig/width-samples.json.
  */
 
-const TOOLKIT_GLYPH_SAMPLE_ORDER = [
-  'ellipsis', 'middle_dot', 'chevron', 'pointer_triangle',
-  'box_horizontal', 'box_vertical', 'box_top_left', 'box_tee_right', 'box_bottom_left',
-  'block_eighth_1', 'block_eighth_3', 'block_eighth_4', 'block_eighth_6', 'block_full',
-  'braille_dot_1', 'braille_full', 'private_use_icon',
-];
+import fs from 'node:fs';
 
-const CANONICAL_WIDTH_SAMPLE_ORDER = Object.freeze([
-  'ascii_a', 'precomposed_acute', 'combining_acute',
-  'cjk_han', 'hangul_syllable', 'fullwidth_latin_a',
-  ...TOOLKIT_GLYPH_SAMPLE_ORDER,
-  'plain_emoji', 'family_zwj', 'regional_flag_us',
-  'heart_vs16', 'heart_plain', 'thumbs_up_skin_tone', 'thumbs_up_plain',
-  'rainbow_flag', 'white_flag_base', 'zwsp',
-]);
+const WIDTH_SAMPLES = JSON.parse(
+  fs.readFileSync(new URL('../../width-samples.json', import.meta.url), 'utf8'),
+);
 
-const TOOLKIT_GLYPH_NAMES = new Set(TOOLKIT_GLYPH_SAMPLE_ORDER);
+const CANONICAL_WIDTH_SAMPLE_ORDER = Object.freeze(WIDTH_SAMPLES.map(({ name }) => name));
+
+const TOOLKIT_GLYPH_NAMES = new Set(
+  WIDTH_SAMPLES.filter(({ category }) => category === 'toolkit_glyph').map(({ name }) => name),
+);
 
 const CANONICAL_POINTER_STEPS = Object.freeze([
   'hover', 'left_click', 'left_drag', 'wheel_down', 'wheel_up', 'right_click',

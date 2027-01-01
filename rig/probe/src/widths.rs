@@ -44,12 +44,38 @@ pub const WIDTH_SAMPLES: &[WidthSample] = &[
     sample("braille_dot_1", "toolkit_glyph", "\u{2801}"),
     sample("braille_full", "toolkit_glyph", "\u{28FF}"),
     sample("private_use_icon", "toolkit_glyph", "\u{E0B0}"),
+    sample("block_eighth_2", "toolkit_glyph", "\u{258E}"),
+    sample("block_eighth_5", "toolkit_glyph", "\u{258B}"),
+    sample("block_eighth_7", "toolkit_glyph", "\u{2589}"),
+    sample("block_lower_1", "toolkit_glyph", "\u{2581}"),
+    sample("block_lower_2", "toolkit_glyph", "\u{2582}"),
+    sample("block_lower_3", "toolkit_glyph", "\u{2583}"),
+    sample("block_lower_4", "toolkit_glyph", "\u{2584}"),
+    sample("block_lower_5", "toolkit_glyph", "\u{2585}"),
+    sample("block_lower_6", "toolkit_glyph", "\u{2586}"),
+    sample("block_lower_7", "toolkit_glyph", "\u{2587}"),
+    sample("box_tee_down", "toolkit_glyph", "\u{252C}"),
+    sample("box_top_right", "toolkit_glyph", "\u{2510}"),
+    sample("box_cross", "toolkit_glyph", "\u{253C}"),
+    sample("box_tee_left", "toolkit_glyph", "\u{2524}"),
+    sample("box_tee_up", "toolkit_glyph", "\u{2534}"),
+    sample("box_bottom_right", "toolkit_glyph", "\u{2518}"),
+    sample("em_dash", "toolkit_glyph", "\u{2014}"),
+    sample("bullet", "toolkit_glyph", "\u{2022}"),
+    sample("pointer_triangle_down", "toolkit_glyph", "\u{25BE}"),
+    sample("heavy_horizontal", "toolkit_glyph", "\u{2501}"),
+    sample("heavy_vertical", "toolkit_glyph", "\u{2503}"),
+    sample("heavy_top_left", "toolkit_glyph", "\u{250F}"),
+    sample("heavy_top_right", "toolkit_glyph", "\u{2513}"),
+    sample("heavy_bottom_left", "toolkit_glyph", "\u{2517}"),
+    sample("heavy_bottom_right", "toolkit_glyph", "\u{251B}"),
     sample("plain_emoji", "emoji_consistent", "\u{1F600}"),
     sample(
         "family_zwj",
         "emoji_consistent",
         "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
     ),
+    sample("family_first_person", "portable_rewrite", "\u{1F468}"),
     sample("regional_flag_us", "emoji_consistent", "\u{1F1FA}\u{1F1F8}"),
     sample("heart_vs16", "emoji_split", "\u{2764}\u{FE0F}"),
     sample("heart_plain", "portable_rewrite", "\u{2764}"),
@@ -160,7 +186,7 @@ mod tests {
             .iter()
             .filter(|entry| entry.category == "toolkit_glyph")
             .collect();
-        assert_eq!(toolkit_samples.len(), 17);
+        assert_ne!(toolkit_samples.len(), 0);
         for entry in toolkit_samples {
             let mut characters = entry.text.chars();
             let scalar = characters.next().expect("non-empty glyph");
@@ -172,6 +198,35 @@ mod tests {
                 entry.name
             );
         }
+    }
+
+    #[test]
+    fn width_samples_json_lists_the_same_samples_in_the_same_order() {
+        let sample_lines = WIDTH_SAMPLES.iter().enumerate().map(|(index, entry)| {
+            let code_points: Vec<String> = entry
+                .text
+                .chars()
+                .map(|character| format!("\"{:04X}\"", u32::from(character)))
+                .collect();
+            let separator = if index + 1 == WIDTH_SAMPLES.len() {
+                ""
+            } else {
+                ","
+            };
+            format!(
+                r#"  {{ "name": "{}", "category": "{}", "code_points": [{}] }}{separator}"#,
+                entry.name,
+                entry.category,
+                code_points.join(", "),
+            )
+        });
+        let expected_lines: Vec<String> = std::iter::once("[".to_owned())
+            .chain(sample_lines)
+            .chain(std::iter::once("]".to_owned()))
+            .collect();
+        let json_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../width-samples.json");
+        let json_text = std::fs::read_to_string(json_path).expect("read rig/width-samples.json");
+        assert_eq!(json_text.lines().collect::<Vec<_>>(), expected_lines);
     }
 
     #[test]

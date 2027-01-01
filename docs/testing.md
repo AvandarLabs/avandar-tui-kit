@@ -751,6 +751,7 @@ turned on (see [`decisions.md`](decisions.md)).
 | --- | --- |
 | `rig/probe` (`capability_probe`, VT reply parsers) | Built and verified across all 13 configurations |
 | `rig/checks` (tests of the runners, the docs and the recorded answers, and the `.cmd` shim measurement) | Run by `cargo test` on all three platforms |
+| `rig/style-alone` (the widgets crate's `style` module compiled alone, with its unit tests) | Run by `cargo test` on all three platforms |
 | `rig/xterm` (`xterm.js 6.0.0` + Playwright + `node-pty` harness) | Built and verified (30/30 consecutive runs on macOS and Linux, plus Windows ConPTY in CI) |
 | `rig/tmux` (`stock.conf` and `full.conf` private-server runner) | Built and verified (30/30 consecutive runs per config on macOS `tmux 3.8` and Linux `tmux 3.3a`) |
 | `rig/orca` (unfocused live Orca terminal runner) | Built and verified against Orca `1.4.258` (`orca.json`, `orca-tmux.json`) |

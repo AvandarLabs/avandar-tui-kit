@@ -18,6 +18,7 @@ justfile                one-command entry points for every check and test layer
 crates/
 ├── avandar-tui-kit/    the umbrella crate: re-exports the others behind features
 ├── avandar-tui-tasks/  background work: tasks, watchers, debouncers, jobs, child processes
+├── avandar-tui-widgets/ theme roles, text width, wrapping and fitting
 └── ratatui-mouse/      reporting, selection, keyboard select mode, pane routing
 docs/
 ├── archive/            completed specs, moved from specs/ for reference
@@ -32,6 +33,7 @@ docs/
 ├── tasks.md            background work: which part for what, and the rules they share
 ├── terminals.md        the first-class terminals and platforms, and what each does
 ├── testing.md          the test layers, where each runs, and the rules for them
+├── widgets.md          the guide to the widgets crate, a chapter per family
 ├── rules/              how code is written here
 └── skills.md           how the agent skills are installed
 rig/
@@ -41,7 +43,9 @@ rig/
 ├── linux/              Linux floor container (Rust 1.88, Node, Chromium, tmux 3.3a)
 ├── orca/               Layer 5 unfocused live Orca terminal runner
 ├── probe/              unpublished capability_probe crate (moves to avandar-tui-term in M3)
+├── style-alone/        unpublished crate that compiles the widgets style module alone
 ├── tmux/               stock and full tmux server configurations
+├── width-samples.json  every text the probe measures, for tests and scripts
 ├── windows/            Layer 7 CI Windows log and artifact fetcher
 └── xterm/              Layers 3 and 4 Playwright + xterm.js + node-pty harness
 scripts/
@@ -135,11 +139,12 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `ratatui` | The rendering library every part builds on. Declared without default features so each crate turns on only what it uses. |
 | `ratatui-core` | Buffers, layout and styles for `ratatui-mouse`, which draws no widget. Its types are the ones ratatui re-exports. |
 | `crossterm` | The terminal backend and input event types. Pinned to the version ratatui 0.30 builds against. |
-| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text; shared with ratatui's dependency tree. |
+| `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, and the widgets crate's measuring and wrapping; shared with ratatui's dependency tree. |
 | `vt100` | Optional emulator-backed mouse surfaces, enabled only by the mouse crate's `vt100` feature. |
 | `rustix` | Safe Unix system calls: process groups for `avandar-tui-tasks` behind `process`, and terminal reads in the mouse laboratory. |
 | `process-wrap` | Job objects for child processes on Windows, behind `process` in `avandar-tui-tasks`. |
 | `tokio` | The app's async runtime, for the async forms behind `tokio` in `avandar-tui-tasks`. |
+| `unicode-normalization` | Tests only: the Unicode data the widgets crate's table of accents is compared with. |
 
 Adding to this table means saying what the crate is for, in one line, in the
 same change. See `docs/rules/rust.md`.
@@ -197,6 +202,31 @@ came to, and `group/table.rs` reads the system's list of processes. The files
 under `group/` are the only ones with platform branches. On Unix they use
 `rustix`, and on Windows `process-wrap`, so neither is compiled where the other
 is, and no type of them is public.
+
+## avandar-tui-widgets
+
+The [widgets building block](widgets.md) has one family so far. `style` is the
+shared home of theme roles, cell width, wrapping, fitting and the list of
+measured glyphs. The charts, document and pty crates are to depend on this
+crate for `style` alone, so it imports nothing from the rest of the crate, and
+without features the crate stays at three dependencies. Both are checked: the
+first by `rig/style-alone`, which compiles the module alone, and the second by
+`./scripts/ci/check-features.sh`.
+
+`style/portable.rs` holds the rules for text that terminals measure
+differently, and turns a line into the clusters it draws, each with its source.
+Measuring, wrapping and cutting all start from those clusters, so they cannot
+disagree on what is drawn. The rules and the glyph list rest on the answers in
+`rig/expected/`, and `tests/measured_glyphs.rs` compares them.
+
+The umbrella has the crate as `widgets`.
+
+| Dependency | Widgets crate use |
+| --- | --- |
+| `ratatui` | Lines, styles, buffers and widgets, with default features disabled. |
+| `crossterm` | Key event types. `style` does not use them. |
+| `unicode-segmentation` | Grapheme clusters, the unit of measuring and wrapping. |
+| `unicode-normalization`, `serde_json` | Tests only. |
 
 ## Public READMEs and crate docs
 

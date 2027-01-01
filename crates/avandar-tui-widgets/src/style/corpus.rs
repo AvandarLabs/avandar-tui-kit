@@ -1,0 +1,57 @@
+//! Texts the width, wrap and fit tests share.
+
+/// Clusters terminals agree on, clusters they do not, and clusters that draw
+/// nothing.
+pub const CLUSTERS: &[&str] = &[
+    "a",
+    " ",
+    "\u{A0}",
+    "\u{3000}",
+    "\t",
+    "\r\n",
+    "\u{1B}",
+    "\u{E9}",
+    "e\u{301}",
+    "e\u{302}\u{301}",
+    "q\u{301}",
+    "\u{304B}\u{3099}",
+    "\u{FF76}\u{FF9E}",
+    "\u{6F22}",
+    "\u{D55C}",
+    "\u{1112}\u{1161}\u{11AB}",
+    "\u{1F600}",
+    "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+    "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}",
+    "\u{2764}\u{FE0F}",
+    "\u{1F44D}\u{1F3FD}",
+    "\u{1F1FA}\u{1F1F8}",
+    "\u{1F1FA}",
+    "\u{1F3FD}",
+    "1\u{FE0F}\u{20E3}",
+    "\u{915}\u{94D}\u{200D}\u{937}",
+    "\u{915}\u{93F}",
+    "\u{200B}",
+    "\u{200D}",
+    "\u{301}",
+    "\u{FE0F}",
+];
+
+/// Lines a person might write, with every kind of whitespace trouble.
+pub const LINES: &[&str] = &[
+    "",
+    " ",
+    "      ",
+    "word",
+    "two words",
+    "  indented text that goes on",
+    "trailing space      ",
+    "wide   gaps    between     words",
+    "a_word_longer_than_any_width_the_tests_use then more",
+    "short a_word_longer_than_any_width_the_tests_use",
+    "\u{6F22}\u{5B57} mixed \u{6F22}\u{5B57}\u{6F22}\u{5B57} in",
+    "cafe\u{301} \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} e\u{301}t \u{2764}\u{FE0F}",
+    "\u{200B}zero \u{200B}width\u{200B} \u{200B}",
+    "\u{200B}\u{200B}",
+    "tab\tand\u{A0}no-break space",
+    "\u{1F1FA}\u{200B}\u{1F1F8} \u{1F44D}\u{200B}\u{1F3FD} x\u{301}",
+];

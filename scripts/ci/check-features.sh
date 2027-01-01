@@ -133,6 +133,20 @@ run_feature_checks() {
   log_success "Verified $command_count feature check command(s) across $crate_count crate(s)."
 }
 
+# A crate can depend on avandar-tui-widgets for its style module alone, so
+# without features it has to stay this light.
+check_widgets_dependencies() {
+  local workspace_dir="$1" rows_text="$2"
+  local expected="crossterm ratatui unicode-segmentation" actual
+  local cargo_args=(tree -p avandar-tui-widgets --no-default-features --edges normal --target all --depth 1)
+  [[ "$rows_text" == *avandar-tui-widgets* ]] || return 0
+  log_info "cargo ${cargo_args[*]}"
+  actual="$(cd "$workspace_dir" && cargo "${cargo_args[@]}" --prefix none | sed 1d | cut -d ' ' -f 1 | sort | xargs)"
+  [ "$actual" = "$expected" ] || fail_error \
+    "avandar-tui-widgets without features depends on '$actual', not on '$expected'." \
+    "Put the new dependency behind a feature of avandar-tui-widgets."
+}
+
 parse_arguments "$@"
 
 command -v cargo >/dev/null 2>&1 || fail_error \
@@ -155,4 +169,5 @@ metadata_output="$(cargo metadata --manifest-path "$target_manifest" --no-deps -
     "Run 'cargo metadata --no-deps --format-version 1' to inspect workspace errors."
 
 feature_rows="$(build_feature_check_rows "$metadata_output" "$workspace_directory")"
+check_widgets_dependencies "$workspace_directory" "$feature_rows"
 run_feature_checks "$workspace_directory" "$feature_rows"
