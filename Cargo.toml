@@ -43,6 +43,8 @@ vt100 = "0.16"
 # Example-only structured logs and settings; never normal library dependencies.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Test-only: the Unicode data the widgets crate's table of accents is checked with.
+unicode-normalization = "0.1"
 # Example-only nonblocking terminal reply reads without unsafe code.
 rustix = { version = "1", features = ["fs", "event"] }
 
