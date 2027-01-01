@@ -7,7 +7,7 @@ assignee: jpsyx
 labels: [bug, testing]
 estimate: 3
 project: PROJ-1
-milestone:
+milestone: MS-3
 cycle:
 parent:
 github:
@@ -35,3 +35,4 @@ Found while building slice `m3-lab-files`. In live Orca under tmux, a background
 ### Log
 
 - 2026-12-31 created.
+- 2026-12-31 must be fixed before slice `m3-term-input` starts.
