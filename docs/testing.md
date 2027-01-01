@@ -51,9 +51,71 @@ What is left for a person is a short checklist before a release, for
 judgments no assertion can make: whether scrolling feels right, whether the
 colors read well. Nothing on it is a correctness check.
 
+## Labs
+
+A **lab** is an example program that a layer drives. It writes JSON lines to
+the file named after `--log`, and a `ready` record once every terminal mode it
+uses is on. Each driver finds a lab from one file that has the program's name,
+so a new lab adds files and edits no script, no list and no workflow:
+
+| File | Read by |
+| --- | --- |
+| `rig/xterm/src/labs/<program>.mjs` | Layers 3, 4 and 7. It also says how the other two drivers build the program, and what CI runs |
+| `rig/orca/labs/<program>.mjs` | Layer 5 |
+| `rig/iterm2/driver/labs/<program>.py` | Layer 6 |
+
+The first file has one default export:
+
+| Field | Meaning |
+| --- | --- |
+| `package`, `features` | The Cargo package that has the example, and the features it needs |
+| `summary` | One line for `--help` |
+| `defaultScenario`, `timeoutMs` | What runs when no scenario is named, and how long one condition may take |
+| `scenarios` | Each name with its `summary`, `run` and whether `all` runs it (`isInAll`), and where it applies: `tmux` (`none`, `stock`, `full`) and `platforms` (`linux`, `macos`, `windows`) |
+| `ci` | The `scenario` CI runs and the `tmux` configurations it runs in |
+| `baselineFor` | Optional. The recorded answers a report must equal in a configuration, or `null` |
+
+`all` runs each scenario of a lab that applies and that `all` takes, one after
+another, in the order of the file (in iTerm2, what `IN_ALL` lists, in that
+order). `passthrough` (`--interactive` in Orca) runs any program to its own
+end, also one with no lab file. A lab file that fails a driver's checks is an
+error that names the file and what is wrong, and a program with no lab file for
+a driver is refused there, except as `passthrough`.
+
+A lab's scenarios live beside its file, in a directory of the same name, and
+what several labs use in `labs/support/`. Neither is read as a lab:
+
+| To see or do this | xterm.js and tmux | Orca | iTerm2 |
+| --- | --- | --- | --- |
+| Start the program, wait, clean up | `withManagedSession` | `withOrcaSession` | `launch_iterm_session` |
+| Read the rows it shows | `readScreenRows` | `session.getScreenRows()` | `read_tmux_rows`. Without tmux no rows can be read |
+| Read the modes it left | `bridge.getTerminalState()`, or `session.readPaneFlags()` inside tmux | The lab logs them | The lab logs them |
+| Delay the answer to the background query | `bridge.holdBackgroundReply(milliseconds)` | No | No |
+| Compare with what was recorded | `readMeasured(configuration)` | `readMeasured({ terminal: 'orca', ... })` | `read_measured(tmux_mode)` |
+
+CI runs what every lab file asks for with one command per configuration. It
+runs all of them, also after a failure, keeps each lab's logs and its
+`report.json` in a directory of the same name, compares the baselines, and
+fails when anything did. A lab fails also when it ends well without a report
+that names the program, tmux configuration and scenario asked for. A lab whose
+`ci` entry does not apply is skipped, and the command fails when none applies.
+The same commands work on a development machine:
+
+```sh
+node rig/xterm/src/run_labs.mjs --log-dir target/labs
+node rig/xterm/src/run_labs.mjs --tmux stock --log-dir target/labs-tmux-stock
+node rig/xterm/src/run_labs.mjs --tmux full --log-dir target/labs-tmux-full
+```
+
+`rig/checks` holds the tests of the rig itself. One of them reads the names of
+the lab files and fails when a workflow, the `justfile`, a script or a driver
+names a lab outside the `labs/` directories and the tests.
+
 ## How to run each layer
 
-Every `justfile` recipe is a single command you can also run directly:
+Every `justfile` recipe is a single command you can also run directly.
+Running the tests on macOS or Linux also needs Node 22 or later. The npm
+packages of `rig/xterm` are needed only for the xterm.js layers.
 
 | Layer | `just` recipe | Single command |
 | --- | --- | --- |
@@ -62,7 +124,7 @@ Every `justfile` recipe is a single command you can also run directly:
 | 2 | `just lint-targets` | `cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-msvc --target x86_64-unknown-linux-gnu -- -D warnings` |
 | 3 | `just xterm <program> [scenario]` | `./rig/xterm/run.sh <program> [scenario]` |
 | 4 | `just xterm-tmux <config> <program> [scenario]` | `./rig/xterm/run-tmux.sh <config> <program> [scenario]` (`config` is `stock` or `full`) |
-| 5 | `just orca [--tmux <stock\|full>] <program>` | `./rig/orca/run.sh [--tmux <stock\|full>] <program>` |
+| 5 | `just orca [--tmux <stock\|full>] <program> [scenario]` | `./rig/orca/run.sh [--tmux <stock\|full>] <program> [scenario]` |
 | 6 | `just iterm2 <program> [scenario]` | `./rig/iterm2/run.sh <program> [scenario]` (also accepts `--tmux <stock\|full\|cc-stock\|cc-full>`) |
 | 7 | `just windows` | `./rig/windows/run.sh` (also accepts `--wait`, `--branch <name>`, `--run-id <id>`) |
 
@@ -294,11 +356,11 @@ IDs (fifteen fresh sessions), including the measured degradation assertions.
 
 `just orca` (`./rig/orca/run.sh`) creates an unfocused live Orca terminal
 through Orca's command line (`orca terminal create` without stealing keyboard
-focus), runs the example program alone or inside a private `tmux` server
-(`--tmux <stock|full>`), and emits JSONL probe records on `stdout`.
+focus), runs one scenario of the lab alone or inside a private `tmux` server
+(`--tmux <stock|full>`), and emits its records as JSON lines on `stdout`.
 `expected_compare.mjs` normalizes and verifies that output against
 `rig/expected/orca.json` and `rig/expected/orca-tmux.json`, while
-`rig/probe/tests/expected_baselines.rs` asserts that `rig/expected/orca.json`'s
+`rig/checks/tests/expected_baselines.rs` asserts that `rig/expected/orca.json`'s
 `xtversion` matches `@xterm/xterm` in `rig/xterm/package.json`.
 
 Proved: `capability_probe` ran in live Orca `1.4.258`, alone and inside `tmux
@@ -311,28 +373,30 @@ exact `Copy` of `file.rs:12`, quits, and verifies the exit status, setup and
 teardown sequences, and all eight actual mode replies in both phases. Setup
 requires 1002/1006 set; inactive modes must be reset or permanently reset
 (states 2/4), never absent or unsupported. Native JSONL records reach stdout.
-The runner closes its terminal on success and failure; failed runs preserve
-the log directory named on stderr. Node.js is required for this path.
+The runner closes its terminal on success and failure, and also when `SIGHUP`,
+`SIGINT` or `SIGTERM` stops it; failed runs preserve
+the log directory named on stderr.
 
-`--interactive` leaves keyboard input to an external controller and still
-returns the native lab log after exit. Automated lab checks use a direct Orca
-terminal; private tmux sessions remain available with `--interactive`.
-The capability probe remains batch by default. No Orca desktop pointer,
-focus control, pointer scenarios, or scroll-preference measurement is used or
-claimed by this layer.
+`--interactive` runs any program, leaves its input to an external controller
+and returns every record of its log after it exits. The keyboard scenario uses
+a direct Orca terminal; private tmux sessions remain available with
+`--interactive`. The capability probe has one scenario, `batch`. No Orca
+desktop pointer, focus control, pointer scenarios, or scroll-preference
+measurement is used or claimed by this layer.
 
 ```sh
 just orca mouse_lab -- --query-modes
 just orca mouse_lab --interactive -- --query-modes
-node --test rig/orca/test/mouse_lab.test.mjs
-cargo test -p rig-probe --test orca_runner_cli
+node --test "rig/orca/test/*.test.mjs"
+cargo test -p rig-checks --test orca_runner_cli
 ```
 
 The mocked driver suite checks readiness and log conditions, keyboard-only
 Copy, exact lifecycle evidence, rejection of missing/absent/enabled inactive
 mode replies, and terminal cleanup on send, exit, or missing-Copy failure.
-The CLI suite checks feature-aware lab builds, argument forwarding, native
-records for external control, and the unchanged probe batch default.
+The CLI suite runs those tests too, and checks that a lab is built from its lab
+file, argument forwarding, whole logs for external control, and the refusal of
+a program with no lab file.
 
 ### 6. iTerm2 in a virtual machine
 
@@ -514,11 +578,11 @@ output against `rig/expected/xterm-windows.json`. Locally, Layer 2
 (`just lint-targets`) catches Windows code that no longer compiles before a
 push.
 
-The workflow runs `node rig/xterm/src/harness.mjs mouse_lab mouse` from
-PowerShell, which builds the example with `vt100` and executes all X1-X14
-through ConPTY. The same lab suite runs directly on macOS and Linux, plus
-both Unix tmux configurations. Existing capability-probe comparisons remain
-separate and unchanged. Windows artifacts upload on every outcome and retain
+The workflow runs `run_labs.mjs` from PowerShell, which builds each lab with
+its own features and runs it through ConPTY: the capability probe against its
+baseline, and X1-X14 of the mouse laboratory. The same labs run directly on
+macOS and Linux, plus both Unix tmux configurations. Windows artifacts upload
+on every outcome and retain
 native mouse events, scenario evidence, any-motion/SGR setup, ignored hover,
 and clean/panic restoration observations.
 
@@ -681,7 +745,8 @@ turned on (see [`decisions.md`](decisions.md)).
 
 | Piece | State |
 | --- | --- |
-| `rig/probe` (`capability_probe`, VT reply parsers, `.cmd` shim tests) | Built and verified across all 13 configurations |
+| `rig/probe` (`capability_probe`, VT reply parsers) | Built and verified across all 13 configurations |
+| `rig/checks` (tests of the runners, the docs and the recorded answers, and the `.cmd` shim measurement) | Run by `cargo test` on all three platforms |
 | `rig/xterm` (`xterm.js 6.0.0` + Playwright + `node-pty` harness) | Built and verified (30/30 consecutive runs on macOS and Linux, plus Windows ConPTY in CI) |
 | `rig/tmux` (`stock.conf` and `full.conf` private-server runner) | Built and verified (30/30 consecutive runs per config on macOS `tmux 3.8` and Linux `tmux 3.3a`) |
 | `rig/orca` (unfocused live Orca terminal runner) | Built and verified against Orca `1.4.258` (`orca.json`, `orca-tmux.json`) |
