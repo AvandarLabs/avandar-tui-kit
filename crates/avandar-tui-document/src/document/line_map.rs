@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use avandar_tui_widgets::style::{Palette, Theme, cell_width, text_to_portable};
+use avandar_tui_widgets::style::{Theme, cell_width, text_to_portable};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
@@ -48,7 +48,7 @@ impl PreparedLine {
         let mut segment_start = 0;
         for piece in &line.pieces {
             let style = piece.style.to_style(theme);
-            let is_marked = piece.style.is_code && theme.palette() == Palette::NoColor;
+            let is_marked = piece.style.has_backticks(theme);
             if is_marked {
                 prepared.push_added("`", style);
             }

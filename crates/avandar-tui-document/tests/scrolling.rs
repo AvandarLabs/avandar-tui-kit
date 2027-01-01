@@ -9,11 +9,9 @@ use avandar_tui_document::{
 };
 #[cfg(feature = "markdown")]
 use avandar_tui_widgets::style::{Palette, Theme};
-use common::{cell, create_view, dark_theme, lines_to_text, position};
+use common::{DIGITS, cell, create_view, dark_theme, lines_to_text, position};
 use ratatui::layout::{Position, Rect, Size};
 use ratatui::text::Line;
-
-const DIGITS: &str = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
 
 fn lay_out_after(state: &mut DocumentState, motion: DocumentMotion) -> usize {
     assert_eq!(state.apply(motion), DocumentOutcome::Consumed);

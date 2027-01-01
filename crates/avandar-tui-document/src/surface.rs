@@ -119,20 +119,17 @@ impl DocumentSurface<'_> {
     /// The first and the last cell that draw a part of `text` in `line`.
     fn cells_of(&self, line: usize, text: &Range<usize>) -> Option<ContentRange> {
         let rows = self.source.rows();
-        let mut found: Option<ContentRange> = None;
-        for index in rows_of_line(rows, line) {
-            let drawn = rows[index]
-                .drawn_text()
-                .filter(|drawn| drawn.source.start < text.end && drawn.source.end > text.start);
-            for drawn in drawn {
-                let cells = ContentRange {
-                    start: self.point_at(index, drawn.column),
-                    end: self.point_at(index, drawn.last_column()),
-                };
-                found = Some(found.map_or(cells, |found| found.union(cells)));
-            }
-        }
-        found
+        rows_of_line(rows, line)
+            .flat_map(|index| {
+                rows[index]
+                    .drawn_text()
+                    .filter(|drawn| drawn.source.start < text.end && drawn.source.end > text.start)
+                    .map(move |drawn| ContentRange {
+                        start: self.point_at(index, drawn.column),
+                        end: self.point_at(index, drawn.last_column()),
+                    })
+            })
+            .reduce(ContentRange::union)
     }
 }
 

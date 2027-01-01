@@ -11,6 +11,7 @@ use super::containers::{Containers, INDENT, repeated_part, with_prefix};
 use super::inline::InlineStyles;
 use super::table_builder::TableBuilder;
 use crate::document::logical_line::{LineKind, LogicalLine, PieceStyle};
+use crate::document::source::split_lines;
 
 /// The lines of `markdown`.
 pub fn markdown_to_logical_lines(markdown: &str, settings: MarkdownSettings) -> Vec<LogicalLine> {
@@ -185,8 +186,7 @@ impl Renderer {
             ..PieceStyle::default()
         };
         // A lone carriage return ends a line too, as in plain text.
-        let code = code.replace("\r\n", "\n").replace('\r', "\n");
-        for text in code.lines() {
+        for (_, text) in split_lines(&code) {
             let mut line = LogicalLine {
                 kind: LineKind::Preformatted,
                 ..LogicalLine::default()

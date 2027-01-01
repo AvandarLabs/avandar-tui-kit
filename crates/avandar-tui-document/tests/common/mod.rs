@@ -2,9 +2,10 @@
 #![allow(dead_code, reason = "each test file uses its own part")]
 
 use avandar_tui_document::{
-    Document, DocumentCell, DocumentPosition, DocumentSettings, DocumentState,
+    Document, DocumentCell, DocumentOutcome, DocumentPosition, DocumentSettings, DocumentState,
 };
 use avandar_tui_widgets::style::{Palette, Theme};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Size;
 use ratatui::text::Line;
 
@@ -12,6 +13,14 @@ use ratatui::text::Line;
 pub const FAMILY: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
 /// The first person of [`FAMILY`], which is what is drawn for it.
 pub const FIRST_PERSON: &str = "\u{1F468}";
+
+/// Ten rows, each with its own number.
+pub const DIGITS: &str = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
+
+/// What `state` does with a key press.
+pub fn press(state: &mut DocumentState, code: KeyCode, modifiers: KeyModifiers) -> DocumentOutcome {
+    state.handle_key(&KeyEvent::new(code, modifiers))
+}
 
 /// The theme of a dark terminal.
 pub const fn dark_theme() -> Theme {

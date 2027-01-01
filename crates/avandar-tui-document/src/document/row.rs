@@ -70,7 +70,7 @@ impl DrawnText {
 }
 
 /// A count of cells as columns are counted.
-pub fn to_columns(num_cells: usize) -> u32 {
+pub fn num_cells_to_columns(num_cells: usize) -> u32 {
     u32::try_from(num_cells).unwrap_or(u32::MAX)
 }
 
@@ -202,7 +202,7 @@ impl CellRun {
     fn num_cells(&self) -> u32 {
         match self {
             Self::Added(num_cells) | Self::Whole { num_cells, .. } => *num_cells,
-            Self::Bytes(source) => to_columns(source.len()),
+            Self::Bytes(source) => num_cells_to_columns(source.len()),
         }
     }
 
@@ -247,14 +247,14 @@ impl RowBuilder {
     /// Draws text the layout adds.
     pub fn push_added(&mut self, text: impl Into<String>, style: Style) {
         let text = text.into();
-        self.push_added_cells(to_columns(cell_width(&text)));
+        self.push_added_cells(num_cells_to_columns(cell_width(&text)));
         self.push_drawn(text, style);
     }
 
     /// Draws `text` for the whole of `source`.
     pub fn push_whole(&mut self, text: impl Into<String>, source: Range<usize>, style: Style) {
         let text = text.into();
-        self.push_whole_cells(source, to_columns(cell_width(&text)));
+        self.push_whole_cells(source, num_cells_to_columns(cell_width(&text)));
         self.push_drawn(text, style);
     }
 
@@ -281,7 +281,7 @@ impl RowBuilder {
         if source.is_empty() {
             return;
         }
-        self.num_cells += to_columns(source.len());
+        self.num_cells += num_cells_to_columns(source.len());
         match self.runs.last_mut() {
             Some(CellRun::Bytes(last)) if last.end == source.start => last.end = source.end,
             _ => self.runs.push(CellRun::Bytes(source)),

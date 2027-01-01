@@ -4,14 +4,14 @@ use std::ops::Range;
 
 #[cfg(feature = "markdown")]
 use avandar_tui_widgets::style::WidthLimit;
-use avandar_tui_widgets::style::{Palette, Role, Theme, WrappedRow, cell_width, wrap_line_to_rows};
+use avandar_tui_widgets::style::{Role, Theme, WrappedRow, cell_width, wrap_line_to_rows};
 use ratatui::layout::Alignment;
 use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::line_map::{PreparedLine, PreparedSource};
 use super::logical_line::{LineKind, LogicalLine};
-use super::row::{DocumentRow, RowBuilder, RowPlace, to_columns};
+use super::row::{DocumentRow, RowBuilder, RowPlace, num_cells_to_columns};
 use super::settings::{DocumentSettings, LineOverflow};
 #[cfg(feature = "markdown")]
 use crate::markdown::HORIZONTAL_LINE;
@@ -71,7 +71,7 @@ pub fn lay_out_line(
 }
 
 /// `line` as it is, for output that is not a screen.
-pub fn to_natural_lines(line: &LogicalLine, theme: &Theme) -> Vec<Line<'static>> {
+pub fn logical_line_to_natural_lines(line: &LogicalLine, theme: &Theme) -> Vec<Line<'static>> {
     #[cfg(feature = "markdown")]
     if let LineKind::TableRow(row) = &line.kind {
         let rows = row.lay_out(line, 0, WidthLimit::Natural, theme);
@@ -91,8 +91,7 @@ pub fn to_natural_lines(line: &LogicalLine, theme: &Theme) -> Vec<Line<'static>>
     }
     for piece in &line.pieces {
         let text = &line.text[piece.range.clone()];
-        let is_marked = piece.style.is_code && theme.palette() == Palette::NoColor;
-        let text = if is_marked {
+        let text = if piece.style.has_backticks(theme) {
             format!("`{text}`")
         } else {
             text.to_owned()
@@ -121,7 +120,7 @@ pub fn push_prefix(
     'prefix: for part in &line.prefix {
         for (start, cluster) in part.text.grapheme_indices(true) {
             let num_cells = cell_width(cluster);
-            if builder.num_cells() + to_columns(num_cells) > limit {
+            if builder.num_cells() + num_cells_to_columns(num_cells) > limit {
                 break 'prefix;
             }
             let source = offset + start..offset + start + cluster.len();
@@ -215,7 +214,7 @@ impl WrappedLine<'_> {
             };
             // A break inside a tab finds the tab again on the next row.
             let next_start = next_start.unwrap_or(part.next_start).max(end);
-            let builder = self.build_row(&prepared, wrapped, start, is_first_row);
+            let builder = self.create_row_builder(&prepared, wrapped, start, is_first_row);
             // A row of a text that draws added signs alone, such as a wrapped
             // label or a lone backtick, says nothing: a cursor passes over it.
             let says_nothing = !part.range.is_empty() && builder.is_signs_only();
@@ -232,7 +231,7 @@ impl WrappedLine<'_> {
         rows
     }
 
-    fn build_row(
+    fn create_row_builder(
         &self,
         prepared: &PreparedLine,
         wrapped: WrappedRow,
@@ -274,7 +273,7 @@ impl WrappedLine<'_> {
 /// The cells of a line's spans.
 fn line_cells(line: &Line<'_>) -> u32 {
     let num_cells = line.spans.iter().map(|span| cell_width(&span.content));
-    to_columns(num_cells.sum())
+    num_cells_to_columns(num_cells.sum())
 }
 
 /// Says what each cell of a wrapped row stands for. Nothing before `start` is
@@ -330,7 +329,7 @@ fn push_piece(builder: &mut RowBuilder, source: Option<Range<usize>>, num_cells:
 
 /// Whether a row is printable ASCII, which needs no look at single cells.
 fn is_one_cell_per_byte(wrapped: &WrappedRow, range: &Range<usize>, num_cells: u32) -> bool {
-    to_columns(range.len()) == num_cells
+    num_cells_to_columns(range.len()) == num_cells
         && wrapped
             .line()
             .spans
@@ -343,15 +342,19 @@ fn push_byte_cells(builder: &mut RowBuilder, prepared: &PreparedLine, range: Ran
         match source {
             PreparedSource::Copied(source) => builder.push_byte_cells(source),
             PreparedSource::Whole { source, num_bytes } => {
-                builder.push_whole_cells(source, to_columns(num_bytes));
+                builder.push_whole_cells(source, num_cells_to_columns(num_bytes));
             }
-            PreparedSource::Added(num_bytes) => builder.push_added_cells(to_columns(num_bytes)),
+            PreparedSource::Added(num_bytes) => {
+                builder.push_added_cells(num_cells_to_columns(num_bytes));
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use avandar_tui_widgets::style::Palette;
+
     use super::*;
     use crate::document::row::DrawnText;
 

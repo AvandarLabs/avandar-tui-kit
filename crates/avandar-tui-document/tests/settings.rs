@@ -3,7 +3,7 @@
 use avandar_tui_document::{DocumentSettings, LineOverflow};
 
 #[test]
-fn document_settings_can_be_changed_field_by_field() {
+fn document_settings_have_defaults_and_take_every_value() {
     let mut settings = DocumentSettings::default();
     assert!(settings.has_cursor);
     assert_eq!(settings.text_overflow, LineOverflow::Wrap);
@@ -16,7 +16,7 @@ fn document_settings_can_be_changed_field_by_field() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn markdown_settings_can_be_changed_field_by_field() {
+fn markdown_settings_have_defaults_and_take_every_value() {
     let mut settings = avandar_tui_document::MarkdownSettings::default();
     assert!(!settings.has_link_addresses);
     settings.has_link_addresses = true;

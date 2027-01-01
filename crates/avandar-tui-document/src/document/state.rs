@@ -16,7 +16,7 @@ use super::motion::{
 use super::row::{DocumentCell, DocumentRow};
 use super::settings::DocumentSettings;
 use super::source::DocumentPosition;
-use crate::row_window::RowWindow;
+use crate::row_window::{RowWindow, rows_moved};
 
 #[cfg(test)]
 mod tests;
@@ -38,8 +38,9 @@ pub struct DocumentState {
     layout_key: Option<(u16, Theme)>,
     /// Whether the scroll position has yet to follow a motion.
     is_reveal_due: bool,
-    /// Whether that motion moved the cursor, which brings the borders next to
-    /// its row along.
+    /// Whether the next reveal brings the borders next to the cursor's row
+    /// along: after a cursor motion, or when the cursor is found outside the
+    /// view.
     is_border_reveal_due: bool,
     #[cfg(test)]
     num_layouts: usize,
@@ -145,12 +146,8 @@ impl DocumentState {
     }
 
     fn move_cursor(&mut self, motion: DocumentMotion) {
-        use DocumentMotion::{Down, Left, Right, Up, WordBack, WordForward};
         // A count of 0 must not bring a scrolled view back to the cursor.
-        if matches!(
-            motion,
-            Up(0) | Down(0) | Left(0) | Right(0) | WordForward(0) | WordBack(0)
-        ) {
+        if motion.is_by_zero() {
             return;
         }
         self.cursor = self.cursor_space().land(self.cursor, motion);
@@ -284,20 +281,20 @@ impl DocumentState {
     fn scroll_with(&mut self, motion: DocumentMotion) -> DocumentOutcome {
         let height = self.window.size().height;
         let rows = match motion {
-            DocumentMotion::Up(count) => -i32::from(count),
-            DocumentMotion::Down(count) => i32::from(count),
+            DocumentMotion::Up(num_rows) => -i32::from(num_rows),
+            DocumentMotion::Down(num_rows) => i32::from(num_rows),
             DocumentMotion::HalfPageUp => -i32::from(half_page(height)),
             DocumentMotion::HalfPageDown => i32::from(half_page(height)),
             DocumentMotion::PageUp => -i32::from(height),
             DocumentMotion::PageDown => i32::from(height),
             DocumentMotion::Start => i32::MIN,
             DocumentMotion::End => i32::MAX,
-            DocumentMotion::Left(count) => {
-                self.window.scroll_sideways(-i32::from(count));
+            DocumentMotion::Left(num_columns) => {
+                self.window.scroll_sideways(-i32::from(num_columns));
                 0
             }
-            DocumentMotion::Right(count) => {
-                self.window.scroll_sideways(i32::from(count));
+            DocumentMotion::Right(num_columns) => {
+                self.window.scroll_sideways(i32::from(num_columns));
                 0
             }
             DocumentMotion::WordForward(_)
@@ -319,16 +316,14 @@ impl DocumentState {
         if self.is_reveal_due && has_cells {
             self.settle(size, true);
         }
-        let before = self.window.first().row;
+        let first_row_before = self.window.first().row;
         if self.window.scroll_by(rows) != 0 && self.settings.has_cursor {
             let first = self.window.first().row;
             let end = first + usize::from(size.height);
             self.cursor = self.cursor_space().carry_into(self.cursor, first, end);
             self.settle(size, false);
         }
-        let first = self.window.first().row;
-        let distance = i32::try_from(first.abs_diff(before)).unwrap_or(i32::MAX);
-        if first < before { -distance } else { distance }
+        rows_moved(first_row_before, self.window.first().row)
     }
 
     /// Shows the first row, from its first column, with the cursor on it.

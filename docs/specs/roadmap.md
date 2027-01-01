@@ -1150,7 +1150,7 @@ which these day summaries do not use.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `m9a-document-view` | A survey of ratatui viewer and editor crates, recorded with the choice it leads to. Then the crate with `markdown` and `document`, copying from the source. | The survey is the first task and may change the buffer, cursor and settings contracts before any code. Not in the umbrella yet. | `m4-style`, `m4-style-corrections` |
+| `m9a-document-view` | A survey of ratatui viewer and editor crates, recorded with the choice it leads to. Then the crate with `markdown` and `document`, copying from the source. | The [survey](avandar-tui-document.md#survey-result) came first and took no crate, so the buffer, view and cursor are the crate's own. Not in the umbrella yet. | `m4-style`, `m4-style-corrections` |
 | `m9a-document-open` | `log`, `target` and `open`, the umbrella’s `document` with `widgets` for the theme | Read-only, which is a complete capability | `m9a-document-view` |
 | `m9a-dif-documents` | dif's markdown, guide view and opener, and copying from them | dif keeps reading its files itself | `m9a-document-open`, `m10-widget-lab`, `m8-dif-agent` |
 | `m9a-huckleberry-pager` | The pager is `document` without a cursor. Hosted frames, output, notices and summaries travel as ratatui lines. | Old ANSI producers are converted at one boundary | `m9a-document-open`, `m6-huckleberry-tasks` |
@@ -1415,6 +1415,9 @@ macOS and Linux: raw mode holds, and text outside ASCII is whole, while drawing
 goes to `CONOUT$`, and text another thread prints during a frame leaves nothing
 behind after the next repaint.
 
+The viewer and editor survey of `m9a-document-view` is recorded in the
+[document spec](avandar-tui-document.md#survey-result): no crate was taken.
+
 Designs that a measurement can still change. Each is the first task of its
 slice, so a surprise arrives before the code that depends on it. A proof has a
 criterion. If the first design misses it, the slice changes the design and
@@ -1435,5 +1438,4 @@ behavior works.
 | Each reference adapter's flags and keys | `m8-agent-core` | Every cell of the adapter tables was read from that agent's current version |
 | A `.cmd` agent gets every argument, and a prompt arrives whole on Windows | `m8-agent-control` | The agent spec's points for each |
 | Explorer selects the file it is told to reveal | `m9a-document-open` | Shown on the hosted Windows runner, or revealing on Windows is held |
-| Which viewer or editor crate fits, if any | `m9a-document-view` | The choice and its reasons are recorded, and the document spec and M9.b's plan match it |
 | The clean build cost of `style` for a charts-only app | `m12-form` | It is measured. If it is a real cost, `style` becomes its own crate, re-exported at the same path. |

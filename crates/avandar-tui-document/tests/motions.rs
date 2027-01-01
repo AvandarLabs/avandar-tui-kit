@@ -7,7 +7,7 @@ use avandar_tui_document::MarkdownSettings;
 use avandar_tui_document::{Document, DocumentMotion, DocumentOutcome, DocumentState};
 #[cfg(feature = "markdown")]
 use common::cell;
-use common::{create_view, dark_theme, position};
+use common::{create_view, dark_theme, position, press};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
 
@@ -27,7 +27,7 @@ fn land(motions: &[DocumentMotion]) -> (usize, u32) {
 }
 
 #[test]
-fn rows_and_characters() {
+fn row_and_character_motions_stop_at_the_ends() {
     use DocumentMotion::{Down, Left, Right, Up};
     assert_eq!(land(&[Down(1)]), (1, 0));
     assert_eq!(land(&[Down(3)]), (3, 0));
@@ -94,7 +94,7 @@ fn a_word_starts_after_whitespace_only() {
 }
 
 #[test]
-fn pages_and_ends() {
+fn page_row_and_document_motions_land_on_their_cells() {
     use DocumentMotion::{
         Down, End, HalfPageDown, HalfPageUp, PageDown, PageUp, Right, RowEnd, RowStart, Start,
     };
@@ -134,10 +134,6 @@ fn a_page_is_the_hosts_own_height_without_drawing() {
         cursor_after(&mut state, &[DocumentMotion::PageDown]),
         (7, 0)
     );
-}
-
-fn press(state: &mut DocumentState, code: KeyCode, modifiers: KeyModifiers) -> DocumentOutcome {
-    state.handle_key(&KeyEvent::new(code, modifiers))
 }
 
 #[test]

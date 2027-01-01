@@ -22,8 +22,9 @@ pub use source::DocumentPosition;
 pub use state::DocumentState;
 pub use view::DocumentView;
 
-use layout::{LayoutRules, lay_out_line, to_natural_lines};
+use layout::{LayoutRules, lay_out_line, logical_line_to_natural_lines};
 use logical_line::LogicalLine;
+use source::split_lines;
 
 /// What a view shows. It has no cursor and no scroll position: those belong
 /// to [`DocumentState`]. `Debug` shows counts and no text.
@@ -40,22 +41,9 @@ impl Document {
     /// carriage returns all end a line.
     pub fn from_text(text: impl Into<String>) -> Self {
         let source = text.into();
-        let mut lines = Vec::new();
-        let mut line_starts = Vec::new();
-        let mut start = 0;
-        while start < source.len() {
-            let rest = &source[start..];
-            let length = rest.find(['\n', '\r']).unwrap_or(rest.len());
-            let ending = &rest[length..];
-            let ending_length = if ending.starts_with("\r\n") {
-                2
-            } else {
-                ending.len().min(1)
-            };
-            lines.push(LogicalLine::from_plain_text(&rest[..length]));
-            line_starts.push(start);
-            start += length + ending_length;
-        }
+        let (line_starts, lines) = split_lines(&source)
+            .map(|(start, line)| (start, LogicalLine::from_plain_text(line)))
+            .unzip::<_, _, Vec<_>, Vec<_>>();
         Self {
             source: Some(source),
             lines,
@@ -111,7 +99,7 @@ impl Document {
             WidthLimit::Natural => {
                 let lines = self.lines.iter();
                 return lines
-                    .flat_map(|line| to_natural_lines(line, theme))
+                    .flat_map(|line| logical_line_to_natural_lines(line, theme))
                     .collect();
             }
             WidthLimit::Cells(width) => width,

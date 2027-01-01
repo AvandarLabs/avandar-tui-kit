@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use avandar_tui_widgets::style::{Role, Theme};
+use avandar_tui_widgets::style::{Palette, Role, Theme};
 use ratatui::layout::Alignment;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -68,6 +68,11 @@ impl PieceStyle {
         self.role
             .map_or_else(Style::default, |role| theme.style(role))
             .patch(self.style)
+    }
+
+    /// Whether the piece is marked as code with backticks in `theme`.
+    pub fn has_backticks(self, theme: &Theme) -> bool {
+        self.is_code && theme.palette() == Palette::NoColor
     }
 }
 

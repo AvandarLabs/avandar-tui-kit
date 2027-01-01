@@ -26,7 +26,7 @@ A tab inside a Markdown cell gets one space. Found while building slice `m9a-doc
 
 `"|cc|\n|-|\n|a\tb|"` at width 20 produced `"│ a b │"`. Column 3 mapped to byte `1..2` and column 4 already to `2..3`. `"| a | b |\n|-|-|\n|a\tb|c|"` at width 8 produced `"a: a b"` in the stack. Readers and hit tests both lose two spaces. The logical source still contains the tab.
 
-Use the same four-cell tab expansion and byte map as normal text for measuring and drawing actual cell content. Exclude synthetic labels, borders and intercell separators. Assert `"│ a   b │"` and `"a: a   b"` for those fixtures with every tab space mapping to `1..2`. Include `&#9;` as well as a literal tab. `tests/markdown_tables.rs:331-337` only checks equal grid widths.
+Use the same four-cell tab expansion and byte map as normal text for measuring and drawing actual cell content. Exclude synthetic labels, borders and intercell separators. Assert `"│ a   b │"` and `"a: a   b"` for those fixtures with every tab space mapping to `1..2`. Include `&#9;` as well as a literal tab. `tests/markdown_tables/main.rs:188-195` only checks equal grid widths.
 
 ## Acceptance criteria
 

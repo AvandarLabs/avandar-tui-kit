@@ -10,7 +10,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::document::row::to_columns;
+use crate::document::row::num_cells_to_columns;
 use crate::document::{DocumentCell, DocumentPosition, DocumentRow};
 
 /// The rows of the last layout, and which of them are in view.
@@ -86,8 +86,7 @@ impl RowWindow {
         self.size = size;
         self.first.row = self.wanted_row.min(self.last_first_row());
         if size.width > 0 && size.height > 0 {
-            let last_column = self.widest_row.saturating_sub(u32::from(size.width));
-            self.first.column = self.first.column.min(last_column);
+            self.first.column = self.first.column.min(self.last_first_column());
             if self.is_replaced {
                 self.wanted_row = self.first.row;
                 self.anchor = self.anchor_of(self.first.row);
@@ -103,16 +102,15 @@ impl RowWindow {
         if rows == 0 {
             return 0;
         }
-        let before = self.first.row;
+        let first_row_before = self.first.row;
         let distance = usize::try_from(rows.unsigned_abs()).unwrap_or(usize::MAX);
         let row = if rows < 0 {
-            before.saturating_sub(distance)
+            first_row_before.saturating_sub(distance)
         } else {
-            before.saturating_add(distance)
+            first_row_before.saturating_add(distance)
         };
         self.scroll_to_row(row.min(self.last_first_row()));
-        let moved = i32::try_from(self.first.row.abs_diff(before)).unwrap_or(i32::MAX);
-        if rows < 0 { -moved } else { moved }
+        rows_moved(first_row_before, self.first.row)
     }
 
     /// Scrolls sideways by `columns` cells, up to the widest row.
@@ -120,9 +118,8 @@ impl RowWindow {
         if self.rows.is_empty() {
             return;
         }
-        let last_column = self.widest_row.saturating_sub(u32::from(self.size.width));
         let column = self.first.column.saturating_add_signed(columns);
-        self.first.column = column.min(last_column);
+        self.first.column = column.min(self.last_first_column());
     }
 
     /// Puts `row` at the top. Without rows the place is kept as it is.
@@ -147,6 +144,11 @@ impl RowWindow {
         self.rows
             .len()
             .saturating_sub(usize::from(self.size.height))
+    }
+
+    /// The first column in view when the widest row ends at the right edge.
+    fn last_first_column(&self) -> u32 {
+        self.widest_row.saturating_sub(u32::from(self.size.width))
     }
 
     /// Brings `row` into view by the smallest distance.
@@ -275,11 +277,23 @@ impl RowWindow {
         // is found by its place among them.
         let end = line_rows.partition_point(|row| row.source_range().start <= offset);
         let last = end.saturating_sub(1);
-        let num_in = anchor.num_alike_above.map_or(last, |num_alike_above| {
+        let row_in_line = anchor.num_alike_above.map_or(last, |num_alike_above| {
             let first = line_rows.partition_point(|row| row.source_range().start < offset);
             last.min(first + num_alike_above)
         });
-        rows.start + num_in
+        rows.start + row_in_line
+    }
+}
+
+/// The rows from `first_row_before` to `first_row_after`, negative toward the
+/// start. It is what a scroll returns.
+pub fn rows_moved(first_row_before: usize, first_row_after: usize) -> i32 {
+    let distance = first_row_after.abs_diff(first_row_before);
+    let distance = i32::try_from(distance).unwrap_or(i32::MAX);
+    if first_row_after < first_row_before {
+        -distance
+    } else {
+        distance
     }
 }
 
@@ -329,7 +343,7 @@ fn cut_span<'a>(
     let mut content = String::new();
     for cluster in clusters {
         let start = *column;
-        *column += to_columns(cell_width(cluster));
+        *column += num_cells_to_columns(cell_width(cluster));
         if start >= view.start && *column <= view.end {
             content.push_str(cluster);
         } else {

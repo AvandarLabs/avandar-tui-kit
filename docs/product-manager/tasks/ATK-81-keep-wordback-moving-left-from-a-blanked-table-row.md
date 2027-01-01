@@ -34,7 +34,7 @@ Caution: starting `WordBack` from the shown place moves forward when a document 
 
 ### Pointers (as of 2027-01-01)
 
-- `crates/avandar-tui-document/src/document/motion.rs`, `CursorSpace::land_on_earlier_word`. Related word motion fix: commit b87df05. Slice `m9a-document-open` touches the same crate.
+- `crates/avandar-tui-document/src/document/motion/cursor.rs`, `CursorSpace::land_on_earlier_word`. Related word motion fix: commit b87df05. Slice `m9a-document-open` touches the same crate.
 
 ### Log
 

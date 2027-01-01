@@ -567,6 +567,9 @@ editing share `command::motion` where it fits.
 **Revisit when.** M9.a's ecosystem survey finds an upstream crate whose buffer
 model changes the split between the read-only and editable paths.
 
+**Since then.** The survey ran and took no crate: see
+[the document crate's own buffer](#the-document-crate-shows-and-edits-text-with-its-own-buffer).
+
 ## Published READMEs and crate docs are upfront about wrappers and never leak personal workflows
 
 **Decision.** Every published README and rustdoc crate header states plainly

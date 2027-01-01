@@ -64,6 +64,29 @@ impl Document {
     }
 }
 
+/// Each line of `text` without its ending, with the byte it starts at. Line
+/// feeds, carriage returns with a line feed, and lone carriage returns all end
+/// a line. Plain text and markdown code blocks are split with it.
+pub fn split_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        if start >= text.len() {
+            return None;
+        }
+        let rest = &text[start..];
+        let length = rest.find(['\n', '\r']).unwrap_or(rest.len());
+        let ending = &rest[length..];
+        let ending_length = if ending.starts_with("\r\n") {
+            2
+        } else {
+            ending.len().min(1)
+        };
+        let line_start = start;
+        start += length + ending_length;
+        Some((line_start, &rest[..length]))
+    })
+}
+
 /// `range` with whole clusters at both ends. `None` when nothing is in it.
 pub fn snap_range(
     lines: &[LogicalLine],
@@ -116,8 +139,10 @@ pub fn clamp_position(
     }
 }
 
-/// Round a selection endpoint outwards in its original line. It looks only
-/// around the offset, so a long line costs no more than a short one.
+/// Rounds an offset of a line to a grapheme boundary, for a cursor or a
+/// selection end: forward to the cluster's end when `is_end`, back to its
+/// start otherwise. It looks only around the offset, so a long line costs no
+/// more than a short one.
 pub fn snap_offset(text: &str, offset: usize, is_end: bool) -> usize {
     if offset >= text.len() {
         return text.len();
@@ -132,14 +157,14 @@ pub fn snap_offset(text: &str, offset: usize, is_end: bool) -> usize {
     let start = if cursor_at(boundary).is_boundary(text, 0) == Ok(true) {
         boundary
     } else {
-        let previous = cursor_at(boundary).prev_boundary(text, 0);
-        previous.ok().flatten().unwrap_or(0)
+        let previous_boundary = cursor_at(boundary).prev_boundary(text, 0);
+        previous_boundary.ok().flatten().unwrap_or(0)
     };
     if !is_end || offset == start {
         return start;
     }
-    let following = cursor_at(start).next_boundary(text, 0);
-    following.ok().flatten().unwrap_or(text.len())
+    let following_boundary = cursor_at(start).next_boundary(text, 0);
+    following_boundary.ok().flatten().unwrap_or(text.len())
 }
 
 /// Where each word of `text` starts: at a character that follows whitespace

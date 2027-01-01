@@ -245,7 +245,7 @@ fn a_cut_table_cell_copies_whole() {
 }
 
 #[test]
-fn a_table_copies_the_same_in_every_form() {
+fn a_grid_table_copies_the_same_at_every_width() {
     let table = "| File | Status |\n| --- | --- |\n| a.rs | is done |\n| b.rs | |";
     for width in 9..40 {
         let mut state = markdown(table, width);

@@ -210,7 +210,9 @@ Modules are private. The crate root re-exports every public item, as
 | `document/row.rs` | `DocumentRow`, and the map from its cells to the line's text |
 | `document/source.rs` | `DocumentPosition`, `line_text`, `source_text` |
 | `document/state.rs` | `DocumentState`: content, cursor, scroll |
-| `document/motion.rs` | `DocumentMotion`, the default keys, where a motion lands |
+| `document/motion/mod.rs` | Re-exports of the two below |
+| `document/motion/keys.rs` | `DocumentMotion`, `DocumentOutcome`, the default keys |
+| `document/motion/cursor.rs` | Where a motion lands, and the cell the cursor is drawn on |
 | `document/settings.rs` | `DocumentSettings`, `LineOverflow` |
 | `document/view.rs` | `DocumentView` |
 | `markdown/mod.rs` | `MarkdownSettings`, `markdown_to_lines` |

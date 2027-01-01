@@ -110,8 +110,8 @@ impl Table {
     fn column_widths(&self, available: u16) -> Option<Vec<u16>> {
         let num_columns = u16::try_from(self.alignments.len()).unwrap_or(u16::MAX);
         // A border and two blanks for each column, and the last border.
-        let added = num_columns.saturating_mul(3).saturating_add(1);
-        let available = available.checked_sub(added)?;
+        let num_frame_cells = num_columns.saturating_mul(3).saturating_add(1);
+        let available = available.checked_sub(num_frame_cells)?;
         if available < num_columns {
             return None;
         }
@@ -125,12 +125,11 @@ impl Table {
 
 impl TableRowLayout<'_> {
     fn prefix_cells(&self) -> u16 {
-        let mut builder = RowBuilder::default();
-        push_prefix(&mut builder, self.line, true, self.row_width, self.theme);
+        let builder = self.create_row_builder(true);
         u16::try_from(builder.num_cells()).unwrap_or(u16::MAX)
     }
 
-    fn start_row(&self, is_first_row: bool) -> RowBuilder {
+    fn create_row_builder(&self, is_first_row: bool) -> RowBuilder {
         let mut builder = RowBuilder::default();
         push_prefix(
             &mut builder,
@@ -179,7 +178,7 @@ impl TableRowLayout<'_> {
             .iter()
             .map(|width| HORIZONTAL_LINE.repeat(usize::from(*width) + 2))
             .collect();
-        let mut builder = self.start_row(offset == 0 && is_wrapped);
+        let mut builder = self.create_row_builder(offset == 0 && is_wrapped);
         builder.push_added(
             format!("{left}{}{right}", columns.join(joint)),
             self.theme.style(Role::Muted),
@@ -196,24 +195,24 @@ impl TableRowLayout<'_> {
 
     fn lay_out_cells(&self, widths: &[u16], is_first_row: bool) -> RowBuilder {
         let border = self.theme.style(Role::Muted);
-        let mut builder = self.start_row(is_first_row);
+        let mut builder = self.create_row_builder(is_first_row);
         builder.push_added(SIDE, border);
         let columns = widths.iter().zip(&self.row.table.alignments);
         for (column, (width, alignment)) in columns.enumerate() {
             let cell = self.row.cells.get(column);
             let num_cells = cell.map_or(0, |cell| self.cell_cells(cell, *width));
             let num_blanks = width.saturating_sub(num_cells);
-            let num_left = match alignment {
+            let num_left_blanks = match alignment {
                 Alignment::Right => num_blanks,
                 Alignment::Center => num_blanks / 2,
                 Alignment::Left => 0,
             };
-            builder.push_added(" ".repeat(usize::from(num_left) + 1), Style::new());
+            builder.push_added(" ".repeat(usize::from(num_left_blanks) + 1), Style::new());
             if let Some(cell) = cell {
                 self.push_cell(&mut builder, cell, *width);
             }
-            let num_right = usize::from(num_blanks - num_left) + 1;
-            builder.push_added(" ".repeat(num_right), Style::new());
+            let num_right_blanks = usize::from(num_blanks - num_left_blanks) + 1;
+            builder.push_added(" ".repeat(num_right_blanks), Style::new());
             builder.push_added(SIDE, border);
         }
         builder
@@ -274,7 +273,7 @@ impl TableRowLayout<'_> {
         }
         let mut rows = Vec::new();
         if self.row.index > 1 {
-            rows.push(self.start_row(true).build(RowPlace {
+            rows.push(self.create_row_builder(true).build(RowPlace {
                 document_line: self.document_line,
                 is_wrapped: true,
                 is_border: true,
@@ -292,11 +291,11 @@ impl TableRowLayout<'_> {
                 prepared.push_added(&format!("{label}: "), heading);
                 prepared.push_copied(text, cell.start, Style::new());
             }
-            let following = self.row.cells.get(column + 1);
+            let following_cell = self.row.cells.get(column + 1);
             let part = LinePart {
                 range: cell.clone(),
-                next_start: following.map_or(self.line.text.len(), |cell| cell.start),
-                is_last: following.is_none(),
+                next_start: following_cell.map_or(self.line.text.len(), |cell| cell.start),
+                is_last: following_cell.is_none(),
                 is_border: cell.is_empty(),
             };
             let wrapped_line = WrappedLine {

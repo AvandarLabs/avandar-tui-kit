@@ -1,86 +1,12 @@
-//! Moving in a document: the motions, the default keys, and where a motion
-//! puts the cursor.
+//! Where a motion puts the cursor, and the cell it is drawn on.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
 
-use super::Document;
-use super::row::{DocumentCell, DocumentRow};
-use super::source::{DocumentPosition, last_character_start, snap_offset, word_starts};
+use super::keys::{DocumentMotion, half_page};
+use crate::document::Document;
+use crate::document::row::{DocumentCell, DocumentRow};
+use crate::document::source::{DocumentPosition, last_character_start, snap_offset, word_starts};
 use crate::row_window::rows_of_line;
-
-/// A movement in a document. Counts of 0 move nothing.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DocumentMotion {
-    /// Toward the start by rows.
-    Up(u16),
-    /// Toward the end by rows.
-    Down(u16),
-    /// Left by characters, or by cells when there is no cursor.
-    Left(u16),
-    /// Right by characters, or by cells when there is no cursor.
-    Right(u16),
-    /// To the start of a later word.
-    WordForward(u16),
-    /// To the start of an earlier word.
-    WordBack(u16),
-    /// Up by half the view, at least one row.
-    HalfPageUp,
-    /// Down by half the view, at least one row.
-    HalfPageDown,
-    /// Up by the view's height.
-    PageUp,
-    /// Down by the view's height.
-    PageDown,
-    /// To the first character of the first row. Without a cursor it scrolls
-    /// there by rows and keeps the sideways offset.
-    Start,
-    /// To the first character of the last row. Without a cursor it scrolls
-    /// there by rows and keeps the sideways offset.
-    End,
-    /// To the first character of the row.
-    RowStart,
-    /// To the last character of the row.
-    RowEnd,
-}
-
-/// What a document did with a key, a motion or a paste.
-#[non_exhaustive]
-#[must_use]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DocumentOutcome {
-    /// Not for this view. The app handles it.
-    Ignored,
-    /// Handled. There is nothing for the app to do.
-    Consumed,
-}
-
-/// The motion of a key by default. Letters are left to the app.
-pub fn motion_from_key(key: &KeyEvent, has_cursor: bool) -> Option<DocumentMotion> {
-    if key.kind == KeyEventKind::Release {
-        return None;
-    }
-    let motion = match (key.modifiers, key.code) {
-        (KeyModifiers::NONE, KeyCode::Up) => DocumentMotion::Up(1),
-        (KeyModifiers::NONE, KeyCode::Down) => DocumentMotion::Down(1),
-        (KeyModifiers::NONE, KeyCode::Left) if has_cursor => DocumentMotion::Left(1),
-        (KeyModifiers::NONE, KeyCode::Right) if has_cursor => DocumentMotion::Right(1),
-        (KeyModifiers::NONE, KeyCode::PageUp) => DocumentMotion::PageUp,
-        (KeyModifiers::NONE, KeyCode::PageDown) => DocumentMotion::PageDown,
-        (KeyModifiers::NONE, KeyCode::Home) if has_cursor => DocumentMotion::RowStart,
-        (KeyModifiers::NONE, KeyCode::End) if has_cursor => DocumentMotion::RowEnd,
-        (KeyModifiers::NONE | KeyModifiers::CONTROL, KeyCode::Home) => DocumentMotion::Start,
-        (KeyModifiers::NONE | KeyModifiers::CONTROL, KeyCode::End) => DocumentMotion::End,
-        _ => return None,
-    };
-    Some(motion)
-}
-
-/// Half a page of `height` rows, at least one.
-pub const fn half_page(height: u16) -> u16 {
-    if height < 2 { 1 } else { height / 2 }
-}
 
 /// A cursor, and the column it goes back to after a shorter row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -118,20 +44,19 @@ impl CursorSpace<'_> {
         let height = self.size.height;
         let page = |rows, direction| self.land_on_page(cursor, cell, rows, direction);
         match motion {
-            DocumentMotion::Up(0)
-            | DocumentMotion::Down(0)
-            | DocumentMotion::Left(0)
-            | DocumentMotion::Right(0) => cursor,
-            DocumentMotion::Up(count) => self.land_on_row(cursor, cell, count, Direction::Up),
-            DocumentMotion::Down(count) => self.land_on_row(cursor, cell, count, Direction::Down),
+            _ if motion.is_by_zero() => cursor,
+            DocumentMotion::Up(num_rows) => self.land_on_row(cursor, cell, num_rows, Direction::Up),
+            DocumentMotion::Down(num_rows) => {
+                self.land_on_row(cursor, cell, num_rows, Direction::Down)
+            }
             DocumentMotion::HalfPageUp => page(half_page(height), Direction::Up),
             DocumentMotion::HalfPageDown => page(half_page(height), Direction::Down),
             DocumentMotion::PageUp => page(height, Direction::Up),
             DocumentMotion::PageDown => page(height, Direction::Down),
-            DocumentMotion::Left(count) => self.land_left(cursor, cell, count),
-            DocumentMotion::Right(count) => self.land_right(cursor, cell, count),
-            DocumentMotion::WordForward(count) => self.land_on_later_word(cursor, count),
-            DocumentMotion::WordBack(count) => self.land_on_earlier_word(cursor, count),
+            DocumentMotion::Left(num_characters) => self.land_left(cursor, cell, num_characters),
+            DocumentMotion::Right(num_characters) => self.land_right(cursor, cell, num_characters),
+            DocumentMotion::WordForward(num_words) => self.land_on_later_word(cursor, num_words),
+            DocumentMotion::WordBack(num_words) => self.land_on_earlier_word(cursor, num_words),
             DocumentMotion::Start => self.land_near(0, Direction::Down, 0),
             DocumentMotion::End => self.land_near(self.rows.len() - 1, Direction::Up, 0),
             DocumentMotion::RowStart => self.land_in_row(cell.row, 0, Direction::Down),
@@ -156,21 +81,25 @@ impl CursorSpace<'_> {
         keep_column(self.land_near(row, direction, column), column)
     }
 
-    /// `count` rows on, not counting borders.
+    /// `num_rows` rows on, not counting borders.
     fn land_on_row(
         self,
         cursor: Cursor,
         cell: DocumentCell,
-        count: u16,
+        num_rows: u16,
         direction: Direction,
     ) -> Cursor {
         let is_text_row = |row: &usize| !self.rows[*row].is_border();
-        let count = usize::from(count);
+        let num_rows = usize::from(num_rows);
         let row = match direction {
-            Direction::Up => (0..cell.row).rev().filter(is_text_row).take(count).last(),
+            Direction::Up => (0..cell.row)
+                .rev()
+                .filter(is_text_row)
+                .take(num_rows)
+                .last(),
             Direction::Down => (cell.row + 1..self.rows.len())
                 .filter(is_text_row)
-                .take(count)
+                .take(num_rows)
                 .last(),
         };
         let column = cursor.chosen_column.unwrap_or(cell.column);
@@ -207,16 +136,16 @@ impl CursorSpace<'_> {
 
     /// Cell ranges can end inside an original grapheme. Only the reader's
     /// position is rounded here. The row's source map stays exact.
-    fn at_source(self, row: &DocumentRow, offset: usize, forward: bool) -> Cursor {
-        create_cursor(row, self.round(row, offset, forward))
+    fn at_source(self, row: &DocumentRow, offset: usize, is_forward: bool) -> Cursor {
+        create_cursor(row, self.round_offset(row, offset, is_forward))
     }
 
-    fn round(self, row: &DocumentRow, offset: usize, forward: bool) -> usize {
+    fn round_offset(self, row: &DocumentRow, offset: usize, is_forward: bool) -> usize {
         let text = self
             .document
             .line_text(row.document_line())
             .unwrap_or_default();
-        snap_offset(text, offset, forward)
+        snap_offset(text, offset, is_forward)
     }
 
     /// The place for a drawn `offset` of `row`: rounded back, or forward when
@@ -224,13 +153,18 @@ impl CursorSpace<'_> {
     /// passed in `direction`.
     fn within_row(self, row: &DocumentRow, offset: usize, direction: Direction) -> Cursor {
         let source = row.source_range();
-        let back = self.round(row, offset, false);
-        if back >= source.start {
-            return create_cursor(row, back);
+        let offset_before = self.round_offset(row, offset, false);
+        if offset_before >= source.start {
+            return create_cursor(row, offset_before);
         }
-        let ahead = self.round(row, offset, true);
-        let is_passed_upward = ahead >= source.end && direction == Direction::Up;
-        create_cursor(row, if is_passed_upward { back } else { ahead })
+        let offset_after = self.round_offset(row, offset, true);
+        let is_passed_upward = offset_after >= source.end && direction == Direction::Up;
+        let landed = if is_passed_upward {
+            offset_before
+        } else {
+            offset_after
+        };
+        create_cursor(row, landed)
     }
 
     /// The character of `row` at `column`, or the nearest one.
@@ -241,33 +175,35 @@ impl CursorSpace<'_> {
         self.within_row(row, offset, direction)
     }
 
-    fn land_left(self, cursor: Cursor, cell: DocumentCell, count: u16) -> Cursor {
+    fn land_left(self, cursor: Cursor, cell: DocumentCell, num_characters: u16) -> Cursor {
         let row = &self.rows[cell.row];
         let starts: Vec<usize> = row
             .drawn_text()
             .take_while(|drawn| drawn.column < cell.column)
             .map(|drawn| drawn.source.start)
             .collect();
-        let index = starts.len().saturating_sub(usize::from(count));
+        let index = starts.len().saturating_sub(usize::from(num_characters));
         starts
             .get(index)
             .map_or_else(|| stay(cursor), |start| self.at_source(row, *start, false))
     }
 
-    fn land_right(self, cursor: Cursor, cell: DocumentCell, count: u16) -> Cursor {
+    fn land_right(self, cursor: Cursor, cell: DocumentCell, num_characters: u16) -> Cursor {
         let row = &self.rows[cell.row];
-        let mut num_left = count;
-        let mut landed = None;
-        for drawn in row.drawn_text().filter(|drawn| drawn.column > cell.column) {
-            landed = Some(drawn.source.start);
-            num_left -= 1;
-            if num_left == 0 {
-                break;
-            }
-        }
-        if num_left > 0 && self.has_place_after(row) {
-            landed = Some(row.next_start());
-        }
+        let num_characters = usize::from(num_characters);
+        let (num_moved, last_start) = row
+            .drawn_text()
+            .filter(|drawn| drawn.column > cell.column)
+            .take(num_characters)
+            .fold((0, None), |(num_moved, _), drawn| {
+                (num_moved + 1, Some(drawn.source.start))
+            });
+        let is_past_the_row = num_moved < num_characters && self.has_place_after(row);
+        let landed = if is_past_the_row {
+            Some(row.next_start())
+        } else {
+            last_start
+        };
         landed.map_or_else(|| stay(cursor), |offset| self.at_source(row, offset, true))
     }
 
@@ -277,8 +213,8 @@ impl CursorSpace<'_> {
         !row.is_wrapped() && row.ends_with_text() && row.num_cells() != u32::from(self.size.width)
     }
 
-    fn land_on_later_word(self, cursor: Cursor, count: u16) -> Cursor {
-        let Some(index) = usize::from(count).checked_sub(1) else {
+    fn land_on_later_word(self, cursor: Cursor, num_words: u16) -> Cursor {
+        let Some(index) = usize::from(num_words).checked_sub(1) else {
             return cursor;
         };
         let from = self.shown_place(cursor.position);
@@ -291,8 +227,8 @@ impl CursorSpace<'_> {
         move_to(cursor, word.unwrap_or_else(end))
     }
 
-    fn land_on_earlier_word(self, cursor: Cursor, count: u16) -> Cursor {
-        let Some(index) = usize::from(count).checked_sub(1) else {
+    fn land_on_earlier_word(self, cursor: Cursor, num_words: u16) -> Cursor {
+        let Some(index) = usize::from(num_words).checked_sub(1) else {
             return cursor;
         };
         let from = cursor.position;
@@ -373,16 +309,11 @@ pub fn cursor_cell(
     width: u16,
 ) -> Option<DocumentCell> {
     let line_rows = rows_of_line(rows, position.line);
-    let mut found = None;
-    for index in line_rows.clone() {
-        if rows[index].is_border() {
-            continue;
-        }
-        found = Some(index);
-        if position.offset < rows[index].source_range().end {
-            break;
-        }
-    }
+    let mut text_rows = line_rows.clone().filter(|index| !rows[*index].is_border());
+    let found = text_rows
+        .clone()
+        .find(|index| position.offset < rows[*index].source_range().end)
+        .or_else(|| text_rows.next_back());
     // Another line's row stands in, where an offset of this line says nothing.
     let (row, offset) = match found {
         Some(row) => (row, position.offset),

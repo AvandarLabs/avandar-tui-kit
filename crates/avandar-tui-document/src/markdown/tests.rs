@@ -18,7 +18,7 @@ fn every_glyph_is_one_measured_cell() {
 }
 
 #[test]
-fn levels_past_the_most_drawn_are_drawn_at_the_last() {
+fn levels_past_the_most_drawn_keep_text_and_bounded_prefixes() {
     let most = containers::MAX_DRAWN_LEVELS;
     for opening in ["- ", "> ", "> - "] {
         let markdown = format!("{}a\\\nb\n\nc", opening.repeat(200));

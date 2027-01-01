@@ -28,7 +28,10 @@ impl TableBuilder {
     /// A table with a column for each alignment.
     pub fn new(alignments: Vec<pulldown_cmark::Alignment>) -> Self {
         Self {
-            alignments: alignments.into_iter().map(to_alignment).collect(),
+            alignments: alignments
+                .into_iter()
+                .map(markdown_to_ratatui_alignment)
+                .collect(),
             rows: Vec::new(),
             cell: String::new(),
             row_end: usize::MAX,
@@ -110,7 +113,7 @@ fn build_label(header: &str) -> String {
     format!("{}{CUT}", &label[..end])
 }
 
-const fn to_alignment(alignment: pulldown_cmark::Alignment) -> Alignment {
+const fn markdown_to_ratatui_alignment(alignment: pulldown_cmark::Alignment) -> Alignment {
     match alignment {
         pulldown_cmark::Alignment::Center => Alignment::Center,
         pulldown_cmark::Alignment::Right => Alignment::Right,

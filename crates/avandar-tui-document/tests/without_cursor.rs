@@ -5,13 +5,11 @@ mod common;
 use avandar_tui_document::{
     Document, DocumentMotion, DocumentOutcome, DocumentSettings, DocumentState, LineOverflow,
 };
-use common::{cell, create_view_without_cursor, dark_theme, lines_to_text};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use common::{DIGITS, cell, create_view_without_cursor, dark_theme, lines_to_text, press};
+use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Rect, Size};
 use ratatui::widgets::Widget;
-
-const DIGITS: &str = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9";
 
 #[test]
 fn scrolling_returns_the_rows_moved_and_keeps_the_last_page_full() {
@@ -98,10 +96,6 @@ fn sideways_scrolling_stops_at_the_widest_row() {
         assert_eq!(state.apply(motion), DocumentOutcome::Consumed);
         assert_eq!(state.scroll_offset(), cell(0, column));
     }
-}
-
-fn press(state: &mut DocumentState, code: KeyCode, modifiers: KeyModifiers) -> DocumentOutcome {
-    state.handle_key(&KeyEvent::new(code, modifiers))
 }
 
 #[test]
