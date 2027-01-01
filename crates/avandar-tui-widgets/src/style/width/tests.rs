@@ -48,6 +48,7 @@ fn each_kind_of_cluster_becomes_its_portable_form() {
         ("\u{3B1}\u{314}\u{342}\u{345}", "\u{1F87}"),
         ("\u{438}\u{306}", "\u{439}"),
         ("\u{304B}\u{3099}", "\u{304C}"),
+        ("1\u{FE0F}\u{20E3}", "1\u{20E3}"),
     ] {
         assert_eq!(text_to_portable(source), expected, "{source:?}");
     }
@@ -129,6 +130,18 @@ fn a_split_cluster_takes_the_style_of_its_first_character() {
         line_to_portable(&accent).spans,
         [Span::styled("\u{E9}", first)]
     );
+}
+
+#[test]
+fn what_draws_nothing_at_the_start_gives_no_style_away() {
+    for leading in ["\u{200B}", "\u{FE0F}", "\u{301}"] {
+        let line = Line::from(vec![Span::raw(leading).red(), Span::raw("abc").blue()]);
+        assert_eq!(
+            line_to_portable(&line).spans,
+            [Span::raw("abc").blue()],
+            "{leading:?}"
+        );
+    }
 }
 
 #[test]

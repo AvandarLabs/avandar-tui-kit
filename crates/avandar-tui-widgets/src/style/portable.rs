@@ -24,6 +24,9 @@ pub(super) struct PortableCluster<'a> {
     /// Bytes of the source. Clusters that draw nothing are part of the one
     /// before them, or of the first one.
     pub source: Range<usize>,
+    /// The byte of its first character, whose span gives it its style.
+    /// `source` may start earlier.
+    style_offset: usize,
 }
 
 /// The spans of a line as one text, so a cluster split between spans is whole.
@@ -73,7 +76,7 @@ impl<'a> JoinedLine<'a> {
             push_text(
                 &mut spans,
                 &cluster.text,
-                self.style_at(cluster.source.start),
+                self.style_at(cluster.style_offset),
             );
         }
         spans
@@ -115,6 +118,7 @@ pub(super) fn portable_clusters(text: &str, max_width: usize) -> Vec<PortableClu
             width: cluster_width(&drawn),
             text: drawn,
             source: start..start + cluster.len(),
+            style_offset: start,
         };
         let whole = if is_at_seam {
             join_to_last(&mut clusters, whole)
@@ -145,6 +149,7 @@ fn join_to_last<'a>(
         width: cluster_width(&text),
         text: Cow::Owned(text),
         source: last.source.start..cluster.source.end,
+        style_offset: last.style_offset,
     };
     clusters.pop();
     joined
