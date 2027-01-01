@@ -1,9 +1,12 @@
 # avandar-tui-widgets
 
 Parts for terminal apps built with [ratatui](https://ratatui.rs) and crossterm.
-Today it has one module, `style`: a theme of semantic roles, one way to measure
-text, and wrapping, cutting and copying that give the same result in every
-terminal. More parts are being added.
+It has two modules so far:
+
+- `style`: a theme of semantic roles, one way to measure text, and wrapping,
+  cutting and copying that give the same result in every terminal.
+- `layout`: split panes, tabs, one modal at a time, panel borders, a status line
+  and a banner.
 
 If your app only needs a list, a table or a gauge, use the widgets in ratatui.
 This crate is for the parts around them.
@@ -63,6 +66,43 @@ let copied = &text[rows[0].source_at(7).start..rows[1].source_at(7).end];
 assert_eq!(copied, "\u{2764}\u{FE0F} to  everyone");
 
 assert_eq!(truncate_to_width("quarterly report", 10), "quarterly…");
+```
+
+## The parts of a screen
+
+Each part is a value your app owns. You decide which key does what, call its
+methods, and draw it where you want it.
+
+```rust
+use avandar_tui_widgets::Theme;
+use avandar_tui_widgets::layout::{SplitSettings, SplitState, Tab, TabsState, split_frame};
+use ratatui::Frame;
+use ratatui::layout::Rect;
+
+struct App {
+    theme: Theme,
+    tabs: TabsState<&'static str>,
+    split: SplitState,
+}
+
+fn draw(app: &mut App, frame: &mut Frame) {
+    let areas = split_frame(frame.area(), 1, 1, 3);
+    frame.render_widget(app.tabs.to_widget_mut(&app.theme), areas.header);
+    let panes = app.split.areas(areas.body);
+    draw_pane(frame, panes.primary);
+    draw_pane(frame, panes.secondary);
+}
+
+fn draw_pane(_frame: &mut Frame, _area: Rect) {}
+
+let mut app = App {
+    theme: Theme::from_background(None, false),
+    tabs: TabsState::new(Tab::permanent("main", "Main")),
+    split: SplitState::new(SplitSettings::default().with_primary_percent(40)),
+};
+// Opening a tab does not take the focus from the one the person is in.
+app.tabs.insert(Tab::new("notes", "notes"));
+assert_eq!(app.tabs.active_id(), &"main");
 ```
 
 What each module has, and what is not covered, is in the
