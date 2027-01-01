@@ -132,16 +132,33 @@ is enough. A late list counts like any other. On a busy machine `ps` takes
 seconds, but only members of a group start new ones, so a group that was empty
 once stays empty.
 
+**A `/proc` that hides other users' processes from the app gives no conclusive
+answer**, because a survivor could be one of them. Root is taken to see
+everybody. For other users it depends on the mount:
+
+| `hidepid=` of `/proc` | No conclusive answer for |
+| --- | --- |
+| `ptraceable` | Everybody but root |
+| `invisible` | Everybody but root and the members of one group: the one `gid=` names, or else group 0 |
+| `noaccess` | The same, for as long as a process of another user is listed, such as root's PID 1 |
+
+Linux before 5.8 writes `1` for `noaccess` and `2` for `invisible`. An entry of
+PID 1 that the app can read is proof enough, unless PID 1 belongs to the app's
+own user, as it does in many containers. Then the options of the last mount on
+`/proc` decide, and what they do not tell counts as hidden. Inside a user
+namespace that renumbers groups nobody is known to be in the exempt group,
+because the mount names it by its number outside.
+
 **A budget that runs out is an error**, `CleanupIncomplete`, never a finished
 run. It says what is left and carries what the run came to. The keeper goes on,
 down to once a second, and `kill` starts over with a whole budget. After a drop
 the keeper goes on in the same way, as a reaper nobody waits for.
 
-Some systems never show that list: Linux with `/proc` mounted so that it hides
-other users' processes (`hidepid=2`), and macOS inside a sandbox that may not
-start `/bin/ps`. There every run takes the whole budget and ends as
+Where no answer is ever conclusive, every run takes the whole budget and ends as
 `CleanupIncomplete` with `ProcessesLeft::Unknown`, with its output inside. Each
-one keeps a thread and its ended child until the app exits.
+one keeps a thread and its ended child until the app exits. That is so under a
+`/proc` that hides other users' processes from the app, and on macOS inside a
+sandbox that may not start `/bin/ps`.
 
 A child that should outlive the app is not for this crate. The docs of the
 `process` module show how to start one.

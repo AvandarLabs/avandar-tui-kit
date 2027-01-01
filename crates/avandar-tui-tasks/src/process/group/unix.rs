@@ -129,14 +129,18 @@ fn list_processes() -> Option<Vec<table::Entry>> {
 /// Every process of every user, or `None` when the system would not say.
 #[cfg(not(target_os = "macos"))]
 fn list_processes() -> Option<Vec<table::Entry>> {
-    use std::fs;
+    use std::{fs, os::unix::fs::MetadataExt};
 
-    // This assumes that the first process belongs to another user, root on a
-    // normal system. When its entry is hidden, those of other users are too,
-    // and a survivor could be one of them. In a container run as one other
-    // user the first process may be that user's own, and reading it shows
-    // nothing about the rest.
+    // The first process belongs to root on a normal system. When its entry is
+    // hidden, those of other users are too, and a survivor could be one of
+    // them. In a container it may be the app's own user's. Reading it shows
+    // nothing about the rest then, and the way `/proc` is mounted decides.
     fs::read_to_string("/proc/1/stat").ok()?;
+    let first_owner = fs::metadata("/proc/1").ok()?.uid();
+    let user = rustix::process::geteuid().as_raw();
+    if !table::has_every_user(first_owner, user, hides_nobody) {
+        return None;
+    }
     let mut entries = Vec::new();
     for directory in fs::read_dir("/proc").ok()? {
         let directory = directory.ok()?;
@@ -154,4 +158,21 @@ fn list_processes() -> Option<Vec<table::Entry>> {
         }
     }
     Some(entries)
+}
+
+/// Whether `/proc` is mounted so that the app sees the processes of every user.
+///
+/// What cannot be read is left empty. Without the mounts the answer is no, and
+/// without the groups or their map nobody is exempt.
+#[cfg(not(target_os = "macos"))]
+fn hides_nobody() -> bool {
+    use rustix::process::{Gid, getegid, getgroups};
+
+    // Not every mount point has a name in UTF-8.
+    let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
+    let group_map = std::fs::read_to_string("/proc/self/gid_map").unwrap_or_default();
+    let mut groups = getgroups().unwrap_or_default();
+    groups.push(getegid());
+    let groups: Vec<_> = groups.into_iter().map(Gid::as_raw).collect();
+    table::hides_nobody(&String::from_utf8_lossy(&mounts), &groups, &group_map)
 }
