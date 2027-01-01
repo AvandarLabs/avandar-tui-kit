@@ -24,6 +24,8 @@ Found while building slice `m6-tasks-process` of `avandar-tui-tasks`. Where the 
 
 In a Linux container as a non-root user, 10 runs of `true` leave 1 thread and no ended children with a normal `/proc`, and 11 threads and 10 ended children with `hidepid=2`.
 
+The same happens on Linux when PID 1 belongs to the app's own user and `/proc` hides other users (`hidepid=invisible` or `ptraceable`). Once the slice's repair lands, such runs end `CleanupIncomplete` with `Unknown` instead of reporting success, so they also keep a thread and an ended child each.
+
 No app uses `Process` yet. This must land before the crate is published or slice `m13-brain-background` starts, whichever is first.
 
 Two remedies were considered: tell "the list could not be read" apart from "the list shows something odd", and for a run that was let go collect the child and end the keeper with the result still `Unknown`. Or ask `kill(-group, 0)` after collection, where `ESRCH` means nobody is left. Both give up the child id, which the spec's decision table rejects as the normal path, so the spec needs a decision first.
