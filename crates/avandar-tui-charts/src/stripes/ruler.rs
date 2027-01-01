@@ -7,10 +7,11 @@ use super::{StripeTick, raster::clamp_position};
 use crate::{cells::to_whole_cells, row::to_drawn_text};
 
 /// The labels of `ticks` over a strip of `num_cells` cells, each starting at
-/// the cell that holds its position. A later label covers an earlier one, and
-/// what passes the end of the strip is dropped.
+/// the cell boundary nearest `position`; one that rounds to the end of the
+/// strip is not drawn. A later label covers an earlier one, and what passes the
+/// end of the strip is dropped.
 pub fn build_ruler(ticks: &[StripeTick], num_cells: u16, limit: WidthLimit) -> String {
-    let mut ruler = Ruler::new(num_cells);
+    let mut ruler = Ruler::new(num_cells, limit == WidthLimit::Natural);
     for tick in ticks {
         if let Some(position) = clamp_position(tick.position) {
             let start = to_whole_cells((position * f64::from(num_cells)).round(), num_cells);
@@ -23,12 +24,19 @@ pub fn build_ruler(ticks: &[StripeTick], num_cells: u16, limit: WidthLimit) -> S
 /// The text of every cell. `None` is the second cell of a wide character.
 struct Ruler {
     cells: Vec<Option<String>>,
+    /// Characters that take no cell and have no cell before them. They wait
+    /// for the first cell.
+    leading: String,
+    /// Printed text keeps `leading`; a screen leaves it out.
+    keeps_leading: bool,
 }
 
 impl Ruler {
-    fn new(num_cells: u16) -> Self {
+    fn new(num_cells: u16, keeps_leading: bool) -> Self {
         Self {
             cells: vec![Some(" ".to_owned()); usize::from(num_cells)],
+            leading: String::new(),
+            keeps_leading,
         }
     }
 
@@ -44,7 +52,11 @@ impl Ruler {
                 continue;
             }
             self.clear(column..column + width);
-            self.cells[column] = Some(cluster);
+            let mut text = cluster;
+            if column == 0 {
+                text.insert_str(0, &std::mem::take(&mut self.leading));
+            }
+            self.cells[column] = Some(text);
             self.cells[column + 1..column + width].fill(None);
             column += width;
         }
@@ -55,6 +67,8 @@ impl Ruler {
         let before = self.cells[..column].iter_mut().rev().flatten().next();
         if let Some(text) = before {
             text.push_str(cluster);
+        } else if self.keeps_leading {
+            self.leading.push_str(cluster);
         }
     }
 
@@ -73,7 +87,7 @@ impl Ruler {
     }
 
     fn into_text(self) -> String {
-        self.cells.into_iter().flatten().collect()
+        self.leading + &self.cells.into_iter().flatten().collect::<String>()
     }
 }
 

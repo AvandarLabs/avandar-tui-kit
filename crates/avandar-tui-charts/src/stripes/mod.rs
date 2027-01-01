@@ -81,7 +81,8 @@ impl StripeRow {
     }
 }
 
-/// A label above the strips, starting at the cell that holds `position`.
+/// A label above the strips, starting at the cell boundary nearest `position`;
+/// one that rounds to the end of the strip is not drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StripeTick {
     /// A fraction of the period, from 0.0 to 1.0.

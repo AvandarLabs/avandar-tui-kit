@@ -63,7 +63,7 @@ fn printed_rows_line_up_under_the_ruler() {
 }
 
 #[test]
-fn a_ruler_label_starts_at_the_cell_that_holds_it() {
+fn a_ruler_label_starts_at_the_nearest_cell_boundary() {
     for (opening_hour, expected) in [
         (0.0, "00          06          12          18          "),
         (20.0, "        00          06          12          18  "),
@@ -100,6 +100,21 @@ fn a_ruler_label_ends_with_its_strip_and_covers_an_earlier_one() {
     );
     assert_eq!(draw(&[(0.25, "\u{6F22}"), (0.125, "XY")]), " XY     ");
     assert_eq!(draw(&[(0.875, "\u{6F22}")]), "        ");
+}
+
+#[test]
+fn a_printed_ruler_keeps_a_leading_character_that_takes_no_cell() {
+    for label in ["\tab", "\u{200B}ab", "\u{301}ab", "\t"] {
+        let tick = StripeTick {
+            position: 0.0,
+            label: label.into(),
+        };
+        let chart = StripeChart::new([])
+            .with_ruler([tick])
+            .with_settings(settings(4, 4));
+        let line = to_text(&chart.to_lines(WidthLimit::Natural, &theme())[0]);
+        assert!(line.contains(label), "{label:?}: {line:?}");
+    }
 }
 
 #[test]

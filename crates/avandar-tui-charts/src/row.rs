@@ -3,12 +3,12 @@
 use std::borrow::Cow;
 
 use avandar_tui_widgets::style::width::{WidthLimit, cell_width, text_to_portable};
-
-use crate::glyph;
 use ratatui::{
     style::Style,
     text::{Line, Span},
 };
+
+use crate::glyph;
 
 /// Pieces of a row. Neighbors with equal styles become one span, so an app
 /// that turns lines into escape codes writes one code per run.
