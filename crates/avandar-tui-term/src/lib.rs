@@ -22,6 +22,7 @@ mod char_boundary;
 pub mod environment;
 pub mod error;
 pub mod guard;
+pub mod input;
 pub mod keyboard;
 pub mod panic;
 pub mod screen;

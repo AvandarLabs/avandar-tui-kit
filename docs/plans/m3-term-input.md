@@ -378,7 +378,7 @@ What other slices build on in the laboratory:
 - Modify: `crates/avandar-tui-term/src/lib.rs`
 - Test: `crates/avandar-tui-term/src/input/tests.rs`
 
-- [ ] **Step 1: A script in the place of a terminal, and the failing tests over it**
+- [x] **Step 1: A script in the place of a terminal, and the failing tests over it**
 
 In `crates/avandar-tui-term/src/lib.rs`, replace:
 
@@ -663,13 +663,13 @@ fn debug_never_shows_what_was_typed() {
 }
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: FAIL with ``cannot find trait `EventSource` in this scope`` and ``cannot find type `InputReader` in this scope``.
 
-- [ ] **Step 3: Where events come from**
+- [x] **Step 3: Where events come from**
 
 Create `crates/avandar-tui-term/src/input/source.rs`:
 
@@ -718,7 +718,7 @@ impl EventSource for CrosstermEvents {
 }
 ```
 
-- [ ] **Step 4: The reader**
+- [x] **Step 4: The reader**
 
 Replace all of `crates/avandar-tui-term/src/input.rs` with:
 
@@ -908,13 +908,13 @@ fn calculate_remaining(deadline: Option<Instant>, now: Instant) -> Duration {
 }
 ```
 
-- [ ] **Step 5: See them pass**
+- [x] **Step 5: See them pass**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: PASS, 9 more unit tests and one more documentation test than the guard baseline.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 git add crates/avandar-tui-term
