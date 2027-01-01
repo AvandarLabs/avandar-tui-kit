@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import test from 'node:test';
+
+import {
+  createRecordsAfterExit, createRecordsUntilReady, FRAME_ROWS, LINE_AFTER_EXIT,
+} from '../../xterm/test/fixtures/term_lab_evidence.mjs';
+import { TEXTS } from '../../xterm/src/labs/term_lab/runs.mjs';
+import termLab from '../labs/term_lab.mjs';
+
+/** The paths the session put into the command it asked Orca to run. */
+function readCommandPaths(command) {
+  const [, logPath] = command.match(/'--log' '([^']+)'/);
+  const [, exitPath] = command.match(/> '([^']+)'; exit$/);
+  return { logPath, exitPath };
+}
+
+/** A terminal that behaves like the laboratory, whose last line is `lastLine`. */
+function createFakeDriver(calls, lastLine) {
+  let paths = null;
+  let rows = [...FRAME_ROWS];
+  const record = (values) => values.forEach(
+    (value) => appendFileSync(paths.logPath, `${JSON.stringify(value)}\n`));
+  return {
+    async create(command) {
+      calls.push(['create', command]);
+      paths = readCommandPaths(command);
+      record(createRecordsUntilReady());
+      writeFileSync(`${paths.logPath}.ready`, 'ready');
+      return 'term_test';
+    },
+    readRows: async () => rows,
+    async send(handle, text) {
+      calls.push(['send', text]);
+      if (text === 'q') {
+        rows = ['$ lab', TEXTS.result];
+        record(createRecordsAfterExit(0));
+      }
+      if (text === '\r') {
+        record([lastLine]);
+        writeFileSync(paths.exitPath, '0');
+      }
+    },
+    async waitExit() { calls.push(['exit']); },
+    async close() { calls.push(['close']); },
+  };
+}
+
+function runScenario(scenarioName, calls, lastLine = LINE_AFTER_EXIT) {
+  return termLab.scenarios[scenarioName].run({
+    program: 'term_lab', binaryPath: '/bin/term_lab', programArgs: ['--extra'],
+    tmuxMode: null, timeoutMs: 10_000, driver: createFakeDriver(calls, lastLine),
+  });
+}
+
+test('a run is typed into the terminal, checked and closed', async () => {
+  const calls = [];
+  const report = await runScenario('exit-clean', calls);
+  assert.deepEqual(report.runs.map(({ run, exitCode }) => [run, exitCode]), [['exit-clean', 0]]);
+  assert.match(calls[0][1], /'--extra' '--supervise'/);
+  assert.deepEqual(calls.slice(1), [
+    ['send', 'q'], ['send', TEXTS.afterExit], ['send', '\r'], ['exit'], ['close'],
+  ]);
+});
+
+test('a run whose evidence does not hold fails, and its terminal is closed', async () => {
+  const calls = [];
+  await assert.rejects(
+    runScenario('exit-clean', calls, { ...LINE_AFTER_EXIT, text: 'more than was typed' }),
+    /exit-clean: what the shell reads afterwards/);
+  assert.deepEqual(calls.at(-1), ['close']);
+});
+
+test('a screen that is not there yet is looked at again', async () => {
+  const driver = createFakeDriver([], LINE_AFTER_EXIT);
+  const { readRows } = driver;
+  let numReads = 0;
+  driver.readRows = async () => {
+    numReads += 1;
+    if (numReads === 1) throw new Error('Orca returned no rendered screen');
+    return readRows();
+  };
+  const report = await termLab.scenarios['exit-clean'].run({
+    program: 'term_lab', binaryPath: '/bin/term_lab', programArgs: [],
+    tmuxMode: null, timeoutMs: 10_000, driver,
+  });
+  assert.equal(report.runs[0].exitCode, 0);
+});
