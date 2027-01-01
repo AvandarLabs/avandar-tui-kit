@@ -11,6 +11,7 @@ use crossterm::event::{
 use super::*;
 use crate::error::TermError;
 
+mod background;
 mod bursts;
 
 const LONG_WAIT: Duration = Duration::from_secs(60);
@@ -49,6 +50,11 @@ impl ScriptedEvents {
         script
             .events
             .extend(events.into_iter().map(|event| (arrival, event)));
+    }
+
+    /// What an app does instead of reading.
+    fn stay_busy(&self, milliseconds: u64) {
+        self.0.borrow_mut().now += Duration::from_millis(milliseconds);
     }
 
     fn elapsed_ms(&self) -> u128 {

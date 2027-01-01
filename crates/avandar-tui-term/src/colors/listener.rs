@@ -8,8 +8,9 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
 use super::reply::Progress;
 use super::{BackgroundColor, BackgroundSettings};
 
-/// Picks the answer out of an app's own event loop. `Debug` says how many events
-/// are held, and not which.
+/// Picks the answer out of an app's own event loop.
+/// [`InputReader`](crate::input::InputReader) has one inside. `Debug` says how
+/// many events are held, and not which.
 pub struct BackgroundListener {
     /// `None` for a window that never ends.
     window_end: Option<Instant>,
@@ -100,11 +101,28 @@ impl BackgroundListener {
         self.color.take()
     }
 
+    /// Goes on listening after another query, for the answers to both.
+    pub(crate) fn expect_another(&mut self, now: Instant, settings: &BackgroundSettings) {
+        self.num_awaited_answers += 1;
+        self.window_end = now.checked_add(settings.listen_window);
+        self.max_hold = settings.max_hold;
+    }
+
+    /// Gives up the held events without losing the place in an answer, so that
+    /// its rest is still swallowed.
+    pub(crate) fn take_held(&mut self) -> Vec<Event> {
+        mem::take(&mut self.held_events)
+    }
+
+    pub(crate) const fn count_held(&self) -> usize {
+        self.held_events.len()
+    }
+
     /// Returns what is held and forgets an unfinished answer.
     fn release_held(&mut self) -> Vec<Event> {
         self.progress = Progress::Nothing;
         self.last_taken_key = None;
-        mem::take(&mut self.held_events)
+        self.take_held()
     }
 
     fn pass(&mut self, key: KeyEvent) -> Vec<Event> {

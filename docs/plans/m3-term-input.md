@@ -3584,7 +3584,7 @@ from a delayed reply to the initial query.
 - Modify: `crates/avandar-tui-term/src/input/reader.rs`, `crates/avandar-tui-term/src/colors/listener.rs`, `crates/avandar-tui-term/src/colors.rs`
 - Test: `crates/avandar-tui-term/src/input/tests/background.rs`, `crates/avandar-tui-term/src/input/tests.rs`
 
-- [ ] **Step 1: The failing tests**
+- [x] **Step 1: The failing tests**
 
 In `crates/avandar-tui-term/src/input/tests.rs`, replace:
 
@@ -3818,13 +3818,13 @@ fn a_query_that_cannot_be_written_is_an_error() {
 }
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: FAIL with ``no method named `request_background` found`` and ``no method named `take_late_background` found``.
 
-- [ ] **Step 3: What the reader needs of its listener**
+- [x] **Step 3: What the reader needs of its listener**
 
 Two questions in a row get two answers, and the reader has to swallow both. Throwing away what was typed must not lose the place in an answer that has half arrived.
 
@@ -3888,7 +3888,7 @@ with:
         self.take_held()
 ```
 
-- [ ] **Step 4: Every event goes past the listener**
+- [x] **Step 4: Every event goes past the listener**
 
 In `crates/avandar-tui-term/src/input/reader.rs`, replace:
 
@@ -4155,7 +4155,7 @@ with:
                 &(self.returned.len() + self.unread.len() + num_listener_events),
 ```
 
-- [ ] **Step 5: The module's example, which needs the reader**
+- [x] **Step 5: The module's example, which needs the reader**
 
 In `crates/avandar-tui-term/src/colors.rs`, replace:
 
@@ -4189,13 +4189,13 @@ with:
 //! ```
 ```
 
-- [ ] **Step 6: See them pass**
+- [x] **Step 6: See them pass**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: PASS, 10 more unit tests and at least 5 documentation tests.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 git add crates/avandar-tui-term

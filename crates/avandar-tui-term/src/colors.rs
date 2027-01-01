@@ -1,9 +1,25 @@
 //! Whether the terminal is dark or light, from its own answer.
 //!
 //! A terminal answers a background query with bytes that crossterm reads as
-//! typed keys. An app with its own event loop writes the query with
+//! typed keys. [`InputReader`](crate::input::InputReader) asks and catches the
+//! answer. An app with its own event loop writes the query with
 //! [`write_background_query`] and passes its events through a
 //! [`BackgroundListener`].
+//!
+//! ```no_run
+//! use avandar_tui_term::colors::BackgroundSettings;
+//! use avandar_tui_term::input::InputReader;
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! // Raw mode is on, and nothing is drawn yet.
+//! let mut reader = InputReader::new();
+//! let background =
+//!     reader.request_background(&mut std::io::stdout(), &BackgroundSettings::default())?;
+//! // `None` is an app's palette for an unknown terminal.
+//! let is_dark = background.map(|color| color.is_dark());
+//! # Ok(())
+//! # }
+//! ```
 
 use std::io::Write;
 use std::time::Duration;

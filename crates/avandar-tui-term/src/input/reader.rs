@@ -1,6 +1,7 @@
 //! The reader an app's loop calls.
 
 use std::collections::VecDeque;
+use std::io::Write;
 use std::time::{Duration, Instant};
 use std::{fmt, mem};
 
@@ -8,10 +9,13 @@ use crossterm::event::{Event, KeyEvent, KeyEventKind};
 
 use super::burst::{Part, PressedKeys, Run, classify_event, normalize_line_breaks};
 use super::{CrosstermEvents, EventSource, InputSettings, KeyOrPaste, PasteBurstSettings};
+use crate::colors::{
+    BackgroundColor, BackgroundListener, BackgroundSettings, write_background_query,
+};
 use crate::error::TermError;
 
-/// Reads the terminal's events and joins pastes. `Debug` says how many events
-/// are held, and not which.
+/// Reads the terminal's events, joins pastes and catches the answer to a color
+/// query. `Debug` says how many events are held, and not which.
 pub struct InputReader<S = CrosstermEvents> {
     source: S,
     settings: InputSettings,
@@ -22,6 +26,8 @@ pub struct InputReader<S = CrosstermEvents> {
     pressed_keys: PressedKeys,
     /// The last paste was cut, and more of it is waiting.
     is_paste_cut: bool,
+    listener: Option<BackgroundListener>,
+    late_background: Option<BackgroundColor>,
 }
 
 impl InputReader {
@@ -48,6 +54,8 @@ impl<S: EventSource> InputReader<S> {
             unread: VecDeque::new(),
             pressed_keys: PressedKeys::default(),
             is_paste_cut: false,
+            listener: None,
+            late_background: None,
         }
     }
 
@@ -59,7 +67,8 @@ impl<S: EventSource> InputReader<S> {
     }
 
     /// The next event within `wait`, or `None`. Events held back earlier come
-    /// first, in order. A burst arrives as one `Event::Paste`.
+    /// first, in order. A burst arrives as one `Event::Paste`. An awaited color
+    /// reply does not arrive at all.
     ///
     /// # Errors
     ///
@@ -110,6 +119,9 @@ impl<S: EventSource> InputReader<S> {
         }
         let mut discarded = mem::take(&mut self.returned);
         discarded.append(&mut self.unread);
+        if let Some(listener) = &mut self.listener {
+            discarded.extend(listener.take_held());
+        }
         self.is_paste_cut = false;
         let mut has_force_quit = false;
         for event in discarded {
@@ -121,6 +133,51 @@ impl<S: EventSource> InputReader<S> {
             }
         }
         Ok(has_force_quit)
+    }
+
+    /// Writes the background query and waits up to `settings.wait` for the
+    /// answer. Everything else read meanwhile comes back from the next calls.
+    /// After a `None`, a late answer is still caught for the rest of
+    /// `settings.listen_window`.
+    ///
+    /// # Errors
+    ///
+    /// - [`TermError::Write`] when the query cannot be written.
+    /// - [`TermError::Read`] when the terminal cannot be read.
+    pub fn request_background(
+        &mut self,
+        writer: &mut impl Write,
+        settings: &BackgroundSettings,
+    ) -> Result<Option<BackgroundColor>, TermError> {
+        write_background_query(writer)?;
+        self.listen_for_background(settings);
+        let deadline = self.source.now().checked_add(settings.wait);
+        loop {
+            if let Some(color) = self.late_background.take() {
+                return Ok(Some(color));
+            }
+            let remaining = calculate_remaining(deadline, self.source.now());
+            if remaining.is_zero() {
+                return Ok(None);
+            }
+            self.wait_for_event(remaining)?;
+        }
+    }
+
+    /// The color a late answer brought, once.
+    pub const fn take_late_background(&mut self) -> Option<BackgroundColor> {
+        self.late_background.take()
+    }
+
+    fn listen_for_background(&mut self, settings: &BackgroundSettings) {
+        let now = self.source.now();
+        self.late_background = None;
+        self.release_expired_events();
+        match &mut self.listener {
+            // An earlier query may still be answered. Both answers are caught.
+            Some(listener) if listener.is_listening(now) => listener.expect_another(now, settings),
+            listener => *listener = Some(BackgroundListener::new(now, settings)),
+        }
     }
 
     /// Turns `event` and the keys that are already there into a paste, if they
@@ -177,12 +234,39 @@ impl<S: EventSource> InputReader<S> {
         }
     }
 
-    /// The next event within `wait`, those read earlier first.
+    /// The next event within `wait` that is no part of a color reply.
     fn read_within(&mut self, wait: Duration) -> Result<Option<Event>, TermError> {
-        if self.unread.is_empty() && self.poll(wait)? {
-            self.receive()?;
+        let deadline = self.source.now().checked_add(wait);
+        loop {
+            if let Some(event) = self.unread.pop_front() {
+                return Ok(Some(event));
+            }
+            let remaining = calculate_remaining(deadline, self.source.now());
+            let was_event_read = self.wait_for_event(remaining)?;
+            if remaining.is_zero() && !was_event_read {
+                return Ok(self.unread.pop_front());
+            }
         }
-        Ok(self.unread.pop_front())
+    }
+
+    /// Reads one event, or waits until the time is up or a held event is due.
+    /// Says whether it read one.
+    fn wait_for_event(&mut self, wait: Duration) -> Result<bool, TermError> {
+        let now = self.source.now();
+        let held_until = self
+            .listener
+            .as_ref()
+            .and_then(BackgroundListener::next_deadline);
+        let wait = held_until.map_or(wait, |deadline| {
+            wait.min(deadline.saturating_duration_since(now))
+        });
+        if self.poll(wait)? {
+            self.receive()?;
+            return Ok(true);
+        }
+        // Only now: what arrived in time may have waited for a busy app.
+        self.release_expired_events();
+        Ok(false)
     }
 
     fn poll(&mut self, wait: Duration) -> Result<bool, TermError> {
@@ -191,24 +275,43 @@ impl<S: EventSource> InputReader<S> {
             .map_err(|source| TermError::Read { source })
     }
 
-    /// Reads the event that `poll` promised.
+    /// Reads the event that `poll` promised, past the listener.
     fn receive(&mut self) -> Result<(), TermError> {
         let event = self
             .source
             .read()
             .map_err(|source| TermError::Read { source })?;
-        self.unread.push_back(event);
+        let now = self.source.now();
+        let Some(listener) = &mut self.listener else {
+            self.unread.push_back(event);
+            return Ok(());
+        };
+        self.unread.extend(listener.filter_event(event, now));
+        if let Some(color) = listener.take_color() {
+            self.late_background = Some(color);
+        }
         Ok(())
+    }
+
+    fn release_expired_events(&mut self) {
+        let now = self.source.now();
+        if let Some(listener) = &mut self.listener {
+            self.unread.extend(listener.tick(now));
+        }
     }
 }
 
 impl<S> fmt::Debug for InputReader<S> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let num_listener_events = self
+            .listener
+            .as_ref()
+            .map_or(0, BackgroundListener::count_held);
         formatter
             .debug_struct("InputReader")
             .field(
                 "num_held_events",
-                &(self.returned.len() + self.unread.len()),
+                &(self.returned.len() + self.unread.len() + num_listener_events),
             )
             .finish_non_exhaustive()
     }
