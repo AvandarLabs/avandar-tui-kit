@@ -662,7 +662,7 @@ that carries the crate, and gets a row in the table above when it is:
 
 | Judgment | Comes with |
 | --- | --- |
-| The light and the dark palette read well on their background, and the unknown palette on both | `avandar-tui-widgets`, from its `style` module on |
+| The light and the dark palette read well on their background, and the unknown palette on both. A selected row without a marker is seen at a glance on pure black (#000000) and on pure white | `avandar-tui-widgets`, from its `style` module on |
 | Scrolling a pane feels right with a wheel and with a trackpad | `avandar-tui-pty` |
 | Scrolling a list, a tree and a document feels right with a wheel and with a trackpad | `avandar-tui-widgets` and `avandar-tui-document` |
 

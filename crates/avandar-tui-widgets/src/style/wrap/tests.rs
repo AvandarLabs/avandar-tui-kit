@@ -5,7 +5,14 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::*;
 use crate::style::corpus::{CLUSTERS, LINES};
-use crate::style::width::{cell_width, text_to_portable};
+use crate::style::testing::reference_drawn;
+use crate::style::width::{cell_width, line_to_portable, text_to_portable};
+use crate::style::{truncate_line, truncate_to_width};
+
+mod clusters;
+mod differential;
+mod limit;
+mod spans;
 
 fn wrap_text(text: &str, width: u16) -> Vec<WrappedRow> {
     wrap_line_to_rows(&Line::from(Span::raw(text)), width)
@@ -99,14 +106,13 @@ fn check_rows(text: &str, rows: &[WrappedRow], width: u16) {
         let drawn = row.line().to_string();
         let source = row.source_range();
         assert!(cell_width(&drawn) <= usize::from(width), "{text:?} {width}");
-        // Beside whitespace, only what is wider than the row is left out.
-        for cluster in text_to_portable(&text[position..source.start]).graphemes(true) {
-            let is_space = cluster.chars().all(char::is_whitespace);
-            assert!(
-                is_space || cell_width(cluster) > usize::from(width),
-                "{text:?} {width}"
-            );
-        }
+        // Beside whitespace, only what is wider than the row is left out, by
+        // itself or once it is joined to what else is left out.
+        let left_out = reference_drawn(&text[position..source.start], usize::from(width));
+        assert!(
+            left_out.chars().all(char::is_whitespace),
+            "{text:?} {width} left out {left_out:?}"
+        );
         assert!(source.end <= row.next_start());
         position = source.end;
         check_cells(row, &drawn);
@@ -335,4 +341,12 @@ fn what_is_too_wide_beside_a_dropped_space_is_dropped_with_it() {
     }
     // A space at the end of the line is dropped too.
     assert_eq!(wrap_text("a\u{6F22} ", 1)[0].source_range(), 0..1);
+}
+
+/// Were a cluster wider than the row to reach the rows, each would still take
+/// one, so that wrapping ends.
+#[test]
+fn a_row_takes_at_least_one_cluster() {
+    let clusters = crate::style::portable::portable_clusters("\u{6F22}a", usize::MAX);
+    assert_eq!(find_overflow(&clusters, 0, 1), 1);
 }

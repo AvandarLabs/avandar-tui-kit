@@ -122,9 +122,10 @@ impl fmt::Debug for WrappedRow {
 pub fn wrap_line_to_rows(line: &Line<'_>, width: u16) -> Vec<WrappedRow> {
     let joined = JoinedLine::from_line(line);
     let clusters = joined.clusters(usize::from(width));
+    let mut span_index = 0;
     split_into_rows(&clusters, width)
         .into_iter()
-        .map(|row| create_row(line, &joined, &clusters, &row))
+        .map(|row| create_row(line, &joined, &clusters, &row, &mut span_index))
         .collect()
 }
 
@@ -244,7 +245,8 @@ fn find_row(clusters: &[PortableCluster<'_>], start: usize, width: usize) -> Row
     }
 }
 
-/// The first cluster from `start` on that does not fit in `width` cells.
+/// The first cluster after the one at `start` that does not fit in `width`
+/// cells. So a row takes at least one cluster, and wrapping always ends.
 fn find_overflow(clusters: &[PortableCluster<'_>], start: usize, width: usize) -> usize {
     let mut num_used_cells = 0;
     clusters[start..]
@@ -253,7 +255,7 @@ fn find_overflow(clusters: &[PortableCluster<'_>], start: usize, width: usize) -
             num_used_cells += cluster.width;
             num_used_cells > width
         })
-        .map_or(clusters.len(), |position| start + position)
+        .map_or(clusters.len(), |position| start + position.max(1))
 }
 
 fn count_leading_spaces(clusters: &[PortableCluster<'_>]) -> usize {
@@ -284,6 +286,7 @@ fn create_row(
     joined: &JoinedLine<'_>,
     clusters: &[PortableCluster<'_>],
     row: &RowSplit,
+    span_index: &mut usize,
 ) -> WrappedRow {
     let drawn = &clusters[row.drawn.clone()];
     let mut width = 0;
@@ -306,7 +309,7 @@ fn create_row(
     }
     let text_end = joined.text.len();
     WrappedRow {
-        line: create_line_like(source, joined.to_spans(drawn)),
+        line: create_line_like(source, joined.to_spans_from(span_index, drawn)),
         source_range: match cells.as_slice() {
             [first, .., last] => first.source.start..last.source.end,
             [only] => only.source.clone(),

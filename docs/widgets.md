@@ -61,7 +61,8 @@ A part asks for a role. The theme has a style for each role in four palettes:
   a color without channels, gives the unknown palette, which uses no black,
   white, bright color or blue. A disabled color wins over any answer.
 - **The band** behind a selected row is the terminal's own background, moved
-  0.125 of Oklab lightness toward the text. It needs a known background:
+  0.125 of Oklab lightness toward the text. On a dark background its lightness
+  is at least 0.25, so it still shows on black. It needs a known background:
   `Theme::from_palette` has none, so its selected rows are reversed.
 - **`selected_over(base)`** keeps the text color of a row under the band.
 
@@ -107,8 +108,10 @@ What each terminal answered is in
 
 - Rewriting is for drawing only. What an app stores, edits and copies is the
   original text.
-- Clusters are found over the whole line. One that is split between two spans
-  is drawn in the style of its first character.
+- The whole line is rewritten as one text, and the drawn clusters are the
+  graphemes of the result. Each has the style of the first character that
+  contributes to it, also when it is split between two spans. A variation
+  selector does not contribute.
 - Joiners inside words of Indic scripts shape letters and stay.
 - The table of letters and marks is checked in, and a test compares it with the
   Unicode data.
@@ -134,10 +137,27 @@ far as it fits.
 
 Text cannot be copied from drawn rows: the break is gone and a family is one
 person. `WrappedRow` keeps the way back. `source_at(column)` is the source of
-the cluster in a cell, and `column_of(offset)` is the reverse. A copy is one
-slice, from the start of the first cell's source to the end of the last one's,
-on whatever rows the two are. Dropped whitespace, characters that draw nothing
-and joined emoji come back as they were given.
+the drawn cluster in a cell, and `column_of(offset)` is the reverse.
+
+- Every cell of a drawn cluster gives the same range, and neighbors in a row do
+  not overlap.
+- A range starts and ends between characters, which can be inside a grapheme of
+  the original. Take three flag halves A, B and C, with a zero-width space
+  between A and B. The drawn flag is A and B, and its range ends before C,
+  although the original pairs B with C.
+- What draws nothing is part of the cluster before it, or of the first one. So
+  joined emoji and characters that are left out come back as they were given.
+- A cluster wider than the row is not drawn. It joins the range of the cluster
+  before it, or of the first one. Before whitespace dropped at a break, it is
+  dropped with that whitespace instead. A cluster whose characters take more
+  than 65,535 cells is too wide for any row, since ratatui counts no further.
+
+A copy is one slice of the original, from the start of the first cell's source
+to the end of the last one's, on whatever rows the two are, so dropped
+whitespace comes back. To keep from copying part of a character, the app then
+moves those two outer ends, and nothing between them, out to grapheme
+boundaries of the original. It does that once for the whole selection, never
+cell by cell or row by row.
 
 Offsets count bytes in the spans of the line, joined. ratatui's `Line::raw`
 drops line breaks, so they are not offsets into the text such a line was made

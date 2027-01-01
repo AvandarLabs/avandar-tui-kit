@@ -11,7 +11,7 @@ milestone: MS-9
 cycle:
 parent:
 github:
-blocked_by: [ATK-4, ATK-37]
+blocked_by: [ATK-4]
 created: 2026-11-21
 updated: 2027-01-01
 ---

@@ -619,7 +619,8 @@ user's color scheme is inherited. The starting values:
 
 `Selected`, when the background color is known, is the background moved by
 0.125 toward the foreground in Oklab lightness (lighter on a dark background,
-darker on a light one), with the text's own color kept. When it is not known,
+darker on a light one), with the text's own color kept. On a dark background
+the band is at least 0.25 in lightness. When the color is not known,
 `Selected` is reversed video.
 
 Whether each pairing reads well is a judgment on the release checklist. The

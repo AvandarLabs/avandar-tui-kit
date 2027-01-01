@@ -1,7 +1,7 @@
 ---
 id: ATK-35
 title: Make the selection band visible on a pure black background
-status: backlog
+status: done
 priority: medium
 assignee: jpsyx
 labels: [bug]
@@ -13,7 +13,7 @@ parent:
 github:
 blocked_by: []
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ATK-35: Make the selection band visible on a pure black background
@@ -24,7 +24,7 @@ Found while reviewing slice `m4-style`. On a background of `Rgb(0,0,0)`, `Theme:
 
 ## Acceptance criteria
 
-- [ ] On near-black backgrounds, `Rgb(0,0,0)` to `Rgb(6,6,6)`, the selected background has a contrast of about 1.25 to 1 or more.
+- [x] On near-black backgrounds, `Rgb(0,0,0)` to `Rgb(6,6,6)`, the selected background has a contrast of about 1.25 to 1 or more.
 
 ## Notes
 
@@ -36,3 +36,4 @@ Found while reviewing slice `m4-style`. On a background of `Rgb(0,0,0)`, `Theme:
 
 - 2026-12-31 created.
 - 2027-01-01 criterion widened to near-black backgrounds. Due before `m4-dif-theme` merges.
+- 2027-01-01 done: delivered by slice `m4-style-corrections` (94b19c5).
