@@ -49,8 +49,11 @@ assert_eq!(readings.get(), Some(&42));
   work to stop. A thread cannot be stopped from outside, so that work looks at
   its `CancelToken` between steps. A job is not asked to stop: one that is
   still running finishes unwatched.
-- **Nothing private is printed.** `Debug` and errors show the length of typed
-  text, notes and panic messages, never the text.
+- **Private text stays out of print.** This covers input in an `InputQueue`,
+  failure notes and panic messages. `Debug` shows typed input as a count, and
+  `Debug` and errors show notes and panic messages as lengths. Values you hand
+  over, such as a job's request, a task's result or a debounced value, print
+  through their own `Debug`, and a `String` prints in full.
 
 Your panic hook runs before a panic becomes a value, on the thread that
 panicked. If it gives the terminal back, let it do so only for the thread that

@@ -48,9 +48,10 @@ stopped from outside. Work that must not overlap goes through a lane.
 - **A panic is a value.** `worker.rs` is the only place that starts a thread.
   It catches what the app's code does there, including a result whose
   destructor panics when nobody takes it.
-- **Private text stays private.** Typed input, notes and panic messages appear
-  in `Debug`, `Display` and errors as lengths. Values of the app's own types
-  print through the app's own `Debug`.
+- **Private text stays private.** Input in an `InputQueue` appears in `Debug`
+  as a count, and failure notes and panic messages appear in `Debug`, `Display`
+  and errors as lengths. Values the app hands over print through the app's own
+  `Debug`.
 
 ## Jobs whose worker died
 
@@ -69,13 +70,13 @@ thread that panicked. A hook that gives the terminal back must do so only for
 the thread that owns the terminal, or the app goes on drawing into a restored
 one.
 
-One case runs the hook on that very thread while the app goes on. A task's
+Some panics run the hook on that very thread while the app goes on. A task's
 result that is ready and not collected is dropped by whichever side lets go of
 it last, normally the thread that cancels or drops the task. If its destructor
-panics there, the panic is swallowed, but the hook has run on that thread. An
-app whose results can do that has a hook that may give the terminal back there,
-and must set it up again. The same holds for any other value of the app's that
-this crate drops on the app's thread, such as the request of a job.
+panics there, the panic is swallowed, but the hook has run on that thread. If
+the app's hook gives the terminal back, the app must set it up again
+afterwards. The same holds for what the lanes do with a job on the app's
+thread: copying its request, and dropping its request, target or lane name.
 
 ## What is not contained
 
@@ -83,6 +84,12 @@ this crate drops on the app's thread, such as the request of a job.
 - The lanes keep the worker function. If what it captured panics when it is
   dropped, and dropping the lanes is what drops it, the panic comes out of that
   drop.
+- Other values of the app's are dropped like any value. If a `LatestValue`,
+  `Watch`, `TakeOnce`, `LastGood`, `InputQueue`, `ValueDebouncer` or
+  `PendingChanges` replaces or lets go of one on the app's thread, and its
+  destructor panics, the panic reaches the app. So does one from the destructor
+  of work that `Task::start` refused, or from a comparison of job targets or
+  lane names when a job is queued.
 
 ## Tests
 

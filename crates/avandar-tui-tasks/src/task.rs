@@ -124,8 +124,8 @@ impl<T: Send + 'static> Task<T> {
     /// A result that is ready and not collected is dropped by whichever side
     /// lets go of it last, normally the thread that cancels or drops the task.
     /// If its destructor panics there, the panic is swallowed, but the panic
-    /// hook has run on that thread. An app whose results can do that has a
-    /// hook that may give the terminal back there, and must set it up again.
+    /// hook has run on that thread. If the app's hook gives the terminal back,
+    /// the app must set it up again afterwards.
     pub fn cancel(&mut self) {
         self.let_go();
     }

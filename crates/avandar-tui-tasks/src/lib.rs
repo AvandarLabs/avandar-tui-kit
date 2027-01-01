@@ -24,8 +24,11 @@
 //! - Work and results are `Send + 'static`. The app's state stays on its own
 //!   thread.
 //! - Nothing of the app's runs under a lock.
-//! - `Debug` and `Display` never show text that came from somewhere else, such
-//!   as typed input or a panic's message. They show its length.
+//! - `Debug` and `Display` never show input in an [`InputQueue`], failure
+//!   notes or panic messages. Typed input appears as a count, notes and panic
+//!   messages as lengths. Values you hand over, such as a job's request, a
+//!   task's result or a debounced value, print through their own `Debug`, and a
+//!   `String` prints in full.
 //!
 //! # Panics in background work
 //!
