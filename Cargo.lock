@@ -45,6 +45,9 @@ version = "0.1.0"
 [[package]]
 name = "avandar-tui-term"
 version = "0.1.0"
+dependencies = [
+ "crossterm_winapi",
+]
 
 [[package]]
 name = "avandar-tui-widgets"
