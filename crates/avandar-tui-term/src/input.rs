@@ -1,8 +1,8 @@
 //! Keys and pastes, read once and in order.
 //!
 //! [`InputReader`] sits where an app called crossterm's `poll` and `read`. It
-//! gives keys and pastes in the order they came, and it can throw away what was
-//! typed ahead.
+//! gives a paste as one event on every platform, also on Windows, where the
+//! console types it key by key, and it can throw away what was typed ahead.
 //!
 //! ```no_run
 //! use std::time::Duration;
@@ -25,9 +25,11 @@
 //! ```
 
 use std::fmt;
+use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent};
 
+mod burst;
 mod reader;
 mod source;
 #[cfg(test)]
@@ -35,6 +37,45 @@ mod tests;
 
 pub use reader::InputReader;
 pub use source::{CrosstermEvents, EventSource};
+
+/// How keys that arrive faster than typing become a paste.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PasteBurstSettings {
+    /// The fewest characters that count as a paste. 8.
+    pub min_characters: usize,
+    /// How long a long paste may pause. 10 ms.
+    pub max_gap: Duration,
+    /// Where one paste is cut and the next begins. 1,000,000.
+    pub max_characters: usize,
+}
+
+impl Default for PasteBurstSettings {
+    fn default() -> Self {
+        Self {
+            min_characters: 8,
+            max_gap: Duration::from_millis(10),
+            max_characters: 1_000_000,
+        }
+    }
+}
+
+/// How an [`InputReader`] reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct InputSettings {
+    /// `Some` on Windows and `None` elsewhere. Set it to `None` in an app that
+    /// wants no pastes.
+    pub paste_burst: Option<PasteBurstSettings>,
+}
+
+impl Default for InputSettings {
+    fn default() -> Self {
+        Self {
+            paste_burst: cfg!(windows).then(PasteBurstSettings::default),
+        }
+    }
+}
 
 /// What a person typed or pasted. `Debug` names a key that is not a character
 /// and its modifiers, says "a character" for the others, and gives a paste's

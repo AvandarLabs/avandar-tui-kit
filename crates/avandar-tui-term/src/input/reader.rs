@@ -1,22 +1,34 @@
 //! The reader an app's loop calls.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+use std::{fmt, mem};
 
 use crossterm::event::{Event, KeyEvent, KeyEventKind};
 
-use super::{CrosstermEvents, EventSource, KeyOrPaste};
+use super::burst::{Part, PressedKeys, Run, classify_event, normalize_line_breaks};
+use super::{CrosstermEvents, EventSource, InputSettings, KeyOrPaste, PasteBurstSettings};
 use crate::error::TermError;
 
-/// Reads the terminal's events.
+/// Reads the terminal's events and joins pastes. `Debug` says how many events
+/// are held, and not which.
 pub struct InputReader<S = CrosstermEvents> {
     source: S,
+    settings: InputSettings,
+    /// Keys that turned out to be no paste. They come back first.
+    returned: VecDeque<Event>,
+    /// Events that were read and not looked at yet.
+    unread: VecDeque<Event>,
+    pressed_keys: PressedKeys,
+    /// The last paste was cut, and more of it is waiting.
+    is_paste_cut: bool,
 }
 
 impl InputReader {
-    /// A reader of crossterm's events.
+    /// A reader of crossterm's events with the platform's own settings.
     #[must_use]
-    pub const fn new() -> Self {
-        Self::with_source(CrosstermEvents)
+    pub fn new() -> Self {
+        Self::with_source(CrosstermEvents, InputSettings::default())
     }
 }
 
@@ -28,24 +40,38 @@ impl Default for InputReader {
 
 impl<S: EventSource> InputReader<S> {
     /// A reader of the events of `source`.
-    pub const fn with_source(source: S) -> Self {
-        Self { source }
+    pub fn with_source(source: S, settings: InputSettings) -> Self {
+        Self {
+            source,
+            settings,
+            returned: VecDeque::new(),
+            unread: VecDeque::new(),
+            pressed_keys: PressedKeys::default(),
+            is_paste_cut: false,
+        }
     }
 
-    /// The next event within `wait`, or `None`. Every line break in a paste is
-    /// `\n`.
+    /// The settings, to change them while running. An app that turns pastes on
+    /// later sets `paste_burst` here and calls
+    /// [`TerminalGuard::set_paste_enabled`](crate::guard::TerminalGuard::set_paste_enabled).
+    pub const fn settings_mut(&mut self) -> &mut InputSettings {
+        &mut self.settings
+    }
+
+    /// The next event within `wait`, or `None`. Events held back earlier come
+    /// first, in order. A burst arrives as one `Event::Paste`.
     ///
     /// # Errors
     ///
     /// [`TermError::Read`] when the terminal cannot be read.
     pub fn next_event(&mut self, wait: Duration) -> Result<Option<Event>, TermError> {
-        if !self.poll(wait)? {
-            return Ok(None);
+        if let Some(event) = self.returned.pop_front() {
+            return Ok(Some(event));
         }
-        Ok(Some(match self.receive()? {
-            Event::Paste(text) => Event::Paste(normalize_line_breaks(&text)),
-            event => event,
-        }))
+        let Some(event) = self.read_within(wait)? else {
+            return Ok(None);
+        };
+        Ok(self.join_paste(event))
     }
 
     /// The next key or paste within `wait`. `None` for the end of the wait and
@@ -79,15 +105,84 @@ impl<S: EventSource> InputReader<S> {
         &mut self,
         mut is_force_quit: impl FnMut(&KeyEvent) -> bool,
     ) -> Result<bool, TermError> {
-        let mut has_force_quit = false;
         while self.poll(Duration::ZERO)? {
-            if let Event::Key(key) = self.receive()?
+            self.receive()?;
+        }
+        let mut discarded = mem::take(&mut self.returned);
+        discarded.append(&mut self.unread);
+        self.is_paste_cut = false;
+        let mut has_force_quit = false;
+        for event in discarded {
+            self.pressed_keys.note(&event);
+            if let Event::Key(key) = event
                 && key.kind != KeyEventKind::Release
             {
                 has_force_quit |= is_force_quit(&key);
             }
         }
         Ok(has_force_quit)
+    }
+
+    /// Turns `event` and the keys that are already there into a paste, if they
+    /// are one. The other events are kept for the next calls.
+    fn join_paste(&mut self, event: Event) -> Option<Event> {
+        let is_continued = mem::take(&mut self.is_paste_cut);
+        if let Event::Paste(text) = event {
+            return Some(Event::Paste(normalize_line_breaks(&text)));
+        }
+        let part = classify_event(&event, &self.pressed_keys);
+        self.pressed_keys.note(&event);
+        let (Some(settings), Part::Character(character)) =
+            (self.settings.paste_burst.clone(), part)
+        else {
+            return Some(event);
+        };
+        let mut run = Run::new(&settings, is_continued);
+        run.push(event, Some(character));
+        self.extend_run(&mut run, &settings);
+        match run.finish() {
+            Ok(text) => Some(Event::Paste(normalize_line_breaks(&text))),
+            Err(events) => {
+                self.returned.extend(events);
+                self.returned.pop_front()
+            }
+        }
+    }
+
+    /// Adds every event that belongs to `run`, and only waits for more once it
+    /// is a paste.
+    fn extend_run(&mut self, run: &mut Run, settings: &PasteBurstSettings) {
+        loop {
+            let wait = if run.is_paste() {
+                settings.max_gap
+            } else {
+                Duration::ZERO
+            };
+            // What was read is passed on before a failure: a terminal that
+            // cannot be read says so again on the next call.
+            let Ok(Some(event)) = self.read_within(wait) else {
+                return;
+            };
+            let character = match classify_event(&event, &self.pressed_keys) {
+                Part::Character(character) if !run.is_full() => Some(character),
+                Part::Release => None,
+                part => {
+                    self.is_paste_cut = run.is_paste() && part != Part::Other;
+                    self.unread.push_front(event);
+                    return;
+                }
+            };
+            self.pressed_keys.note(&event);
+            run.push(event, character);
+        }
+    }
+
+    /// The next event within `wait`, those read earlier first.
+    fn read_within(&mut self, wait: Duration) -> Result<Option<Event>, TermError> {
+        if self.unread.is_empty() && self.poll(wait)? {
+            self.receive()?;
+        }
+        Ok(self.unread.pop_front())
     }
 
     fn poll(&mut self, wait: Duration) -> Result<bool, TermError> {
@@ -97,16 +192,26 @@ impl<S: EventSource> InputReader<S> {
     }
 
     /// Reads the event that `poll` promised.
-    fn receive(&mut self) -> Result<Event, TermError> {
-        self.source
+    fn receive(&mut self) -> Result<(), TermError> {
+        let event = self
+            .source
             .read()
-            .map_err(|source| TermError::Read { source })
+            .map_err(|source| TermError::Read { source })?;
+        self.unread.push_back(event);
+        Ok(())
     }
 }
 
-/// `text` with `\n` for every line break.
-fn normalize_line_breaks(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
+impl<S> fmt::Debug for InputReader<S> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("InputReader")
+            .field(
+                "num_held_events",
+                &(self.returned.len() + self.unread.len()),
+            )
+            .finish_non_exhaustive()
+    }
 }
 
 /// What is left until `deadline`. One too far away to express never comes.

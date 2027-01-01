@@ -4,10 +4,14 @@ use std::io;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent, MouseEventKind,
+};
 
 use super::*;
 use crate::error::TermError;
+
+mod bursts;
 
 const LONG_WAIT: Duration = Duration::from_secs(60);
 
@@ -113,7 +117,13 @@ fn read_all(reader: &mut InputReader<ScriptedEvents>) -> Vec<Event> {
 }
 
 fn create_reader(script: &ScriptedEvents) -> InputReader<ScriptedEvents> {
-    InputReader::with_source(script.clone())
+    InputReader::with_source(script.clone(), InputSettings { paste_burst: None })
+}
+
+#[test]
+fn pastes_are_joined_from_keys_on_windows_only() {
+    let settings = InputSettings::default();
+    assert_eq!(settings.paste_burst.is_some(), cfg!(windows));
 }
 
 #[test]

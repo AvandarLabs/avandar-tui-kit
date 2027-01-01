@@ -931,7 +931,7 @@ git commit -m "feat(term): read keys and pastes with one wait"
 
 The Windows console types a paste, a press and a release for each character. The reader looks only at what is already there, so a typed key is never held back.
 
-- [ ] **Step 1: The failing tests**
+- [x] **Step 1: The failing tests**
 
 In `crates/avandar-tui-term/src/input/tests.rs`, replace:
 
@@ -1238,13 +1238,13 @@ fn what_was_read_before_a_failure_is_passed_on_first() {
 }
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: FAIL with ``cannot find struct, variant or union type `InputSettings` in this scope`` and ``no method named `settings_mut` found``.
 
-- [ ] **Step 3: What makes keys a paste**
+- [x] **Step 3: What makes keys a paste**
 
 Create `crates/avandar-tui-term/src/input/burst.rs`:
 
@@ -1503,7 +1503,7 @@ impl Default for InputSettings {
 }
 ```
 
-- [ ] **Step 4: Two queues in the reader**
+- [x] **Step 4: Two queues in the reader**
 
 Keys that turned out to be no paste come back first. An event that was read and not looked at yet comes after them, for example the one that ended a run.
 
@@ -1733,13 +1733,13 @@ fn calculate_remaining(deadline: Option<Instant>, now: Instant) -> Duration {
 }
 ```
 
-- [ ] **Step 5: See them pass**
+- [x] **Step 5: See them pass**
 
 Run: `cargo test -p avandar-tui-term --all-features`
 
 Expected: PASS, 14 more unit tests than Task 1 and all documentation tests.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 git add crates/avandar-tui-term
