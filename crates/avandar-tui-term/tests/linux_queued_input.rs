@@ -1,48 +1,31 @@
 //! Input that is already waiting has to arrive without anything more being typed.
 //!
-//! Each case runs in a process of its own, because crossterm keeps one reader
-//! for a whole process. The child's standard input is the far end of a real
-//! pseudoterminal, or a pipe where the case takes the terminal as its
-//! controlling one. It acts only once the kernel reports every byte as queued,
-//! and nothing more is written, so no later wakeup can complete a read.
+//! The harness is in `support`. A child acts only once the kernel reports every
+//! byte as queued, and nothing more is written, so no later wakeup can complete
+//! a read.
 
 #![cfg(target_os = "linux")]
 
-use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::fd::{AsFd, BorrowedFd};
-use std::os::unix::fs::OpenOptionsExt;
+mod support;
+
+use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use avandar_tui_term::guard::{TerminalGuard, TerminalSettings};
-use avandar_tui_term::input::{InputReader, InputSettings, KeyOrPaste, PasteBurstSettings};
+use avandar_tui_term::input::{InputReader, KeyOrPaste, PasteBurstSettings};
 use crossterm::event::{self, Event, KeyCode, KeyModifiers};
-use crossterm::terminal::enable_raw_mode;
-use rustix::fs::OFlags;
-use rustix::process::{Pid, Signal, setsid};
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+use rustix::process::{Pid, Signal};
 use rustix::termios::{Winsize, tcgetattr, tcsetpgrp, tcsetwinsize};
+use support::{
+    DEADLINE, Launch, ONE_READ, PIPED_INPUT, Watchdog, await_input, build_text, count_queued_bytes,
+    create_reader, enter_raw_mode, find_child_case, request_input, run_child, terminal,
+};
 
-const CASE_VARIABLE: &str = "QUEUED_INPUT_CASE";
-/// Names the terminal of a case that makes it its controlling one.
-const TERMINAL_VARIABLE: &str = "QUEUED_INPUT_TERMINAL";
-/// Waits on standard input of those cases, which nothing may read or change.
-const PIPED_INPUT: &str = "meant for the app";
-/// What crossterm reads at once.
-const ONE_READ: usize = 1_024;
-/// The child asks for the next piece of input with a line that ends in this.
-const READY_MARK: &str = "ready-for-input";
-/// Only bounds a broken run. No case waits this long when it passes.
-const DEADLINE: Duration = Duration::from_secs(10);
-
-/// The text of a long paste: letters whose order shows a gap or a swap.
-fn build_text(num_characters: usize) -> String {
-    ('a'..='z').cycle().take(num_characters).collect()
+/// A two-byte character that the first read cuts in half.
+fn build_split_text() -> String {
+    format!("{}é{}", build_text(ONE_READ - 1), build_text(2_000))
 }
 
 /// What the parent writes each time the child asks.
@@ -66,129 +49,17 @@ fn build_inputs(case: &str) -> Vec<Vec<u8>> {
     }
 }
 
-/// A two-byte character that the first read cuts in half.
-fn build_split_text() -> String {
-    format!("{}é{}", build_text(ONE_READ - 1), build_text(2_000))
-}
-
-/// Opens a pseudoterminal: its master, its name and its terminal end.
-fn open_terminal() -> (File, String, File) {
-    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).expect("open a pty");
-    grantpt(&master).expect("grant the pty");
-    unlockpt(&master).expect("unlock the pty");
-    let name = ptsname(&master, Vec::new()).expect("name the pty");
-    let name = name.into_string().expect("a UTF-8 pty name");
-    let terminal = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(OFlags::NOCTTY.bits().cast_signed())
-        .open(&name)
-        .expect("open the terminal end");
-    (File::from(master), name, terminal)
-}
-
-/// Writes the next input each time the child asks for one.
-fn answer_child(case: &str, output: impl Read, mut master: File) {
-    let mut output = BufReader::new(output);
-    let mut inputs = build_inputs(case).into_iter();
-    let mut line = String::new();
-    while output
-        .read_line(&mut line)
-        .expect("read the child's output")
-        > 0
-    {
-        if line.contains("[diagnostic]") {
-            print!("{line}");
-        }
-        if line.trim_end().ends_with(READY_MARK) {
-            let input = inputs.next().expect("the child asks once per input");
-            master.write_all(&input).expect("type the input");
-        }
-        line.clear();
-    }
-}
-
-/// Runs `case` in a child on a new pseudoterminal and expects it to pass. The
-/// terminal is the child's standard input, or with `is_piped` one that the
-/// child takes as its controlling terminal while a pipe is its standard input.
-fn run_case_on(case: &str, is_piped: bool) {
-    let (master, name, terminal) = open_terminal();
-    let mut command = Command::new(std::env::current_exe().expect("this test binary"));
-    command
-        .args(["child_process", "--exact", "--ignored", "--nocapture"])
-        .env(CASE_VARIABLE, case)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if is_piped {
-        command.env(TERMINAL_VARIABLE, &name).stdin(Stdio::piped());
-    } else {
-        command.stdin(terminal);
-    }
-    let mut child = command.spawn().expect("start the child");
-    // Bounds a child that hangs, from outside it.
-    let pid = Pid::from_child(&child);
-    let (done, is_done) = mpsc::channel::<()>();
-    let watchdog = thread::spawn(move || {
-        if is_done.recv_timeout(DEADLINE * 2) == Err(RecvTimeoutError::Timeout) {
-            let _ = rustix::process::kill_process(pid, Signal::KILL);
-        }
-    });
-    if let Some(mut pipe) = child.stdin.take() {
-        pipe.write_all(PIPED_INPUT.as_bytes()).expect("fill the pipe");
-    }
-    answer_child(case, child.stdout.take().expect("the child's output"), master);
-    let mut errors = String::new();
-    let mut error_pipe = child.stderr.take().expect("the child's errors");
-    error_pipe.read_to_string(&mut errors).expect("read errors");
-    done.send(()).expect("stop the watchdog");
-    watchdog.join().expect("join the watchdog");
-    let status = child.wait().expect("wait for the child");
-    assert!(status.success(), "{case} failed ({status}):\n{errors}");
-}
-
 fn run_case(case: &str) {
-    run_case_on(case, false);
+    run_child(case, Launch::Stdin, build_inputs(case)).assert_passed(case);
 }
 
-/// The terminal the child reads: its standard input, or the one it took.
-static TERMINAL: OnceLock<File> = OnceLock::new();
-
-fn terminal() -> BorrowedFd<'static> {
-    TERMINAL
-        .get()
-        .map_or_else(rustix::stdio::stdin, File::as_fd)
-}
-
-/// Starts a session and opens `name`, which makes it the controlling terminal.
-fn take_controlling_terminal(name: &str) {
-    setsid().expect("start a session");
-    let file = OpenOptions::new().read(true).write(true).open(name);
-    TERMINAL
-        .set(file.expect("open the terminal"))
-        .expect("once per process");
+/// On a controlling terminal, with a pipe as standard input.
+fn run_piped_case(case: &str) {
+    run_child(case, Launch::Piped, build_inputs(case)).assert_passed(case);
 }
 
 fn describe_attributes() -> String {
     format!("{:?}", tcgetattr(terminal()).expect("read the line settings"))
-}
-
-fn count_queued_bytes() -> u64 {
-    rustix::io::ioctl_fionread(terminal()).expect("count the queued bytes")
-}
-
-fn request_input() {
-    println!("\n{READY_MARK}");
-    std::io::stdout().flush().expect("flush the request");
-}
-
-/// Asks the parent for input and returns once all of it is queued.
-fn await_input(num_bytes: usize) {
-    request_input();
-    let start = Instant::now();
-    while count_queued_bytes() < num_bytes as u64 {
-        assert!(start.elapsed() < DEADLINE, "the input was never queued");
-        thread::yield_now();
-    }
 }
 
 const fn character_of(event: &Event) -> Option<char> {
@@ -199,14 +70,6 @@ const fn character_of(event: &Event) -> Option<char> {
         },
         _ => None,
     }
-}
-
-fn create_reader(paste_burst: Option<PasteBurstSettings>) -> InputReader {
-    let mut reader = InputReader::new();
-    let mut settings = InputSettings::default();
-    settings.paste_burst = paste_burst;
-    *reader.settings_mut() = settings;
-    reader
 }
 
 fn check_empty_poll_is_prompt(poll: impl FnOnce() -> bool) {
@@ -357,6 +220,8 @@ fn check_background_reader() {
     let mut sleeper = Command::new("sleep")
         .arg("60")
         .process_group(0)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn()
         .expect("start another group");
     tcsetpgrp(terminal(), Pid::from_child(&sleeper)).expect("give up the foreground");
@@ -451,15 +316,12 @@ fn check_resize_reader() {
 #[test]
 #[ignore = "started by the other tests, on a pseudoterminal"]
 fn child_process() {
-    let Ok(case) = std::env::var(CASE_VARIABLE) else {
+    let Some(case) = find_child_case() else {
         return;
     };
-    if let Ok(name) = std::env::var(TERMINAL_VARIABLE) {
-        take_controlling_terminal(&name);
-    }
     // This case has the guard take raw mode.
     if case != "attributes_reader" {
-        enable_raw_mode().expect("raw mode");
+        enter_raw_mode();
     }
     run_child_check(&case);
 }
@@ -547,15 +409,35 @@ fn recovery_and_restore_leave_the_line_settings_as_they_were() {
 
 #[test]
 fn with_standard_input_piped_the_controlling_terminal_is_recovered() {
-    run_case_on("piped_reader", true);
+    run_piped_case("piped_reader");
 }
 
 #[test]
 fn a_background_reader_does_not_touch_the_controlling_terminal() {
-    run_case_on("background_reader", true);
+    run_piped_case("background_reader");
 }
 
 #[test]
 fn a_resize_and_queued_input_both_arrive() {
-    run_case_on("resize_reader", true);
+    run_piped_case("resize_reader");
+}
+
+#[test]
+fn the_watchdog_ends_the_child_when_the_parent_panics() {
+    let mut child = Command::new("sleep")
+        .arg("30")
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("start a child that does not end by itself");
+    let watchdog = Watchdog::start(&child);
+    let parent = std::thread::spawn(move || {
+        let _watchdog = watchdog;
+        panic!("the parent fails while the child runs");
+    });
+    assert!(parent.join().is_err());
+    let status = child.wait().expect("wait for the child");
+    assert_eq!(
+        std::os::unix::process::ExitStatusExt::signal(&status),
+        Some(Signal::KILL.as_raw()),
+    );
 }
