@@ -86,6 +86,27 @@ def _has_mouse_event(
     return False
 
 
+def _list_mouse_events(records: Sequence[dict[str, object]]) -> list[tuple[object, object, object]]:
+    return [
+        (record.get("mouse_kind"), record.get("column"), record.get("row"))
+        for record in records
+        if record.get("event_type") == "mouse"
+    ]
+
+
+def _is_complete_drag(events: Sequence[tuple[object, object, object]]) -> bool:
+    """A press at (12,6), motion with the button down along row 6, a release at (18,6)."""
+    return (
+        len(events) >= 3
+        and events[0] == ("down:left", 12, 6)
+        and events[-1] == ("up:left", 18, 6)
+        and all(
+            kind == "drag:left" and isinstance(column, int) and 12 <= column <= 18 and row == 6
+            for kind, column, row in events[1:-1]
+        )
+    )
+
+
 def assert_iterm2_pointer_results(
     pointer_steps: dict[str, list[dict[str, object]]], tmux_mode: str | None,
 ) -> None:
@@ -99,20 +120,20 @@ def assert_iterm2_pointer_results(
     checks = [
         (_has_mouse_event(pointer_steps["left_click"], "down:left", 10, 5), "left_click down:left@(10,5)"),
         (_has_mouse_event(pointer_steps["left_click"], "up:left", 10, 5), "left_click up:left@(10,5)"),
-        (_has_mouse_event(pointer_steps["left_drag"], "down:left", 12, 6), "left_drag down:left@(12,6)"),
-        (_has_mouse_event(pointer_steps["left_drag"], "drag:left"), "left_drag drag:left"),
-        (_has_mouse_event(pointer_steps["left_drag"], "up:left", 18, 6), "left_drag up:left@(18,6)"),
+        (
+            _is_complete_drag(_list_mouse_events(pointer_steps["left_drag"])),
+            "left_drag press@(12,6), motion on row 6, release@(18,6) in order",
+        ),
         (_has_mouse_event(pointer_steps["wheel_down"], "scroll_down", 10, 5), "wheel_down@(10,5)"),
         (_has_mouse_event(pointer_steps["wheel_up"], "scroll_up", 10, 5), "wheel_up@(10,5)"),
     ]
     missing = [label for is_present, label in checks if not is_present]
     if missing:
-        actual = [
-            (record.get("mouse_kind"), record.get("column"), record.get("row"))
-            for record in pointer_steps["left_click"]
-        ]
+        actual = ", ".join(
+            f"{step}={_list_mouse_events(pointer_steps[step])}" for step in ("left_click", "left_drag")
+        )
         raise DriverRuntimeError(
-            f"Missing expected pointer events in mode '{tmux_mode or 'direct'}': {', '.join(missing)} (left_click={actual}).",
+            f"Missing expected pointer events in mode '{tmux_mode or 'direct'}': {', '.join(missing)} ({actual}).",
             "Inspect failure-screenshot.png to verify window alignment and cell coordinates.",
         )
 

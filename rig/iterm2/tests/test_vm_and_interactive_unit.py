@@ -283,6 +283,33 @@ class TeardownAndPointerAssertionTests(unittest.TestCase):
             with self.assertRaises(DriverRuntimeError):
                 assert_iterm2_pointer_results(empty_cc_steps, cc_mode)
 
+    def test_assert_iterm2_pointer_results_requires_the_whole_drag_in_order(self) -> None:
+        def mouse(kind: str, column: int, row: int) -> dict[str, object]:
+            return {"event_type": "mouse", "mouse_kind": kind, "column": column, "row": row}
+
+        press, release = mouse("down:left", 12, 6), mouse("up:left", 18, 6)
+        motion = mouse("drag:left", 15, 6)
+        broken_drags = {
+            "motion alone": [motion],
+            "misplaced": [mouse("down:left", 7, 7), mouse("drag:left", 8, 7), mouse("up:left", 12, 7)],
+            "motion off the row": [press, mouse("drag:left", 15, 7), release],
+            "motion outside the columns": [press, mouse("drag:left", 19, 6), release],
+            "release before press": [release, motion, press],
+            "motion after release": [press, release, motion],
+        }
+        for label, drag in broken_drags.items():
+            with self.subTest(label=label):
+                steps = build_valid_pointer_steps()
+                steps["left_drag"] = drag
+                with self.assertRaises(DriverRuntimeError) as failure:
+                    assert_iterm2_pointer_results(steps, None)
+                self.assertIn("left_drag=", failure.exception.message)
+
+        steps = build_valid_pointer_steps()
+        steps["wheel_down"], steps["left_drag"] = [*steps["wheel_down"], release], [press, motion]
+        with self.assertRaises(DriverRuntimeError):
+            assert_iterm2_pointer_results(steps, None)
+
     def test_run_focus_steps_requires_focus_events_in_cc_modes(self) -> None:
         geometry = WindowGeometry(93.0, 168.0, 725.0, 543.0, 100, 30, 7.0, 17.0, 2.0)
         with tempfile.TemporaryDirectory() as temp_dir:
