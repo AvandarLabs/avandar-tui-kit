@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use avandar_tui_term::error::TermError;
 use avandar_tui_term::input::InputReader;
-use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::Signal;
 use support::{
@@ -23,6 +23,8 @@ use support::{
 
 /// A wait that an app with its own deadlines might pass.
 const SHORT_WAIT: Duration = Duration::from_millis(50);
+/// How much longer than its wait a call may take and still count as prompt.
+const SLACK: Duration = Duration::from_secs(1);
 /// Ctrl+Q, as a terminal sends it.
 const QUIT_KEY: u8 = 0x11;
 
@@ -78,10 +80,27 @@ fn run_discard_case(fragment: &str, num_keys: usize, launch: Launch) {
     run_child(&case, launch, vec![input]).assert_passed(&case);
 }
 
-fn expect_nothing(reader: &mut InputReader, wait: Duration) {
+/// Runs a call that was asked to wait for at most `wait`, and holds it to that.
+fn call_within<T>(wait: Duration, call: impl FnOnce() -> T) -> T {
     let start = Instant::now();
-    assert_eq!(reader.next_event(wait).expect("read"), None);
-    assert!(start.elapsed() < DEADLINE, "the wait was not kept");
+    let result = call();
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < wait + SLACK,
+        "a call with a wait of {wait:?} took {elapsed:?}"
+    );
+    result
+}
+
+fn next_event_within(
+    reader: &mut InputReader,
+    wait: Duration,
+) -> Result<Option<Event>, TermError> {
+    call_within(wait, || reader.next_event(wait))
+}
+
+fn expect_nothing(reader: &mut InputReader, wait: Duration) {
+    assert_eq!(next_event_within(reader, wait).expect("read"), None);
 }
 
 fn check_incomplete_event(fragment: &Fragment, num_keys: usize, wait: Duration) {
@@ -89,13 +108,13 @@ fn check_incomplete_event(fragment: &Fragment, num_keys: usize, wait: Duration) 
     expect_nothing(&mut reader, Duration::ZERO);
     await_input(num_keys + fragment.head.len());
     for expected in build_text(num_keys).chars() {
-        let event = reader.next_event(Duration::ZERO).expect("read");
+        let event = next_event_within(&mut reader, Duration::ZERO).expect("read");
         assert!(matches!(event, Some(Event::Key(key)) if key.code == KeyCode::Char(expected)));
     }
     expect_nothing(&mut reader, wait);
     println!("\n[diagnostic] returned with the rest of the event withheld");
     request_input();
-    let event = reader.next_event(DEADLINE).expect("read");
+    let event = next_event_within(&mut reader, DEADLINE).expect("read");
     let event = event.expect("the completed event");
     assert!((fragment.is_completed_by)(&event), "got {event:?}");
     expect_nothing(&mut reader, Duration::ZERO);
@@ -106,12 +125,13 @@ fn check_discard(fragment: &Fragment, num_keys: usize) {
     expect_nothing(&mut reader, Duration::ZERO);
     await_input(1 + num_keys + fragment.head.len());
     let mut num_seen = 0;
-    let has_quit = reader
-        .discard_pending(|key| {
+    let has_quit = call_within(Duration::ZERO, || {
+        reader.discard_pending(|key| {
             num_seen += 1;
-            key.code == KeyCode::Char('q')
+            key.code == KeyCode::Char('q') && key.modifiers == KeyModifiers::CONTROL
         })
-        .expect("discard");
+    })
+    .expect("discard");
     assert!(has_quit, "the quit key was not visited");
     assert!(num_seen > num_keys, "{num_seen} keys were visited");
 }
@@ -126,14 +146,12 @@ fn hang_up() {
 }
 
 fn expect_lost_input(reader: &mut InputReader) {
-    let start = Instant::now();
     for _ in 0..2 {
-        let result = reader.next_event(Duration::ZERO);
+        let result = next_event_within(reader, Duration::ZERO);
         assert!(matches!(result, Err(TermError::Read { .. })), "{result:?}");
     }
-    let result = reader.discard_pending(|_| false);
+    let result = call_within(Duration::ZERO, || reader.discard_pending(|_| false));
     assert!(matches!(result, Err(TermError::Read { .. })), "{result:?}");
-    assert!(start.elapsed() < DEADLINE, "the errors were not prompt");
 }
 
 /// A hangup, either of an empty terminal or after the start of an event.

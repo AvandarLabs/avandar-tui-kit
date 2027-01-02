@@ -246,6 +246,9 @@ that: a zero wait there reads nothing.
 - On Linux, code that calls crossterm 0.29 directly can be left with waiting
   input unread: see [Reading input on Linux](#reading-input-on-linux). Read
   through `InputReader` instead.
+- A resize can be lost on Unix: when a key and a new size reach crossterm 0.29
+  in the same wait, it returns the key and forgets the size, so `InputReader`
+  never delivers that `Resize`. The next resize arrives as usual.
 - While `InputReader` wakes queued input on Linux, a guard on another thread
   waits to turn raw mode on or off. Raw mode changed by other means at that
   instant, or a shell that takes the foreground at that instant, is not seen.

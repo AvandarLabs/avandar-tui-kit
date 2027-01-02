@@ -1278,6 +1278,7 @@ The configurations are the 13 of `rig/expected`:
 | Scenario | Asserts | Where |
 | --- | --- | --- |
 | `paste` | [As measured](#colors-and-pastes-as-measured): one `Paste` with `\n` for short and long, one and many lines, and text outside ASCII. Seven characters typed quickly stay keys. | X W T I |
+| `resize` | A new size of the outer terminal arrives as a `Resize` event, and the frame is drawn again. | X T, on macOS and Linux |
 | `drain` | Keys typed ahead never reach the next frame. Ctrl+Q among them quits. The `drained` look waits for the frame drawn for `i` or a later frame. | X W T O I |
 | `background` | As measured: a color, or `None` when the 200 ms wait ends, and no part of an answer among the keys | X W T O I |
 | `background-typing` | Esc and letters typed while waiting all arrive, in order. O and I cannot hold the answer back, so they only check that keys typed after a question arrive in order. | X W T O I |

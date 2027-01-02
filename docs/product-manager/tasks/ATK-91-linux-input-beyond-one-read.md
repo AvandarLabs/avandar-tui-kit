@@ -29,8 +29,8 @@ Due before Task 14 of `m3-term-input`, its landing and the labs handoff. Input r
 - [ ] A test on a real raw Linux PTY in CI reproduces the stall with input already queued and no later wakeup, and passes after the repair.
 - [ ] Every read and discard returns within its wait when only part of an event has arrived, completes that event once when the rest arrives, and reports lost input without spinning.
 - [x] Zero-wait polls see a fresh key and buffered input, directly and through the reader, and empty polls return promptly.
-- [x] 4,079 bytes arrive complete and in order with paste joining off, and as one paste with it on.
-- [x] Discarding with a quit key beyond byte 1,024 visits it and what follows, leaves nothing queued and keeps a key sent afterwards.
+- [ ] 4,079 bytes arrive complete and in order with paste joining off, and as one paste with it on.
+- [ ] Discarding with a quit key beyond byte 1,024 visits it and what follows, leaves nothing queued and keeps a key sent afterwards.
 - [ ] The full Linux lab sample and the paste, discard, resize and exit checks pass in plain xterm.js and in stock and full tmux 3.3a.
 
 ## Notes
@@ -48,3 +48,5 @@ Due before Task 14 of `m3-term-input`, its landing and the labs handoff. Input r
 - 2027-01-01 no release after 0.29.0, and crossterm's main branch keeps the same loop. Open and unmerged there: pull request 1225 (one read per wakeup) and 1067 (end of input is an error). `use-dev-tty` fails 22 of the 25 cases.
 - 2027-01-01 throwaway trials on copies of crossterm, not adopted. The read loop of pull request 1225 under the toolkit's wake passed all 25 cases and the 16 queued-input tests. A loop that reads only what is ready, without the wake, passed all 25 and 15 of 16: it reads queued input from the background, where the read fails. Either one changes the dependency, which needs a ruling. Labs, macOS and Windows were not run with them.
 - 2027-01-01 `term_lab` has a resize scenario now. It passed on Linux in plain xterm.js and in stock and full tmux 3.3a.
+- 2027-01-01 a resize can be lost: when a key and `SIGWINCH` reach crossterm 0.29 in the same wait, it returns the key and drops the resize readiness, so `InputReader` never delivers that `Resize`. The PTY test covers only a resize between two reads.
+- 2027-01-01 criteria 4 and 5 (4,079 bytes complete, discard past byte 1,024) were shown only with the withheld wake. They are unticked and must be proven again by the eventual fix.

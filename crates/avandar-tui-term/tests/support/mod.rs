@@ -53,6 +53,9 @@ pub struct Outcome {
     /// What the watchdog saw, if it had to end the child.
     pub watchdog_note: Option<String>,
     pub errors: String,
+    /// Whether the child's test binary found the test to run.
+    has_run_child: bool,
+    num_unrequested_inputs: usize,
 }
 
 impl Outcome {
@@ -64,6 +67,11 @@ impl Outcome {
             self.status,
             self.watchdog_note.as_deref().unwrap_or("it ended by itself"),
             self.errors,
+        );
+        assert!(self.has_run_child, "{case}: the child ran no test");
+        assert_eq!(
+            self.num_unrequested_inputs, 0,
+            "{case}: the child never asked for some of its input"
         );
     }
 }
@@ -144,8 +152,10 @@ fn open_terminal() -> (File, String, File) {
     (File::from(master), name, terminal)
 }
 
-/// Writes the next input, or hangs up, each time the child asks.
-fn answer_child(inputs: Vec<Vec<u8>>, output: impl Read, master: File) {
+/// Writes the next input, or hangs up, each time the child asks. Returns whether
+/// the child ran its test and how many inputs it never asked for.
+fn answer_child(inputs: Vec<Vec<u8>>, output: impl Read, master: File) -> (bool, usize) {
+    let mut has_run_child = false;
     let mut output = BufReader::new(output);
     let mut inputs = inputs.into_iter();
     let mut master = Some(master);
@@ -155,6 +165,7 @@ fn answer_child(inputs: Vec<Vec<u8>>, output: impl Read, master: File) {
         .expect("read the child's output")
         > 0
     {
+        has_run_child |= line.trim_end() == "running 1 test";
         if line.contains("[diagnostic]") {
             print!("{line}");
         }
@@ -168,6 +179,7 @@ fn answer_child(inputs: Vec<Vec<u8>>, output: impl Read, master: File) {
         }
         line.clear();
     }
+    (has_run_child, inputs.count())
 }
 
 fn build_command(launch: Launch) -> Command {
@@ -207,7 +219,7 @@ pub fn run_child(case: &str, launch: Launch, inputs: Vec<Vec<u8>>) -> Outcome {
             .expect("fill the pipe");
     }
     let output = child.stdout.take().expect("the child's output");
-    answer_child(inputs, output, master);
+    let (has_run_child, num_unrequested_inputs) = answer_child(inputs, output, master);
     let mut errors = String::new();
     let mut error_pipe = child.stderr.take().expect("the child's errors");
     error_pipe.read_to_string(&mut errors).expect("read errors");
@@ -217,6 +229,8 @@ pub fn run_child(case: &str, launch: Launch, inputs: Vec<Vec<u8>>) -> Outcome {
         status,
         watchdog_note,
         errors,
+        has_run_child,
+        num_unrequested_inputs,
     }
 }
 

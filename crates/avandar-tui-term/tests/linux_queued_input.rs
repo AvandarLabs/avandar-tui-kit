@@ -290,7 +290,8 @@ fn check_discard_reader() {
     assert_eq!(event.as_ref().and_then(character_of), Some('z'));
 }
 
-/// A new window size is announced while input is queued, and both arrive.
+/// A new window size is announced between two reads, while input is queued,
+/// and both arrive. A size announced in the same wait as a key is not covered.
 ///
 /// crossterm returns from a poll on the first key and then forgets a resize it
 /// learned of in the same wait. The first read is consumed before the resize,
@@ -419,7 +420,7 @@ fn a_background_reader_does_not_touch_the_controlling_terminal() {
 }
 
 #[test]
-fn a_resize_and_queued_input_both_arrive() {
+fn a_resize_between_reads_and_the_queued_input_both_arrive() {
     run_piped_case("resize_reader");
 }
 
