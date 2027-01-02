@@ -10,7 +10,7 @@ other programs, background threads that may panic, and drawing somewhere other
 than standard output.
 
 There are no default features. The only dependency is crossterm 0.29, plus its own
-`crossterm_winapi` on Windows. Rust 1.88 is required. The `mouse` feature adds a step that turns on mouse reporting
+`crossterm_winapi` on Windows and `rustix` on Linux. Rust 1.88 is required. The `mouse` feature adds a step that turns on mouse reporting
 through `ratatui-mouse`. macOS, Linux and Windows are supported.
 
 ## One guard
@@ -41,6 +41,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - `restore` and `resume` go around a program the app starts in the same
   terminal.
 - An app adds a mode this crate does not have with `with_app_step`.
+
+## Input on Linux
+
+crossterm 0.29 can leave input unread on Linux when more than 1,024 bytes are
+waiting. `input::InputReader` works around it. Code that calls crossterm's
+`poll` and `read` itself still has the limit, so read through `InputReader`.
 
 ## Panics
 

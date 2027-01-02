@@ -181,13 +181,38 @@ inside the guard's own work ends in the drop and not in a deadlock.
 `ratatui::init` installs a hook that restores for every thread and stays for
 good. A process uses that or this guard, never both.
 
+## Reading input on Linux
+
+crossterm 0.29 reads 1,024 bytes for one wakeup and is woken only when more
+input arrives. When more than that is waiting, the rest stays unread: a paste
+that arrives as keys would be cut, and discarding could leave a quit key behind.
+Bracketed pastes are unaffected.
+
+`InputReader` and its `CrosstermEvents` source repair this. When a poll without
+waiting finds nothing, they count what is queued on the terminal crossterm reads
+(standard input when it is a terminal, else the controlling terminal) and, if
+there is something, write the terminal's line settings back unchanged. The Linux
+line discipline wakes its readers for that, and crossterm is asked once more.
+
+- The terminal is touched only while it is raw and this process is in its
+  foreground. A pipe or file on standard input is never touched.
+- The wake relies on how Linux behaves, not on a promise. If it takes nothing
+  from the queue, reading fails with `TermError::Read`, so a discard is never
+  reported as complete while input is stuck.
+- The reader expects to be the only thing reading the terminal.
+
+`tests/linux_queued_input.rs` proves this on real pseudoterminals, and prints how
+much a direct crossterm caller received. The workaround goes when a fixed
+crossterm passes the same tests.
+
 ## What is not covered
 
-- On Linux, when more than 1,024 bytes of keys or mouse reports are already
-  waiting, the first 1,024 arrive and the rest only when more input comes. A
-  paste that arrives as keys is cut there, and `InputReader::discard_pending`
-  can leave input behind, including a quit key. Bracketed pastes are unaffected.
-  `tests/linux_queued_input.rs` reproduces this on a real pseudoterminal.
+- On Linux, code that calls crossterm 0.29 directly can be left with waiting
+  input unread: see [Reading input on Linux](#reading-input-on-linux). Read
+  through `InputReader` instead.
+- While `InputReader` wakes queued input on Linux, a guard on another thread
+  waits to turn raw mode on or off. Raw mode changed by other means at that
+  instant, or a shell that takes the foreground at that instant, is not seen.
 - `SIGKILL`, `abort` and `std::process::exit` run no restore. An app that ends
   with `exit` calls `restore` first. A build with `panic = "abort"` restores
   from the hook, so only for the thread that owns the terminal.

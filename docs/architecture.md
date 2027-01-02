@@ -153,7 +153,7 @@ what each one does and [`testing.md`](testing.md) for how it is proved.
 | `open` | The program each system uses for a file or an address, behind the document crate's `SystemOpener`. |
 | `unicode-segmentation` | Grapheme boundaries for mouse selection over app-held text, the widgets crate's measuring and wrapping, the document crate's cursor, words and copied ranges, and the characters a terminal pane finds over several cells; shared with ratatui's dependency tree. |
 | `vt100` | The emulator behind a terminal pane, and optional mouse surfaces over one, enabled by the mouse crate's `vt100` feature. |
-| `rustix` | Safe Unix system calls: process groups for `avandar-tui-tasks` behind `process`, and terminal reads in the mouse laboratory. |
+| `rustix` | Safe Unix system calls: process groups for `avandar-tui-tasks` behind `process`, terminal reads in the mouse laboratory, and on Linux the wake of queued input in `avandar-tui-term`. |
 | `process-wrap` | Job objects for child processes on Windows, behind `process` in `avandar-tui-tasks`. |
 | `tokio` | The app's async runtime, for the async forms behind `tokio` in `avandar-tui-tasks`. |
 | `unicode-normalization` | Tests only: the Unicode data the widgets crate's table of accents is compared with. |
@@ -247,6 +247,7 @@ on. It has no default features. `mouse` adds the guard's mouse step.
 | `crossterm` | The commands for each mode, and raw mode |
 | `crossterm_winapi` | On Windows, the console output an app draws on when it chose the controlling terminal |
 | `ratatui-mouse` | Behind `mouse`: the sequences that turn mouse reporting on and off |
+| `rustix` | On Linux, counting queued input and waking it. See [`term.md`](term.md#reading-input-on-linux) |
 
 Its laboratory uses `ratatui` and `serde_json`, and on Unix `rustix`, to compare
 the line settings from before and after a run, and read the terminal's mode

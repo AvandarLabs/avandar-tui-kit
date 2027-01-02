@@ -4,6 +4,10 @@
 //! gives a paste as one event on every platform, also on Windows, where the
 //! console types it key by key, and it can throw away what was typed ahead.
 //!
+//! On Linux, crossterm 0.29 can leave input unread when more than 1,024 bytes
+//! are waiting. The reader works around that. Code that calls crossterm's
+//! `poll` and `read` itself still has the limit, so read through the reader.
+//!
 //! ```no_run
 //! use std::time::Duration;
 //!

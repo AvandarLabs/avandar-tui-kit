@@ -54,6 +54,7 @@ where its first complete capability has passed everything.
 | `crossterm` 0.29 | always | Raw mode, events, mode commands |
 | `ratatui-mouse` | `mouse` | `enable_mouse_reporting` and `disable_mouse_reporting` |
 | `crossterm_winapi` 0.9 | Windows only | Writing UTF-8 to `CONOUT$` with no `unsafe` here. Already in crossterm's tree. |
+| `rustix` 1 | Linux only | Counting queued input and rewriting unchanged line settings, with no `unsafe` here |
 
 `mouse` is the only feature and there is no default feature. Examples and
 tests also use `serde`, `serde_json`, `rustix` (Unix) and ratatui's
@@ -670,6 +671,13 @@ pub trait EventSource {
 pub struct CrosstermEvents;
 
 impl EventSource for CrosstermEvents { /* ... */ }
+
+// On Linux, crossterm 0.29 reads 1,024 bytes for one wakeup and leaves the
+// rest unread until more input comes. `CrosstermEvents` wakes it: after a zero
+// poll found nothing, if input is queued on the terminal crossterm reads and
+// that terminal is raw and in the foreground, it writes the line settings back
+// unchanged and polls once more. A queue that does not shrink is an error.
+// Code that calls crossterm directly keeps the limit.
 
 /// How keys that arrive faster than typing become a paste.
 #[derive(Debug, Clone, PartialEq, Eq)]
