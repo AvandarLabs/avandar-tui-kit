@@ -40,6 +40,9 @@ serde_json.workspace = true
 [target.'cfg(unix)'.dev-dependencies]
 rustix = { workspace = true, features = ["termios"] }
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["pty", "stdio"] }
+
 [[example]]
 name = "term_lab"
 required-features = ["mouse"]

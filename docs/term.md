@@ -187,6 +187,7 @@ good. A process uses that or this guard, never both.
   waiting, the first 1,024 arrive and the rest only when more input comes. A
   paste that arrives as keys is cut there, and `InputReader::discard_pending`
   can leave input behind, including a quit key. Bracketed pastes are unaffected.
+  `tests/linux_queued_input.rs` reproduces this on a real pseudoterminal.
 - `SIGKILL`, `abort` and `std::process::exit` run no restore. An app that ends
   with `exit` calls `restore` first. A build with `panic = "abort"` restores
   from the hook, so only for the thread that owns the terminal.
