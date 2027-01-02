@@ -398,10 +398,14 @@ Proved: `capability_probe` ran in live Orca `1.4.258`, alone and inside `tmux
 `node rig/orca/proof_group.mjs <new-group-directory> <targets-root>` runs four
 full `tmux` probes as one group, for the proof of
 [color answers under tmux](tmux-color-answers.md). Each pane's gate reports to a
-local socket after its color answer and waits until all four have. The group
-passes only if all four were seen running before any had finished, and each
-left its own start, gate, report, status and exit. A failure stops every lane
-and keeps its run directory. Ordinary runs never join a group.
+local socket after its color answer and waits until all four have. Each probe
+is then held before its background color query with `lldb` until all four are,
+so this needs macOS with developer mode on. The group passes only if all four
+were seen unfinished while held, each went on after the release, and each left
+its own start, gate, report, status and exit. A failure stops every lane and
+keeps its run directory. Ordinary runs never join a group or a hold.
+`probe_hold.test.mjs` covers the hold with a stand-in debugger, and on macOS
+the launcher that starts a probe stopped.
 
 `just orca mouse_lab -- --query-modes` builds the laboratory with its `vt100`
 feature and drives X1 and X13 through Orca's terminal API. It waits for the

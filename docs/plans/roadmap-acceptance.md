@@ -28,7 +28,7 @@ items 1 to 8, and
 ## Before you start
 
 Before starting, require the [investigation checks](../tmux-color-answers.md#investigation-checks)
-for ATK-30 and ATK-72. This deadline applies even if publication is
+for ATK-30, ATK-72 and ATK-32. This deadline applies even if publication is
 deferred. If release came first, verify the evidence still holds. Stop
 for a new decision if a cause is unexplained.
 
@@ -331,8 +331,8 @@ ATK-30 revision and fresh loaded evidence after any launch repair.
 Check ancestry and inspect changes since the proof. If repairs followed
 migration, retain both the pre-move and repaired results.
 
-Verify the original probe ran after the VM batch background and drag
-repairs and before input Task 14, landing and labs. For each of five
+Verify the original probe ran after the VM batch background repair, the strict
+drag check and every drag fix, and before input Task 14, landing and labs. For each of five
 Orca quartets require unique live participants, four complete gates,
 one bounded release with `max(ready) <= release < min(end)` and evidence
 of actual simultaneous work. Verify own command start, complete report,
@@ -342,8 +342,10 @@ baselines with OSC 11 answers. For each of 20 consecutive serial VM runs
 check two matched OSC 4 replies before and one after each write in all
 three forms.
 
-For ATK-32 require diagnoses, regressions, repairs and 20 consecutive
-complete VM passes each in plain and full tmux. Check ordered press,
+For ATK-32 require an explanation of each recorded failure, a failing then
+passing regression and a landed repair for each distinct cause, and a fresh 20
+consecutive complete VM passes each in plain and full tmux on the repaired
+revision. Stop for a new decision if a failure is unexplained. Check ordered press,
 held motion and release at the expected cells in one step. Only the
 same qualifying full series may do double duty. Check ATK-74 before
 Task 13 and the two clipboard settings on consecutive launches. A frozen

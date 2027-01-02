@@ -11,14 +11,12 @@ stay in MS-3. Follow the [terminal spec](specs/avandar-tui-term.md#preconditions
 | When | What must hold |
 | --- | --- |
 | Before Task 1 | Verify the landed guard and rig prerequisite, including complete color replies, separate tests for an absent start and an absent status after start, and the runner suites. Tasks 1 through 13a can then proceed on a fresh branch alongside diagnosis and proof setup. |
-| Before counting runs | Finish the affected rig fixes, including diagnosis and repair of the VM batch background loss. Require per-session preferences before Task 13 (ATK-74) and repair both drag paths in Task 13a (ATK-32). Retain the frame checks and all input lab scenarios. |
-| Before Task 14, input landing or any `m3-term-labs` work | On one clean commit compare the original probe with unchanged baselines. Require five groups of four simultaneously running Orca probes and 20 consecutive serial iTerm2 VM probes, all in full tmux. All 40 must match, show a background answer and have their own launch and exit evidence. Check all three clipboard forms in each VM run. Require 20 separate consecutive complete plain VM runs for ATK-32. |
-| Before labs | Verify input landed, proof ancestry and intervening changes. Repeat any affected proof. Keep the pinned original probe, tests, diagnostics and traces available through migration. Retain the unchanged thirteen-configuration migration and ATK-69. |
-| Before roadmap acceptance or any first release, whichever comes first | Apply the [investigation checks](#investigation-checks) even on an early release. Stop for a new decision if either cause is still unknown. |
+| Before counting runs | Finish the affected rig fixes, including diagnosis and repair of the VM batch background loss. Require per-session preferences before Task 13 (ATK-74). In Task 13a trace both drag paths, land the strict drag check with its negative tests and repair every demonstrated cause (ATK-32). Retain the frame checks and all input lab scenarios. |
+| Before Task 14, input landing or any `m3-term-labs` work | On one clean commit compare the original probe with unchanged baselines. Require five groups of four simultaneously running Orca probes and 20 consecutive serial iTerm2 VM probes, all in full tmux. All 40 must match, show a background answer and have their own launch and exit evidence. Check all three clipboard forms in each VM run. Require 20 separate consecutive complete plain VM runs with the whole drag. The first missed drag stops the series. |
+| Before labs | Verify input landed, that the drag check and every actual drag fix are ancestors of the proof and the proof of the landing, and inspect intervening changes. Repeat any affected proof. Keep the pinned original probe, tests, diagnostics and traces available through migration. Retain the unchanged thirteen-configuration migration and ATK-69. |
+| Before roadmap acceptance or any first release, whichever comes first | Apply the [investigation checks](#investigation-checks) even on an early release. Stop for a new decision if a cause is still unknown. |
 
-The input owner continues both investigations. The roadmap carries
-unresolved work after input. Neither historical diagnosis is needed to
-start the series. A pass shows current behavior only. Any recurrence
+The input owner continues the investigations, ATK-32 among them. The roadmap carries unresolved work after input. No historical diagnosis is needed to start the series. A pass shows current behavior only. Any recurrence
 stops affected work at once. Preserve the first failure privately, trace
 and reproduce it, fail a regression and repair the cause before starting
 a new complete series. Do not substitute a run, extend deadlines, sleep
@@ -131,24 +129,43 @@ failure.
 
 To settle it: a VM trace of a run in which a whole fence deadline runs out.
 
-### iTerm2 batch background and left drag
+### iTerm2 batch background
 
 In a later diagnostic VM session, 11 of 29 full tmux batches started at once
 got no background color, and 0 of 29 that first waited for a complete answer.
 The probe's full tmux batch now waits. This is separate from the palette
 fences.
 
-The left drag miss (ATK-32) did not recur in 257 drags traced in the same
-virtual machine, plain and full tmux. Its cause is not shown and nothing
-repairs it. The check now requires the whole drag, in order.
+### iTerm2 left drag
+
+Two failures are recorded (ATK-32). Neither has a known cause, and a common
+one is not established.
+
+| | Plain iTerm2 | Full tmux |
+| --- | --- | --- |
+| Recorded failure | One of four runs: the motion arrived, the press at (12,6) and the release at (18,6) did not | One of 44 runs at `100661e`: the drag ran from (7,7) to (12,7) |
+| What was traced | The scenario's own pointer steps, repeated in one session: window geometry, the tokens sent over VNC, the guest's pointer position and the records between each step's fences | The same |
+| What it showed | Every traced drag was a press at (12,6), held motion at columns 14, 16 and 18 of row 6 and a release at (18,6) | The same |
+| Repair | None: no cause was demonstrated | None: no cause was demonstrated |
+
+The two traces covered 257 drags. In both, the window had 100 by 30 cells of
+7 by 17 points at a backing scale of 1, and the drag was sent as a move to
+(186,310), a button press, moves to (200,310), (214,310) and (228,310) and a
+release. A pass shows that the drag works now, not why it failed.
+
+The check requires a press at (12,6), held left motion along row 6 within
+columns 12 to 18 and a release at (18,6), in order and in the same drag step.
+It rejects missing, misplaced, out of order and split events.
 
 ### Four live probes
 
-The live witness in [Step 2](#step-2-reproduce-each-loss-and-test-the-proof-support)
-failed its one diagnostic group: a probe had finished before all four logs
-showed a section. Each probe wrote its whole log within 11 ms, while the four
-logs were created up to 324 ms apart after the release. A group cannot be
-expected to pass this check with the unchanged probe.
+Releasing the four gates together does not make the probes overlap: each
+writes its whole log within 11 ms, while the four logs were created up to 324
+ms apart, and a diagnostic group failed its live check that way. A proof group
+therefore holds the unchanged probes a second time, each before its background
+color query, until all four are held
+([Step 2](#step-2-reproduce-each-loss-and-test-the-proof-support)). Diagnostic
+groups passed with this hold; none of them counts toward the completion bar.
 
 ## The procedure
 
@@ -231,19 +248,33 @@ separately from the report, which the unchanged comparator must read.
 - Only proof groups use a bounded rendezvous. Keep normal sessions
   independent. Each of four panes must write its own start marker,
   pass its own complete color gate and arrive live once in its assigned
-  group. Release them together while all four remain live. Abort and
-  clean up the group on a timeout, bad gate, stale or duplicate arrival,
-  missing participant, early departure or failure.
+  group.   Release them together while all four remain live. Abort and clean up the
+  group on a timeout, bad gate, stale or duplicate arrival, missing
+  participant, early departure or failure.
+- Only proof groups hold their probes. The pane starts the probe stopped
+  (`rig/orca/labs/support/suspend_exec.c`), and `lldb` runs it to the entry of
+  `run_background_color_section` (`probe_hold.mjs`, `hold_probe.py`). There
+  every earlier section is in the log, every query has had its answer and no
+  response window or timeout is running, while the background query is still
+  ahead. Release all four together as soon as the last one is held. A probe
+  that ends first, cannot be held or cannot be let go fails the group, and the
+  group's deadline bounds the hold. Cleanup kills a held probe. The probe and
+  its build are unchanged, and no exit, summary or log write is delayed. This
+  needs macOS with developer mode on (`DevToolsSecurity -status`).
 - Record group, participant, run directory, terminal handle, socket,
   ready time, one common release and end time. Use the same host
-  monotonic clock for all lanes. Require `max(ready) <= release < min(end)`.
+  monotonic clock for all lanes.   Require `max(ready) <= release < min(end)`. Record when all four were held
+  and when they were let go, and require `release < held <= allStarted` and
+  `stillRunning < resume < min(end)`.
   Keep `ATK30_INTERVAL`, but the end mark follows exit. Separately
-  witness all four probes running before any finishes. For example, see a
-  flushed section in each distinct live log after release. Mark
-  `allStarted` after reading the fourth log. Mark `stillRunning` before
+    witness all four probes running before any finishes. While all are held, see
+  a flushed section in each distinct live log. Mark `allStarted` after reading
+  the fourth log. Mark `stillRunning` before
   reading the first log of a second sweep. Require `allStarted < stillRunning`
-  and no summary in any of the four logs during that second sweep. Keep
-  both bounds and validate the same append-only logs through completion.
+    and no summary or background section in any of the four logs during that
+  second sweep. Keep both bounds, validate the same append-only logs through
+  completion and require every log to have grown after the release of the
+  hold.
   The batch writes `.ready`
   after its summary. Neither that sentinel, simultaneous launches nor
   overlap in pairs establishes simultaneous work.
@@ -274,6 +305,9 @@ Set `BASE` to the reviewed input base. Keep paths short. Task 13a adds
 `rig/orca/proof_group.mjs`. It accepts a fresh group directory and a root
 with warmed targets `0` through `3`. It must check Step 2 and retain
 `0.jsonl` through `3.jsonl` and separate evidence before returning success.
+It holds and releases the four probes itself, and its `group.json` and
+`ATK30_HOLD` line record both times. A group that cannot hold its probes
+fails; do not count a group without the hold.
 The probe descriptor supplies build arguments before and after migration.
 
 ```sh
@@ -383,7 +417,7 @@ PY
 )
 ```
 
-Record 40 full tmux matches, five common intervals and live witnesses,
+Record 40 full tmux matches, five common intervals, holds and live witnesses,
 20 full and 20 separate plain drags and 180 matched palette replies
 (three forms per full VM run, two before and one after each write).
 Check each trace against that session's queries. Preserve reports,
@@ -402,6 +436,17 @@ a deterministic regression that failed first and now passes, a landed
 repair and a review of intervening changes. Require the full series
 on the ATK-30 repair and fresh loaded evidence after a launch repair.
 A recurrence stops work even before the deadline.
+
+ATK-32 stays open in MS-3 with the input owner, then with the roadmap, and is
+due before the earlier of roadmap acceptance or any first release. A strict
+check that rejects a bad drag is not a repair. To close it, require an
+explanation of each of the two recorded failures, a regression for each
+distinct cause that failed first and now passes, a landed repair of each and a
+fresh qualifying series of 20 plain and 20 full tmux runs on the repaired
+revision. If a failure stays unexplained at that deadline, stop for a new
+decision. The first missed drag in any series stops the affected work:
+preserve its geometry, events and step boundaries, reproduce and repair it and
+restart the whole series.
 
 After migration preserve the original proof and compare against its
 pinned revision. For a later repair repeat the affected checks on the

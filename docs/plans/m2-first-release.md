@@ -38,7 +38,7 @@ deleted.
 
 Run the [toolkit checks](README.md#toolkit-checks) on the prepared branch.
 Releases stay off and the registry secret stays unset through Task 2.
-Before starting either path, require ATK-30 and ATK-72 closed with
+Before starting either path, require ATK-30, ATK-72 and ATK-32 closed with
 the evidence in Task 0. The earlier of acceptance and first release
 is their deadline. Early authorization cannot waive these checks.
 ATK-34 is mandatory even on the early path. Confirm `m6-tasks-reaping`
@@ -144,7 +144,7 @@ with every feature their manifests require.
 
 ### Task 0. Verify terminal evidence before any first release
 
-- [ ] **Check ATK-30 and ATK-72 even on the early path.**
+- [ ] **Check ATK-30, ATK-72 and ATK-32 even on the early path.**
 
 Follow the [investigation checks](../tmux-color-answers.md#investigation-checks).
 Require demonstrated causes and deterministic regressions that failed
@@ -174,9 +174,12 @@ after each clipboard form in all 20 serial full tmux VM runs. Verify the
 two negative launch cases and that subsequent changes preserve the
 evidence. Repeat affected proof after relevant changes. A recurrence
 stops work immediately. A missing diagnosis requires a new decision.
+For ATK-32 require an explanation of each recorded drag failure, a failing
+then passing regression and a landed repair for each distinct cause, and a
+fresh 20 plain and 20 full tmux runs on the repaired revision.
 Recheck these conditions on the release candidate before enabling the
-workflow. Neither a passing series alone nor early authorization closes
-either investigation.
+workflow. Neither a passing series alone nor early authorization closes an
+investigation.
 
 - [ ] **Check the landed fix and Windows evidence for ATK-69.**
 

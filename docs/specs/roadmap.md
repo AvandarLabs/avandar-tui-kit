@@ -1072,9 +1072,10 @@ and concurrent-child regressions. The input rig prerequisite landed at
 `5f0eda3` with ATK-68 and diagnostics. It completes no slice. On a fresh
 branch verify the guard, gate, both negative launch tests and runners.
 Proceed with Tasks 1 through 13a. Isolate iTerm2 preferences before
-Task 13 (ATK-74). In Task 13a diagnose and repair the plain and full
-tmux drags (ATK-32) and require 20 consecutive complete VM passes in
-each mode. Trace the iTerm2 batch background miss before the series.
+Task 13 (ATK-74). In Task 13a trace
+the plain and full tmux drags (ATK-32), land the strict drag check and repair
+every demonstrated cause, then require 20 consecutive complete VM passes in
+each mode. ATK-32 stays open. Trace the iTerm2 batch background miss before the series.
 
 After the rig repairs, before Task 14, input landing or any labs work,
 meet the [completion bar](../tmux-color-answers.md#completion-bar).
@@ -1093,6 +1094,9 @@ them. Any recurrence stops the affected work immediately. Require both
 diagnoses, failing then passing regressions, landed repairs and fresh
 evidence for the repairs before the earlier of roadmap acceptance and
 any first release. Stop there for a new decision if either is unexplained.
+ATK-32 has the same deadline: explain each recorded drag failure, repair each
+distinct cause behind a regression and repeat the 20 plain and 20 full tmux
+runs on the repaired revision before closing it.
 
 `m3-term-labs` restores each
 Windows guard's own console input mode (ATK-69) before it removes
@@ -1404,7 +1408,7 @@ plans rest on. It was given for the user, not by them.
 | PX101, terminal proof | Wait for historical failures, keep diagnosing on the original branch, or allow input first | Land the rig prerequisite and wait for a recurrence | Verify the landed prerequisite, then run Tasks 1 through 13a. Prove the original probe before Task 14 and before labs. | Waiting indefinitely, counting exploratory runs or moving proof past migration | In part | Revises the timing in PX85, PX95 and PX98. Current behavior can be measured independently. ATK-30 and ATK-72 still require causes and repairs before acceptance or first release, whichever comes first. |
 | PX102, simultaneous probes | Synchronize runner starts or gated sessions | Bring all four live sessions to one release | Use a bounded rendezvous only for proof groups and separately witness all four running probes. | Launch times alone, pairwise overlap, lengthening intervals or replacing a group | Yes | Gate and cleanup timestamps can cover time outside a probe. |
 | PX103, launch evidence | Resolve ATK-72 before the series or verify each participant | Explain the launch loss first | Keep diagnosis separate. Require each command's own start, complete report, success status and terminal exit. Use isolated run evidence. | A shell change, treating detection as prevention or relying on a shell exit | No | Revises PX95 and PX98. A damaged launch invalidates the run immediately but does not explain a color loss. |
-| PX104, drag and runner fixtures | Check both drag paths and share command parsing or keep separate checks | Cover both paths and reuse the runner helper | Diagnose each drag, keep 20 plain passes separate and reuse qualifying full tmux proof once. Use `readCommandPaths` in the four later Orca fixtures. | Plain checks alone, repeating identical full runs or duplicating the command parser | Yes | Extends PX98. Missing endpoints and displaced cells need independent evidence. |
+| PX104, drag and runner fixtures | Check both drag paths and share command parsing or keep separate checks | Cover both paths and reuse the runner helper | Trace each drag, keep 20 plain passes separate and reuse qualifying full tmux proof once. ATK-32 closes later, before acceptance or any first release. Use `readCommandPaths` in the four later Orca fixtures. | Plain checks alone, repeating identical full runs or duplicating the command parser | Yes | Extends PX98. Missing endpoints and displaced cells need independent evidence. |
 
 ### Open, with the default the plans use
 

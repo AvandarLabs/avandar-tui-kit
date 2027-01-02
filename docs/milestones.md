@@ -410,7 +410,7 @@ Engineering, which needs nobody:
 
 After a person authorizes publishing:
 
-- Verify ATK-30 and ATK-72 closure and ATK-69 from `m3-term-labs` before any first publication, even an early one.
+- Verify ATK-30, ATK-72 and ATK-32 closure and ATK-69 from `m3-term-labs` before any first publication, even an early one.
   On Windows restore the exact console mode at entry for each successive
   guard, including a late retry and a caller already in raw mode.
 - One reviewed change before the first version commit. Every publishable
@@ -547,8 +547,10 @@ probe migration change the rig in that order.
   runner suites before Tasks 1 through 13a of `m3-term-input`.
 - Prove isolated iTerm2 preferences (ATK-74) before Task 13. Tie drained
   and copied observations to their triggering frame or later. In Task
-  13a trace and repair both drag cases (ATK-32). Require 20 consecutive
-  complete plain VM probes and 20 in full tmux with all drag events.
+  13a trace both drag cases (ATK-32), require the whole drag in order and repair
+  every demonstrated cause. Require 20 consecutive complete plain VM probes and
+  20 in full tmux with all drag events. ATK-32 stays open until its causes are
+  explained and repaired, before acceptance or first release.
 - Trace the iTerm2 batch background loss before counting runs. After
   rig fixes, meet the [completion bar](tmux-color-answers.md#completion-bar)
   before Task 14, input landing and labs. Use the original probe on one

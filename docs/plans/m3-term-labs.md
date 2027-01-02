@@ -19,13 +19,17 @@
 **Hard gate (MS-3).** Require the complete landed input slice before
 any labs work. The rig prerequisite at `5f0eda3` alone cannot clear
 this gate. Obtain the input landing, the clean pre-Task 14 proof
-revision and the ATK-32 repair revision from the input record. Run the
+revision, the drag check's revision and every actual drag fix from the input
+record. Run the
 [toolkit checks](README.md#toolkit-checks), including the lab setup
 and Python check. Then inspect the actual intervening changes.
 
 ```sh
 test ! -e docs/plans/m3-term-input.md || exit 1
-git merge-base --is-ancestor "${ATK32_FIX:?missing drag repair}" "${PROOF_REV:?missing original proof}" || exit 1
+# 4fcee1c is the strict drag check. DRAG_FIXES lists each drag repair, if any.
+for revision in 4fcee1c ${DRAG_FIXES:-}; do
+  git merge-base --is-ancestor "$revision" "${PROOF_REV:?missing original proof}" || exit 1
+done
 git merge-base --is-ancestor "$PROOF_REV" "${INPUT_LANDING:?missing input landing}" || exit 1
 git merge-base --is-ancestor "$INPUT_LANDING" HEAD || exit 1
 git diff --exit-code "$PROOF_REV" HEAD -- rig/expected || exit 1
@@ -36,11 +40,11 @@ cargo test --locked -p rig-checks -p rig-probe || exit 1
 ```
 
 Check the [completion bar](../tmux-color-answers.md#completion-bar).
-Require repaired plain and full tmux drags and 20 consecutive complete
+Require the strict plain and full tmux drag check and 20 consecutive complete
 VM passes in each mode with the press, held motion and release at the
 expected cells in one step. Check the diagnosis and repair of the
 separate VM background loss. The full series may count for both only
-on the same clean repaired revision with every check intact. On the
+on the same clean revision with every check intact. ATK-32 stays open. On the
 original probe require five bounded four-way releases after independent
 gates, proof of simultaneous probe work and 20 serial full tmux VM
 runs. Check every launch, report, status and exit, all 40 unchanged
@@ -54,8 +58,7 @@ regressions. Carry any probe-side fixes and tests to the example or
 replacement modules before deletion. Repeat affected proof after a
 relevant change. A recurrence stops work immediately for preservation,
 reproduction and repair before a new series. ATK-30 and ATK-72 may
-remain under investigation through migration. The roadmap must verify
-their closure before acceptance or any first release, whichever comes
+remain under investigation through migration. The roadmap must verify their closure, and ATK-32's, before acceptance or any first release, whichever comes
 first. Start Task 0 only after this check. ATK-69 must pass before
 Task 1 Step 3 removes `publish = false`.
 

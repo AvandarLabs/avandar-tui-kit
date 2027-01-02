@@ -20,7 +20,8 @@
 It brought ATK-68 and diagnostics. The input slice remains open. Run
 Tasks 1 through 13a after the following checks. Keep `rig/probe` as an
 independent comparison. The [live proof](../tmux-color-answers.md#completion-bar)
-follows the affected repairs in Task 13a and gates Task 14, input landing
+follows Task 13a's drag traces, strict drag check and repair of every
+demonstrated cause, and gates Task 14, input landing
 and all `m3-term-labs` work.
 
 - [ ] **Verify the reviewed base and landed prerequisite.**
@@ -345,6 +346,7 @@ What other slices build on in the laboratory:
 | `src/lib.rs`, `Cargo.toml`, `README.md` | Change | The new modules, `ratatui`, the front page |
 | `rig/iterm2/driver/{iterm_window/__init__,guest_scripts}.py`, `rig/iterm2/tests/test_guest_defaults_unit.py` | Change before Task 13 | Separate preferences for each session (ATK-74) |
 | `rig/orca/proof_group.mjs`, `rig/orca/labs/support/{color_gate,terminal_session,run_record}.mjs` and `rig/orca/test/proof_group.test.mjs` | Add proof support in Task 13a | Four gated sessions and live probes, launch and exit evidence |
+| `rig/orca/labs/support/{proof_lane.mjs,probe_hold.mjs,hold_probe.py,suspend_exec.c}`, `rig/orca/test/probe_hold.test.mjs` | Add in Task 13a | Holding the four unchanged probes before their last section |
 | `rig/iterm2/driver/{scenarios/__init__,guest_scripts,iterm_window/__init__}.py`, `rig/iterm2/tests` and the original `rig/probe` | Trace before measuring and repair the demonstrated cause | VM batch OSC 11 and independent OSC 4 evidence |
 | `examples/term_lab/{copying,stub_tools}.rs`, `examples/term_lab/args/input.rs` | Create | Copying with a record of it, the lab in the place of a clipboard tool, the new options |
 | `examples/term_lab/{args,interface,main,record,supervisor,terminal_state}.rs`, `examples/term_lab/terminal_state/{unix,windows}.rs` | Change | The reader in the loop, and the keys `b`, `c`, `C` and `d` |
@@ -352,7 +354,7 @@ What other slices build on in the laboratory:
 | `rig/xterm/src/labs/term_lab.mjs`, `rig/xterm/src/labs/term_lab/{runs,checks,evidence,cli,run_scenario,xterm_driver}.mjs` | Change | Where each scenario runs, clipboards as evidence, typed keys |
 | `rig/xterm/test/unit/term_lab/input_checks.test.mjs` | Create | Tests that spoil the evidence of each new scenario |
 | `rig/xterm/test/unit/term_lab/{cli,evidence,looks}.test.mjs`, `rig/xterm/test/fixtures/term_lab_evidence.mjs` | Change | The same for what drives them |
-| `rig/iterm2/driver/{vnc_input,interactive_steps}.py` and related tests | Trace and repair the affected path | Plain and full tmux drags in the probe (ATK-32) |
+| `rig/iterm2/driver/{vnc_input,interactive_steps}.py` and related tests | Trace both paths, require the complete drag, repair any demonstrated cause | Plain and full tmux drags in the probe (ATK-32) |
 | `rig/orca/labs/term_lab.mjs`, `rig/orca/labs/term_lab/orca_driver.mjs`, `rig/orca/test/term_lab.test.mjs` | Change | The scenarios Orca can take part in |
 | `rig/iterm2/driver/labs/term_lab.py`, `rig/iterm2/driver/labs/support/__init__.py`, `rig/iterm2/driver/labs/term_scenarios/*.py`, `rig/iterm2/tests/term_scenarios/*.py` | Change | The same in iTerm2 |
 | `docs/term.md`, `docs/architecture.md`, `docs/terminals.md` | Change | The guide, the dependency, what was measured on Windows |
@@ -8646,7 +8648,7 @@ git add rig/iterm2
 git commit -m "test(term): paste, ask and copy in iTerm2"
 ```
 
-### Task 13a. Repair both drags and prove the original probe
+### Task 13a. Trace both drags and prove the original probe
 
 **Files.** Use `rig/iterm2/driver/{vnc_input,interactive_steps,guest_scripts}.py`,
 `driver/iterm_window/__init__.py` and `driver/scenarios/__init__.py`
@@ -8655,7 +8657,7 @@ under `rig/iterm2`. Test in `rig/iterm2/tests/test_pointer_gesture_unit.py`,
 the trace into `rig/probe` if the reader owns the fault. The Orca files
 are listed below. Keep `rig/expected` unchanged.
 
-- [ ] **Step 1. Trace the two drag paths independently (ATK-32).**
+- [x] **Step 1. Trace the two drag paths independently (ATK-32).**
 
 Reserve the VM and VNC. In plain iTerm2 the press and release were
 missing although motion arrived. At `100661e` one of 44 full tmux VM
@@ -8676,16 +8678,18 @@ node rig/xterm/src/expected_compare.mjs "$trace/report.json" rig/expected/iterm2
 ```
 
 For full tmux use [Step 1 of the procedure](../tmux-color-answers.md#the-procedure).
-A run that succeeds after a failure is no explanation.
+A run that succeeds after a failure is no explanation. Document both traces in
+[what is known](../tmux-color-answers.md#iterm2-left-drag).
 
-- [ ] **Step 2. Reproduce and repair the drag losses.**
+- [x] **Step 2. Require the whole drag and repair every demonstrated cause.**
 
-Replay each distinct failure at the responsible boundary. Check
+Replay each demonstrated failure at the responsible boundary. Check
 `assert_iterm2_pointer_results` rejects motion alone, the misplaced
 coordinates, a release in a different step and events out of order.
 Require one `left_drag` step with a left press at (12,6), motion with
-the button down along row 6 and release at (18,6), in order. Show the
-test for each identified cause failing before its repair. Correct the
+the button down along row 6 and release at (18,6), in order. Show the negative tests of this check failing before it. Show the test for each
+demonstrated cause failing before its repair. With no demonstrated cause,
+repair nothing and keep ATK-32 open. Correct the
 first wrong transition or coordinate using observed state only. Keep
 the other pointer steps and both exit and teardown checks intact.
 
@@ -8767,10 +8771,11 @@ alone and an absent reply. Exercise cancellation during creation and
 after release. Verify every acquired terminal and server is closed.
 Keep the separate negative tests in `run_record.test.mjs`.
 
-- [x] **Step 5. Add a bounded rendezvous only for proof groups.**
+- [x] **Step 5. Add a bounded rendezvous and hold only for proof groups.**
 
-Implement the [procedure's Step 2](../tmux-color-answers.md#the-procedure)
-in `rig/orca/proof_group.mjs` and
+Implement the [procedure's Step 2](../tmux-color-answers.md#the-procedure),
+including the hold of the probes before their background query, in
+`rig/orca/proof_group.mjs` and
 `rig/orca/labs/support/{terminal_session,color_gate,run_record}.mjs`.
 Keep the module import free of CLI effects. Its two arguments are the
 new group directory and the root of four warmed targets. Start four
@@ -8820,9 +8825,9 @@ Follow [Step 3](../tmux-color-answers.md#step-3-measure-one-clean-revision)
 with `BASE` from the start of this branch. Require all 40 unchanged full
 tmux matches with OSC 11 replies, validated starts and exits, five
 four-way live witnesses and all VM OSC 4 fences. Require 20 consecutive
-complete plain VM passes separately. Reuse the 20 full tmux reports
-for ATK-32 only after its repair on this same clean commit, with every
-drag and color check passing. No diagnostic run counts.
+complete plain VM passes separately. The same 20 full tmux reports count for
+the drag only with every drag and color check passing on this clean commit.
+The first missed drag stops the series. ATK-32 stays open. No diagnostic run counts.
 
 Save the proof revision, causes, tests, versions, counts and evidence
 locations privately. On the first failure preserve it and stop. Diagnose,
