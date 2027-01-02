@@ -8629,7 +8629,7 @@ with:
     "clipboard-tools",
 ```
 
-- [ ] **Step 4: See them pass**
+- [x] **Step 4: See them pass**
 
 Run: `python3 -m unittest discover -s rig/iterm2/tests -p 'test_*.py'`
 

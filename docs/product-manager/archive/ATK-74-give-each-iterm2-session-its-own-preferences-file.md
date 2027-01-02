@@ -1,7 +1,7 @@
 ---
 id: ATK-74
 title: "rig: the iTerm2 preferences file is reused under one name per session"
-status: backlog
+status: done
 priority: low
 assignee: jpsyx
 labels: [bug]
@@ -24,7 +24,7 @@ Found while building slice `m3-term-guard`. `rig/iterm2` rewrites the preference
 
 ## Acceptance criteria
 
-- [ ] Consecutive sessions with different settings each see their own.
+- [x] Consecutive sessions with different settings each see their own.
 
 ## Notes
 
@@ -35,3 +35,5 @@ Found while building slice `m3-term-guard`. `rig/iterm2` rewrites the preference
 ### Log
 
 - 2027-01-01 created.
+- 2027-01-01 fixed in slice `m3-term-input`: each launch writes its own preferences file.
+- 2027-01-01 proved in iTerm2 with `just iterm2 term_lab clipboard`. One run kept two preferences files, with clipboard access off and on. `clipboard-not-allowed` left the guest clipboard untouched, then `clipboard-allowed` delivered the exact text.
