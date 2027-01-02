@@ -49,7 +49,7 @@ function checkEveryRun(run, evidence) {
     // the look.
     checkFrameSeen(evidence, run, 'entered');
     for (const step of run.steps) {
-      if (step.action === 'look' && ['drained', 'copied'].includes(step.value)) {
+      if (step.action === 'look' && ['drained', 'copied', 'resized'].includes(step.value)) {
         checkFrameSeen(evidence, run, step.value);
       }
     }

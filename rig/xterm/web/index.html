@@ -171,6 +171,9 @@
         window.__focusTerminal = () => {
           terminal.focus();
         };
+        window.__resizeTerminal = (cols, rows) => {
+          terminal.resize(cols, rows);
+        };
       }
 
       function connectBridgeSocket(terminal) {

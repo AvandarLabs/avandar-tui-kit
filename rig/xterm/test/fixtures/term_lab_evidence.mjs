@@ -70,6 +70,12 @@ export function createEvidence(run, records = []) {
     records.splice(quit < 0 ? records.length : quit, 0, { kind: 'frame', number: 2, is_repaint: false, rows });
     inputLooks[step.value] = { rows, terminalState: HELD_STATE, paneFlags: null };
   }
+  const resizeIndex = records.findIndex((entry) => entry.event?.kind === 'Resize');
+  if (resizeIndex >= 0) {
+    const rows = ['00 term_lab frame 2', '01  last event: not a key é界'];
+    records = records.toSpliced(resizeIndex + 1, 0, { kind: 'frame', number: 2, is_repaint: true, rows });
+    inputLooks.resized = { rows, terminalState: HELD_STATE, paneFlags: null };
+  }
   return structuredClone({
     configuration: DIRECT_CONFIGURATION,
     measured: MEASURED,

@@ -11,7 +11,11 @@ export const INPUT_SCENARIO_SUMMARIES = Object.freeze({
   clipboard: 'Copying through the terminal, where it and tmux let it',
   'clipboard-refused': 'A copy that cannot work writes nothing',
   'clipboard-tools': 'Copying with the system\'s own tool',
+  resize: 'A new size arrives as one event and the frame is drawn again',
 });
+
+/** The size a run changes the terminal to, from 100 by 30. */
+export const RESIZED = Object.freeze({ columns: 90, rows: 24 });
 
 /** What `c` copies for each name of `--clipboard-text`. */
 export const COPIED_TEXTS = Object.freeze({
@@ -222,6 +226,17 @@ function listToolRuns(configuration) {
     ? listRealToolRuns(configuration, 'pbcopy', PBCOPY_TEXT_NAMES) : listStubToolRuns(configuration);
 }
 
+function listResizeRuns() {
+  const until = { kind: 'event', event: { kind: 'Resize', columns: RESIZED.columns } };
+  return [createRun('resize', {
+    steps: [
+      { action: 'resize', value: RESIZED, until },
+      createLookStep('resized', { last_event: 'not a key', is_repaint: true }),
+      createPressStep('q'),
+    ],
+  })];
+}
+
 export const INPUT_RUN_LISTS = Object.freeze({
   paste: listPasteRuns,
   drain: listDrainRuns,
@@ -229,4 +244,5 @@ export const INPUT_RUN_LISTS = Object.freeze({
   clipboard: listClipboardRuns,
   'clipboard-refused': listRefusedRuns,
   'clipboard-tools': listToolRuns,
+  resize: listResizeRuns,
 });

@@ -37,6 +37,8 @@ const LIMITS = Object.freeze({
   'background-late': { terminals: ['xterm'], tmux: ['none'], platforms: ['linux', 'macos'] },
   'clipboard-refused': { terminals: ['xterm'], platforms: ['linux', 'macos'] },
   'clipboard-tools': { terminals: ['xterm', 'iterm2'], tmux: ['none'] },
+  // Only the browser's terminal is resized by the harness.
+  resize: { terminals: ['xterm'], platforms: ['linux', 'macos'] },
 });
 
 /** The scenarios of one kind of terminal, each with where it applies. */

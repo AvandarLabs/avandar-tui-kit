@@ -279,6 +279,8 @@ function createPageMethods(bridgeState) {
       bridgeState.page.evaluate((value) => window.__pasteText(value), textToPaste),
     blurTerminal: () => bridgeState.page.evaluate(() => window.__blurTerminal()),
     focusTerminal: () => bridgeState.page.evaluate(() => window.__focusTerminal()),
+    resizeTerminal: (cols, rows) => bridgeState.page.evaluate(
+      (size) => window.__resizeTerminal(size.cols, size.rows), { cols, rows }),
   };
 }
 

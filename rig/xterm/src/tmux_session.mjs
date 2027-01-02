@@ -237,6 +237,7 @@ function createTmuxSessionHandle({
     socketName,
     tmuxServerInfo,
     exitPromise: ptySession.exitPromise,
+    resize: (cols, rows) => ptySession.resize(cols, rows),
     async waitForExit(timeoutMs = 10000) {
       const ptyExitOutcome = await ptySession.waitForExit(timeoutMs);
       return {

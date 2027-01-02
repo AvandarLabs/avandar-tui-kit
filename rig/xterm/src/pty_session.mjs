@@ -219,6 +219,11 @@ export function startPtySession(options) {
         ptyProcess.write(inputData);
       }
     },
+    resize(cols, rows) {
+      if (wired.isRunning()) {
+        ptyProcess.resize(cols, rows);
+      }
+    },
     async waitForExit(timeoutMs = 10000) {
       const exitOutcome = await diagnostics.run('pty-exit-wait', () => raceExitWithTimeout(wired.exitPromise, timeoutMs));
       if (config.bridge.isOpen) {

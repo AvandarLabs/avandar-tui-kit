@@ -187,3 +187,14 @@ test('the machine behind iTerm2 reads back the three texts it always did', () =>
   assert.deepEqual(listRuns('clipboard-tools', configuration, MEASURED).map(({ name }) => name),
     ['lines', 'accent', 'letter'].map((name) => `clipboard-tool-${name}`));
 });
+
+test('a new size arrives as an event and the frame is drawn again', () => {
+  const resized = (columns, rows) => ({ kind: 'event', event: { kind: 'Resize', columns, rows } });
+  const quit = pressed(character('q'));
+  check('resize', [resized(90, 24), ...quit]);
+  // A tmux status line takes a row of the pane.
+  check('resize', [resized(90, 23), ...quit], { configuration: { tmux: 'full' } });
+  assert.throws(() => check('resize', quit), /whole in 'resized'/);
+  assert.throws(() => check('resize', [resized(100, 30), ...quit]), /the new size/);
+  assert.throws(() => check('resize', [resized(90, 23), ...quit]), /the new size/);
+});

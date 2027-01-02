@@ -7,7 +7,7 @@ import { readSystemClipboard } from './system_clipboard.mjs';
 import { readMeasured } from '../support/measured.mjs';
 import { readScreenRows } from '../support/screen_rows.mjs';
 
-function createActions({ bridge, timeoutMs }) {
+function createActions({ bridge, session, timeoutMs }) {
   const { page } = bridge;
   return {
     press: ({ value }) => page.keyboard.press(value),
@@ -18,6 +18,11 @@ function createActions({ bridge, timeoutMs }) {
       clickCell(page, await bridge.getTerminalState(timeoutMs), value.column, value.row)),
     blur: () => bridge.blurTerminal(),
     focus: () => bridge.focusTerminal(),
+    // The emulator first and then the program's terminal, as a window does.
+    resize: async ({ value }) => {
+      await bridge.resizeTerminal(value.columns, value.rows);
+      session.resize(value.columns, value.rows);
+    },
   };
 }
 

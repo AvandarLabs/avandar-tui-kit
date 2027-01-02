@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 
 import { matchesPattern } from './evidence.mjs';
-import { COPIED_TEXTS } from './input_runs.mjs';
+import { COPIED_TEXTS, RESIZED } from './input_runs.mjs';
 import { joinOutput, listEvents, getRecordsOfKind } from './records.mjs';
 
 const KEY_CODES = Object.freeze({ F2: 'F(2)', Escape: 'Esc', 'Control+q': "Char('q')" });
@@ -43,6 +43,16 @@ function checkDrain(run, { records }) {
   assert.deepEqual(drained.codes, (isQuitting ? ['f', 'q', 'g'] : ['f', 'g', 'h']).map(keyToCode), 'keys thrown away');
   assert.equal(drained.has_force_quit, isQuitting, 'Ctrl+Q among them');
   checkKeys(records, (isQuitting ? ['d'] : ['d', 'i', 'q']).map(keyToCode));
+}
+
+/** The last size reported is the new one, less the row of a tmux status line. */
+function checkResize(run, { records, configuration }) {
+  const resizes = listEvents(records, 'Resize');
+  assert.ok(resizes.length > 0, 'no resize arrived');
+  const { columns, rows } = resizes.at(-1);
+  const allowedRows = configuration.tmux === 'none' ? [RESIZED.rows] : [RESIZED.rows, RESIZED.rows - 1];
+  assert.ok(columns === RESIZED.columns && allowedRows.includes(rows), `the new size, not ${columns} by ${rows}`);
+  checkKeys(records, listSentCodes(run));
 }
 
 /** The answer to one question, also when it came after the wait. */
@@ -134,5 +144,6 @@ export const INPUT_CHECKS = Object.freeze({
   'background-late': checkBackgroundLate,
   clipboard: checkClipboard,
   'clipboard-refused': checkClipboardRefused,
+  resize: checkResize,
   'clipboard-tools': checkClipboardTools,
 });
