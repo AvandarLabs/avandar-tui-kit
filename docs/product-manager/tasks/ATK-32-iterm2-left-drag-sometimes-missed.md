@@ -39,3 +39,4 @@ Found while building slice `m3-lab-files`. In one of four plain (no tmux) iTerm2
 - 2026-12-31 must be fixed before slice `m3-term-labs` starts.
 - 2026-12-31 assigned to slice `m3-term-input`, to be fixed before the terminal labs.
 - 2027-01-01 one of 44 full tmux VM runs at `100661e` recorded the drag from (7,7) to (12,7) instead of (12,6) to (18,6). A common cause with the plain case is not established.
+- 2027-01-01 no longer has to close before the terminal labs. The input slice traces both drag paths, lands a check that requires press, held motion and release in order, and repairs every demonstrated cause before its 20 plain and 20 full tmux runs. Stays open with the terminal input owner, then the roadmap, due before the earlier of roadmap acceptance or any first release. This replaces the earlier timing entries.
