@@ -81,6 +81,8 @@ def execute_batch_scenario(context: ScenarioRuntimeContext) -> dict[str, object]
         program_args=merge_probe_args(["--batch"], context.extra_args),
         tmux_mode=context.tmux_mode,
         guest_tmux_conf_path=context.get_guest_tmux_config_path_from_mode(context.tmux_mode),
+        # tmux drops a color query made before its client has reported the color.
+        should_await_background=context.tmux_mode == "full",
     )
     session = launch_iterm_session(context.vm, spec)
     try:

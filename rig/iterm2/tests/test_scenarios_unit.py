@@ -23,6 +23,7 @@ from driver.main import run_cli  # noqa: E402
 from driver.matrix_probes import measure_row_1_wheel_direction  # noqa: E402
 from driver.scenarios import (  # noqa: E402
     ScenarioRuntimeContext,
+    execute_batch_scenario,
     execute_interactive_scenario,
     execute_panic_scenario,
     run_named_scenario,
@@ -74,6 +75,25 @@ class ScenarioAndCleanupTests(unittest.TestCase):
             self.assertTrue(context.vnc.screenshots[0].name.endswith("failure-screenshot.png"))
             self.assertTrue(context.vnc.screenshots[0].is_file())
             self.assertIn("failure-screenshot.png", error_context.exception.recovery_hint)
+
+    def test_only_the_full_tmux_batch_waits_for_the_background_color(self) -> None:
+        for tmux_mode, is_awaited in ((None, False), ("stock", False), ("full", True), ("cc-full", False)):
+            context = ScenarioRuntimeContext(
+                vm=mock.MagicMock(),
+                vnc=mock.MagicMock(),
+                program="capability_probe",
+                guest_program_path="/tmp/probe",
+                tmux_mode=tmux_mode,
+                guest_tmux_stocks={"stock": "/tmp/stock.conf", "full": "/tmp/full.conf"},
+                timeout_ms=500,
+            )
+            with self.subTest(tmux_mode=tmux_mode):
+                with mock.patch(
+                    "driver.scenarios.launch_iterm_session", side_effect=DriverRuntimeError("stop", "here")
+                ) as launch:
+                    with self.assertRaises(DriverRuntimeError):
+                        execute_batch_scenario(context)
+                self.assertEqual(launch.call_args.args[1].should_await_background, is_awaited)
 
     def test_execute_panic_scenario_verifies_pre_panic_mouse_across_all_tmux_modes(self) -> None:
         geometry = WindowGeometry(93.0, 168.0, 725.0, 543.0, 100, 30, 7.0, 17.0, 2.0)
