@@ -153,6 +153,24 @@ The two traces covered 257 drags. In both, the window had 100 by 30 cells of
 (186,310), a button press, moves to (200,310), (214,310) and (228,310) and a
 release. A pass shows that the drag works now, not why it failed.
 
+Both paths were then traced once more with the complete `capability_probe all`
+scenario, plain and full tmux, each with its own log directory. Both runs
+matched their baselines, so neither recorded failure recurred.
+
+| | Plain iTerm2 | Full tmux |
+| --- | --- | --- |
+| Versions | macOS 15.7.7, iTerm2 3.7.7, vncdo 1.4.2, Tart 2.42.0 | The same, guest tmux 3.8 |
+| Geometry | 100 by 30 cells of 7 by 17 points, backing scale 1, window origin (93,168), cell origin (98,200) | The same |
+| Drag tokens from `_build_pointer_step_specs` and `build_drag_tokens` | Move to (186,310), button 1 down, moves to (200,310), (214,310), (228,310), button 1 up | The same |
+| Pointer events vncdo sent | Those six positions in order, the button held from the press through the third move | The same |
+| Drag records between the two F2 fences | Press (12,6), held motion at (14,6), (16,6), (18,6), release (18,6) | The same |
+| Before the opening fence | The click's press and release at (10,5), then its F2 | The same |
+| After the closing fence | Only the next step's records, starting with wheel down at (10,5) | The same |
+| Guest pointer after the step | (228,310) | The same |
+
+No drag record crossed an F2 boundary in either run, and the neighboring click
+and wheel arrived at their cells. These two runs explain neither failure.
+
 The check requires a press at (12,6), held left motion along row 6 within
 columns 12 to 18 and a release at (18,6), in order and in the same drag step.
 It rejects missing, misplaced, out of order and split events.

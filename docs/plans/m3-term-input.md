@@ -8657,7 +8657,7 @@ under `rig/iterm2`. Test in `rig/iterm2/tests/test_pointer_gesture_unit.py`,
 the trace into `rig/probe` if the reader owns the fault. The Orca files
 are listed below. Keep `rig/expected` unchanged.
 
-- [ ] **Step 1. Trace the two drag paths independently (ATK-32).**
+- [x] **Step 1. Trace the two drag paths independently (ATK-32).**
 
 Reserve the VM and VNC. In plain iTerm2 the press and release were
 missing although motion arrived. At `100661e` one of 44 full tmux VM
