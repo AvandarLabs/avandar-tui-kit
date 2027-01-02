@@ -35,7 +35,12 @@ pub(super) fn find_tool(route: ClipboardRoute) -> Option<Tool> {
         // Under PowerShell 7, its module path would keep 5.1 from loading
         // Set-Clipboard.
         ClipboardRoute::PowerShell => command
-            .args(["-NoProfile", "-NonInteractive", "-Command", POWERSHELL_SCRIPT])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                POWERSHELL_SCRIPT,
+            ])
             .env_remove("PSModulePath"),
         ClipboardRoute::Xclip => command.args(["-selection", "clipboard", "-in"]),
         ClipboardRoute::Xsel => command.args(["--clipboard", "--input"]),

@@ -31,12 +31,6 @@ fn act_as_a_tool() {
     let Ok(behavior) = env::var(BEHAVIOR_VARIABLE) else {
         return;
     };
-    let read_length = || {
-        let mut bytes = Vec::new();
-        io::stdin()
-            .read_to_end(&mut bytes)
-            .map_or(0, |_| bytes.len())
-    };
     let exit_code = match behavior.as_str() {
         "nothing" => 0,
         "stay" => loop {
@@ -46,16 +40,27 @@ fn act_as_a_tool() {
             read_length();
             3
         }
-        expected => match expected.strip_prefix('=') {
-            Some(expected) => {
-                let mut bytes = Vec::new();
-                let is_read = io::stdin().read_to_end(&mut bytes).is_ok();
-                i32::from(!is_read || bytes != expected.as_bytes())
-            }
-            None => i32::from(expected != read_length().to_string()),
-        },
+        expected => check_input(expected),
     };
     std::process::exit(exit_code);
+}
+
+/// The number of bytes on standard input, or none if reading it fails.
+fn read_length() -> usize {
+    let mut bytes = Vec::new();
+    io::stdin()
+        .read_to_end(&mut bytes)
+        .map_or(0, |_| bytes.len())
+}
+
+/// The exit code for `expected`: `=` before the exact input, else its length.
+fn check_input(expected: &str) -> i32 {
+    let Some(expected) = expected.strip_prefix('=') else {
+        return i32::from(expected != read_length().to_string());
+    };
+    let mut bytes = Vec::new();
+    let is_read = io::stdin().read_to_end(&mut bytes).is_ok();
+    i32::from(!is_read || bytes != expected.as_bytes())
 }
 
 fn create_stub(behavior: Behavior) -> Tool {
@@ -207,7 +212,11 @@ fn powershell_is_started_with_a_fixed_command_and_no_module_path() {
 #[test]
 fn powershell_gets_the_unchanged_text_as_base64_and_nothing_else() {
     let text = "\u{feff}say \"é 界 🦀\"\r\n'x' $(Get-Date) `n %PATH%\n\n";
-    let find_tool = |_| Some(create_powershell_stub(Behavior::ReadsExactly("77u/c2F5ICLDqSDnlYwg8J+mgCINCid4JyAkKEdldC1EYXRlKSBgbiAlUEFUSCUKCg==")));
+    let find_tool = |_| {
+        Some(create_powershell_stub(Behavior::ReadsExactly(
+            "77u/c2F5ICLDqSDnlYwg8J+mgCINCid4JyAkKEdldC1EYXRlKSBgbiAlUEFUSCUKCg==",
+        )))
+    };
     let routes = [ClipboardRoute::PowerShell];
     let settings = create_patient_settings(PATIENT);
     let report = copy_with_tools(text, &routes, &mut Vec::new(), &settings, find_tool).unwrap();

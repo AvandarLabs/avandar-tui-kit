@@ -14,7 +14,12 @@ fn create_shell_command(script: &str) -> Command {
 
 #[test]
 fn a_tool_that_a_signal_ends_has_no_exit_code() {
-    let find_tool = |_| Some(Tool::new(create_shell_command("kill -9 $$"), Encoding::Utf8));
+    let find_tool = |_| {
+        Some(Tool::new(
+            create_shell_command("kill -9 $$"),
+            Encoding::Utf8,
+        ))
+    };
     let routes = [ClipboardRoute::WlCopy];
     let settings = ClipboardSettings {
         command_timeout: PATIENT,
