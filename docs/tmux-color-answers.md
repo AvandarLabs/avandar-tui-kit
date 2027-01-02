@@ -128,6 +128,25 @@ failure.
 
 To settle it: a VM trace of a run in which a whole fence deadline runs out.
 
+### iTerm2 batch background and left drag
+
+In a later diagnostic VM session, 11 of 29 full tmux batches started at once
+got no background color, and 0 of 29 that first waited for a complete answer.
+The probe's full tmux batch now waits. This is separate from the palette
+fences.
+
+The left drag miss (ATK-32) did not recur in 257 drags traced in the same
+virtual machine, plain and full tmux. Its cause is not shown and nothing
+repairs it. The check now requires the whole drag, in order.
+
+### Four live probes
+
+The live witness in [Step 2](#step-2-reproduce-each-loss-and-test-the-proof-support)
+failed its one diagnostic group: a probe had finished before all four logs
+showed a section. Each probe wrote its whole log within 11 ms, while the four
+logs were created up to 324 ms apart after the release. A group cannot be
+expected to pass this check with the unchanged probe.
+
 ## The procedure
 
 Implement and test the proof support in `m3-term-input` Task 13a before

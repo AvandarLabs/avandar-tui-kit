@@ -8700,7 +8700,7 @@ git diff --cached --stat
 git commit -m "fix(rig): keep the complete drag in its iTerm2 step" || exit 1
 ```
 
-- [ ] **Step 3. Resolve the separate iTerm2 batch background miss.**
+- [x] **Step 3. Resolve the separate iTerm2 batch background miss.**
 
 One of those 44 full tmux VM runs exited zero with no batch background
 answer. Follow [the procedure](../tmux-color-answers.md#the-procedure)
@@ -8717,7 +8717,7 @@ write. Keep the tested deadlines, per-launch preferences, and normal
 app and control-mode behavior. Run the affected suites from Step 2
 of the procedure. Commit the demonstrated repair and its tests.
 
-- [ ] **Step 4. Reject a group without four live probes.**
+- [x] **Step 4. Reject a group without four live probes.**
 
 Create `rig/orca/test/proof_group.test.mjs` for
 `rig/orca/proof_group.mjs`. Drive the coordinator with a fake clock,
@@ -8767,7 +8767,7 @@ alone and an absent reply. Exercise cancellation during creation and
 after release. Verify every acquired terminal and server is closed.
 Keep the separate negative tests in `run_record.test.mjs`.
 
-- [ ] **Step 5. Add a bounded rendezvous only for proof groups.**
+- [x] **Step 5. Add a bounded rendezvous only for proof groups.**
 
 Implement the [procedure's Step 2](../tmux-color-answers.md#the-procedure)
 in `rig/orca/proof_group.mjs` and
