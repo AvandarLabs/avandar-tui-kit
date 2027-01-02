@@ -8049,7 +8049,7 @@ git add crates/avandar-tui-term rig/xterm
 git commit -m "test(term): prove copying in a real terminal"
 ```
 
-- [ ] **Step 11: Prove the copy by PowerShell on CI**
+- [x] **Step 11: Prove the copy by PowerShell on CI**
 
 ```sh
 git push -u origin HEAD

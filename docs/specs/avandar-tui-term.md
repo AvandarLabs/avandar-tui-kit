@@ -1046,6 +1046,9 @@ pub enum NoRouteReason {
   hands it to `Set-Clipboard` as one value, and ends with an error if that
   fails. No line break, mark or character is added or taken away. A PowerShell 7
   module path is kept from the child only. Every other tool gets UTF-8.
+  An empty text is expected to fail `Set-Clipboard` on Windows PowerShell 5.1,
+  so the next route is tried (not tested). If an administrator enables
+  PowerShell module logging, Windows records the value given to `Set-Clipboard`.
 - **A text with a NUL character fails the PowerShell route** before anything is
   started or written, because a Windows text value would end there. The next
   route is tried.
@@ -1446,7 +1449,7 @@ middle of a frame leaves nothing after a repaint (`panic-background`).
 | What | Proved in | First thing to try if it does not hold |
 | --- | --- | --- |
 | Many lines, long text and text outside ASCII arrive on Windows as I4 to I7 say | `m3-term-input`, `paste` on the Windows runner | Record the events that arrive, and correct the rule that misreads them |
-| Windows PowerShell sets the exact text, down to one character, within the default 2 s. Pending until CI shows it. | `m3-term-input`, `clipboard-tools` on the Windows runner | Record the times and what comes back, and rule anew on the route |
+| Windows PowerShell sets the exact text, down to one character, within the default 2 s. Shown on CI on Windows; WSL is not measured. | `m3-term-input`, `clipboard-tools` on the Windows runner | Record the times and what comes back, and rule anew on the route |
 
 ## Decisions
 
