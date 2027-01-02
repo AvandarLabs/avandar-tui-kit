@@ -395,6 +395,14 @@ without both times (see the [procedure](tmux-color-answers.md)).
 Proved: `capability_probe` ran in live Orca `1.4.258`, alone and inside `tmux
 3.8`, reported `xterm.js(6.0.0)`, and matched both baselines.
 
+`node rig/orca/proof_group.mjs <new-group-directory> <targets-root>` runs four
+full `tmux` probes as one group, for the proof of
+[color answers under tmux](tmux-color-answers.md). Each pane's gate reports to a
+local socket after its color answer and waits until all four have. The group
+passes only if all four were seen running before any had finished, and each
+left its own start, gate, report, status and exit. A failure stops every lane
+and keeps its run directory. Ordinary runs never join a group.
+
 `just orca mouse_lab -- --query-modes` builds the laboratory with its `vt100`
 feature and drives X1 and X13 through Orca's terminal API. It waits for the
 lab's ready sentinel and log record, sends only keyboard input, waits for the
@@ -509,6 +517,11 @@ waiting before each query; a reply arriving between that last read and the write
 cannot be told apart from a real answer, and counts as one.
 The tests in `rig/iterm2/tests/test_outer_terminal_fence_unit/` run the real PTY
 runner against a scripted terminal.
+
+The full `tmux` batch of `capability_probe` also waits for a complete background
+color answer before it starts, because `tmux` drops a query made before its
+client has reported the color. The left drag passes only as a press at (12,6),
+motion along row 6 and a release at (18,6), in that order.
 
 The runner's exit record carries `fences`, one entry per answered round trip
 (asked and replied indices, reply bytes, wall-clock and monotonic times), and
