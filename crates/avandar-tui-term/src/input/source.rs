@@ -39,6 +39,9 @@ pub trait EventSource {
 /// read. This source wakes it, so read through it or through an
 /// [`InputReader`](super::InputReader) and not crossterm directly. It does so
 /// only on a raw terminal in the foreground, and expects to be the only reader.
+///
+/// A poll can outlast its wait: crossterm waits for the rest of a character or
+/// escape sequence of which only part has arrived.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CrosstermEvents;
 

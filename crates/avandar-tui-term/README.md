@@ -48,6 +48,9 @@ crossterm 0.29 can leave input unread on Linux when more than 1,024 bytes are
 waiting. `input::InputReader` works around it. Code that calls crossterm's
 `poll` and `read` itself still has the limit, so read through `InputReader`.
 
+A read can still outlast the wait it was given when only part of a character or
+escape sequence has arrived: it returns once the rest does.
+
 ## Panics
 
 The hook gives the terminal back before the panic's message prints, so the

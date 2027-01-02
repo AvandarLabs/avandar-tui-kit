@@ -678,6 +678,8 @@ impl EventSource for CrosstermEvents { /* ... */ }
 // that terminal is raw and in the foreground, it writes the line settings back
 // unchanged and polls once more. A queue that does not shrink is an error.
 // Code that calls crossterm directly keeps the limit.
+// Open (ATK-91): crossterm waits for the rest of an incomplete character or
+// escape sequence, past any wait given here, so this does not land yet.
 
 /// How keys that arrive faster than typing become a paste.
 #[derive(Debug, Clone, PartialEq, Eq)]

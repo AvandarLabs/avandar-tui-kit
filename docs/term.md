@@ -183,6 +183,9 @@ good. A process uses that or this guard, never both.
 
 ## Reading input on Linux
 
+This part is not ready to land: see
+[Calls that outlast their wait](#calls-that-outlast-their-wait) (ATK-91).
+
 crossterm 0.29 reads 1,024 bytes for one wakeup and is woken only when more
 input arrives. When more than that is waiting, the rest stays unread: a paste
 that arrives as keys would be cut, and discarding could leave a quit key behind.
@@ -197,16 +200,49 @@ line discipline wakes its readers for that, and crossterm is asked once more.
 - The terminal is touched only while it is raw and this process is in its
   foreground. A pipe or file on standard input is never touched.
 - The wake relies on how Linux behaves, not on a promise. If it takes nothing
-  from the queue, reading fails with `TermError::Read`, so a discard is never
-  reported as complete while input is stuck.
+  from the queue, reading fails with `TermError::Read`.
 - The reader expects to be the only thing reading the terminal.
 
-`tests/linux_queued_input.rs` proves this on real pseudoterminals, and prints how
-much a direct crossterm caller received. The workaround goes when a fixed
-crossterm passes the same tests.
+A discard can still report success with input left queued, and any quit key in
+it unvisited, wherever the terminal may not be touched: it is not raw, another
+process group is in the foreground, or the foreground group belongs to another
+PID namespace, as it can in a container.
+
+While another thread is inside crossterm's `poll` or `read`, the reader's own
+poll finds nothing at once. With input queued it then reports that input as
+stuck, with `TermError::Read`, although the other thread was only holding
+crossterm's lock.
+
+`tests/linux_queued_input.rs` checks the recovery on real pseudoterminals, and
+prints how much a direct crossterm caller received.
+
+### Calls that outlast their wait
+
+crossterm reads a blocking terminal again whenever a read completes no event,
+and looks at its time limit only afterwards. So with half a character or an
+unfinished escape sequence queued, `next_event`, `next_input` and
+`discard_pending` wait for the rest, whatever wait they were given. A sender
+that stops there holds the app, and a discard that already saw a quit key does
+not return to report it. After a hangup that the process survives, the same
+loop spins.
+
+- This is so on a fresh read without the workaround. The wake adds the same
+  wait for an event cut after the first 1,024 bytes, which without it stayed
+  queued until more input came.
+- The reader cannot repair it from outside. It can count queued bytes but not
+  look at them, so it cannot tell whether crossterm will get a whole event.
+- By reading its source, crossterm runs the same loop on macOS. That is not
+  tested.
+
+`tests/linux_incomplete_input.rs` withholds the rest of an event until the call
+has returned. The cases that wait fail today, and stay failing until crossterm,
+or a replacement for it, returns in time. The `use-dev-tty` feature is not
+that: a zero wait there reads nothing.
 
 ## What is not covered
 
+- Reading an incomplete event can outlast the wait it was given: see
+  [Calls that outlast their wait](#calls-that-outlast-their-wait).
 - On Linux, code that calls crossterm 0.29 directly can be left with waiting
   input unread: see [Reading input on Linux](#reading-input-on-linux). Read
   through `InputReader` instead.

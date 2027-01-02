@@ -8,6 +8,10 @@
 //! are waiting. The reader works around that. Code that calls crossterm's
 //! `poll` and `read` itself still has the limit, so read through the reader.
 //!
+//! crossterm 0.29 on a Unix terminal can also outlast the wait it is given:
+//! with only part of a character or escape sequence queued, it waits for the
+//! rest, and so do the reader's calls.
+//!
 //! ```no_run
 //! use std::time::Duration;
 //!
