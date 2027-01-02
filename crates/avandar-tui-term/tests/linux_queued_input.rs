@@ -67,7 +67,11 @@ fn run_case(case: &str) {
     let mut master = File::from(master);
     let mut inputs = build_inputs(case).into_iter();
     let mut line = String::new();
-    while output.read_line(&mut line).expect("read the child's output") > 0 {
+    while output
+        .read_line(&mut line)
+        .expect("read the child's output")
+        > 0
+    {
         if line.trim_end().ends_with(READY_MARK) {
             let input = inputs.next().expect("the child asks once per input");
             master.write_all(input.as_bytes()).expect("type the input");
@@ -96,7 +100,7 @@ fn await_input(num_bytes: usize) {
     }
 }
 
-fn character_of(event: &Event) -> Option<char> {
+const fn character_of(event: &Event) -> Option<char> {
     match event {
         Event::Key(key) if key.modifiers.is_empty() => match key.code {
             KeyCode::Char(character) => Some(character),
@@ -124,7 +128,10 @@ fn check_empty_poll_is_prompt(poll: impl FnOnce() -> bool) {
 fn check_fresh_key_direct() {
     check_empty_poll_is_prompt(|| event::poll(Duration::ZERO).expect("poll"));
     await_input(1);
-    assert!(event::poll(Duration::ZERO).expect("poll"), "the key is seen");
+    assert!(
+        event::poll(Duration::ZERO).expect("poll"),
+        "the key is seen"
+    );
     assert_eq!(character_of(&event::read().expect("read")), Some('a'));
 }
 
@@ -143,7 +150,12 @@ fn check_queued_direct() {
     while event::poll(Duration::ZERO).expect("poll") {
         seen.extend(character_of(&event::read().expect("read")));
     }
-    assert_eq!(seen.len(), text.len(), "{} bytes left", count_queued_bytes());
+    assert_eq!(
+        seen.len(),
+        text.len(),
+        "{} bytes left",
+        count_queued_bytes()
+    );
     assert_eq!(seen, text);
 }
 
@@ -155,7 +167,12 @@ fn check_queued_reader() {
     while let Some(event) = reader.next_event(Duration::ZERO).expect("read") {
         seen.extend(character_of(&event));
     }
-    assert_eq!(seen.len(), text.len(), "{} bytes left", count_queued_bytes());
+    assert_eq!(
+        seen.len(),
+        text.len(),
+        "{} bytes left",
+        count_queued_bytes()
+    );
     assert_eq!(seen, text);
 }
 
@@ -167,7 +184,12 @@ fn check_paste_reader() {
     let Some(KeyOrPaste::Paste(pasted)) = input else {
         panic!("expected one paste, got {input:?}");
     };
-    assert_eq!(pasted.len(), text.len(), "{} bytes left", count_queued_bytes());
+    assert_eq!(
+        pasted.len(),
+        text.len(),
+        "{} bytes left",
+        count_queued_bytes()
+    );
     assert_eq!(pasted, text);
 }
 
