@@ -26,7 +26,7 @@ use crossterm::terminal::enable_raw_mode;
 use rustix::fs::OFlags;
 use rustix::process::{Pid, Signal, setsid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-use rustix::termios::{tcgetattr, tcsetpgrp};
+use rustix::termios::{Winsize, tcgetattr, tcsetpgrp, tcsetwinsize};
 
 const CASE_VARIABLE: &str = "QUEUED_INPUT_CASE";
 /// Names the terminal of a case that makes it its controlling one.
@@ -422,6 +422,31 @@ fn check_discard_reader() {
     assert_eq!(event.as_ref().and_then(character_of), Some('z'));
 }
 
+/// A new window size is announced while input is queued, and both arrive.
+fn check_resize_reader() {
+    let text = build_text(4_079);
+    let mut reader = create_reader(None);
+    assert_eq!(read_character(&mut reader, Duration::ZERO), None);
+    await_input(text.len());
+    let size = Winsize {
+        ws_row: 30,
+        ws_col: 100,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    tcsetwinsize(terminal(), size).expect("resize the terminal");
+    let mut seen = String::new();
+    let mut resizes = Vec::new();
+    while let Some(event) = reader.next_event(Duration::ZERO).expect("read") {
+        match event {
+            Event::Resize(columns, rows) => resizes.push((columns, rows)),
+            other => seen.extend(character_of(&other)),
+        }
+    }
+    assert_eq!(resizes, [(100, 30)]);
+    assert_eq!(seen, text);
+}
+
 /// The far side of every case. Does nothing unless a case started it.
 #[test]
 #[ignore = "started by the other tests, on a pseudoterminal"]
@@ -455,6 +480,7 @@ fn run_child_check(case: &str) {
         "attributes_reader" => check_attributes_reader(),
         "piped_reader" => check_piped_reader(),
         "background_reader" => check_background_reader(),
+        "resize_reader" => check_resize_reader(),
         other => panic!("unknown case {other}"),
     }
 }
@@ -527,4 +553,9 @@ fn with_standard_input_piped_the_controlling_terminal_is_recovered() {
 #[test]
 fn a_background_reader_does_not_touch_the_controlling_terminal() {
     run_case_on("background_reader", true);
+}
+
+#[test]
+fn a_resize_and_queued_input_both_arrive() {
+    run_case_on("resize_reader", true);
 }
