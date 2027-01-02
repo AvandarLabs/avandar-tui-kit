@@ -65,7 +65,9 @@ impl Outcome {
             self.watchdog_note.is_none() && self.status.success(),
             "{case} failed ({}): {}\n{}",
             self.status,
-            self.watchdog_note.as_deref().unwrap_or("it ended by itself"),
+            self.watchdog_note
+                .as_deref()
+                .unwrap_or("it ended by itself"),
             self.errors,
         );
         assert!(self.has_run_child, "{case}: the child ran no test");

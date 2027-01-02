@@ -59,7 +59,10 @@ fn run_piped_case(case: &str) {
 }
 
 fn describe_attributes() -> String {
-    format!("{:?}", tcgetattr(terminal()).expect("read the line settings"))
+    format!(
+        "{:?}",
+        tcgetattr(terminal()).expect("read the line settings")
+    )
 }
 
 const fn character_of(event: &Event) -> Option<char> {

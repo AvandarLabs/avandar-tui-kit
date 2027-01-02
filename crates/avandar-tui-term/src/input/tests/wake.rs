@@ -25,7 +25,9 @@ fn create_terminal(
 
 impl QueuedTerminal for FakeTerminal {
     fn count_queued(&mut self) -> io::Result<u64> {
-        self.counts.pop_front().expect("one count more than scripted")
+        self.counts
+            .pop_front()
+            .expect("one count more than scripted")
     }
 
     fn rewrite_settings(&mut self) -> io::Result<bool> {
@@ -74,7 +76,10 @@ fn bytes_taken_without_an_event_are_progress() {
 fn a_queue_that_does_not_shrink_is_an_error_and_not_an_empty_terminal() {
     let mut terminal = create_terminal([5, 5], Ok(true));
     let error = wake(&mut terminal, false).expect_err("a stall");
-    assert_eq!(error.to_string(), "Input is waiting on the terminal and was not read");
+    assert_eq!(
+        error.to_string(),
+        "Input is waiting on the terminal and was not read"
+    );
 }
 
 #[test]
@@ -88,7 +93,10 @@ fn a_failure_to_write_the_settings_is_reported() {
 fn a_failure_to_count_or_to_ask_again_is_reported() {
     let mut terminal = create_terminal([], Ok(true));
     terminal.counts.push_back(Err(io::Error::other("gone")));
-    assert_eq!(wake(&mut terminal, true).expect_err("count").to_string(), "gone");
+    assert_eq!(
+        wake(&mut terminal, true).expect_err("count").to_string(),
+        "gone"
+    );
     let mut terminal = create_terminal([5], Ok(true));
     let result = wake_queued(&mut terminal, || Err(io::Error::other("closed")));
     assert_eq!(result.expect_err("poll").to_string(), "closed");

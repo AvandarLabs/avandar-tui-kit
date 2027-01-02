@@ -92,10 +92,7 @@ fn call_within<T>(wait: Duration, call: impl FnOnce() -> T) -> T {
     result
 }
 
-fn next_event_within(
-    reader: &mut InputReader,
-    wait: Duration,
-) -> Result<Option<Event>, TermError> {
+fn next_event_within(reader: &mut InputReader, wait: Duration) -> Result<Option<Event>, TermError> {
     call_within(wait, || reader.next_event(wait))
 }
 
@@ -279,7 +276,11 @@ fn piped_a_hung_up_controlling_terminal_is_a_read_error() {
 #[test]
 fn piped_a_hangup_signal_ends_the_app() {
     let outcome = run_child("ended_by_hang_up", Launch::Piped, Vec::new());
-    assert!(outcome.watchdog_note.is_none(), "{:?}", outcome.watchdog_note);
+    assert!(
+        outcome.watchdog_note.is_none(),
+        "{:?}",
+        outcome.watchdog_note
+    );
     assert_eq!(
         outcome.status.signal(),
         Some(Signal::HUP.as_raw()),

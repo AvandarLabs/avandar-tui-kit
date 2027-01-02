@@ -94,7 +94,9 @@ mod tests {
     fn only_a_terminal_without_line_input_and_echo_counts_as_raw() {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).expect("open a pty");
         let mut settings = tcgetattr(&master).expect("read the settings");
-        settings.local_modes.insert(LocalModes::ICANON | LocalModes::ECHO);
+        settings
+            .local_modes
+            .insert(LocalModes::ICANON | LocalModes::ECHO);
         assert!(!is_raw(&settings));
         settings.make_raw();
         assert!(is_raw(&settings));
