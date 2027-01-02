@@ -41,6 +41,15 @@ static OWNERSHIP: Mutex<Ownership> = Mutex::new(Ownership {
     background_panics: Vec::new(),
 });
 
+/// Held while raw mode changes. Nothing else runs under it, so it may be waited
+/// for. It is taken after `SESSIONS`, never before.
+static RAW_MODE_CHANGES: Mutex<()> = Mutex::new(());
+
+/// Keeps every guard from turning raw mode on or off until dropped.
+pub fn hold_raw_mode_changes() -> MutexGuard<'static, ()> {
+    lock(&RAW_MODE_CHANGES)
+}
+
 /// A writer that panicked poisons the lock, and the drop that follows still has
 /// steps to undo.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

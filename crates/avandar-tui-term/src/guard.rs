@@ -31,6 +31,8 @@ use crate::error::TermError;
 use crate::screen::{ScreenChoice, TerminalOutput};
 
 pub(crate) mod active;
+#[cfg(target_os = "linux")]
+pub(crate) use active::hold_raw_mode_changes;
 mod operations;
 pub(crate) mod plan;
 #[cfg(test)]

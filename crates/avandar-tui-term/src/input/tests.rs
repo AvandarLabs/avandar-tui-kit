@@ -13,6 +13,7 @@ use crate::error::TermError;
 
 mod background;
 mod bursts;
+mod wake;
 
 const LONG_WAIT: Duration = Duration::from_secs(60);
 

@@ -27,6 +27,9 @@ crossterm.workspace = true
 ratatui.workspace = true
 ratatui-mouse = { workspace = true, optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["process", "stdio", "termios"] }
+
 [target.'cfg(windows)'.dependencies]
 crossterm_winapi.workspace = true
 
@@ -41,7 +44,7 @@ serde_json.workspace = true
 rustix = { workspace = true, features = ["termios"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-rustix = { workspace = true, features = ["pty", "stdio"] }
+rustix = { workspace = true, features = ["pty", "process", "stdio", "termios"] }
 
 [[example]]
 name = "term_lab"

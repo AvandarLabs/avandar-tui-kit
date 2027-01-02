@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import { checkRun } from '../../../src/labs/term_lab/checks.mjs';
 import { INPUT_CHECKS } from '../../../src/labs/term_lab/input_checks.mjs';
-import { PASTE_AS_KEYS_BEYOND_ONE_READ_RUN } from '../../../src/labs/term_lab/input_runs.mjs';
 import { listRuns } from '../../../src/labs/term_lab/runs.mjs';
 import { createEvidence, DIRECT_CONFIGURATION, MEASURED } from '../../fixtures/term_lab_evidence.mjs';
 
@@ -145,20 +144,12 @@ test('the drain with Ctrl+Q in it cannot start before g has arrived', () => {
   });
 });
 
-test('on Linux the paste that arrives as keys stays within one read, and the full one is kept', () => {
-  const findText = (run) => run.steps.find(({ action }) => action === 'paste').value;
-  const listTexts = (platform) => Object.fromEntries(
-    listRuns('paste', { ...DIRECT_CONFIGURATION, platform }).map((run) => [run.name, findText(run)]));
-  const linux = listTexts('linux');
-  const sample = linux['paste-as-keys'];
-  assert.ok(Buffer.byteLength(sample) < 1024, `${Buffer.byteLength(sample)} bytes`);
-  assert.ok(sample.length >= 8 && sample.includes('\n'), 'still a paste of many lines');
-  assert.equal(Buffer.byteLength(linux['paste-long']), 4079);
-  ['macos', 'windows'].forEach((platform) => {
-    assert.equal(Buffer.byteLength(listTexts(platform)['paste-as-keys']), 4079, platform);
+test('the paste that arrives as keys is longer than one Linux read on every platform', () => {
+  ['linux', 'macos', 'windows'].forEach((platform) => {
+    const run = listRuns('paste', { ...DIRECT_CONFIGURATION, platform }).find(({ name }) => name === 'paste-as-keys');
+    const text = run.steps.find(({ action }) => action === 'paste').value;
+    assert.equal(Buffer.byteLength(text), 4079, platform);
   });
-  assert.equal(Buffer.byteLength(findText(PASTE_AS_KEYS_BEYOND_ONE_READ_RUN)), 4079);
-  assert.ok(!Object.hasOwn(linux, PASTE_AS_KEYS_BEYOND_ONE_READ_RUN.name), 'no scenario lists it');
 });
 
 test('a paste with a c in it cannot reach a clipboard tool, should it arrive as keys', () => {

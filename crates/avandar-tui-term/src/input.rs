@@ -30,10 +30,14 @@ use std::time::Duration;
 use crossterm::event::{KeyCode, KeyEvent};
 
 mod burst;
+#[cfg(target_os = "linux")]
+mod linux_tty;
 mod reader;
 mod source;
 #[cfg(test)]
 mod tests;
+#[cfg(any(target_os = "linux", test))]
+mod wake;
 
 pub use reader::InputReader;
 pub use source::{CrosstermEvents, EventSource};

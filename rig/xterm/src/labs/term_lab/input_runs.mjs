@@ -25,9 +25,6 @@ const PBCOPY_TEXT_NAMES = Object.freeze(['lines', 'accent', 'letter']);
 const LONG_TEXT = Array.from(
   { length: 120 }, (_, index) => `${String(index).padStart(3, '0')} é 界 a line of a long paste`).join('\n');
 
-/** Under the 1,024 bytes that one read takes on Linux. */
-const ONE_READ_TEXT = LONG_TEXT.split('\n').slice(0, 25).join('\n');
-
 /** Keys that mean nothing to the lab: one fewer than the shortest paste. */
 const TYPED_KEYS = 'fghijkl';
 
@@ -41,20 +38,6 @@ const lookAtCopy = (clipboards, key = 'c') => ({ ...createLookStep('copied', { l
 const setVariables = (...assignments) => assignments.flatMap((assignment) => ['--environment', assignment]);
 /** Over SSH only the terminal is asked, so no tool of this machine is started. */
 const REMOTE_SESSION = setVariables('SSH_TTY=lab');
-
-/** With whole pastes off, every terminal types a paste. */
-const createPasteAsKeysRun = (name, text) => createRun(name, {
-  args: ['--without', 'paste', '--paste-gap', '2000'],
-  modes: { ...FULL_MODES, paste: false },
-  steps: [paste(text), FENCE, createPressStep('q')],
-});
-
-/**
- * Fails on Linux, where what is past the first 1,024 waiting bytes arrives only
- * with new input (ATK-91). No scenario lists it. The repair puts this text back
- * into `paste-as-keys` on Linux.
- */
-export const PASTE_AS_KEYS_BEYOND_ONE_READ_RUN = createPasteAsKeysRun('paste-as-keys-beyond-one-read', LONG_TEXT);
 
 function listPasteRuns({ platform }) {
   // The Windows console takes seven characters at once, as a short paste does.
@@ -75,8 +58,12 @@ function listPasteRuns({ platform }) {
     }),
     // Where a paste arrives as keys, a busy machine may pause for longer than an app would wait.
     createRun('paste-long', { args: ['--paste-gap', '2000'], steps: [paste(LONG_TEXT), FENCE, createPressStep('q')] }),
-    // Shorter on Linux, see PASTE_AS_KEYS_BEYOND_ONE_READ_RUN.
-    createPasteAsKeysRun('paste-as-keys', platform === 'linux' ? ONE_READ_TEXT : LONG_TEXT),
+    // The same everywhere: with whole pastes off, every terminal types a paste.
+    createRun('paste-as-keys', {
+      args: ['--without', 'paste', '--paste-gap', '2000'],
+      modes: { ...FULL_MODES, paste: false },
+      steps: [paste(LONG_TEXT), FENCE, createPressStep('q')],
+    }),
   ];
 }
 

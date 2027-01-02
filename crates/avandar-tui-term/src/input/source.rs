@@ -34,11 +34,21 @@ pub trait EventSource {
 }
 
 /// crossterm's events.
+///
+/// On Linux, crossterm 0.29 leaves waiting input unread once it exceeds one
+/// read. This source wakes it, so read through it or through an
+/// [`InputReader`](super::InputReader) and not crossterm directly. It does so
+/// only on a raw terminal in the foreground, and expects to be the only reader.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CrosstermEvents;
 
 impl EventSource for CrosstermEvents {
     fn poll(&mut self, wait: Duration) -> io::Result<bool> {
+        // Input that an earlier read left queued raises no wakeup on Linux.
+        #[cfg(target_os = "linux")]
+        if event::poll(Duration::ZERO)? || super::linux_tty::recover_queued_input()? {
+            return Ok(true);
+        }
         let start = Instant::now();
         loop {
             if event::poll(calculate_step(wait, start.elapsed()))? {

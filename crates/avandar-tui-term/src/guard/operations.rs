@@ -11,6 +11,7 @@ use crossterm::{Command, ExecutableCommand, QueueableCommand};
 #[cfg(feature = "mouse")]
 use ratatui_mouse::MouseError;
 
+use super::active::hold_raw_mode_changes;
 use super::{TerminalSettings, TerminalStep};
 use crate::error::TermError;
 use crate::keyboard::{
@@ -39,7 +40,10 @@ impl<W: Write + Send> TerminalOperations for CrosstermOperations<W> {
     fn take(&mut self, step: TerminalStep, settings: &TerminalSettings) -> io::Result<()> {
         let writer = &mut self.writer;
         match step {
-            TerminalStep::RawMode => enable_raw_mode(),
+            TerminalStep::RawMode => {
+                let _hold = hold_raw_mode_changes();
+                enable_raw_mode()
+            }
             TerminalStep::AlternateScreen => execute(writer, EnterAlternateScreen),
             TerminalStep::HiddenCursor => execute(writer, Hide),
             TerminalStep::Paste => enable_paste_reporting(writer).map_err(term_error_to_cause),
@@ -61,7 +65,10 @@ impl<W: Write + Send> TerminalOperations for CrosstermOperations<W> {
     fn undo(&mut self, step: TerminalStep, settings: &TerminalSettings) -> io::Result<()> {
         let writer = &mut self.writer;
         match step {
-            TerminalStep::RawMode => disable_raw_mode(),
+            TerminalStep::RawMode => {
+                let _hold = hold_raw_mode_changes();
+                disable_raw_mode()
+            }
             TerminalStep::AlternateScreen => execute(writer, LeaveAlternateScreen),
             TerminalStep::HiddenCursor => execute(writer, Show),
             TerminalStep::Paste => disable_paste_reporting(writer).map_err(term_error_to_cause),
