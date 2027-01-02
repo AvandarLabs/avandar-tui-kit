@@ -172,7 +172,7 @@ avandar-tui-kit = { git = "https://github.com/AvandarLabs/avandar-tui-kit", rev 
 
 `m2-publish-ready` left the workflow inactive. After the maintainer
 authorizes publishing, `m2-first-release` verifies the [terminal proof](../tmux-color-answers.md#completion-bar)
-and closure of ATK-30 and ATK-72 alongside the ATK-69 repair and Windows
+and closure of ATK-30, ATK-32 and ATK-72 alongside the ATK-69 repair and Windows
 results from `m3-term-labs`, even on the early path.
 On Windows each guard restores its own initial console input mode even
 on a late retry. Prove this with a raw and mouse guard followed by a
@@ -223,7 +223,7 @@ A late release delays nothing but the switches. `m2-first-release` comes after
 the last toolkit slice in the plan, and if it is authorized sooner it runs
 between two waves, after `m6-tasks-reaping` and `m7-pty-render` and while
 no other slice has the manifests open. An early authorization cannot waive
-ATK-30, ATK-34, ATK-44, ATK-69 or ATK-72.
+ATK-30, ATK-32, ATK-34, ATK-44, ATK-69 or ATK-72.
 
 ## Shared interfaces and invariants
 
@@ -1254,8 +1254,8 @@ umbrella's `mouse` glue they share.
 
 | Slice | Outcome | Boundary | Needs |
 | --- | --- | --- | --- |
-| `roadmap-acceptance` | Verify closure of ATK-30 and ATK-72 first. Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
-| `m2-first-release` | Verify ATK-30, ATK-72 and the ATK-69 Windows proof first. Then ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-30, ATK-34, ATK-44, ATK-69 and ATK-72 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
+| `roadmap-acceptance` | Verify closure of ATK-30, ATK-32 and ATK-72 first. Acceptance items 1 to 8 are checked and recorded, the milestones say what is done, and the seven crate specs move to `docs/archive/`, with every link to them | No release needed | `m9b-document-editing`, `m12-dif-confirm`, `m4-huckleberry-background`, `m13-brain-cleanup` |
+| `m2-first-release` | Verify ATK-30, ATK-32, ATK-72 and the ATK-69 Windows proof first. Then ATK-18, ATK-19 and ATK-21 land together before the version commit. The workspace is published and documented. | Requires authorization to start. The maintainer supplies the credential and enables publishing after both changes land. Even an early release requires ATK-30, ATK-32, ATK-34, ATK-44, ATK-69 and ATK-72 and runs between waves. | `roadmap-acceptance`, `m6-tasks-reaping`, `m7-pty-render` |
 | `dif-published-crates` | dif builds from one published version | The dependency switch, a locked build and the app's tests, nothing else | `m2-first-release`, `m12-dif-confirm` |
 | `huckleberry-published-crates` | huckleberry-cli builds from one published version | The same | `m2-first-release`, `m4-huckleberry-background` |
 | `brain-published-crates` | brain builds from one published version | The same. If `m13-brain-mouse` has started, this waits for it and builds on it. | `m2-first-release`, `m13-brain-cleanup` |

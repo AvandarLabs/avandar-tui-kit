@@ -127,6 +127,16 @@ function startRunner({ id, directory, target }, environment) {
   return { child, closed };
 }
 
+/** Ends a lane's hold and then its runner, even when the hold fails to end. */
+export async function stopRunner(probeHold, { child, closed }) {
+  try {
+    await probeHold.stop();
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid, 'SIGTERM');
+    await closed;
+  }
+}
+
 /** One runner as `runProofGroup` sees a lane. */
 export function createRunnerLane({ id, groupId, rendezvous, directory, target, launcher }) {
   const record = path.join(directory, `lane-${id}`);
@@ -161,10 +171,6 @@ export function createRunnerLane({ id, groupId, rendezvous, directory, target, l
       return run !== null && child.exitCode === null && !fs.existsSync(path.join(run.directory, 'exit_code'));
     },
     // The runner closes its terminal and tmux server when it is told to stop.
-    async stop() {
-      await probeHold.stop();
-      if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid, 'SIGTERM');
-      await closed;
-    },
+    stop: () => stopRunner(probeHold, { child, closed }),
   };
 }

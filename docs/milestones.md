@@ -1424,7 +1424,7 @@ user, so **M2 makes the workspace ready to publish**. Whether and when the
 first release happens is a person's decision, and apps pin landed commits
 until then. Even an early first release waits for `m6-tasks-reaping` (ATK-34),
 `m7-pty-render` (ATK-44), Windows mode restoration (ATK-69) and the
-terminal investigations and repairs (ATK-30 and ATK-72).
+terminal investigations and repairs (ATK-30, ATK-32 and ATK-72).
 
 | Milestone | Release | Done by |
 | --- | --- | --- |

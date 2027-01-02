@@ -109,6 +109,29 @@ test('stopping a hold kills the held program and the debugger', async (context) 
   }
 });
 
+test('a stop ends the debugger before it kills the held program', async (context) => {
+  const { directory, probe, exited } = createHeldRun(context);
+  let debuggerPid = null;
+  const debuggerCommand = () => {
+    const [program, flag, script] = fakeDebugger('good')();
+    return [program, flag, `require('node:fs').writeFileSync(${JSON.stringify(path.join(directory, 'debugger'))}, String(process.pid));${script}`];
+  };
+  const hold = createProbeHold({ debuggerCommand });
+  await hold.hold(() => directory);
+  debuggerPid = Number(fs.readFileSync(path.join(directory, 'debugger'), 'utf8'));
+  const kill = process.kill.bind(process);
+  let wasDebuggerAlive = null;
+  context.mock.method(process, 'kill', (pid, signal) => {
+    if (pid === probe.pid) {
+      try { kill(debuggerPid, 0); wasDebuggerAlive = true; } catch { wasDebuggerAlive = false; }
+    }
+    return kill(pid, signal);
+  });
+  await hold.stop();
+  assert.equal(await exited, 'SIGKILL');
+  assert.equal(wasDebuggerAlive, false);
+});
+
 test('stopping a hold that never found its program leaves nothing waiting', async () => {
   const hold = createProbeHold({ debuggerCommand: fakeDebugger('good') });
   const held = assert.rejects(hold.hold(() => null), /stopped before the program was held/);

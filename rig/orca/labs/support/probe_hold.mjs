@@ -87,12 +87,15 @@ export function createProbeHold({ debuggerCommand = buildLldbCommand } = {}) {
     },
     async stop() {
       isStopped = true;
+      // The debugger goes first: a probe killed under it stays defunct, and
+      // its pane's shell keeps waiting for it.
+      if (session !== null) {
+        if (session.child.exitCode === null) session.child.kill('SIGKILL');
+        await session.closed;
+      }
       const pid = readHeldPid(directory);
       // A run with a status has ended, and its process ID may belong to another.
       if (pid !== null && !fs.existsSync(path.join(directory, 'exit_code'))) killProbe(pid);
-      if (session === null) return;
-      if (session.child.exitCode === null) session.child.kill('SIGKILL');
-      await session.closed;
     },
   };
 }

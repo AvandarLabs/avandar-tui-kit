@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { joinRendezvous } from '../labs/support/color_gate.mjs';
-import { createRendezvous } from '../labs/support/proof_lane.mjs';
+import { createRendezvous, stopRunner } from '../labs/support/proof_lane.mjs';
 import { withOrcaSession } from '../labs/support/terminal_session.mjs';
 
 const GATE_PATH = fileURLToPath(new URL('../labs/support/color_gate.mjs', import.meta.url));
@@ -44,6 +44,16 @@ test('a stale, duplicate or unreleased participant fails', async (context) => {
   const duplicate = assert.rejects(join('one', 2));
   await assert.rejects(rendezvous.failure, /duplicate/);
   await duplicate;
+});
+
+test('a hold that fails to stop still ends the runner', async (context) => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+  context.after(() => child.kill('SIGKILL'));
+  let signal = null;
+  const closed = new Promise((resolve) => { child.on('close', (_code, closedBy) => { signal = closedBy; resolve(); }); });
+  const probeHold = { stop: async () => { throw new Error('no such hold'); } };
+  await assert.rejects(stopRunner(probeHold, { child, closed }), /no such hold/);
+  assert.equal(signal, 'SIGTERM');
 });
 
 test('a gate that waited for no color answer cannot join a group', async (context) => {

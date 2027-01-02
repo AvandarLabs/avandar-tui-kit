@@ -133,7 +133,7 @@ work on its milestone. ATK-15 and ATK-17 remain outside this roadmap.
 
 | Milestone | Placement |
 | --- | --- |
-| MS-2 | `m2-first-release` verifies ATK-30 and ATK-72 closure and the landed ATK-69 fix and Windows evidence before ATK-18, ATK-19 and ATK-21, including on the early path. ATK-20 and ATK-22 are separate release workflow follow-ups. ATK-41 is a packaging follow-up without a gate. |
+| MS-2 | `m2-first-release` verifies ATK-30, ATK-32 and ATK-72 closure and the landed ATK-69 fix and Windows evidence before ATK-18, ATK-19 and ATK-21, including on the early path. ATK-20 and ATK-22 are separate release workflow follow-ups. ATK-41 is a packaging follow-up without a gate. |
 | MS-3 | ATK-38 landed with `m6-tasks-process`. The [terminal checks](#terminal-checks-before-the-next-slice) place ATK-68, ATK-72, ATK-30, ATK-74 and ATK-32 in `m3-term-input` and ATK-69 in `m3-term-labs`. ATK-30, ATK-72, ATK-32 and ATK-69 also block ATK-2. ATK-23, ATK-27, ATK-28, ATK-31, ATK-65, ATK-66, ATK-67, ATK-73, ATK-75, ATK-89 and ATK-90 are separate follow-ups. Use Python discovery for the fence tests. |
 | MS-4 | ATK-35 and ATK-37 landed in `m4-style-corrections`. Keep their checks at the document, theme, width and picker boundaries. ATK-36 and ATK-76 remain separate follow-ups. |
 | MS-5 | ATK-42 landed with `m5-charts-tables`. Pin that result or later in `m5-huckleberry-text-charts` and keep it through `m5-huckleberry-plots` and `m5-huckleberry-data-table`. Apply the [chart follow-up order](#chart-follow-ups) below. |
