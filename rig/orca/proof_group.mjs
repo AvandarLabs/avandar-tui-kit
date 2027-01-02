@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Runs four full tmux capability probes that are all live at one time
+ * Runs four full tmux capability probes that are all live at one time: each is
+ * held before its background color query until all four are
  * (docs/tmux-color-answers.md).
  *
  * `node rig/orca/proof_group.mjs <new-group-directory> <targets-root>`, where
@@ -15,13 +16,16 @@ import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+import { buildLauncher } from './labs/support/probe_hold.mjs';
 import { createRendezvous, createRunnerLane } from './labs/support/proof_lane.mjs';
 
 const LANE_IDS = [0, 1, 2, 3];
 // Each lane's own deadlines are shorter; this only ends a group that hangs.
 const GROUP_TIMEOUT_MS = 120_000;
 const UNIQUE_FIELDS = ['id', 'handle', 'socket', 'directory', 'log'];
-const REQUIRED_FLAGS = ['started', 'gated', 'liveAtRelease', 'sawSection', 'complete', 'exited'];
+const REQUIRED_FLAGS = [
+  'started', 'gated', 'liveAtRelease', 'sawSection', 'progressed', 'complete', 'exited',
+];
 
 function verifyLane(group, lane) {
   const name = `lane ${lane.id}`;
@@ -29,15 +33,16 @@ function verifyLane(group, lane) {
   assert.ok(LANE_IDS.includes(lane.id), `${name} is no lane of a group`);
   for (const flag of REQUIRED_FLAGS) assert.equal(lane[flag], true, `${name}: ${flag}`);
   assert.equal(lane.sawSummaryAtCheck, false, `${name} had finished at the live check`);
+  assert.equal(lane.sawBackgroundAtCheck, false, `${name} had its background query behind it`);
   assert.equal(lane.status, '0\n', `${name} left the status ${JSON.stringify(lane.status)}`);
   assert.ok(lane.ready <= group.release, `${name} was ready after the release`);
-  assert.ok(group.stillRunning < lane.end, `${name} ended before the live check`);
+  assert.ok(group.resume < lane.end, `${name} ended before the hold did`);
 }
 
 /**
  * Throws unless `group` shows four lanes with their own identities that were
- * released once, all ran at one time and each finished with its own evidence.
- * Times are host monotonic nanoseconds.
+ * released once, were all held at one time with work ahead of them and each
+ * then finished with its own evidence. Times are host monotonic nanoseconds.
  */
 export function verifyGroup(group) {
   assert.equal(group.lanes.length, LANE_IDS.length, 'a group has four lanes');
@@ -46,11 +51,13 @@ export function verifyGroup(group) {
     assert.ok(values.every((value) => value !== undefined && value !== null), `a lane has no ${field}`);
     assert.equal(new Set(values).size, LANE_IDS.length, `two lanes share one ${field}`);
   }
-  for (const time of [group.release, group.allStarted, group.stillRunning]) {
-    assert.equal(typeof time, 'bigint', 'the group has no release or live check time');
+  for (const time of [group.release, group.held, group.allStarted, group.stillRunning, group.resume]) {
+    assert.equal(typeof time, 'bigint', 'the group has no release, hold or live check time');
   }
-  assert.ok(group.release <= group.allStarted, 'a section was seen before the release');
+  assert.ok(group.release < group.held, 'the probes were held before the release');
+  assert.ok(group.held <= group.allStarted, 'the live check began before every probe was held');
   assert.ok(group.allStarted < group.stillRunning, 'the second sweep did not follow the first');
+  assert.ok(group.stillRunning < group.resume, 'a probe was let go during the live check');
   group.lanes.forEach((lane) => verifyLane(group, lane));
 }
 
@@ -88,7 +95,10 @@ function readSameLog(lane, seen) {
 
 const hasKind = (log, kind) => log.records.some((record) => record.kind === kind);
 
-/** Sees a section in all four logs, then no summary in any of them. */
+/** Whether the last section, with the probe's background query, has begun. */
+const hasBackground = (log) => log.records.some((record) => JSON.stringify(record).includes('background_color'));
+
+/** Sees a section in all four logs, then no summary or background query in any of them. */
 async function witnessLive(lanes, clock, signal) {
   const logs = lanes.map(() => ({}));
   const waiting = new Set(LANE_IDS);
@@ -100,8 +110,29 @@ async function witnessLive(lanes, clock, signal) {
   }
   const allStarted = clock();
   const stillRunning = clock();
-  const sawSummary = lanes.map((lane, id) => hasKind(readSameLog(lane, logs[id]), 'summary'));
-  return { allStarted, stillRunning, sawSummary, logs };
+  const sweep = lanes.map((lane, id) => readSameLog(lane, logs[id]));
+  return {
+    allStarted, stillRunning, logs,
+    sawSummary: sweep.map((log) => hasKind(log, 'summary')),
+    sawBackground: sweep.map(hasBackground),
+    heldCounts: sweep.map((log) => log.records.length),
+  };
+}
+
+async function awaitHold(lane, id) {
+  const early = lane.finished.then(() => { throw new Error(`lane ${id} left before it was held`); });
+  await Promise.race([lane.hold(), early]);
+}
+
+/** Holds all four probes, looks at them while nothing moves and lets them go. */
+async function witnessHeld({ lanes, clock }, watch) {
+  const within = (promise) => Promise.race([promise, watch.failed]);
+  await within(Promise.all(lanes.map(awaitHold)));
+  const held = clock();
+  const witness = await within(witnessLive(lanes, clock, watch.signal));
+  const resume = clock();
+  await within(Promise.all(lanes.map((lane) => lane.resume())));
+  return { ...witness, held, resume };
 }
 
 async function observeGroup({ groupId, lanes, clock }, watch) {
@@ -111,13 +142,15 @@ async function observeGroup({ groupId, lanes, clock }, watch) {
   assert.ok(live.every(Boolean), 'a lane was not live at the release');
   const release = clock();
   lanes.forEach((lane) => lane.release());
-  const witness = await within(witnessLive(lanes, clock, watch.signal));
+  const witness = await witnessHeld({ lanes, clock }, watch);
   const evidence = await within(Promise.all(lanes.map((lane) => lane.finished)));
   return {
     id: groupId,
     release,
+    held: witness.held,
     allStarted: witness.allStarted,
     stillRunning: witness.stillRunning,
+    resume: witness.resume,
     lanes: lanes.map((lane, id) => ({
       ...evidence[id],
       ...lane.readInfo(),
@@ -128,13 +161,16 @@ async function observeGroup({ groupId, lanes, clock }, watch) {
       liveAtRelease: live[id],
       sawSection: true,
       sawSummaryAtCheck: witness.sawSummary[id],
+      sawBackgroundAtCheck: witness.sawBackground[id],
+      progressed: readSameLog(lane, witness.logs[id]).records.length > witness.heldCounts[id],
     })),
   };
 }
 
 /**
- * Holds four lanes until all have passed their gate, releases them, sees them
- * all running and returns the verified group. Every lane is stopped, whatever
+ * Holds four lanes until all have passed their gate and releases them, holds
+ * their probes until all four are, sees them all unfinished, lets them go and
+ * returns the verified group. Every lane is stopped, whatever
  * happens.
  */
 export async function runProofGroup(options) {
@@ -168,15 +204,16 @@ async function main([groupText, targetsText]) {
   ['SIGHUP', 'SIGINT', 'SIGTERM'].forEach((signalName) => process.on(signalName, stop));
   rendezvous.failure.catch((error) => controller.abort(error));
   try {
+    const launcher = buildLauncher(rendezvous.directory);
     const lanes = LANE_IDS.map((id) => createRunnerLane(
-      { id, groupId, rendezvous, directory, target: path.join(targets, `${id}`) }));
+      { id, groupId, rendezvous, directory, launcher, target: path.join(targets, `${id}`) }));
     const group = await runProofGroup({
       groupId, lanes, clock: process.hrtime.bigint, timeoutMs: GROUP_TIMEOUT_MS, abortSignal: controller.signal,
     });
     fs.writeFileSync(path.join(directory, 'group.json'), `${toJson(group)}\n`);
     group.lanes.forEach((lane) => fs.rmSync(lane.directory, { recursive: true, force: true }));
     const intervals = group.lanes.map((lane) => `ATK30_INTERVAL ${lane.ready} ${lane.end}`);
-    process.stderr.write(`${intervals.join('\n')}\n`);
+    process.stderr.write(`${intervals.join('\n')}\nATK30_HOLD ${group.held} ${group.resume}\n`);
   } finally {
     rendezvous.close();
   }

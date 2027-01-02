@@ -12,11 +12,12 @@ const REPORT_PATH = fileURLToPath(new URL('../../expected/orca-tmux.json', impor
 
 function createGroup() {
   return {
-    id: 'one', release: 10n, allStarted: 12n, stillRunning: 13n,
+    id: 'one', release: 10n, held: 11n, allStarted: 12n, stillRunning: 13n, resume: 14n,
     lanes: [0, 1, 2, 3].map((id) => ({
       group: 'one', id, handle: String(id), socket: `s${id}`, directory: `d${id}`, log: `l${id}`,
       ready: BigInt(id + 1), end: 20n, started: true, gated: true,
       liveAtRelease: true, sawSection: true, sawSummaryAtCheck: false,
+      sawBackgroundAtCheck: false, progressed: true,
       complete: true, status: '0\n', exited: true,
     })),
   };
@@ -29,6 +30,7 @@ test('the same four gated panes must work concurrently and finish', () => {
     { liveAtRelease: false }, { gated: false }, { sawSection: false },
     { sawSummaryAtCheck: true }, { started: false }, { complete: false },
     { status: null }, { status: '0extra' }, { exited: false },
+    { sawBackgroundAtCheck: true }, { progressed: false },
   ]) {
     const group = createGroup();
     Object.assign(group.lanes[0], change);
@@ -51,6 +53,10 @@ test('a group rejects missing lanes, shared identities and intervals that only o
     (group) => { group.allStarted = 9n; },
     (group) => { group.stillRunning = 12n; },
     (group) => { group.release = null; },
+    (group) => { group.held = null; },
+    (group) => { group.held = 9n; },
+    (group) => { group.resume = 13n; },
+    (group) => { group.resume = 20n; },
   ];
   for (const change of spoil) {
     const group = createGroup();
@@ -59,13 +65,15 @@ test('a group rejects missing lanes, shared identities and intervals that only o
   }
 });
 
-/** Four lanes that share a clock, each with its own log, and a record of what was closed. */
+/** Four lanes that share a clock, each with its own log, and a record of what happened. */
 function createFakeLanes(overrides = {}) {
   let time = 0n;
   const clock = () => { time += 1n; return time; };
   const closed = [];
+  const events = [];
   const lanes = [0, 1, 2, 3].map((id) => {
     let isReleased = false;
+    let isResumed = false;
     let finish;
     const finished = new Promise((resolve) => { finish = resolve; });
     let reads = 0;
@@ -73,16 +81,20 @@ function createFakeLanes(overrides = {}) {
       arrival: Promise.resolve({ group: 'one', id, ready: clock() }),
       finished,
       release: () => { isReleased = true; },
+      hold: async () => { events.push(`held ${id}`); },
+      resume: async () => {
+        events.push(`resume ${id}`);
+        isResumed = true;
+        // The run ends after its lane has been read once more.
+        setImmediate(() => finish({
+          end: clock(), started: true, gated: true, complete: true, status: '0\n', exited: true,
+        }));
+      },
       readInfo: () => ({ handle: `h${id}`, socket: `s${id}`, directory: `d${id}` }),
       readLog: () => {
         reads += 1;
         const records = isReleased ? [{ kind: 'section' }] : [];
-        // The run ends once the second sweep has read it.
-        if (reads >= 2) {
-          setImmediate(() => finish({
-            end: clock(), started: true, gated: true, complete: true, status: '0\n', exited: true,
-          }));
-        }
+        if (isResumed) records.push({ kind: 'section', section: 'background_color' }, { kind: 'summary' });
         return { identity: `l${id}`, size: reads, records };
       },
       isRunning: () => true,
@@ -90,18 +102,54 @@ function createFakeLanes(overrides = {}) {
     };
     return Object.assign(lane, overrides[id]?.(lane));
   });
-  return { lanes, clock, closed };
+  return { lanes, clock, closed, events };
 }
 
 const run = (fake, extra = {}) => runProofGroup(
   { groupId: 'one', timeoutMs: 200, ...fake, ...extra },
 );
 
-test('four live lanes are released together, witnessed, verified and closed', async () => {
+const assertAllClosed = (fake, name) => assert.deepEqual(fake.closed.toSorted(), [0, 1, 2, 3], name);
+
+test('four live lanes are released, held, witnessed, resumed, verified and closed', async () => {
   const fake = createFakeLanes();
   const group = await run(fake);
-  assert.ok(group.release < group.allStarted && group.allStarted < group.stillRunning);
-  assert.deepEqual(fake.closed.toSorted(), [0, 1, 2, 3]);
+  assert.ok(group.release < group.held && group.held <= group.allStarted);
+  assert.ok(group.allStarted < group.stillRunning && group.stillRunning < group.resume);
+  assertAllClosed(fake);
+});
+
+test('no lane is resumed before the last one is held', async () => {
+  let hold;
+  const late = new Promise((resolve) => { hold = resolve; });
+  const fake = createFakeLanes({ 2: (lane) => {
+    const { hold: holdNow } = lane;
+    return { hold: async () => { await late; await holdNow(); } };
+  } });
+  const running = run(fake, { timeoutMs: 60_000 });
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual(fake.events, ['held 0', 'held 1', 'held 3']);
+  hold();
+  await running;
+  assert.deepEqual(fake.events.slice(3, 4), ['held 2']);
+  assert.equal(fake.events.length, 8);
+});
+
+test('a hold that fails ends the group with no lane resumed and every lane closed', async () => {
+  const never = new Promise(() => {});
+  const cases = [
+    ['finish before the hold', /lane 2 left before it was held/,
+      () => ({ hold: () => never, finished: Promise.resolve(NORMAL_EVIDENCE),
+        arrival: Promise.resolve({ group: 'one', id: 2, ready: 1n }) })],
+    ['no hold', /the group did not finish within 200ms/, () => ({ hold: () => never })],
+    ['hold refused', /no breakpoint/, () => ({ hold: () => Promise.reject(new Error('no breakpoint')) })],
+  ];
+  for (const [name, message, change] of cases) {
+    const fake = createFakeLanes({ 2: change });
+    await assert.rejects(run(fake), message, name);
+    assert.ok(!fake.events.some((event) => event.startsWith('resume')), name);
+    assertAllClosed(fake, name);
+  }
 });
 
 test('a lane that fails in any way closes every lane and fails the group', async () => {
@@ -114,12 +162,13 @@ test('a lane that fails in any way closes every lane and fails the group', async
     'duplicate arrival': () => ({ arrival: Promise.resolve({ group: 'one', id: 0, ready: 1n }) }),
     'not live': () => ({ isRunning: () => false }),
     'no log after release': () => ({ readLog: () => ({ identity: 'l2', size: 0, records: [] }) }),
-    'absent reply': () => ({ finished: never }),
+    'failed resume': () => ({ resume: () => Promise.reject(new Error('not detached')) }),
+    'absent reply': () => ({ resume: async () => {}, finished: never }),
   };
   for (const [name, change] of Object.entries(failures)) {
     const fake = createFakeLanes({ 2: change });
     await assert.rejects(run(fake), Error, name);
-    assert.deepEqual(fake.closed.toSorted(), [0, 1, 2, 3], name);
+    assertAllClosed(fake, name);
   }
 });
 
@@ -139,6 +188,11 @@ test('each live check fails a group whose lanes otherwise finish normally', asyn
   const cases = [
     ['summary at the second sweep', /lane 2 had finished at the live check/,
       spoilLog((log, read) => (read === 2 ? { ...log, records: [...log.records, { kind: 'summary' }] } : log))],
+    ['background already answered', /lane 2 had its background query behind it/,
+      spoilLog((log) => (log.records.length === 1
+        ? { ...log, records: [...log.records, { kind: 'section', section: 'background_color' }] } : log))],
+    ['nothing new after the hold', /lane 2: progressed/,
+      spoilLog((log) => ({ ...log, records: log.records.slice(0, 1) }))],
     // The witness waits for the section, so only the group's deadline ends it.
     ['no section', /the group did not finish within 200ms/, spoilLog((log) => ({ ...log, records: [] }))],
     ['truncated log', /a log was truncated/, spoilLog((log, read) => ({ ...log, size: 10 - read }))],
@@ -152,7 +206,7 @@ test('each live check fails a group whose lanes otherwise finish normally', asyn
   for (const [name, message, change] of cases) {
     const fake = createFakeLanes({ 2: change });
     await assert.rejects(run(fake), message, name);
-    assert.deepEqual(fake.closed.toSorted(), [0, 1, 2, 3], name);
+    assertAllClosed(fake, name);
   }
 });
 
@@ -205,7 +259,10 @@ test('the evidence of a run directory decides the verdict on its lane', (context
 });
 
 test('a stop signal during the rendezvous or after release closes every lane', async () => {
-  for (const change of [() => ({ arrival: new Promise(() => {}) }), () => ({ finished: new Promise(() => {}) })]) {
+  const never = new Promise(() => {});
+  for (const change of [
+    () => ({ arrival: never }), () => ({ hold: () => never }), () => ({ resume: async () => {}, finished: never }),
+  ]) {
     const fake = createFakeLanes({ 3: change });
     const controller = new AbortController();
     const running = run(fake, { abortSignal: controller.signal, timeoutMs: 60_000 });

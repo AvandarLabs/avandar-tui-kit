@@ -150,8 +150,11 @@ function createColorGate({ tmuxMode, timeoutMs, isTimedBatch }) {
 }
 
 /** What the pane runs: its start marker, the gate and then the program. */
-function buildProgramCommand(runtime, programArgs, { logPath }) {
+function buildProgramCommand(runtime, programArgs, { logPath }, launcher) {
+  // A proof group holds its probes, so it starts them stopped (probe_hold.mjs).
+  const held = launcher === undefined ? [] : [toShellQuoted(launcher), toPaneFile('held')];
   const program = [
+    ...held,
     toShellQuoted(runtime.binaryPath), toShellQuoted('--log'), toPaneFile('probe.jsonl'),
     ...programArgs.map(toShellQuoted),
   ].join(' ');
@@ -280,10 +283,10 @@ export async function withOrcaSession(runtime, programArgs, runWithSession) {
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'tuikit-orca.'));
   const paths = { logPath: path.join(directory, 'probe.jsonl'), exitPath: path.join(directory, 'exit_code') };
   const socketName = runtime.tmuxMode === null ? null : `tuikit-orca-${process.pid}-${Date.now().toString(36)}`;
-  const programCommand = buildProgramCommand(runtime, programArgs, paths);
+  const proof = runtime.proof === undefined ? readProofLane(process.env) : runtime.proof;
+  const programCommand = buildProgramCommand(runtime, programArgs, paths, proof?.launcher);
   const command = socketName === null ? programCommand : wrapInTmux(programCommand, runtime, socketName);
   const stopWatch = watchStopSignals();
-  const proof = runtime.proof === undefined ? readProofLane(process.env) : runtime.proof;
   const driver = runtime.driver ?? createOrcaDriver(
     { ...runtime, title: `probe:${runtime.program}`, abortSignal: stopWatch.signal });
   let terminalHandle = null;

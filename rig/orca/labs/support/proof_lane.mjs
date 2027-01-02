@@ -12,6 +12,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { buildReadySentinelPath, readCompleteJsonLines } from '../../../xterm/src/ready_waiter.mjs';
+import { createProbeHold } from './probe_hold.mjs';
 import { PROOF_ENVIRONMENT } from './run_record.mjs';
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -73,7 +74,7 @@ export async function createRendezvous(groupId) {
     server.close();
     fs.rmSync(directory, { recursive: true, force: true });
   };
-  return { endpoint, lanes, failure, close };
+  return { directory, endpoint, lanes, failure, close };
 }
 
 const readJson = (filePath) => (fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, 'utf8')) : null);
@@ -127,11 +128,11 @@ function startRunner({ id, directory, target }, environment) {
 }
 
 /** One runner as `runProofGroup` sees a lane. */
-export function createRunnerLane({ id, groupId, rendezvous, directory, target }) {
+export function createRunnerLane({ id, groupId, rendezvous, directory, target, launcher }) {
   const record = path.join(directory, `lane-${id}`);
   fs.mkdirSync(record);
   const { child, closed } = startRunner({ id, directory, target }, {
-    [PROOF_ENVIRONMENT]: JSON.stringify({ group: groupId, id, endpoint: rendezvous.endpoint, record }),
+    [PROOF_ENVIRONMENT]: JSON.stringify({ group: groupId, id, endpoint: rendezvous.endpoint, record, launcher }),
   });
   const readRun = () => readJson(path.join(record, 'run.json'));
   const finished = closed.then((status) => {
@@ -146,8 +147,11 @@ export function createRunnerLane({ id, groupId, rendezvous, directory, target })
     return arrived;
   });
   arrival.catch(() => {});
+  const probeHold = createProbeHold();
   return {
     release: slot.release,
+    hold: () => probeHold.hold(() => readRun()?.directory ?? null),
+    resume: probeHold.resume,
     arrival,
     finished,
     readInfo: readRun,
@@ -158,6 +162,7 @@ export function createRunnerLane({ id, groupId, rendezvous, directory, target })
     },
     // The runner closes its terminal and tmux server when it is told to stop.
     async stop() {
+      await probeHold.stop();
       if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid, 'SIGTERM');
       await closed;
     },
