@@ -21,7 +21,7 @@ from driver.interactive_steps import ensure_iterm_window_focused, wait_for_sessi
 from driver.iterm_window import SessionLaunchSpec, launch_iterm_session, resolve_session_geometry
 from driver.labs.support import REPOSITORY_ROOT, read_measured
 from driver.tart_vm.host_tools import resolve_host_binary
-from driver.labs.term_scenarios.lab_session import LabSession
+from driver.labs.term_scenarios.lab_session import UNTOUCHED_CLIPBOARD, LabSession
 from driver.wait_helpers import read_all_jsonl_records, wait_for_probe_ready
 
 if TYPE_CHECKING:
@@ -45,12 +45,17 @@ def _collect_evidence(
 ) -> dict[str, object]:
     """Launches one run, does its steps, and returns what there is to check."""
     label = context.next_session_id(str(run["name"]))
+    context.vm.write_guest_clipboard(UNTOUCHED_CLIPBOARD)
     session = launch_iterm_session(context.vm, SessionLaunchSpec(
         label,
         context.guest_program_path,
         [*context.extra_args, *run["args"]],  # type: ignore[misc]
         context.tmux_mode,
         context.get_guest_tmux_config_path_from_mode(context.tmux_mode),
+        should_allow_clipboard_access=bool(run.get("isClipboardAllowed")),
+        # The run asks as it starts, and tmux drops a question it cannot answer yet.
+        # A control-mode client is held back by the runner's own wait.
+        should_await_background=context.tmux_mode in ("stock", "full") and "--ask-background" in run["args"],
         # A supervisor and its child append to one log.
         should_relay_log=True,
     ))
@@ -88,8 +93,8 @@ def _check_evidence(scenario: str, evidence: dict[str, object]) -> None:
 def run_term_scenario(context: ScenarioRuntimeContext, scenario: str) -> dict[str, object]:
     """Runs every run of a scenario in the active tmux mode and checks each one."""
     configuration = {"terminal": "iterm2", "platform": "macos", "tmux": context.tmux_mode or "none"}
-    plan = json.loads(run_check_script(["runs", scenario, json.dumps(configuration)]))
     measured_answers = read_measured(context.tmux_mode)
+    plan = json.loads(run_check_script(["runs", scenario, json.dumps({**configuration, "measured": measured_answers})]))
     clipboard = context.vm.read_guest_clipboard()
     reports = []
     try:

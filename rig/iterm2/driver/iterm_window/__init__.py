@@ -33,6 +33,8 @@ from driver.wait_helpers import poll_until, read_complete_jsonl_records
 # How long the pane waits for iTerm2 to answer through tmux, and how often it asks again.
 OUTER_FENCE_SECONDS = 10.0
 OUTER_FENCE_RETRY_SECONDS = 1.0
+# How long the pane waits for a complete background color answer before it gives up.
+BACKGROUND_GATE_SECONDS = 10.0
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,8 @@ class SessionLaunchSpec:
     should_fence_outer_terminal: bool = False
     # For a program that appends to its log from more than one process.
     should_relay_log: bool = False
+    # Starts the program only once tmux answers a background color query in full.
+    should_await_background: bool = False
 
 
 @dataclass(frozen=True)
@@ -166,6 +170,7 @@ def launch_iterm_session(vm: TartVmSession, spec: SessionLaunchSpec) -> GuestIte
         "query_decrqm": True,
         "outer_fence_seconds": OUTER_FENCE_SECONDS if spec.should_fence_outer_terminal else None,
         "outer_fence_retry_seconds": OUTER_FENCE_RETRY_SECONDS,
+        "background_gate_seconds": BACKGROUND_GATE_SECONDS if spec.should_await_background else None,
     }
     (vm.shared_dir / f"{session_id}.spec.json").write_text(json.dumps(runner_spec), encoding="utf-8")
     guest_spec_path = f"{GUEST_SHARED_ROOT}/{session_id}.spec.json"

@@ -12,8 +12,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from driver.cli_args import DriverRuntimeError  # noqa: E402
 from driver.labs import term_lab, term_scenarios  # noqa: E402
+from driver.labs.term_scenarios.lab_session import UNTOUCHED_CLIPBOARD  # noqa: E402
 
-CONFIGURATION = {"terminal": "iterm2", "platform": "macos", "tmux": "none"}
+CONFIGURATION = {
+    "terminal": "iterm2", "platform": "macos", "tmux": "none",
+    "measured": {"background_color": {"answered": True, "is_dark": False}},
+}
 
 
 class RunTermScenarioTests(unittest.TestCase):
@@ -33,6 +37,30 @@ class RunTermScenarioTests(unittest.TestCase):
         ):
             term_scenarios.run_term_scenario(context, scenario="exit-error")
         context.vm.write_guest_clipboard.assert_called_once_with("kept")
+
+    def test_a_run_starts_with_a_known_clipboard_and_the_setting_it_asks_for(self) -> None:
+        for run, is_allowed in (({}, False), ({"isClipboardAllowed": True}, True)):
+            context = mock.Mock(tmux_mode=None, extra_args=[])
+            with (
+                mock.patch.object(term_scenarios, "launch_iterm_session", side_effect=RuntimeError) as launch,
+                self.assertRaises(RuntimeError),
+            ):
+                term_scenarios._collect_evidence(context, {"name": "copy", "args": [], **run}, [])
+            context.vm.write_guest_clipboard.assert_called_once_with(UNTOUCHED_CLIPBOARD)
+            self.assertEqual(launch.call_args.args[1].should_allow_clipboard_access, is_allowed)
+
+    def test_only_a_run_that_asks_at_startup_in_stock_or_full_tmux_waits_for_the_color(self) -> None:
+        cases = [(mode, ["--ask-background"], mode in ("stock", "full"))
+                 for mode in (None, "stock", "full", "cc-stock", "cc-full")]
+        cases.append(("full", [], False))
+        for tmux_mode, args, is_awaited in cases:
+            context = mock.Mock(tmux_mode=tmux_mode, extra_args=[])
+            with (
+                mock.patch.object(term_scenarios, "launch_iterm_session", side_effect=RuntimeError) as launch,
+                self.assertRaises(RuntimeError),
+            ):
+                term_scenarios._collect_evidence(context, {"name": "background", "args": args}, [])
+            self.assertEqual(launch.call_args.args[1].should_await_background, is_awaited, (tmux_mode, args))
 
 
 if __name__ == "__main__":

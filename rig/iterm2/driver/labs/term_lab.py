@@ -1,4 +1,4 @@
-"""The terminal laboratory in iTerm2: borrowing the terminal and giving it back."""
+"""The terminal laboratory in iTerm2: setup and cleanup, input, colors and the clipboard."""
 
 from __future__ import annotations
 
@@ -22,5 +22,11 @@ IN_ALL = (
     "mouse",
     "focus",
     "keyboard-flags",
+    "paste",
+    "drain",
+    "background",
+    "background-typing",
+    "clipboard",
+    "clipboard-tools",
 )
 SCENARIOS = {name: partial(run_term_scenario, scenario=name) for name in IN_ALL}

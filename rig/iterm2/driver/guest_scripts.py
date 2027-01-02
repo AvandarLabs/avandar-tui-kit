@@ -117,6 +117,44 @@ def fence_outer_terminal(phase, round_trip_count):
         write_exit_record(1, error=failure)
         sys.exit(1)
 
+# tmux answers a pane's background query from what the outer terminal told it. Until then it
+# drops the query and never answers it later, so ask again after each device reply that came
+# without a whole color value before it.
+def has_background_answer(tty_fd, deadline):
+    color_pattern = rb"\\x1b\\]11;rgb:[0-9a-fA-F]{1,4}(?:/[0-9a-fA-F]{1,4}){2}(?:\\x07|\\x1b\\\\)"
+    query, received = b"\\x1b]11;?\\x07\\x1b[c", b""
+    os.write(tty_fd, query)
+    while time.monotonic() < deadline:
+        if not select.select([tty_fd], [], [], 0.05)[0]:
+            continue
+        received += os.read(tty_fd, 1024)
+        device_reply = re.search(rb"\\x1b\\[\\?[0-9;]*c", received)
+        if device_reply:
+            if re.search(color_pattern, received[:device_reply.start()]):
+                return True
+            received = received[device_reply.end():]
+            os.write(tty_fd, query)
+    return False
+
+def await_background():
+    if not launch_spec.get("background_gate_seconds"):
+        return
+    failure = "no complete background color answer came through tmux"
+    try:
+        tty_fd = os.open("/dev/tty", os.O_RDWR)
+        saved_attributes = termios.tcgetattr(tty_fd)
+        try:
+            tty.setraw(tty_fd, termios.TCSANOW)
+            is_answered = has_background_answer(tty_fd, time.monotonic() + launch_spec["background_gate_seconds"])
+        finally:
+            termios.tcsetattr(tty_fd, termios.TCSADRAIN, saved_attributes)
+            os.close(tty_fd)
+    except (OSError, termios.error) as error:
+        is_answered, failure = False, "the background wait could not use the terminal: %r" % (error,)
+    if not is_answered:
+        write_exit_record(1, error=failure)
+        sys.exit(1)
+
 if launch_spec.get("wait_cc_attach", False):
     try:
         tty_fd = os.open("/dev/tty", os.O_RDWR)
@@ -218,6 +256,7 @@ def run_program(command):
 # The first reply proves tmux has parsed every attach reply, the second that the redraws
 # those scheduled are done: from here on tmux forwards what the program writes.
 fence_outer_terminal("before", 2)
+await_background()
 child_process = run_program([launch_spec["program_path"], *launch_spec["program_args"]])
 exit_code = child_process.returncode if child_process.returncode >= 0 else 128 + (-child_process.returncode)
 signal_number = -child_process.returncode if child_process.returncode < 0 else 0

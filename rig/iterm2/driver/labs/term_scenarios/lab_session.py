@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from driver.cli_args import DriverRuntimeError
 from driver.interactive_steps import ensure_iterm_window_focused
 from driver.iterm_window import GuestItermSession, query_frontmost_app_name
-from driver.labs.support import read_tmux_rows
+from driver.labs.support import read_tmux_buffer, read_tmux_rows
 from driver.vnc_input import (
     WindowGeometry,
     build_chord_tokens,
@@ -22,7 +22,9 @@ if TYPE_CHECKING:
     from driver.scenarios.runtime_context import ScenarioRuntimeContext
 
 # The key names of a scenario step, as the VNC client spells them.
-NAMED_KEYS = {"Enter": "enter", "F2": "f2"}
+NAMED_KEYS = {"Enter": "enter", "Escape": "esc", "F2": "f2"}
+# On the guest's clipboard before each run, to see whether a run changed it.
+UNTOUCHED_CLIPBOARD = "TUIKIT_UNTOUCHED"
 
 
 def matches_pattern(value: object, pattern: object) -> bool:
@@ -104,23 +106,37 @@ class LabSession:
 
         return poll_until(find, self.context.timeout_seconds, f"a record like {dict(pattern)}")
 
-    def look_at_frame(self, name: str, drawn_for: Mapping[str, object] | None) -> None:
-        """Waits until a frame the step may show is on the screen, and fails if none ever is."""
+    def look_at_frame(
+        self, name: str, drawn_for: Mapping[str, object] | None, *,
+        clipboards: Mapping[str, str | None] | None = None,
+    ) -> None:
+        """Waits until a frame the step may show is on the screen, and each clipboard
+        named has its text, and fails if that never is so."""
 
         def is_expected(rows: list[str] | None) -> bool:
             return is_frame_shown(rows, self.read_records(), drawn_for)
 
-        self._look(name, is_expected)
-        rows = self.looks[name]["rows"]
-        if not is_expected(rows):  # type: ignore[arg-type]
-            reason = f"The look '{name}' never saw what it waited for, with the rows {rows}."
+        self._look(name, is_expected, clipboards=clipboards)
+        saved = self.looks[name]
+        if not is_expected(saved["rows"]) or (clipboards is not None and saved.get("clipboards") != clipboards):  # type: ignore[arg-type]
+            reason = f"The look '{name}' never saw what it waited for, with the rows {saved['rows']}."
             raise DriverRuntimeError(reason, "Inspect the archived lab log and the VM screenshot.")
 
     def look_at_text(self, name: str, text: str | None) -> None:
         """Waits until `text` is on the screen, and keeps what is seen."""
         self._look(name, lambda rows: is_shown(rows, None, text))
 
-    def _look(self, name: str, is_expected: Callable[[list[str] | None], bool]) -> None:
+    def _read_clipboard(self, name: str) -> str | None:
+        """Returns what the `tmux` or `system` clipboard holds, or None when no run changed it."""
+        if name == "tmux":
+            return read_tmux_buffer(self.context.vm, self.session)
+        text = self.context.vm.read_guest_clipboard()
+        return None if text == UNTOUCHED_CLIPBOARD else text
+
+    def _look(
+        self, name: str, is_expected: Callable[[list[str] | None], bool], *,
+        clipboards: Mapping[str, str | None] | None = None,
+    ) -> None:
         """Keeps the last look either way."""
         last_error: DriverRuntimeError | None = None
 
@@ -128,12 +144,15 @@ class LabSession:
             nonlocal last_error
             try:
                 rows = read_tmux_rows(self.context.vm, self.session)
+                seen = None if clipboards is None else {name: self._read_clipboard(name) for name in clipboards}
             except DriverRuntimeError as read_error:
                 # No screen to capture: look again. A run with no 'ready' record is first looked at after 'supervised'.
                 last_error = read_error
                 return None
             self.looks[name] = {"rows": rows, "terminalState": None, "paneFlags": None}
-            return is_expected(rows) or None
+            if clipboards is not None:
+                self.looks[name]["clipboards"] = seen
+            return (is_expected(rows) and seen == clipboards) or None
 
         try:
             poll_until(read_when_shown, self.context.timeout_seconds, f"the screen of '{name}'")
@@ -150,23 +169,36 @@ class LabSession:
     def take_step(self, step: Mapping[str, object]) -> None:
         """Does one step, and waits for the record it leads to."""
         if step["action"] == "look":
-            self.look_at_frame(str(step["value"]), step.get("drawn_for"))  # type: ignore[arg-type]
+            self.look_at_frame(str(step["value"]), step.get("drawn_for"),  # type: ignore[arg-type]
+                               clipboards=step.get("clipboards"))  # type: ignore[arg-type]
             return
         num_records = len(self.read_records())
-        getattr(self, f"_{step['action']}")(step.get("value"))
+        getattr(self, f"_{str(step['action']).replace('-', '_')}")(step.get("value"))
         if step.get("until"):
             self.wait_for_record(step["until"], num_records)  # type: ignore[arg-type]
 
     def _press(self, key: str) -> None:
-        shift_key = self.context.vnc.calibrate_modifiers(self.context.vm).shift_key
+        modifiers = self.context.vnc.calibrate_modifiers(self.context.vm)
+        shift_key = modifiers.shift_key
         if key == "Shift+Enter":
             tokens = build_chord_tokens("enter", (shift_key,))
+        elif key == "Control+q":
+            tokens = build_chord_tokens("q", (modifiers.ctrl_key,))
+        elif len(key) == 1 and key.isupper():
+            tokens = build_chord_tokens(key.lower(), (shift_key,))
         elif key == "!":
             # The VNC server maps the symbol to the key without its Shift.
             tokens = build_chord_tokens("1", (shift_key,))
         else:
             tokens = ["key", NAMED_KEYS.get(key, key)]
         self.context.vnc.run_tokens(tokens)
+
+    def _type(self, keys: str) -> None:
+        self.context.vnc.run_tokens([token for key in keys for token in ("key", key)])
+
+    def _hold_background(self, _milliseconds: int) -> None:
+        """Does nothing: iTerm2 answers when it likes, so live iTerm2 only checks
+        that keys typed after a question arrive in order, not typing during the wait."""
 
     def _paste(self, text: str) -> None:
         command_key = self.context.vnc.calibrate_modifiers(self.context.vm).command_key

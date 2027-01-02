@@ -21,6 +21,14 @@ def read_measured(tmux_mode: str | None) -> dict[str, object]:
     return json.loads((REPOSITORY_ROOT / "rig" / "expected" / file_name).read_text(encoding="utf-8"))
 
 
+def read_tmux_buffer(vm: TartVmSession, session: GuestItermSession) -> str | None:
+    """Returns the text of tmux's newest buffer, or None without one."""
+    assert session.guest_tmux_socket is not None
+    socket_path = shlex.quote(session.guest_tmux_socket)
+    shown = vm.exec_guest(f"{GUEST_TMUX_BINARY} -S {socket_path} show-buffer 2>/dev/null || true")
+    return shown.stdout or None
+
+
 def read_tmux_rows(vm: TartVmSession, session: GuestItermSession) -> list[str] | None:
     """Returns the text of each visible row, or None without tmux, where no rows can be read."""
     if session.guest_tmux_socket is None:

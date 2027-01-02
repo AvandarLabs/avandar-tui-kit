@@ -8315,7 +8315,7 @@ runs in Task 13, then all configurations in Task 14.
 - Modify: `rig/iterm2/driver/labs/term_lab.py`, `rig/iterm2/driver/labs/support/__init__.py`, `rig/iterm2/driver/labs/term_scenarios/__init__.py`, `rig/iterm2/driver/labs/term_scenarios/lab_session.py`
 - Test: `rig/iterm2/tests/term_scenarios/test_lab_session.py`, `rig/iterm2/tests/term_scenarios/test_run_term_scenario.py`
 
-- [ ] **Step 1: The failing tests**
+- [x] **Step 1: The failing tests**
 
 In `rig/iterm2/tests/term_scenarios/test_lab_session.py`, replace:
 
@@ -8414,7 +8414,7 @@ with:
 
 ```
 
-- [ ] **Step 2: See them fail**
+- [x] **Step 2: See them fail**
 
 Run: `python3 -m unittest discover -s rig/iterm2/tests -p 'test_*.py'`
 
@@ -8422,7 +8422,7 @@ Expect the new cases to fail on missing clipboard state, typing or
 frame checks. Resolve missing imports first and rerun until the new
 tests reach the behavior they exercise.
 
-- [ ] **Step 3: Typed keys, and the guest's clipboard as evidence**
+- [x] **Step 3: Typed keys, and the guest's clipboard as evidence**
 
 Each run starts with a known text on the guest's clipboard, so that a copy that changes nothing can be told from one that worked.
 
@@ -8639,7 +8639,7 @@ Require `clipboard-not-allowed` and `clipboard-allowed` in order.
 The first must leave the sentinel intact and the second must deliver
 the exact text. Keep the run and its preferences evidence with ATK-74.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 git add rig/iterm2

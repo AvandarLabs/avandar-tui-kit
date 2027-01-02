@@ -30,7 +30,9 @@ class LabSessionTests(unittest.TestCase):
         self.log_path = directory / "lab.jsonl"
         self.log_path.touch()
         self.context = mock.Mock(timeout_seconds=0.2)
-        self.context.vnc.calibrate_modifiers.return_value = mock.Mock(command_key="super", shift_key="shift")
+        self.context.vnc.calibrate_modifiers.return_value = mock.Mock(
+            command_key="super", shift_key="shift", ctrl_key="ctrl",
+        )
         handle = mock.Mock(host_log_path=self.log_path, host_exit_path=directory / "exit", guest_tmux_socket="/s")
         self.session = LabSession(self.context, handle, GEOMETRY)
 
@@ -42,12 +44,18 @@ class LabSessionTests(unittest.TestCase):
         return [call.args[0] for call in self.context.vnc.run_tokens.call_args_list]
 
     def test_keys_go_through_vnc_and_a_paste_through_the_guest_clipboard(self) -> None:
-        for key in ("q", "Enter", "Shift+Enter", "!"):
+        for key in ("q", "Enter", "Shift+Enter", "!", "Control+q", "C", "Escape"):
             self.session.take_step({"action": "press", "value": key, "until": None})
+        self.session.take_step({"action": "type", "value": "fg"})
+        self.session.take_step({"action": "hold-background", "value": 500})
         self.session.take_step({"action": "paste", "value": "é界"})
         self.context.vm.write_guest_clipboard.assert_called_once_with("é界")
-        plain_tokens, enter_tokens, shift_enter_tokens, exclamation_tokens, paste_tokens = self._get_sent_tokens()
+        (plain_tokens, enter_tokens, shift_enter_tokens, exclamation_tokens,
+         control, capital, escape, typed, paste_tokens) = self._get_sent_tokens()
         self.assertEqual((plain_tokens, enter_tokens), (["key", "q"], ["key", "enter"]))
+        self.assertEqual((escape, typed), (["key", "esc"], ["key", "f", "key", "g"]))
+        self.assertEqual(control, lab_session.build_chord_tokens("q", ("ctrl",)))
+        self.assertEqual(capital, lab_session.build_chord_tokens("c", ("shift",)))
         self.assertEqual(shift_enter_tokens, lab_session.build_chord_tokens("enter", ("shift",)))
         self.assertEqual(exclamation_tokens, lab_session.build_chord_tokens("1", ("shift",)))
         self.assertEqual(paste_tokens, lab_session.build_chord_tokens("v", ("super",)))
@@ -132,6 +140,45 @@ class LabSessionTests(unittest.TestCase):
             self.assertRaisesRegex(DriverRuntimeError, "the screen of 'after'.*no server running"),
         ):
             self.session.look_at_text("after", "a result")
+
+    def _record_a_copy(self, key: str) -> dict[str, object]:
+        """Logs the press of `key` and the frames before and after it, and returns the look at the latter."""
+        self._record({"kind": "frame", "rows": ["last event: none"]},
+                     {"kind": "event", "event": {"kind": "Key", "code": f"Char('{key}')"}},
+                     {"kind": "frame", "rows": [f"last event: Char('{key}')"]})
+        return {"action": "look", "value": "copied", "drawn_for": {"last_event": f"Char('{key}')"},
+                "clipboards": {"system": None, "tmux": "copy"}}
+
+    def test_a_look_at_a_copy_waits_until_each_clipboard_named_has_its_text(self) -> None:
+        step = self._record_a_copy("c")
+        self.context.vm.read_guest_clipboard.return_value = lab_session.UNTOUCHED_CLIPBOARD
+        with (
+            mock.patch.object(lab_session, "read_tmux_rows", return_value=["last event: Char('c')"]),
+            mock.patch.object(lab_session, "read_tmux_buffer", side_effect=[None, "copy"]) as read_buffer,
+        ):
+            self.session.take_step(step)
+        self.assertEqual(read_buffer.call_count, 2)
+        self.assertEqual(self.session.looks["copied"], {
+            "rows": ["last event: Char('c')"], "terminalState": None, "paneFlags": None,
+            "clipboards": {"system": None, "tmux": "copy"},
+        })
+
+    def test_a_look_at_a_copy_fails_with_stale_rows_or_a_stale_clipboard(self) -> None:
+        for key, rows, buffer in (
+            ("c", "last event: none", "copy"),
+            ("i", "last event: none", "copy"),
+            ("c", "last event: Char('c')", "old"),
+        ):
+            with self.subTest(key=key, rows=rows, buffer=buffer):
+                self.log_path.write_text("", encoding="utf-8")
+                step = self._record_a_copy(key)
+                self.context.vm.read_guest_clipboard.return_value = lab_session.UNTOUCHED_CLIPBOARD
+                with (
+                    mock.patch.object(lab_session, "read_tmux_rows", return_value=[rows]),
+                    mock.patch.object(lab_session, "read_tmux_buffer", return_value=buffer),
+                    self.assertRaisesRegex(DriverRuntimeError, "look 'copied' never saw"),
+                ):
+                    self.session.take_step(step)
 
 
 class PatternTests(unittest.TestCase):
