@@ -117,8 +117,11 @@ In another of the 44 runs the batch probe got no background color within 2
 seconds. The run exited 0, but its report does not match
 `rig/expected/iterm2-tmux-full.json`. In the interactive and panic sessions, 88
 of 130 recorded no color answer. All 132 fenced sessions got one. Only the
-clipboard sessions are fenced, and the iTerm2 runner has no color gate. This
-fits the loss shown for Orca, but it was not traced in iTerm2.
+clipboard sessions are fenced, and the iTerm2 runner had no color gate at the
+time of these runs. This fits the loss shown for Orca, but it was not traced in
+iTerm2. Now a `term_lab` run that asks at startup (`--ask-background`) under
+stock or full tmux starts only after a complete color answer, and so does the
+`capability_probe` batch under full tmux. Other sessions are not gated.
 
 A headless check with tmux 3.8a and a fake outer terminal showed reply orders
 in two independent

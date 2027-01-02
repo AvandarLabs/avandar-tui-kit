@@ -88,7 +88,7 @@ function readLiveLog(directory) {
 }
 
 /** What a run left behind, read from its own directory. Keeps a copy of it. */
-function collectEvidence(directory, record, reportPath) {
+export function collectEvidence(directory, record, reportPath) {
   fs.cpSync(directory, path.join(record, 'run'), { recursive: true });
   const marks = readText(path.join(directory, 'interval')) ?? '';
   const [, end] = marks.match(/^end ([0-9]+)$/m) ?? [];

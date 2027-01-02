@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { collectEvidence } from '../labs/support/proof_lane.mjs';
 import { runProofGroup, verifyGroup } from '../proof_group.mjs';
+
+const REPORT_PATH = fileURLToPath(new URL('../../expected/orca-tmux.json', import.meta.url));
 
 function createGroup() {
   return {
@@ -104,23 +112,95 @@ test('a lane that fails in any way closes every lane and fails the group', async
     'failed gate': () => ({ arrival: Promise.reject(new Error('the gate failed')) }),
     'stale arrival': () => ({ arrival: Promise.resolve({ group: 'old', id: 2, ready: 1n }) }),
     'duplicate arrival': () => ({ arrival: Promise.resolve({ group: 'one', id: 0, ready: 1n }) }),
-    'early exit': () => ({ arrival: never, finished: Promise.resolve({}) }),
     'not live': () => ({ isRunning: () => false }),
     'no log after release': () => ({ readLog: () => ({ identity: 'l2', size: 0, records: [] }) }),
-    'truncated log': () => {
-      let reads = 0;
-      return { readLog: () => ({ identity: 'l2', size: 10 - (reads += 1), records: [{ kind: 'section' }] }) };
-    },
-    'replaced log': () => {
-      let reads = 0;
-      return { readLog: () => ({ identity: `l${reads += 1}`, size: 1, records: [{ kind: 'section' }] }) };
-    },
     'absent reply': () => ({ finished: never }),
   };
   for (const [name, change] of Object.entries(failures)) {
     const fake = createFakeLanes({ 2: change });
     await assert.rejects(run(fake), Error, name);
     assert.deepEqual(fake.closed.toSorted(), [0, 1, 2, 3], name);
+  }
+});
+
+/** Evidence of a run that did all it should, for a lane that ends after the live check. */
+const NORMAL_EVIDENCE = Object.freeze({
+  end: 1000n, started: true, gated: true, complete: true, status: '0\n', exited: true,
+});
+
+/** Changes what each read of a fake lane's log returns; the lane still finishes normally. */
+const spoilLog = (change) => (lane) => {
+  const { readLog } = lane;
+  let reads = 0;
+  return { readLog: () => change(readLog(), reads += 1) };
+};
+
+test('each live check fails a group whose lanes otherwise finish normally', async () => {
+  const cases = [
+    ['summary at the second sweep', /lane 2 had finished at the live check/,
+      spoilLog((log, read) => (read === 2 ? { ...log, records: [...log.records, { kind: 'summary' }] } : log))],
+    // The witness waits for the section, so only the group's deadline ends it.
+    ['no section', /the group did not finish within 200ms/, spoilLog((log) => ({ ...log, records: [] }))],
+    ['truncated log', /a log was truncated/, spoilLog((log, read) => ({ ...log, size: 10 - read }))],
+    ['replaced log', /a log was replaced/, spoilLog((log, read) => ({ ...log, identity: `l${read}` }))],
+    // The arrival follows the exit, so the group would pass without the check.
+    ['early exit', /lane 2 left before the release/, (lane) => ({
+      arrival: new Promise((resolve) => { setImmediate(resolve, lane.arrival); }),
+      finished: Promise.resolve(NORMAL_EVIDENCE),
+    })],
+  ];
+  for (const [name, message, change] of cases) {
+    const fake = createFakeLanes({ 2: change });
+    await assert.rejects(run(fake), message, name);
+    assert.deepEqual(fake.closed.toSorted(), [0, 1, 2, 3], name);
+  }
+});
+
+/** What a good run leaves in its directory and record; a null file is left out. */
+const GOOD_RUN = Object.freeze({
+  'run/interval': 'ready 5\nend 20\n',
+  'run/started': '123 456\n',
+  'run/color_gate.log': '',
+  'run/exit_code': '0\n',
+  'run/probe.jsonl': '{"kind":"summary"}\n',
+  'run/probe.jsonl.ready': '',
+  'record/finished.json': '{"exited":true}',
+});
+
+function collectFixture(context, changes) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tkp-evidence-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'run'));
+  fs.mkdirSync(path.join(root, 'record'));
+  for (const [name, text] of Object.entries({ ...GOOD_RUN, ...changes })) {
+    if (text !== null) fs.writeFileSync(path.join(root, name), text);
+  }
+  return collectEvidence(path.join(root, 'run'), path.join(root, 'record'), REPORT_PATH);
+}
+
+test('the evidence of a run directory decides the verdict on its lane', (context) => {
+  const verify = (changes) => {
+    const group = createGroup();
+    Object.assign(group.lanes[0], collectFixture(context, changes));
+    verifyGroup(group);
+  };
+  assert.doesNotThrow(() => verify({}));
+  const cases = [
+    [{ 'run/color_gate.log': 'no answer\n' }, /lane 0: gated/],
+    [{ 'run/color_gate.log': null }, /lane 0: gated/],
+    [{ 'run/interval': 'end 20\n' }, /lane 0: gated/],
+    [{ 'run/started': null }, /lane 0: started/],
+    [{ 'run/started': '123\n' }, /lane 0: started/],
+    [{ 'run/exit_code': '1\n' }, /lane 0 left the status "1\\n"/],
+    [{ 'run/exit_code': null }, /lane 0 left the status null/],
+    [{ 'run/probe.jsonl': '' }, /lane 0: complete/],
+    [{ 'run/probe.jsonl.ready': null }, /lane 0: complete/],
+    [{ 'record/finished.json': '{"exited":false}' }, /lane 0: exited/],
+    [{ 'record/finished.json': null }, /lane 0: exited/],
+    [{ 'run/interval': 'ready 5\n' }, /the run has no end mark/],
+  ];
+  for (const [changes, message] of cases) {
+    assert.throws(() => verify(changes), message, JSON.stringify(changes));
   }
 });
 
