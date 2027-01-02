@@ -6,16 +6,23 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::osc52::encode_base64;
 use super::{ClipboardRoute, RouteFailureKind};
 
 /// How often a tool is looked at while it runs. The standard library has no
 /// wait with a limit.
 const LOOK_INTERVAL: Duration = Duration::from_millis(5);
 
+/// Reads the base64 of UTF-8 text from its input, and makes that text, as one
+/// value, the clipboard's. The text is never part of the command.
+const POWERSHELL_SCRIPT: &str = "$ErrorActionPreference = 'Stop'; try { Set-Clipboard -Value \
+    ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))) \
+    } catch { exit 1 }";
+
 /// A program that sets the clipboard to what it reads.
 pub(super) struct Tool {
     command: Command,
-    encode: fn(&str) -> Vec<u8>,
+    encoding: Encoding,
 }
 
 /// The tool of a route. `None` for OSC 52, which needs none.
@@ -24,39 +31,69 @@ pub(super) fn find_tool(route: ClipboardRoute) -> Option<Tool> {
     match route {
         // Without a locale it reads the text as Mac OS Roman.
         ClipboardRoute::Pbcopy => command.env("LC_ALL", "en_US.UTF-8"),
-        ClipboardRoute::WlCopy | ClipboardRoute::ClipExe => &mut command,
+        ClipboardRoute::WlCopy => &mut command,
+        // Under PowerShell 7, its module path would keep 5.1 from loading
+        // Set-Clipboard.
+        ClipboardRoute::PowerShell => command
+            .args(["-NoProfile", "-NonInteractive", "-Command", POWERSHELL_SCRIPT])
+            .env_remove("PSModulePath"),
         ClipboardRoute::Xclip => command.args(["-selection", "clipboard", "-in"]),
         ClipboardRoute::Xsel => command.args(["--clipboard", "--input"]),
         ClipboardRoute::Osc52(_) => return None,
     };
-    let encode = if route == ClipboardRoute::ClipExe {
-        encode_utf16
+    let encoding = if route == ClipboardRoute::PowerShell {
+        Encoding::Base64
     } else {
-        encode_utf8
+        Encoding::Utf8
     };
-    Some(Tool::new(command, encode))
+    Some(Tool::new(command, encoding))
 }
 
-pub(super) fn encode_utf8(text: &str) -> Vec<u8> {
-    text.as_bytes().to_vec()
+/// How a tool wants its text.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Encoding {
+    Utf8,
+    /// Base64, so that no code page between the app and PowerShell reads the
+    /// text, which becomes one Windows text value.
+    Base64,
 }
 
-/// UTF-16, low byte first, which is what Windows itself uses, after its byte
-/// order mark. Without the mark `clip.exe` can take a short text for another
-/// encoding.
-pub(super) fn encode_utf16(text: &str) -> Vec<u8> {
-    let mut bytes = vec![0xff, 0xfe];
-    bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
-    bytes
+impl Encoding {
+    /// The bytes for the tool's input. A Windows text value ends at its first
+    /// NUL, so a text with one is refused rather than cut short.
+    fn encode(self, text: &str) -> io::Result<Vec<u8>> {
+        match self {
+            Self::Utf8 => Ok(text.as_bytes().to_vec()),
+            Self::Base64 if text.contains('\0') => Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "a Windows text value cannot hold a NUL character",
+            )),
+            Self::Base64 => Ok(encode_base64(text.as_bytes()).into_bytes()),
+        }
+    }
 }
 
 impl Tool {
-    pub const fn new(command: Command, encode: fn(&str) -> Vec<u8>) -> Self {
-        Self { command, encode }
+    pub const fn new(command: Command, encoding: Encoding) -> Self {
+        Self { command, encoding }
+    }
+
+    #[cfg(test)]
+    pub const fn command(&self) -> &Command {
+        &self.command
+    }
+
+    /// The same tool with another program in the place of its own.
+    #[cfg(test)]
+    pub fn with_command(mut self, command: Command) -> Self {
+        self.command = command;
+        self
     }
 
     /// Gives the tool `text`, and waits until it has ended.
     pub fn copy(mut self, text: &str, timeout: Duration) -> Result<(), RouteFailureKind> {
+        // Before anything starts: a text that cannot be carried starts nothing.
+        let input = self.encoding.encode(text).map_err(to_failure)?;
         // xclip leaves a process behind that would keep these streams open.
         let spawned = self
             .command
@@ -66,7 +103,7 @@ impl Tool {
             .spawn();
         let mut child = spawned.map_err(to_failure)?;
         let started_at = Instant::now();
-        let written = write_on_thread(&mut child, (self.encode)(text))
+        let written = write_on_thread(&mut child, input)
             .inspect_err(|_| {
                 // A tool that never gets its text is not left behind.
                 let _ = child.kill();

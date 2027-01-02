@@ -542,7 +542,7 @@ bindings, because `unsafe` is forbidden.
 | Stopping any other child and its descendants | A process group, with the same rules | A job object, done when it is empty | `tasks::process` | rustix, process-wrap |
 | Interrupting a pane's child | Write the interrupt byte to the pane | The same | `pty::pane` | none |
 | The default environment allowlist | `HOME`, `PATH`, `SHELL`, `TERM`, `LANG`, `LC_ALL`, `LC_COLLATE`, `LC_CTYPE`, `LC_MESSAGES`, `LC_MONETARY`, `LC_NUMERIC`, `LC_TIME`, `LC_ADDRESS`, `LC_IDENTIFICATION`, `LC_MEASUREMENT`, `LC_NAME`, `LC_PAPER`, `LC_TELEPHONE`, `USER`, `TMPDIR` | `SystemRoot`, `PATH`, `PATHEXT`, `COMSPEC`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`, `USERNAME` | `pty::env` | data |
-| The local clipboard tool | macOS: `pbcopy`. Linux: `wl-copy` when Wayland is in use, then `xclip`, then `xsel`. Under WSL: `clip.exe`. | `clip.exe`, fed UTF-16 so text outside ASCII survives | `term::clipboard` | `std::process` |
+| The local clipboard tool | macOS: `pbcopy`. Linux: `wl-copy` when Wayland is in use, then `xclip`, then `xsel`. Under WSL: Windows PowerShell first. | Windows PowerShell, fed base64 of the UTF-8 text on its input, so that no code page reads it | `term::clipboard` | `std::process` |
 | The clipboard over OSC 52 | Plain, and wrapped for tmux when inside tmux | Plain | `term::clipboard` | bytes |
 | Opening a file or link | `open`, `xdg-open` | The system handler | `document::open` | the `open` crate |
 | Revealing a file | macOS: `open -R`. Linux: open the parent directory. | `explorer /select,` (held: `RevealOpener` returns `Unsupported`) | `document::open` | `std::process` |

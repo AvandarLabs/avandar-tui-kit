@@ -240,7 +240,7 @@ program's output and re-emits it. Every row below was measured on GitHub's
 | The controlling terminal | There is no `/dev/tty`. Parts that draw outside stdout use `CONOUT$` and console handles instead. |
 | Embedded terminals | Children run under ConPTY, not a Unix pseudo-terminal. There is no login shell to resolve aliases through. |
 | Stopping a child and its descendants | Unix process groups do not exist. A job object does the same work. |
-| Clipboard | `clip.exe` (and `OSC 52` across ConPTY when the outer terminal handles it) instead of `pbcopy`, `wl-copy` or `xclip`. |
+| Clipboard | Windows PowerShell (and `OSC 52` across ConPTY when the outer terminal handles it) instead of `pbcopy`, `wl-copy` or `xclip`. The text reaches PowerShell as base64 on its input, so that no code page reads it. |
 | Opening files and links | `start` instead of `open` or `xdg-open`. |
 
 ## The capability probe

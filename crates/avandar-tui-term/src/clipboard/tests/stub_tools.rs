@@ -7,7 +7,7 @@ use std::process::Command;
 use std::{env, thread};
 
 use super::*;
-use tools::{Tool, encode_utf8};
+use tools::{Encoding, Tool, find_tool};
 
 const BEHAVIOR_VARIABLE: &str = "AVANDAR_TUI_TERM_STUB_TOOL";
 
@@ -16,6 +16,8 @@ const BEHAVIOR_VARIABLE: &str = "AVANDAR_TUI_TERM_STUB_TOOL";
 enum Behavior {
     /// Reads all of it, and succeeds if it has this many bytes.
     ReadsAll(usize),
+    /// Reads all of it, and succeeds if these are its bytes.
+    ReadsExactly(&'static str),
     ReadsAllAndFails,
     /// Reads nothing and ends without an error.
     ReadsNothing,
@@ -44,15 +46,27 @@ fn act_as_a_tool() {
             read_length();
             3
         }
-        length => i32::from(length != read_length().to_string()),
+        expected => match expected.strip_prefix('=') {
+            Some(expected) => {
+                let mut bytes = Vec::new();
+                let is_read = io::stdin().read_to_end(&mut bytes).is_ok();
+                i32::from(!is_read || bytes != expected.as_bytes())
+            }
+            None => i32::from(expected != read_length().to_string()),
+        },
     };
     std::process::exit(exit_code);
 }
 
 fn create_stub(behavior: Behavior) -> Tool {
+    Tool::new(create_stub_command(behavior), Encoding::Utf8)
+}
+
+fn create_stub_command(behavior: Behavior) -> Command {
     let mut command = Command::new(env::current_exe().unwrap());
     let behavior = match behavior {
         Behavior::ReadsAll(length) => length.to_string(),
+        Behavior::ReadsExactly(bytes) => format!("={bytes}"),
         Behavior::ReadsAllAndFails => "fail".to_owned(),
         Behavior::ReadsNothing => "nothing".to_owned(),
         Behavior::NeverEnds => "stay".to_owned(),
@@ -60,7 +74,13 @@ fn create_stub(behavior: Behavior) -> Tool {
     command
         .args(["--exact", "clipboard::tests::stub_tools::act_as_a_tool"])
         .env(BEHAVIOR_VARIABLE, behavior);
-    Tool::new(command, encode_utf8)
+    command
+}
+
+/// The PowerShell tool as it is, with a stub in the place of its program.
+fn create_powershell_stub(behavior: Behavior) -> Tool {
+    let tool = find_tool(ClipboardRoute::PowerShell).unwrap();
+    tool.with_command(create_stub_command(behavior))
 }
 
 /// Copies `text` with a stub in the place of `pbcopy`, and OSC 52 after it.
@@ -122,7 +142,7 @@ fn every_failure_goes_on_to_the_next_route_and_is_listed() {
 fn a_tool_that_is_not_there_is_not_installed() {
     let find_tool = |_| {
         let command = Command::new("/nonexistent/avandar-tui-term-tool");
-        Some(Tool::new(command, encode_utf8))
+        Some(Tool::new(command, Encoding::Utf8))
     };
     let routes = [ClipboardRoute::Xclip, ClipboardRoute::Xsel];
     let settings = ClipboardSettings::default();
@@ -153,4 +173,118 @@ fn nothing_a_report_or_an_error_prints_shows_the_text() {
     ] {
         assert!(!printed.contains(marker), "{printed}");
     }
+}
+
+fn create_patient_settings(timeout: Duration) -> ClipboardSettings {
+    ClipboardSettings {
+        command_timeout: timeout,
+        max_osc52_bytes: usize::MAX,
+    }
+}
+
+fn list_messages(failures: &[RouteFailure]) -> Vec<String> {
+    failures.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn powershell_is_started_with_a_fixed_command_and_no_module_path() {
+    let tool = find_tool(ClipboardRoute::PowerShell).unwrap();
+    let command = tool.command();
+    assert_eq!(command.get_program(), "powershell.exe");
+    let arguments: Vec<_> = command.get_args().collect();
+    let script = "$ErrorActionPreference = 'Stop'; try { Set-Clipboard -Value \
+        ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))) \
+        } catch { exit 1 }";
+    assert_eq!(
+        arguments,
+        ["-NoProfile", "-NonInteractive", "-Command", script]
+    );
+    // Only the child goes without it.
+    let variables: Vec<_> = command.get_envs().collect();
+    assert_eq!(variables, [("PSModulePath".as_ref(), None)]);
+}
+
+#[test]
+fn powershell_gets_the_unchanged_text_as_base64_and_nothing_else() {
+    let text = "\u{feff}say \"é 界 🦀\"\r\n'x' $(Get-Date) `n %PATH%\n\n";
+    let find_tool = |_| Some(create_powershell_stub(Behavior::ReadsExactly("77u/c2F5ICLDqSDnlYwg8J+mgCINCid4JyAkKEdldC1EYXRlKSBgbiAlUEFUSCUKCg==")));
+    let routes = [ClipboardRoute::PowerShell];
+    let settings = create_patient_settings(PATIENT);
+    let report = copy_with_tools(text, &routes, &mut Vec::new(), &settings, find_tool).unwrap();
+    assert_eq!(report.delivery, CopyDelivery::Confirmed);
+}
+
+#[test]
+fn a_nul_character_fails_powershell_before_anything_is_started_or_written() {
+    let find_tool = |_| {
+        let tool = find_tool(ClipboardRoute::PowerShell).unwrap();
+        // Starting this would say that it is not installed.
+        Some(tool.with_command(Command::new("/nonexistent/avandar-tui-term-tool")))
+    };
+    let routes = [ClipboardRoute::PowerShell, PLAIN];
+    let settings = create_patient_settings(PATIENT);
+    let mut output = Vec::new();
+    let report = copy_with_tools("a\0b", &routes, &mut output, &settings, find_tool).unwrap();
+    assert_eq!(report.route, PLAIN);
+    assert_eq!(list_messages(&report.failures), ["powershell.exe failed"]);
+    assert!(matches!(
+        &report.failures[0].kind,
+        RouteFailureKind::Failed { source } if source.kind() == io::ErrorKind::InvalidData
+    ));
+    assert_eq!(output, build_osc52("a\0b", Osc52Form::Plain));
+}
+
+#[test]
+fn a_powershell_that_fails_falls_through_to_the_terminal() {
+    let cases = [
+        (
+            Behavior::ReadsAllAndFails,
+            PATIENT,
+            "powershell.exe ended with exit code 3",
+        ),
+        (Behavior::ReadsNothing, PATIENT, "powershell.exe failed"),
+        (
+            Behavior::NeverEnds,
+            Duration::from_millis(50),
+            "powershell.exe did not end in time",
+        ),
+    ];
+    let text = create_long_text();
+    for (behavior, timeout, message) in cases {
+        let find_tool = |_| Some(create_powershell_stub(behavior));
+        let routes = choose(
+            HostSystem::Windows,
+            &[],
+            None,
+            ClipboardPreference::LocalTool,
+        );
+        let settings = create_patient_settings(timeout);
+        let report =
+            copy_with_tools(&text, &routes, &mut Vec::new(), &settings, find_tool).unwrap();
+        assert_eq!(report.route, PLAIN, "{message}");
+        assert_eq!(report.delivery, CopyDelivery::SentUnconfirmed);
+        assert_eq!(list_messages(&report.failures), [message]);
+    }
+}
+
+#[test]
+fn on_wsl_the_linux_tools_follow_a_powershell_that_is_not_there() {
+    let find_tool = |route| match route {
+        ClipboardRoute::PowerShell => None,
+        ClipboardRoute::WlCopy => Some(create_stub(Behavior::ReadsAllAndFails)),
+        _ => Some(create_stub(Behavior::ReadsAll(4))),
+    };
+    let displays = ["WAYLAND_DISPLAY", "DISPLAY"];
+    let preference = ClipboardPreference::LocalTool;
+    let routes = choose(HostSystem::Wsl, &displays, None, preference);
+    let settings = create_patient_settings(PATIENT);
+    let report = copy_with_tools("text", &routes, &mut Vec::new(), &settings, find_tool).unwrap();
+    assert_eq!(report.route, ClipboardRoute::Xclip);
+    assert_eq!(
+        list_messages(&report.failures),
+        [
+            "powershell.exe is not installed",
+            "wl-copy ended with exit code 3"
+        ]
+    );
 }

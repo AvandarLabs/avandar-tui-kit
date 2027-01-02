@@ -15,8 +15,8 @@ pub enum ClipboardRoute {
     Xclip,
     /// For X11.
     Xsel,
-    /// Windows's own tool, which WSL can start too.
-    ClipExe,
+    /// Windows PowerShell, which WSL can start too.
+    PowerShell,
     /// A sequence that asks the terminal, wherever it runs.
     Osc52(Osc52Form),
 }
@@ -29,7 +29,7 @@ impl ClipboardRoute {
             Self::WlCopy => "wl-copy",
             Self::Xclip => "xclip",
             Self::Xsel => "xsel",
-            Self::ClipExe => "clip.exe",
+            Self::PowerShell => "powershell.exe",
             Self::Osc52(_) => "OSC 52",
         }
     }
@@ -77,12 +77,12 @@ pub fn choose_clipboard_routes(
 fn list_local_tools(environment: &TerminalEnvironment) -> Vec<ClipboardRoute> {
     match environment.host {
         HostSystem::MacOs => return vec![ClipboardRoute::Pbcopy],
-        HostSystem::Windows => return vec![ClipboardRoute::ClipExe],
+        HostSystem::Windows => return vec![ClipboardRoute::PowerShell],
         HostSystem::Linux | HostSystem::Wsl | HostSystem::OtherUnix => {}
     }
     let mut tools = Vec::new();
     if environment.host == HostSystem::Wsl {
-        tools.push(ClipboardRoute::ClipExe);
+        tools.push(ClipboardRoute::PowerShell);
     }
     if environment.displays.has_wayland {
         tools.push(ClipboardRoute::WlCopy);

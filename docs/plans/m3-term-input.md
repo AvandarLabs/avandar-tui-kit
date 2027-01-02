@@ -223,7 +223,7 @@ pub enum Osc52Form {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum ClipboardRoute { Pbcopy, WlCopy, Xclip, Xsel, ClipExe, Osc52(Osc52Form) }
+pub enum ClipboardRoute { Pbcopy, WlCopy, Xclip, Xsel, PowerShell, Osc52(Osc52Form) }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -363,7 +363,7 @@ What other slices build on in the laboratory:
 
 [`CLAUDE.md`](../../CLAUDE.md), [`docs/rules/rust.md`](../rules/rust.md) and [`docs/rules/tui.md`](../rules/tui.md) hold. Beyond them:
 
-- **The two pending proofs need a Windows runner.** Long pastes are proved at the end of Task 3 and `clip.exe` at the end of Task 11, the first moments the laboratory can show them. Neither waits for the Finish.
+- **The two pending proofs need a Windows runner.** Long pastes are proved at the end of Task 3 and the copy by PowerShell at the end of Task 11, the first moments the laboratory can show them. Neither waits for the Finish.
 - **No test touches the clipboard of the machine it runs on.** Unit tests copy with a program of their own, and the laboratory with stand-ins on `PATH`. The real tools are read back only on the Windows runner and in the virtual machine.
 - **No test sleeps to wait for the terminal.** The reader's clock comes from its source, and the tests' source moves it.
 - **`Debug` never prints what a person typed, pasted or copied.** Each type that holds such a thing has a test for it.
@@ -5032,8 +5032,8 @@ fn list_tools(host: HostSystem) -> Vec<ClipboardRoute> {
     ];
     match host {
         HostSystem::MacOs => vec![ClipboardRoute::Pbcopy],
-        HostSystem::Windows => vec![ClipboardRoute::ClipExe],
-        HostSystem::Wsl => [&[ClipboardRoute::ClipExe], linux_tools.as_slice()].concat(),
+        HostSystem::Windows => vec![ClipboardRoute::PowerShell],
+        HostSystem::Wsl => [&[ClipboardRoute::PowerShell], linux_tools.as_slice()].concat(),
         HostSystem::Linux | HostSystem::OtherUnix => linux_tools.to_vec(),
     }
 }
@@ -5259,7 +5259,7 @@ pub fn build_osc52(text: &str, form: Osc52Form) -> Vec<u8> {
 }
 
 /// Standard Base64 with padding, as OSC 52 asks for.
-fn encode_base64(bytes: &[u8]) -> String {
+pub(super) fn encode_base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -5554,8 +5554,8 @@ pub enum ClipboardRoute {
     Xclip,
     /// For X11.
     Xsel,
-    /// Windows's own tool, which WSL can start too.
-    ClipExe,
+    /// Windows PowerShell, which WSL can start too.
+    PowerShell,
     /// A sequence that asks the terminal, wherever it runs.
     Osc52(Osc52Form),
 }
@@ -5568,7 +5568,7 @@ impl ClipboardRoute {
             Self::WlCopy => "wl-copy",
             Self::Xclip => "xclip",
             Self::Xsel => "xsel",
-            Self::ClipExe => "clip.exe",
+            Self::PowerShell => "powershell.exe",
             Self::Osc52(_) => "OSC 52",
         }
     }
@@ -5616,12 +5616,12 @@ pub fn choose_clipboard_routes(
 fn list_local_tools(environment: &TerminalEnvironment) -> Vec<ClipboardRoute> {
     match environment.host {
         HostSystem::MacOs => return vec![ClipboardRoute::Pbcopy],
-        HostSystem::Windows => return vec![ClipboardRoute::ClipExe],
+        HostSystem::Windows => return vec![ClipboardRoute::PowerShell],
         HostSystem::Linux | HostSystem::Wsl | HostSystem::OtherUnix => {}
     }
     let mut tools = Vec::new();
     if environment.host == HostSystem::Wsl {
-        tools.push(ClipboardRoute::ClipExe);
+        tools.push(ClipboardRoute::PowerShell);
     }
     if environment.displays.has_wayland {
         tools.push(ClipboardRoute::WlCopy);
@@ -5772,8 +5772,8 @@ fn list_tools(host: HostSystem) -> Vec<ClipboardRoute> {
     ];
     match host {
         HostSystem::MacOs => vec![ClipboardRoute::Pbcopy],
-        HostSystem::Windows => vec![ClipboardRoute::ClipExe],
-        HostSystem::Wsl => [&[ClipboardRoute::ClipExe], linux_tools.as_slice()].concat(),
+        HostSystem::Windows => vec![ClipboardRoute::PowerShell],
+        HostSystem::Wsl => [&[ClipboardRoute::PowerShell], linux_tools.as_slice()].concat(),
         HostSystem::Linux | HostSystem::OtherUnix => linux_tools.to_vec(),
     }
 }
@@ -5958,15 +5958,6 @@ fn each_reason_reads_as_a_sentence() {
         assert_eq!(ClipboardError::NoRoute { reason }.to_string(), text);
     }
 }
-
-#[test]
-fn windows_text_is_utf_16_with_the_low_byte_first_after_its_mark() {
-    assert_eq!(
-        tools::encode_utf16("aé🦀"),
-        [0xff, 0xfe, 0x61, 0, 0xe9, 0, 0x3e, 0xd8, 0x80, 0xdd]
-    );
-    assert_eq!(tools::encode_utf8("aé"), [0x61, 0xc3, 0xa9]);
-}
 ```
 
 Create `crates/avandar-tui-term/src/clipboard/tests/stub_tools.rs`:
@@ -5981,7 +5972,7 @@ use std::process::Command;
 use std::{env, thread};
 
 use super::*;
-use tools::{Tool, encode_utf8};
+use tools::{Encoding, Tool, find_tool};
 
 const BEHAVIOR_VARIABLE: &str = "AVANDAR_TUI_TERM_STUB_TOOL";
 
@@ -5990,6 +5981,8 @@ const BEHAVIOR_VARIABLE: &str = "AVANDAR_TUI_TERM_STUB_TOOL";
 enum Behavior {
     /// Reads all of it, and succeeds if it has this many bytes.
     ReadsAll(usize),
+    /// Reads all of it, and succeeds if these are its bytes.
+    ReadsExactly(&'static str),
     ReadsAllAndFails,
     /// Reads nothing and ends without an error.
     ReadsNothing,
@@ -6018,15 +6011,27 @@ fn act_as_a_tool() {
             read_length();
             3
         }
-        length => i32::from(length != read_length().to_string()),
+        expected => match expected.strip_prefix('=') {
+            Some(expected) => {
+                let mut bytes = Vec::new();
+                let is_read = io::stdin().read_to_end(&mut bytes).is_ok();
+                i32::from(!is_read || bytes != expected.as_bytes())
+            }
+            None => i32::from(expected != read_length().to_string()),
+        },
     };
     std::process::exit(exit_code);
 }
 
 fn create_stub(behavior: Behavior) -> Tool {
+    Tool::new(create_stub_command(behavior), Encoding::Utf8)
+}
+
+fn create_stub_command(behavior: Behavior) -> Command {
     let mut command = Command::new(env::current_exe().unwrap());
     let behavior = match behavior {
         Behavior::ReadsAll(length) => length.to_string(),
+        Behavior::ReadsExactly(bytes) => format!("={bytes}"),
         Behavior::ReadsAllAndFails => "fail".to_owned(),
         Behavior::ReadsNothing => "nothing".to_owned(),
         Behavior::NeverEnds => "stay".to_owned(),
@@ -6034,7 +6039,13 @@ fn create_stub(behavior: Behavior) -> Tool {
     command
         .args(["--exact", "clipboard::tests::stub_tools::act_as_a_tool"])
         .env(BEHAVIOR_VARIABLE, behavior);
-    Tool::new(command, encode_utf8)
+    command
+}
+
+/// The PowerShell tool as it is, with a stub in the place of its program.
+fn create_powershell_stub(behavior: Behavior) -> Tool {
+    let tool = find_tool(ClipboardRoute::PowerShell).unwrap();
+    tool.with_command(create_stub_command(behavior))
 }
 
 /// Copies `text` with a stub in the place of `pbcopy`, and OSC 52 after it.
@@ -6096,7 +6107,7 @@ fn every_failure_goes_on_to_the_next_route_and_is_listed() {
 fn a_tool_that_is_not_there_is_not_installed() {
     let find_tool = |_| {
         let command = Command::new("/nonexistent/avandar-tui-term-tool");
-        Some(Tool::new(command, encode_utf8))
+        Some(Tool::new(command, Encoding::Utf8))
     };
     let routes = [ClipboardRoute::Xclip, ClipboardRoute::Xsel];
     let settings = ClipboardSettings::default();
@@ -6128,6 +6139,120 @@ fn nothing_a_report_or_an_error_prints_shows_the_text() {
         assert!(!printed.contains(marker), "{printed}");
     }
 }
+
+fn create_patient_settings(timeout: Duration) -> ClipboardSettings {
+    ClipboardSettings {
+        command_timeout: timeout,
+        max_osc52_bytes: usize::MAX,
+    }
+}
+
+fn list_messages(failures: &[RouteFailure]) -> Vec<String> {
+    failures.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn powershell_is_started_with_a_fixed_command_and_no_module_path() {
+    let tool = find_tool(ClipboardRoute::PowerShell).unwrap();
+    let command = tool.command();
+    assert_eq!(command.get_program(), "powershell.exe");
+    let arguments: Vec<_> = command.get_args().collect();
+    let script = "$ErrorActionPreference = 'Stop'; try { Set-Clipboard -Value \
+        ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))) \
+        } catch { exit 1 }";
+    assert_eq!(
+        arguments,
+        ["-NoProfile", "-NonInteractive", "-Command", script]
+    );
+    // Only the child goes without it.
+    let variables: Vec<_> = command.get_envs().collect();
+    assert_eq!(variables, [("PSModulePath".as_ref(), None)]);
+}
+
+#[test]
+fn powershell_gets_the_unchanged_text_as_base64_and_nothing_else() {
+    let text = "\u{feff}say \"é 界 🦀\"\r\n'x' $(Get-Date) `n %PATH%\n\n";
+    let find_tool = |_| Some(create_powershell_stub(Behavior::ReadsExactly("77u/c2F5ICLDqSDnlYwg8J+mgCINCid4JyAkKEdldC1EYXRlKSBgbiAlUEFUSCUKCg==")));
+    let routes = [ClipboardRoute::PowerShell];
+    let settings = create_patient_settings(PATIENT);
+    let report = copy_with_tools(text, &routes, &mut Vec::new(), &settings, find_tool).unwrap();
+    assert_eq!(report.delivery, CopyDelivery::Confirmed);
+}
+
+#[test]
+fn a_nul_character_fails_powershell_before_anything_is_started_or_written() {
+    let find_tool = |_| {
+        let tool = find_tool(ClipboardRoute::PowerShell).unwrap();
+        // Starting this would say that it is not installed.
+        Some(tool.with_command(Command::new("/nonexistent/avandar-tui-term-tool")))
+    };
+    let routes = [ClipboardRoute::PowerShell, PLAIN];
+    let settings = create_patient_settings(PATIENT);
+    let mut output = Vec::new();
+    let report = copy_with_tools("a\0b", &routes, &mut output, &settings, find_tool).unwrap();
+    assert_eq!(report.route, PLAIN);
+    assert_eq!(list_messages(&report.failures), ["powershell.exe failed"]);
+    assert!(matches!(
+        &report.failures[0].kind,
+        RouteFailureKind::Failed { source } if source.kind() == io::ErrorKind::InvalidData
+    ));
+    assert_eq!(output, build_osc52("a\0b", Osc52Form::Plain));
+}
+
+#[test]
+fn a_powershell_that_fails_falls_through_to_the_terminal() {
+    let cases = [
+        (
+            Behavior::ReadsAllAndFails,
+            PATIENT,
+            "powershell.exe ended with exit code 3",
+        ),
+        (Behavior::ReadsNothing, PATIENT, "powershell.exe failed"),
+        (
+            Behavior::NeverEnds,
+            Duration::from_millis(50),
+            "powershell.exe did not end in time",
+        ),
+    ];
+    let text = create_long_text();
+    for (behavior, timeout, message) in cases {
+        let find_tool = |_| Some(create_powershell_stub(behavior));
+        let routes = choose(
+            HostSystem::Windows,
+            &[],
+            None,
+            ClipboardPreference::LocalTool,
+        );
+        let settings = create_patient_settings(timeout);
+        let report =
+            copy_with_tools(&text, &routes, &mut Vec::new(), &settings, find_tool).unwrap();
+        assert_eq!(report.route, PLAIN, "{message}");
+        assert_eq!(report.delivery, CopyDelivery::SentUnconfirmed);
+        assert_eq!(list_messages(&report.failures), [message]);
+    }
+}
+
+#[test]
+fn on_wsl_the_linux_tools_follow_a_powershell_that_is_not_there() {
+    let find_tool = |route| match route {
+        ClipboardRoute::PowerShell => None,
+        ClipboardRoute::WlCopy => Some(create_stub(Behavior::ReadsAllAndFails)),
+        _ => Some(create_stub(Behavior::ReadsAll(4))),
+    };
+    let displays = ["WAYLAND_DISPLAY", "DISPLAY"];
+    let preference = ClipboardPreference::LocalTool;
+    let routes = choose(HostSystem::Wsl, &displays, None, preference);
+    let settings = create_patient_settings(PATIENT);
+    let report = copy_with_tools("text", &routes, &mut Vec::new(), &settings, find_tool).unwrap();
+    assert_eq!(report.route, ClipboardRoute::Xclip);
+    assert_eq!(
+        list_messages(&report.failures),
+        [
+            "powershell.exe is not installed",
+            "wl-copy ended with exit code 3"
+        ]
+    );
+}
 ```
 
 Create `crates/avandar-tui-term/src/clipboard/tests/unix_tools.rs`:
@@ -6139,7 +6264,7 @@ use std::process::Command;
 use std::{env, fs, process};
 
 use super::*;
-use tools::{Tool, encode_utf8};
+use tools::{Encoding, Tool};
 
 fn create_shell_command(script: &str) -> Command {
     let mut command = Command::new("/bin/sh");
@@ -6149,7 +6274,7 @@ fn create_shell_command(script: &str) -> Command {
 
 #[test]
 fn a_tool_that_a_signal_ends_has_no_exit_code() {
-    let find_tool = |_| Some(Tool::new(create_shell_command("kill -9 $$"), encode_utf8));
+    let find_tool = |_| Some(Tool::new(create_shell_command("kill -9 $$"), Encoding::Utf8));
     let routes = [ClipboardRoute::WlCopy];
     let settings = ClipboardSettings {
         command_timeout: PATIENT,
@@ -6172,7 +6297,7 @@ fn a_process_that_a_tool_leaves_behind_holds_nobody() {
         let script = "cat > /dev/null; while [ -e \"$MARKER\" ]; do sleep 0.05; done < /dev/null &";
         let mut command = create_shell_command(script);
         command.env("MARKER", &path);
-        Some(Tool::new(command, encode_utf8))
+        Some(Tool::new(command, Encoding::Utf8))
     };
     let settings = ClipboardSettings {
         command_timeout: PATIENT,
@@ -6205,16 +6330,23 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::osc52::encode_base64;
 use super::{ClipboardRoute, RouteFailureKind};
 
 /// How often a tool is looked at while it runs. The standard library has no
 /// wait with a limit.
 const LOOK_INTERVAL: Duration = Duration::from_millis(5);
 
+/// Reads the base64 of UTF-8 text from its input, and makes that text, as one
+/// value, the clipboard's. The text is never part of the command.
+const POWERSHELL_SCRIPT: &str = "$ErrorActionPreference = 'Stop'; try { Set-Clipboard -Value \
+    ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))) \
+    } catch { exit 1 }";
+
 /// A program that sets the clipboard to what it reads.
 pub(super) struct Tool {
     command: Command,
-    encode: fn(&str) -> Vec<u8>,
+    encoding: Encoding,
 }
 
 /// The tool of a route. `None` for OSC 52, which needs none.
@@ -6223,39 +6355,69 @@ pub(super) fn find_tool(route: ClipboardRoute) -> Option<Tool> {
     match route {
         // Without a locale it reads the text as Mac OS Roman.
         ClipboardRoute::Pbcopy => command.env("LC_ALL", "en_US.UTF-8"),
-        ClipboardRoute::WlCopy | ClipboardRoute::ClipExe => &mut command,
+        ClipboardRoute::WlCopy => &mut command,
+        // Under PowerShell 7, its module path would keep 5.1 from loading
+        // Set-Clipboard.
+        ClipboardRoute::PowerShell => command
+            .args(["-NoProfile", "-NonInteractive", "-Command", POWERSHELL_SCRIPT])
+            .env_remove("PSModulePath"),
         ClipboardRoute::Xclip => command.args(["-selection", "clipboard", "-in"]),
         ClipboardRoute::Xsel => command.args(["--clipboard", "--input"]),
         ClipboardRoute::Osc52(_) => return None,
     };
-    let encode = if route == ClipboardRoute::ClipExe {
-        encode_utf16
+    let encoding = if route == ClipboardRoute::PowerShell {
+        Encoding::Base64
     } else {
-        encode_utf8
+        Encoding::Utf8
     };
-    Some(Tool::new(command, encode))
+    Some(Tool::new(command, encoding))
 }
 
-pub(super) fn encode_utf8(text: &str) -> Vec<u8> {
-    text.as_bytes().to_vec()
+/// How a tool wants its text.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Encoding {
+    Utf8,
+    /// Base64, so that no code page between the app and PowerShell reads the
+    /// text, which becomes one Windows text value.
+    Base64,
 }
 
-/// UTF-16, low byte first, which is what Windows itself uses, after its byte
-/// order mark. Without the mark `clip.exe` can take a short text for another
-/// encoding.
-pub(super) fn encode_utf16(text: &str) -> Vec<u8> {
-    let mut bytes = vec![0xff, 0xfe];
-    bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
-    bytes
+impl Encoding {
+    /// The bytes for the tool's input. A Windows text value ends at its first
+    /// NUL, so a text with one is refused rather than cut short.
+    fn encode(self, text: &str) -> io::Result<Vec<u8>> {
+        match self {
+            Self::Utf8 => Ok(text.as_bytes().to_vec()),
+            Self::Base64 if text.contains('\0') => Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "a Windows text value cannot hold a NUL character",
+            )),
+            Self::Base64 => Ok(encode_base64(text.as_bytes()).into_bytes()),
+        }
+    }
 }
 
 impl Tool {
-    pub const fn new(command: Command, encode: fn(&str) -> Vec<u8>) -> Self {
-        Self { command, encode }
+    pub const fn new(command: Command, encoding: Encoding) -> Self {
+        Self { command, encoding }
+    }
+
+    #[cfg(test)]
+    pub const fn command(&self) -> &Command {
+        &self.command
+    }
+
+    /// The same tool with another program in the place of its own.
+    #[cfg(test)]
+    pub fn with_command(mut self, command: Command) -> Self {
+        self.command = command;
+        self
     }
 
     /// Gives the tool `text`, and waits until it has ended.
     pub fn copy(mut self, text: &str, timeout: Duration) -> Result<(), RouteFailureKind> {
+        // Before anything starts: a text that cannot be carried starts nothing.
+        let input = self.encoding.encode(text).map_err(to_failure)?;
         // xclip leaves a process behind that would keep these streams open.
         let spawned = self
             .command
@@ -6265,7 +6427,7 @@ impl Tool {
             .spawn();
         let mut child = spawned.map_err(to_failure)?;
         let started_at = Instant::now();
-        let written = write_on_thread(&mut child, (self.encode)(text))
+        let written = write_on_thread(&mut child, input)
             .inspect_err(|_| {
                 // A tool that never gets its text is not left behind.
                 let _ = child.kill();
@@ -6499,14 +6661,7 @@ git commit -m "feat(term): copy to the clipboard and say what is known"
 
 - [x] **Step 1: The failing tests**
 
-In `crates/avandar-tui-term/src/clipboard/tests.rs`, replace:
-
-```rust
-#[test]
-fn windows_text_is_utf_16_with_the_low_byte_first_after_its_mark() {
-```
-
-with:
+In `crates/avandar-tui-term/src/clipboard/tests.rs`, append:
 
 ```rust
 #[test]
@@ -6543,9 +6698,6 @@ fn an_answer_of_tmux_is_read_line_by_line() {
         assert_eq!(tmux::parse_answer(answer), expected, "{answer:?}");
     }
 }
-
-#[test]
-fn windows_text_is_utf_16_with_the_low_byte_first_after_its_mark() {
 ```
 
 In `crates/avandar-tui-term/src/clipboard/tests/unix_tools.rs`, replace:
@@ -6900,6 +7052,7 @@ with:
 /** What `c` copies for each name of `--clipboard-text`. */
 export const COPIED_TEXTS = Object.freeze({
   lines: 'term_lab copy: é 界 🦀\nand a second line', accent: 'é', letter: 'a',
+  blank: 'term_lab copy: a blank line\n\nand one at the end\n',
 ```
 
 In `rig/xterm/src/labs/term_lab/input_runs.mjs`, replace:
@@ -7002,10 +7155,13 @@ function createToolRun(name, configuration, tool, overrides) {
 }
 
 /** The machine's own tool, whose text is read back from the machine's clipboard. */
-function listRealToolRuns(configuration, tool) {
-  return Object.entries(COPIED_TEXTS).map(([name, text]) => createToolRun(`clipboard-tool-${name}`, configuration, tool, {
+/** What the proof of `pbcopy` copies. The proof of PowerShell copies each text. */
+const PBCOPY_TEXT_NAMES = Object.freeze(['lines', 'accent', 'letter']);
+
+function listRealToolRuns(configuration, tool, textNames) {
+  return textNames.map((name) => createToolRun(`clipboard-tool-${name}`, configuration, tool, {
     args: [...LOCAL_SESSION, '--clipboard-text', name],
-    steps: [COPY, lookAtCopy({ system: text }), createPressStep('q')],
+    steps: [COPY, lookAtCopy({ system: COPIED_TEXTS[name] }), createPressStep('q')],
   }));
 }
 
@@ -7024,10 +7180,12 @@ function listStubToolRuns(configuration) {
 }
 
 function listToolRuns(configuration) {
-  if (configuration.platform === 'windows') return listRealToolRuns(configuration, 'clip.exe');
+  if (configuration.platform === 'windows') {
+    return listRealToolRuns(configuration, 'powershell.exe', Object.keys(COPIED_TEXTS));
+  }
   // The machine behind iTerm2 is a virtual one, made for these runs.
   return configuration.terminal === 'iterm2'
-    ? listRealToolRuns(configuration, 'pbcopy') : listStubToolRuns(configuration);
+    ? listRealToolRuns(configuration, 'pbcopy', PBCOPY_TEXT_NAMES) : listStubToolRuns(configuration);
 }
 
 export const INPUT_RUN_LISTS = Object.freeze({
@@ -7290,11 +7448,20 @@ function checkClipboardRefused(run, evidence) {
   assert.ok(!joinOutput(evidence.records).includes(']52;'), 'no clipboard sequence was written');
 }
 
+/** A proof of PowerShell counts only under the library's own limit of 2 s. */
+function checkCopyTimes(records) {
+  getRecordsOfKind(records, 'clipboard').forEach(({ timeout_ms: timeoutMs, elapsed_ms: elapsedMs }) => {
+    assert.equal(timeoutMs, 2000, 'the default limit of a copy');
+    assert.ok(Number.isInteger(elapsedMs), 'the time of the copy');
+  });
+}
+
 function checkClipboardTools(run, evidence) {
   checkCopies(run, evidence);
   const calls = getRecordsOfKind(evidence.records, 'stub_tool')
     .map(({ name, arguments: toolArguments, text }) => ({ name, arguments: toolArguments, text }));
   assert.deepEqual(calls, run.stubTool ? [run.stubTool] : [], 'calls of the stand-in tool');
+  if (evidence.configuration.platform === 'windows') checkCopyTimes(evidence.records);
 }
 
 export const INPUT_CHECKS = Object.freeze({
@@ -7333,7 +7500,7 @@ Create `crates/avandar-tui-term/examples/term_lab/copying.rs`:
 //! Copying a text, and logging everything that is known about it.
 
 use std::io::{self, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use avandar_tui_term::clipboard::{
     ClipboardError, ClipboardPreference, ClipboardReport, ClipboardRoute, ClipboardSettings,
@@ -7364,14 +7531,26 @@ pub fn copy_text(
         .then(|| probe_tmux_clipboard(PATIENT))
         .flatten();
     let mut settings = ClipboardSettings::default();
-    settings.command_timeout = PATIENT;
     let routes = choose_clipboard_routes(&environment, tmux, preference);
     let mut names = Vec::new();
+    let mut elapsed = Duration::ZERO;
     let result = routes.and_then(|routes| {
         names.extend(routes.iter().copied().map(route_to_name));
-        copy_to_clipboard(text, &routes, writer, &settings)
+        // A copy by PowerShell is held to the library's own limit: a longer one
+        // would show nothing about what an app gets.
+        if !routes.contains(&ClipboardRoute::PowerShell) {
+            settings.command_timeout = PATIENT;
+        }
+        let started_at = Instant::now();
+        let result = copy_to_clipboard(text, &routes, writer, &settings);
+        // Through the end of the tool and of its writer.
+        elapsed = started_at.elapsed();
+        result
     });
-    log.record(create_clipboard_record(&names, &result))
+    let mut record = create_clipboard_record(&names, &result);
+    record["timeout_ms"] = json!(settings.command_timeout.as_millis());
+    record["elapsed_ms"] = json!(elapsed.as_millis());
+    log.record(record)
 }
 
 fn create_clipboard_record(
@@ -7414,7 +7593,7 @@ const fn route_to_name(route: ClipboardRoute) -> &'static str {
         ClipboardRoute::WlCopy => "wl-copy",
         ClipboardRoute::Xclip => "xclip",
         ClipboardRoute::Xsel => "xsel",
-        ClipboardRoute::ClipExe => "clip.exe",
+        ClipboardRoute::PowerShell => "powershell.exe",
         ClipboardRoute::Osc52(Osc52Form::Plain) => "osc52-plain",
         ClipboardRoute::Osc52(Osc52Form::TmuxPassthrough) => "osc52-passthrough",
         ClipboardRoute::Osc52(Osc52Form::PlainAndPassthrough) => "osc52-both",
@@ -7453,7 +7632,7 @@ with:
                               (default: 0)
   --clipboard-preference local-tool|tmux-route
                               What c tries first inside tmux (default: local-tool)
-  --clipboard-text lines|accent|letter
+  --clipboard-text lines|accent|letter|blank
                               What c copies (default: lines)
 ```
 
@@ -7586,10 +7765,11 @@ with:
 
 ```rust
 /// What `c` copies, by the name an option has for it.
-const COPIED_TEXTS: [(&str, &str); 3] = [
+const COPIED_TEXTS: [(&str, &str); 4] = [
     ("lines", "term_lab copy: é 界 🦀\nand a second line"),
     ("accent", "é"),
     ("letter", "a"),
+    ("blank", "term_lab copy: a blank line\n\nand one at the end\n"),
 ];
 
 /// How the laboratory reads, asks and copies.
@@ -7869,7 +8049,7 @@ git add crates/avandar-tui-term rig/xterm
 git commit -m "test(term): prove copying in a real terminal"
 ```
 
-- [ ] **Step 11: Prove `clip.exe` on CI**
+- [ ] **Step 11: Prove the copy by PowerShell on CI**
 
 ```sh
 git push -u origin HEAD
@@ -7881,9 +8061,9 @@ Expected: every job succeeds.
 
 | Pending proof | It holds when | If it does not |
 | --- | --- | --- |
-| `clip.exe` reads UTF-16 without a mark, down to one character | `clipboard-tools` passes in the Windows job. It copies two lines with `é 界 🦀`, then `é`, then `a`, and reads each back with `Get-Clipboard`. | Write a byte order mark first: `encode_utf16` in `clipboard/tools.rs` starts with `0xff, 0xfe`, and the test of its bytes too. Then prove it again, and say "with a byte order mark" in both places of Task 14 that say "no mark". |
+| Windows PowerShell sets the exact text within the library's default limit of 2 s | `clipboard-tools` passes in the Windows job. It copies two lines with `é 界 🦀`, then `é`, then `a`, then a text with a blank line and a final line break. Each copy is `Confirmed` by PowerShell, and `Get-Clipboard -Raw` reads it back with nothing changed but CRLF for a line break. The log of the job shows the time of each copy. | Change no timeout and strip no character. Record the times and what came back, and rule anew on the route. |
 
-One that still does not hold stops this slice, as in Task 3.
+Until CI shows this, the proof is pending. One that does not hold stops this slice, as in Task 3.
 
 ### Task 12: The same scenarios in Orca
 
@@ -8922,9 +9102,11 @@ is refused for OSC 52 before its first byte, because a longer sequence is more
 than some terminals take.
 
 A tool gets its text from a helper thread, so that one that reads nothing cannot
-hold the app for longer than `command_timeout`. `clip.exe` gets UTF-16, low byte
-first and with a byte order mark. `pbcopy` is started with a UTF-8 locale, because without
-one it reads the text as Mac OS Roman.
+hold the app for longer than `command_timeout`. PowerShell gets the base64 of the
+UTF-8 text on its input, never in its command, and sets it as one value. A text
+with a NUL character fails that route before anything is written, because a
+Windows text value would end there. `pbcopy` is started with a UTF-8 locale,
+because without one it reads the text as Mac OS Roman.
 
 ## What is not covered
 ```
@@ -9072,18 +9254,6 @@ with:
 
 ```markdown
 | Input and paste | crossterm reads console input records, not raw VT bytes. `OSC 11 ; ?` goes unanswered across ConPTY (2 s timeout selects the no-answer palette), `bracketedPasteMode` stays off, and a paste arrives as `Press`+`Release` `Key` events in a single console read burst (`burst_press_count == 10` for a 10-character paste). `InputReader` joins them into one paste, as [`term.md`](term.md#keys-and-pastes) describes. |
-```
-
-In `docs/terminals.md`, replace:
-
-```markdown
-| Clipboard | `clip.exe` (and `OSC 52` across ConPTY when the outer terminal handles it) instead of `pbcopy`, `wl-copy` or `xclip`. |
-```
-
-with:
-
-```markdown
-| Clipboard | `clip.exe` (and `OSC 52` across ConPTY when the outer terminal handles it) instead of `pbcopy`, `wl-copy` or `xclip`. `clip.exe` reads UTF-16 with a byte order mark, also for a single character. |
 ```
 
 Run: `cargo test -p avandar-tui-term --all-features`

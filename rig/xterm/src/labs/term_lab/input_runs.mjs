@@ -16,7 +16,11 @@ export const INPUT_SCENARIO_SUMMARIES = Object.freeze({
 /** What `c` copies for each name of `--clipboard-text`. */
 export const COPIED_TEXTS = Object.freeze({
   lines: 'term_lab copy: é 界 🦀\nand a second line', accent: 'é', letter: 'a',
+  blank: 'term_lab copy: a blank line\n\nand one at the end\n',
 });
+
+/** What the proof of `pbcopy` copies. The proof of PowerShell copies each text. */
+const PBCOPY_TEXT_NAMES = Object.freeze(['lines', 'accent', 'letter']);
 
 const LONG_TEXT = Array.from(
   { length: 120 }, (_, index) => `${String(index).padStart(3, '0')} é 界 a line of a long paste`).join('\n');
@@ -201,10 +205,10 @@ function createToolRun(name, configuration, tool, overrides) {
 }
 
 /** The machine's own tool, whose text is read back from the machine's clipboard. */
-function listRealToolRuns(configuration, tool) {
-  return Object.entries(COPIED_TEXTS).map(([name, text]) => createToolRun(`clipboard-tool-${name}`, configuration, tool, {
+function listRealToolRuns(configuration, tool, textNames) {
+  return textNames.map((name) => createToolRun(`clipboard-tool-${name}`, configuration, tool, {
     args: [...LOCAL_SESSION, '--clipboard-text', name],
-    steps: [COPY, lookAtCopy({ system: text }), createPressStep('q')],
+    steps: [COPY, lookAtCopy({ system: COPIED_TEXTS[name] }), createPressStep('q')],
   }));
 }
 
@@ -223,10 +227,12 @@ function listStubToolRuns(configuration) {
 }
 
 function listToolRuns(configuration) {
-  if (configuration.platform === 'windows') return listRealToolRuns(configuration, 'clip.exe');
+  if (configuration.platform === 'windows') {
+    return listRealToolRuns(configuration, 'powershell.exe', Object.keys(COPIED_TEXTS));
+  }
   // The machine behind iTerm2 is a virtual one, made for these runs.
   return configuration.terminal === 'iterm2'
-    ? listRealToolRuns(configuration, 'pbcopy') : listStubToolRuns(configuration);
+    ? listRealToolRuns(configuration, 'pbcopy', PBCOPY_TEXT_NAMES) : listStubToolRuns(configuration);
 }
 
 export const INPUT_RUN_LISTS = Object.freeze({

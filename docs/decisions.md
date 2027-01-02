@@ -205,7 +205,7 @@ them once here is the point of extracting the parts.
 **Consequences.** No crate assumes Unix. Anything Unix-only gets a Windows
 path with the same behavior behind the same API: console handles for
 `/dev/tty`, a job object for a process group, ConPTY for a pseudo-terminal,
-`clip.exe` and `start` for the clipboard and opener. Because `unsafe` is
+Windows PowerShell and `start` for the clipboard and opener. Because `unsafe` is
 forbidden, platform calls go through a maintained crate, never through
 hand-written bindings. Windows puts its pseudo-console between a program and
 the terminal, so terminal behavior is verified on Windows separately. iTerm2

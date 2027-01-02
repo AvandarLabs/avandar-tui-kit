@@ -573,7 +573,8 @@ probe migration change the rig in that order.
   one is swallowed and returned as a color.
 - The Windows rows of the platform policy for this crate are proved on the
   runner: the console output handle, kitty flags reported as `Unsupported`,
-  paste joined from a burst, focus, presses only, and `clip.exe` fed UTF-16.
+  paste joined from a burst, focus, presses only, and the clipboard set by
+  Windows PowerShell within the default limit.
 - Feature checks: no features, `mouse`, every feature.
 - dif and huckleberry-cli adoptions merged, with their tests passing.
 - Docs: the spec, `terminals.md` for anything the crate's own runs measured,

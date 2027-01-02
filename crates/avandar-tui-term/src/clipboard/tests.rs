@@ -65,8 +65,8 @@ fn list_tools(host: HostSystem) -> Vec<ClipboardRoute> {
     ];
     match host {
         HostSystem::MacOs => vec![ClipboardRoute::Pbcopy],
-        HostSystem::Windows => vec![ClipboardRoute::ClipExe],
-        HostSystem::Wsl => [&[ClipboardRoute::ClipExe], linux_tools.as_slice()].concat(),
+        HostSystem::Windows => vec![ClipboardRoute::PowerShell],
+        HostSystem::Wsl => [&[ClipboardRoute::PowerShell], linux_tools.as_slice()].concat(),
         HostSystem::Linux | HostSystem::OtherUnix => linux_tools.to_vec(),
     }
 }
@@ -285,13 +285,4 @@ fn an_answer_of_tmux_is_read_line_by_line() {
     for (answer, expected) in cases {
         assert_eq!(tmux::parse_answer(answer), expected, "{answer:?}");
     }
-}
-
-#[test]
-fn windows_text_is_utf_16_with_the_low_byte_first_after_its_mark() {
-    assert_eq!(
-        tools::encode_utf16("aé🦀"),
-        [0xff, 0xfe, 0x61, 0, 0xe9, 0, 0x3e, 0xd8, 0x80, 0xdd]
-    );
-    assert_eq!(tools::encode_utf8("aé"), [0x61, 0xc3, 0xa9]);
 }

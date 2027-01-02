@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { checkRun } from '../../../src/labs/term_lab/checks.mjs';
+import { INPUT_CHECKS } from '../../../src/labs/term_lab/input_checks.mjs';
 import { PASTE_AS_KEYS_BEYOND_ONE_READ_RUN } from '../../../src/labs/term_lab/input_runs.mjs';
 import { listRuns } from '../../../src/labs/term_lab/runs.mjs';
 import { createEvidence, DIRECT_CONFIGURATION, MEASURED } from '../../fixtures/term_lab_evidence.mjs';
@@ -166,4 +167,32 @@ test('a paste with a c in it cannot reach a clipboard tool, should it arrive as 
       .filter((run) => run.steps.some(({ action, value }) => ['paste', 'type'].includes(action) && /c/i.test(value)))
       .forEach((run) => assert.ok(run.args.includes('SSH_TTY=lab'), `${platform}: ${run.name}`));
   });
+});
+
+test('on Windows, PowerShell itself has to confirm each proof text under the default limit', () => {
+  const configuration = { ...DIRECT_CONFIGURATION, platform: 'windows' };
+  const runs = listRuns('clipboard-tools', configuration, MEASURED);
+  assert.deepEqual(runs.map(({ name }) => name),
+    ['lines', 'accent', 'letter', 'blank'].map((name) => `clipboard-tool-${name}`));
+  assert.deepEqual(runs.map((run) => run.steps.find(({ value }) => value === 'copied').clipboards.system), [
+    'term_lab copy: é 界 🦀\nand a second line', 'é', 'a', 'term_lab copy: a blank line\n\nand one at the end\n',
+  ]);
+  runs.forEach((run) => assert.deepEqual(run.copies, [{
+    routes: ['powershell.exe', 'osc52-plain'], route: 'powershell.exe', delivery: 'confirmed', failures: [], error: null,
+  }]));
+  const checkCopy = (timing) => {
+    const [run] = runs;
+    const records = [{ kind: 'clipboard', ...run.copies[0], ...timing }];
+    const looks = { copied: { clipboards: run.steps.find(({ value }) => value === 'copied').clipboards } };
+    INPUT_CHECKS['clipboard-tools'](run, { records, looks, configuration });
+  };
+  checkCopy({ timeout_ms: 2000, elapsed_ms: 900 });
+  assert.throws(() => checkCopy({ timeout_ms: 20000, elapsed_ms: 900 }), /default limit/);
+  assert.throws(() => checkCopy({ timeout_ms: 2000 }), /time of the copy/);
+});
+
+test('the machine behind iTerm2 reads back the three texts it always did', () => {
+  const configuration = { ...DIRECT_CONFIGURATION, terminal: 'iterm2', platform: 'macos' };
+  assert.deepEqual(listRuns('clipboard-tools', configuration, MEASURED).map(({ name }) => name),
+    ['lines', 'accent', 'letter'].map((name) => `clipboard-tool-${name}`));
 });

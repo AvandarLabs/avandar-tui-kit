@@ -4,7 +4,7 @@ use std::process::Command;
 use std::{env, fs, process};
 
 use super::*;
-use tools::{Tool, encode_utf8};
+use tools::{Encoding, Tool};
 
 fn create_shell_command(script: &str) -> Command {
     let mut command = Command::new("/bin/sh");
@@ -14,7 +14,7 @@ fn create_shell_command(script: &str) -> Command {
 
 #[test]
 fn a_tool_that_a_signal_ends_has_no_exit_code() {
-    let find_tool = |_| Some(Tool::new(create_shell_command("kill -9 $$"), encode_utf8));
+    let find_tool = |_| Some(Tool::new(create_shell_command("kill -9 $$"), Encoding::Utf8));
     let routes = [ClipboardRoute::WlCopy];
     let settings = ClipboardSettings {
         command_timeout: PATIENT,
@@ -37,7 +37,7 @@ fn a_process_that_a_tool_leaves_behind_holds_nobody() {
         let script = "cat > /dev/null; while [ -e \"$MARKER\" ]; do sleep 0.05; done < /dev/null &";
         let mut command = create_shell_command(script);
         command.env("MARKER", &path);
-        Some(Tool::new(command, encode_utf8))
+        Some(Tool::new(command, Encoding::Utf8))
     };
     let settings = ClipboardSettings {
         command_timeout: PATIENT,

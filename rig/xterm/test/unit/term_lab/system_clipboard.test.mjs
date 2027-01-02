@@ -23,3 +23,8 @@ test('a failed read is a text that matches nothing, so that it is read again', (
   const timedOut = createSpawn({ status: null, error: new Error('spawnSync ETIMEDOUT') });
   assert.equal(readSystemClipboard({ spawn: timedOut }), 'unreadable: spawnSync ETIMEDOUT');
 });
+
+test('only CRLF is folded, so that an added mark or line break is seen', () => {
+  const spawn = createSpawn({ status: 0, stdout: '\ufeffa\r\n\r\nb\r c\n\r\n' });
+  assert.equal(readSystemClipboard({ spawn, environment: {} }), '\ufeffa\n\nb\r c\n\n');
+});

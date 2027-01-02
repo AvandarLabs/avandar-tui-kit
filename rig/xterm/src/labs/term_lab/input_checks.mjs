@@ -107,11 +107,20 @@ function checkClipboardRefused(run, evidence) {
   assert.ok(!joinOutput(evidence.records).includes(']52;'), 'no clipboard sequence was written');
 }
 
+/** A proof of PowerShell counts only under the library's own limit of 2 s. */
+function checkCopyTimes(records) {
+  getRecordsOfKind(records, 'clipboard').forEach(({ timeout_ms: timeoutMs, elapsed_ms: elapsedMs }) => {
+    assert.equal(timeoutMs, 2000, 'the default limit of a copy');
+    assert.ok(Number.isInteger(elapsedMs), 'the time of the copy');
+  });
+}
+
 function checkClipboardTools(run, evidence) {
   checkCopies(run, evidence);
   const calls = getRecordsOfKind(evidence.records, 'stub_tool')
     .map(({ name, arguments: toolArguments, text }) => ({ name, arguments: toolArguments, text }));
   assert.deepEqual(calls, run.stubTool ? [run.stubTool] : [], 'calls of the stand-in tool');
+  if (evidence.configuration.platform === 'windows') checkCopyTimes(evidence.records);
 }
 
 export const INPUT_CHECKS = Object.freeze({

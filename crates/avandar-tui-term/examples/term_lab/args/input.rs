@@ -11,10 +11,11 @@ use avandar_tui_term::input::InputSettings;
 const LATE_ANSWER_WINDOW: Duration = Duration::from_secs(10);
 
 /// What `c` copies, by the name an option has for it.
-const COPIED_TEXTS: [(&str, &str); 3] = [
+const COPIED_TEXTS: [(&str, &str); 4] = [
     ("lines", "term_lab copy: é 界 🦀\nand a second line"),
     ("accent", "é"),
     ("letter", "a"),
+    ("blank", "term_lab copy: a blank line\n\nand one at the end\n"),
 ];
 
 /// How the laboratory reads, asks and copies.

@@ -870,7 +870,7 @@ pub enum Osc52Form {
 /// One way to set the clipboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum ClipboardRoute { Pbcopy, WlCopy, Xclip, Xsel, ClipExe, Osc52(Osc52Form) }
+pub enum ClipboardRoute { Pbcopy, WlCopy, Xclip, Xsel, PowerShell, Osc52(Osc52Form) }
 
 /// What tmux does with a clipboard sequence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1011,8 +1011,8 @@ pub enum NoRouteReason {
 | --- | --- |
 | Local macOS | `Pbcopy`, OSC 52 |
 | Local Linux | `WlCopy` with Wayland, `Xclip` and `Xsel` with X11, OSC 52 |
-| WSL | `ClipExe`, then the Linux tools, OSC 52 |
-| Local Windows | `ClipExe`, OSC 52 |
+| WSL | `PowerShell`, then the Linux tools, OSC 52 |
+| Local Windows | `PowerShell`, OSC 52 |
 | Local, inside tmux, with `TmuxRoute` | OSC 52 only |
 | Over SSH, any host | OSC 52 only: a tool there would fill the wrong clipboard |
 
@@ -1039,8 +1039,16 @@ pub enum NoRouteReason {
   hold the app past the timeout. A tool that runs out of time is ended and
   collected. Its output streams are closed off from the start, because `xclip`
   leaves a process behind that would keep them open.
-- **`clip.exe` gets UTF-16, low byte first, with a byte order mark.** Without
-  the mark it read a lone `é` as another character. Every other tool gets UTF-8.
+- **Windows and WSL use Windows PowerShell** (`powershell.exe`), started with a
+  fixed command, no profile and no prompts. The base64 of the unchanged UTF-8
+  text goes to its input, which is then closed, and the text is never part of the
+  command, an argument, a variable or an error. PowerShell decodes it once and
+  hands it to `Set-Clipboard` as one value, and ends with an error if that
+  fails. No line break, mark or character is added or taken away. A PowerShell 7
+  module path is kept from the child only. Every other tool gets UTF-8.
+- **A text with a NUL character fails the PowerShell route** before anything is
+  started or written, because a Windows text value would end there. The next
+  route is tried.
 - **Base64 is a small private function**, so no crate is added for it.
 
 ## Platform split
@@ -1263,7 +1271,7 @@ The configurations are the 13 of `rig/expected`:
 | `background-late` | An answer held back for 500 ms is swallowed and reported late | X |
 | `clipboard` | Each route's bytes. X and W: the text reaches the outer terminal. T: with the full configuration tmux's buffer and the outer terminal both have it, and with the stock one the route is refused. I: the clipboard is unchanged until iTerm2's setting allows it, and is then read back. O: only inside stock tmux, where the route is refused, because Orca writes a copy that reaches it to the host clipboard. | X W T O I |
 | `clipboard-refused` | With `SSH_TTY` set: 74,001 bytes everywhere, and a short text in stock tmux. Each gives its error, and no clipboard sequence reaches the terminal. | X T |
-| `clipboard-tools` | Tools are stubs on `PATH`, so that no run touches the clipboard of the machine it runs on. The real `clip.exe` is read back on the Windows runner, and the real `pbcopy` in the iTerm2 virtual machine. | X W I |
+| `clipboard-tools` | Tools are stubs on `PATH`, so that no run touches the clipboard of the machine it runs on. The real PowerShell is read back on the Windows runner, under the default limit of 2 s and with each copy's time logged, and the real `pbcopy` in the iTerm2 virtual machine. | X W I |
 
 For `copied`, wait for the frame drawn for the last key before the look
 (`c`, `C` or `b`) or a later frame, with the expected clipboard values in
@@ -1438,7 +1446,7 @@ middle of a frame leaves nothing after a repaint (`panic-background`).
 | What | Proved in | First thing to try if it does not hold |
 | --- | --- | --- |
 | Many lines, long text and text outside ASCII arrive on Windows as I4 to I7 say | `m3-term-input`, `paste` on the Windows runner | Record the events that arrive, and correct the rule that misreads them |
-| `clip.exe` reads UTF-16 with a byte order mark, down to one character | `m3-term-input`, `clipboard-tools` on the Windows runner | Record the bytes it is given and what comes back |
+| Windows PowerShell sets the exact text, down to one character, within the default 2 s. Pending until CI shows it. | `m3-term-input`, `clipboard-tools` on the Windows runner | Record the times and what comes back, and rule anew on the route |
 
 ## Decisions
 

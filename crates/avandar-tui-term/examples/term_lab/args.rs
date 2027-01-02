@@ -51,7 +51,7 @@ Input options:
                               (default: 0)
   --clipboard-preference local-tool|tmux-route
                               What c tries first inside tmux (default: local-tool)
-  --clipboard-text lines|accent|letter
+  --clipboard-text lines|accent|letter|blank
                               What c copies (default: lines)
 
 Steps: raw-mode, alternate-screen, hidden-cursor, paste, focus, keyboard-flags,
