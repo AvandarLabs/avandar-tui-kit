@@ -9,6 +9,8 @@
  */
 
 import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isTmux33Version } from '../../../xterm/src/tmux_version.mjs';
@@ -58,25 +60,71 @@ export function isColorWaitNeeded({ isTerminal, tmuxVersion }) {
 }
 
 /**
+ * Reports this pane to its proof group at `endpoint` and waits to be released
+ * with the others.
+ */
+export function joinRendezvous({ group, id, endpoint }, { ready, timeoutMs }) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(endpoint);
+    let received = '';
+    const settle = (error) => {
+      clearTimeout(timer);
+      socket.destroy();
+      if (error) reject(error); else resolve();
+    };
+    const timer = setTimeout(() => settle(new Error(`no release within ${timeoutMs}ms`)), timeoutMs);
+    socket.setEncoding('utf8').on('error', settle);
+    socket.on('close', () => settle(new Error('closed before the release')));
+    socket.on('data', (text) => {
+      received += text;
+      if (received.startsWith('release\n')) settle();
+    });
+    socket.write(`${JSON.stringify({ group, id, ready: ready.toString() })}\n`);
+  });
+}
+
+/** The group this run's directory asks it to join, or null. */
+function readProofRequest(intervalPath) {
+  const requestPath = intervalPath === undefined ? null : path.join(path.dirname(intervalPath), 'proof.json');
+  return requestPath !== null && fs.existsSync(requestPath)
+    ? JSON.parse(fs.readFileSync(requestPath, 'utf8')) : null;
+}
+
+/**
  * `<timeout-ms> [interval-file]` runs the gate, and marks the ready time of a
  * timed batch once it passed. `end <interval-file>` marks its end time, which
- * this script does so that the typed command names one script.
+ * this script does so that the typed command names one script. A run of a proof
+ * group then waits for its release.
  */
 async function main([timeoutText, intervalPath]) {
   if (timeoutText === 'end') {
     appendIntervalMark(intervalPath, 'end');
     return 0;
   }
+  const request = readProofRequest(intervalPath);
+  if (request !== null && !isColorWaitHere()) {
+    process.stderr.write('\u274c color_gate.mjs: a proof group needs a color answer, and none is waited for\n');
+    return 1;
+  }
   const status = await passGate(timeoutText);
-  if (status === 0 && intervalPath !== undefined) appendIntervalMark(intervalPath, 'ready');
-  return status;
+  if (status !== 0 || intervalPath === undefined) return status;
+  const ready = appendIntervalMark(intervalPath, 'ready');
+  if (request === null) return 0;
+  return joinRendezvous(request, { ready, timeoutMs: Number(timeoutText) }).then(() => 0, (error) => {
+    process.stderr.write(`\u274c color_gate.mjs: the proof group: ${error.message}\n`);
+    return 1;
+  });
+}
+
+function isColorWaitHere() {
+  const isTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  // tmux names its version in the environment of every pane.
+  return isColorWaitNeeded({ isTerminal, tmuxVersion: process.env.TERM_PROGRAM_VERSION });
 }
 
 /** Waits for the color answer where one is needed, and returns the exit status. */
 async function passGate(timeoutText) {
-  const isTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  // tmux names its version in the environment of every pane.
-  if (!isColorWaitNeeded({ isTerminal, tmuxVersion: process.env.TERM_PROGRAM_VERSION })) return 0;
+  if (!isColorWaitHere()) return 0;
   process.stdin.setRawMode(true);
   process.stdin.setEncoding('utf8');
   const terminal = {

@@ -14,6 +14,28 @@ const INTERVAL_PATTERN = /^ready ([0-9]+)\nend ([0-9]+)\n$/;
 /** How many probes the proof runs at once. */
 const GROUP_SIZE = 4;
 
+/** Names a proof group, for the runners of that group only. */
+export const PROOF_ENVIRONMENT = 'TUIKIT_PROOF_LANE';
+
+/** The lane `{ group, id, endpoint, record }` that this runner is, or null. */
+export function readProofLane(environment) {
+  const text = environment[PROOF_ENVIRONMENT];
+  return text === undefined ? null : JSON.parse(text);
+}
+
+/** Tells the gate in the pane, through the run directory, which group to join. */
+export function recordProofRequest(directory, { group, id, endpoint }) {
+  fs.writeFileSync(path.join(directory, 'proof.json'), JSON.stringify({ group, id, endpoint }));
+}
+
+/** Writes `run.json` or `finished.json` where the group's coordinator reads them. */
+export function recordProofState(record, fileName, state) {
+  const target = path.join(record, fileName);
+  // Renamed into place, so the coordinator never reads half of it.
+  fs.writeFileSync(`${target}.partial`, JSON.stringify(state));
+  fs.renameSync(`${target}.partial`, target);
+}
+
 /** Writes `command.txt` and `session.json` before the terminal is asked for. */
 export function recordCreateStart(directory, command) {
   fs.writeFileSync(path.join(directory, 'command.txt'), command);
@@ -62,14 +84,17 @@ export async function saveTerminalText(driver, handle, directory) {
 }
 
 /**
- * Appends `<mark> <ns>` from the host's monotonic clock, which all share.
+ * Appends `<mark> <ns>` from the host's monotonic clock, which all share, and
+ * returns that time.
  *
  * The end mark is taken by a process that starts only after the program has
  * ended, so it is taken slightly late, which lengthens the interval. An overlap
  * with a very small margin is therefore inconclusive.
  */
 export function appendIntervalMark(intervalPath, mark) {
-  fs.appendFileSync(intervalPath, `${mark} ${process.hrtime.bigint()}\n`);
+  const time = process.hrtime.bigint();
+  fs.appendFileSync(intervalPath, `${mark} ${time}\n`);
+  return time;
 }
 
 /**

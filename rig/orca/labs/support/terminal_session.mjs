@@ -17,8 +17,8 @@ import {
 } from '../../../xterm/src/ready_waiter.mjs';
 import { toShellQuoted } from '../../../xterm/src/shell_quote.mjs';
 import {
-  buildStartMarkerPrefix, describeMissingStatus, recordCreateReturn, recordCreateStart, reportInterval,
-  saveTerminalText,
+  buildStartMarkerPrefix, describeMissingStatus, readProofLane, recordCreateReturn, recordCreateStart,
+  recordProofRequest, recordProofState, reportInterval, saveTerminalText,
 } from './run_record.mjs';
 
 const REPOSITORY_ROOT = path.resolve(
@@ -273,7 +273,8 @@ async function closeSession(driver, terminalHandle, { tmuxBinary }, socketName) 
  * Runs `runtime.binaryPath` with a managed log and `programArgs` in a new Orca
  * terminal and passes the session to `runWithSession`. The terminal and tmux
  * are closed also when a signal stops the runner. The log stays on disk only
- * after a failure, which names it.
+ * after a failure, which names it, and in a proof group, whose coordinator
+ * removes it once verified.
  */
 export async function withOrcaSession(runtime, programArgs, runWithSession) {
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'tuikit-orca.'));
@@ -282,6 +283,7 @@ export async function withOrcaSession(runtime, programArgs, runWithSession) {
   const programCommand = buildProgramCommand(runtime, programArgs, paths);
   const command = socketName === null ? programCommand : wrapInTmux(programCommand, runtime, socketName);
   const stopWatch = watchStopSignals();
+  const proof = runtime.proof === undefined ? readProofLane(process.env) : runtime.proof;
   const driver = runtime.driver ?? createOrcaDriver(
     { ...runtime, title: `probe:${runtime.program}`, abortSignal: stopWatch.signal });
   let terminalHandle = null;
@@ -289,14 +291,19 @@ export async function withOrcaSession(runtime, programArgs, runWithSession) {
   try {
     const typedCommand = `${command}; exit`;
     recordCreateStart(directory, typedCommand);
+    if (proof !== null) recordProofRequest(directory, proof);
     terminalHandle = await driver.create(typedCommand);
     recordCreateReturn(directory, terminalHandle);
+    if (proof !== null) {
+      recordProofState(proof.record, 'run.json', { directory, socket: socketName, handle: terminalHandle });
+    }
     // A signal during `create` waited for the handle, so the terminal can be
     // closed.
     stopWatch.signal.throwIfAborted();
     const session = createSessionHandle(runtime, driver, terminalHandle, paths, socketName);
     result = await Promise.race([runWithSession(session), stopWatch.stopped]);
-    fs.rmSync(directory, { recursive: true, force: true });
+    if (proof === null) fs.rmSync(directory, { recursive: true, force: true });
+    else recordProofState(proof.record, 'finished.json', { exited: true });
   } catch (error) {
     const failure = stopWatch.signal.aborted ? stopWatch.signal.reason : error;
     failure.recoveryHint ??= `Inspect the preserved log in '${directory}', and Orca with 'orca status --json'.`;
